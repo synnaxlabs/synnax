@@ -504,7 +504,9 @@ const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ task: payloadZ(schemas) });
-const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true });
+const provisionReqZ = dispatchReqZ
+  .omit({ dispatchKey: true })
+  .extend({ correctUnits: z.boolean().optional() });
 const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -518,6 +520,7 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   channels: query.Table<channel.Key, channel.Channel>;
+  groups: query.Table<group.Key, group.Group>;
   statuses: status.Client;
   /** Finds the channel of each lookup, in order. Reads each path in the project. */
   lookUpChannels: (
@@ -546,6 +549,16 @@ interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+}
+
+/** How {@link Client.provision} deploys a task. */
+export interface ProvisionOptions {
+  /**
+   * Whether the task states the right name of the unit that a channel has already. The
+   * stored samples then have the new unit too, and no number changes. By default, only
+   * new samples get the new unit.
+   */
+  correctUnits?: boolean;
 }
 
 /**
@@ -825,16 +838,21 @@ export class Client extends query.Retriever<
    * channel keeps it, and its data type changes when the entry needs another one. The
    * Driver gets the config on the next start command.
    * @param acts - The edits, in the form that {@link dispatch} takes.
+   * @param options - How to deploy.
    * @returns the stored task.
    * @throws {NotFoundError} if no task has the key.
    * @throws {ValidationError} if two enabled entries write one channel, or if a new
    * channel is not valid.
    */
-  async provision(key: Key, acts: Action | Action[] = []): Promise<Task> {
+  async provision(
+    key: Key,
+    acts: Action | Action[] = [],
+    { correctUnits }: ProvisionOptions = {},
+  ): Promise<Task> {
     await this.settled(key);
     const { payload } = await this.retrieve(key);
     const encoded = array.toArray(acts).map((action) => encode(payload, action));
-    await this.sendProvision({ key, actions: encoded }, provisionReqZ);
+    await this.sendProvision({ key, actions: encoded, correctUnits }, provisionReqZ);
     return await this.retrieve(key);
   }
 
@@ -854,6 +872,8 @@ export class Client extends query.Retriever<
    * project is given.
    * @throws {PathError} at `changes.<index>` if an address is in use or does not fit
    * the channel, or if no device has the name.
+   * @throws {ValidationError} if the Core refuses to deploy a task. The sources then
+   * stay changed, and no task stops.
    */
   async changeSource(
     changes: SourceChange | SourceChange[],
@@ -881,14 +901,19 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Restarts the running tasks that a change of source touches, so that it takes
-   * effect.
+   * Deploys and restarts the running tasks that a change of source touches, so that it
+   * takes effect. No task stops when the Core refuses one of the deploys.
+   * @param changes - The tasks to stop and to deploy.
+   * @param options - How to deploy each task.
+   * @throws {ValidationError} if the Core refuses a deploy, as {@link provision} does.
    * @throws if a Driver refuses a stop or a start, or does not answer in time.
    */
-  async redeploy({
-    stop,
-    deploy,
-  }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
+  async redeploy(
+    { stop, deploy }: Pick<SourceChanges, "stop" | "deploy">,
+    options: ProvisionOptions = {},
+  ): Promise<void> {
+    // One after the other: two deploys can want one name for a new channel.
+    for (const task of deploy) await this.provision(task, [], options);
     // One after the other: a task lets go of a channel before the next one takes it.
     const commands = [
       ...stop.map((task) => ({ task, type: "stop" })),
@@ -1379,12 +1404,12 @@ export class Client extends query.Retriever<
 
   /**
    * @returns a trigger that reads the channel slots of a task again after each change
-   * that can give a slot another name or data type: to the stored task, to a channel,
-   * which can take or free a name, or to a record that the config names, such as a
-   * device or an ICD.
+   * that can give a slot another name or data type: to the stored task, to a channel or
+   * a group, which can take or free a name, or to a record that the config names, such
+   * as a device or an ICD.
    */
   private createSlotTrigger(): query.Trigger<Key, Key> {
-    const { cache, channels } = this.cfg;
+    const { cache, channels, groups } = this.cfg;
     const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
       // The config holds the key of its task, which is the key of each answer too.
       const namedIn = (config: unknown): ReadonlySet<record.Key> =>
@@ -1404,6 +1429,9 @@ export class Client extends query.Retriever<
           onEvent("refetch");
         }, key),
         channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        groups.subscribeBatch((events) => {
           if (events.some(query.isChange)) onEvent("refetch");
         }),
         cache.onRecordChange((changed) => {

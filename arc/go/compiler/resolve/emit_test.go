@@ -295,6 +295,21 @@ var _ = Describe("Emit", func() {
 		Entry("EmitSeriesNegate", func() {
 			resolver.EmitSeriesNegate(writer, writerID, types.I64())
 		}, "negate_i64"),
+		Entry("EmitSeriesScale", func() {
+			resolver.EmitSeriesScale(writer, writerID, types.I64())
+		}, "scale_i64"),
+		Entry("EmitSeriesScale of a type with a unit", func() {
+			resolver.EmitSeriesScale(
+				writer, writerID, types.Type{
+					Kind: types.KindI32,
+					Unit: &types.Unit{
+						Dimensions: types.DimTime,
+						Scale:      1e6,
+						Name:       "ms",
+					},
+				},
+			)
+		}, "scale_i32"),
 		Entry("EmitMathPow", func() {
 			resolver.EmitMathPow(writer, writerID, types.F64())
 		}, "pow_f64"),

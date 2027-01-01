@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { udp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Socket } from "@/feature/udp/socket";
@@ -19,7 +18,6 @@ import type { Tree } from "@/platform/tree";
 const TreeItem = Device.createStatusTreeItem({
   typeName: "UDP socket",
   icon: <Icon.Network />,
-  resourceID: udp.socket.resourceID,
   retrieve: async (client, key) => await client.udp.sockets.retrieve({ key }),
   useRetrieve: Socket.useRetrieve,
   linkable: true,

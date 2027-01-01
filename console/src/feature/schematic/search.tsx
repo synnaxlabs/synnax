@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,9 +19,9 @@ import { Search } from "@/platform/search";
 const ICON = <Icon.Schematic />;
 
 /** What the schematic drives sets it apart from one that only shows values. */
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const doc = Schematic.use({ key: resourceKey });
-  const { nodes, project } = doc;
+  const { nodes } = doc;
   const controls = nodes
     .flatMap(({ config }) => Schematic.Node.commandChannelsOf(config))
     .filter(primitive.isNonZero);
@@ -45,9 +45,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           label: "Reads",
           value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -58,6 +55,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Schematic",
   useRename: Schematic.useRename,
   Fields,
+  useProject: Schematic.useProject,
   ContextMenu,
 });
 

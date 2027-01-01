@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -384,6 +384,9 @@ var _ = Describe("Calculation clock upgrade", func() {
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = tempFTime.Key()
+		var gauge schematic.GaugeNodeConfig
+		gauge.SetDefaults()
+		gauge.TargetChannel = tempFTime.Key()
 		var button schematic.ButtonNodeConfig
 		button.SetDefaults()
 		button.CommandChannel = tempFTime.Key()
@@ -393,6 +396,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Project: &proj.Key,
 			Nodes: []schematic.Node{
 				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+				{Key: "gauge", Config: schematic.NodeConfig{Variant: gauge}},
 				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
 			},
 		}
@@ -494,6 +498,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 			),
 			HaveField(
 				"Config.Variant",
+				HaveField("TargetChannel", clock),
+			),
+			HaveField(
+				"Config.Variant",
 				HaveField("CommandChannel", tempFTime.Key()),
 			),
 		))
@@ -522,6 +530,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"line plot",
 			"log ",
 			"nodes.config.channel",
+			"nodes.config.target channel",
 			"rows.cells.config.state channel",
 		} {
 			Expect(description).ToNot(ContainSubstring(view))

@@ -194,7 +194,9 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
-	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
+	if followed != "" {
+		added = append(added, newSetAction("handle", followed))
+	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return nil, err
 	}

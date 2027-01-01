@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -211,7 +212,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       keys.map((key) => client.channels.retrieve({ key, includePath: true })),
     );
     expect(got.map(({ path }) => path)).toEqual(
-      chs.map((ch, i) => `${folders[i].handle}.${ch.handle}`),
+      chs.map((ch, i) => `${mustAt(folders, i).handle}.${ch.handle}`),
     );
     expect(retrievesOf(count, keys)).toHaveLength(1);
   });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,9 +14,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import type { Device } from "@/feature/ethercat/device";
 import { Task } from "@/feature/ethercat/task";
 
-/** Builds a Core-safe device identifier (2-12 chars, letter first). */
+/** Builds a lowercase Core-safe device identifier (2-12 chars, letter first). */
 export const createIdentifier = (): string =>
-  `s${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12);
+  `s${id.create().toLowerCase()}`.slice(0, 12);
 
 /** Creates a typed master with a unique name and interface on the rack. */
 export const createMaster = async (

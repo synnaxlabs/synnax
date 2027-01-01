@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,9 +24,9 @@ const ICON = <Icon.Table />;
 const controlsOf = (config: Table.Cell.Config): channel.Key[] =>
   "commandChannel" in config ? [config.commandChannel] : [];
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const doc = Table.use({ key: resourceKey });
-  const { rows, columns, project } = doc;
+  const { rows, columns } = doc;
   const configs = rows.flatMap(({ cells }) => cells.map(({ config }) => config));
   const controls = configs.flatMap(controlsOf).filter(primitive.isNonZero);
   const reads = configs.flatMap(readsOf).filter(primitive.isNonZero);
@@ -49,9 +49,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           label: "Reads",
           value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -62,6 +59,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Table",
   useRename: Table.useRename,
   Fields,
+  useProject: Table.useProject,
   ContextMenu,
 });
 

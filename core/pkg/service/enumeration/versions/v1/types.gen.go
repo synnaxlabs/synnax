@@ -24,6 +24,8 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is the key of an enumeration.
 type Key = v0.Key
 
@@ -39,7 +41,7 @@ type Enumeration struct {
 	// project.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is the name of the enumeration.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Project is the project that holds the enumeration. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Entries are the states of the enumeration.
@@ -56,6 +58,9 @@ func (e Enumeration) Validate() error {
 	v.MaxLength("handle", e.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", e.Name)
+	if e.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(e.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range e.Entries {
 		v.Exec(func() error { return validate.PathedError(e.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   dragNode,
   ServerBrowser,
 } from "@/feature/opcua/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -158,7 +159,7 @@ const renderWithNode = async (
   const { scan, device } = await createScannedDevice(client);
   const draft = await createDraft(client, createReadConfig(device.key, channels));
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels: [node] },
   });
   const statuses: Status.NotificationSpec[] = [];
@@ -406,8 +407,8 @@ describe("Read", () => {
       config.channels.map(({ channel }) => channel),
     );
     expect(created.map(({ handle }) => handle).sort()).toEqual([
-      `${motor}_Position_Y`,
       `${motor}_motor_speed`,
+      handleOf(`${motor}_Position_Y`),
     ]);
   });
 
@@ -453,10 +454,11 @@ describe("Read", () => {
     };
     await screen.findByText("New channel");
     await expectRefused("New channel", /enter a name for the channel of node/i);
-    await rename("!!!");
-    await expectRefused("!!!", /has no letter or digit/);
+    await rename("tank..level");
+    await expectRefused("level", /a folder in 'tank\.\.' has no name/i);
     const name = uniqueName("tank");
-    await rename(name);
+    // A name alone keeps the folder, so a full path replaces the refused one.
+    await rename(`plant.${name}`);
     await deployAndAwaitTask(client, container, draft.key);
     const [{ channel: key }] = await retrieveChannels(draft.key);
     expect((await client.channels.retrieve(key)).handle).toBe(name);
@@ -765,11 +767,11 @@ describe("Read", () => {
 
   it("should add the variables under a dropped folder, named from their path", async () => {
     const folder = createFolder();
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
     const pressure = `${folder.nodeId}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [
           {
@@ -821,7 +823,7 @@ describe("Read", () => {
           channel: 0,
           disabled: false,
           dataType: "float64",
-          name: "",
+          name: "engine.",
         },
       ]),
     );
@@ -856,7 +858,7 @@ describe("Read", () => {
       path,
     });
     await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [variable(["Tank", "Pressure"]), variable(["Tank_Pressure"])],
         truncated: false,
@@ -874,7 +876,7 @@ describe("Read", () => {
       ]),
     );
     for (const planned of [name, `${name}_2`, `${name}_3`])
-      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
+      expect(await screen.findAllByText(handleOf(planned))).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {
@@ -884,14 +886,14 @@ describe("Read", () => {
     const secondNode = createFolder();
     const draft = await createDraft(client, createReadConfig(first.device.key, []));
     const firstRoot = await answerNextCommand(client, first.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [firstNode] },
     });
     await renderRead({ client, taskKey: draft.key });
     await firstRoot.answered;
     await screen.findByText(firstNode.name);
     const secondRoot = await answerNextCommand(client, second.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [secondNode] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
@@ -908,7 +910,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(first.device.key, [held]));
     const root = await answerNextCommand(client, first.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [folder] },
     });
     const statuses: Status.NotificationSpec[] = [];
@@ -922,16 +924,12 @@ describe("Read", () => {
     let search: task.Command;
     try {
       await dragNode(folder.name, held);
-      search = await awaitCommand(
-        streamer,
-        first.scan.key,
-        OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
-      );
+      search = await awaitCommand(streamer, first.scan.key, "browse_variables");
     } finally {
       streamer.close();
     }
     const secondRoot = await answerNextCommand(client, second.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
@@ -973,7 +971,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: { channels: [], truncated: false, skipped: [] },
     });
     await dragNode(folder.name, held);
@@ -996,7 +994,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: true,
@@ -1018,7 +1016,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
@@ -1040,7 +1038,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       variant: "error",
       message: "Failed to browse",
     });
@@ -1072,11 +1070,11 @@ describe("Read", () => {
     ];
     const roots = [
       await answerNextCommand(client, scanned[0].scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: [node] },
       }),
       await answerNextCommand(client, scanned[1].scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: [other] },
       }),
     ];
@@ -1199,19 +1197,19 @@ describe("Read malformed node IDs", () => {
 });
 
 describe("Read structure members", () => {
-  it("should add each dropped member of a node once", async () => {
+  it("should add each dropped member of a node once, in the same folder", async () => {
     const { scan, device } = await createScannedDevice(client);
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const draft = await createDraft(client, createReadConfig(device.key, [held]));
     const motor = createVariableNode();
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [motor] },
     });
     await renderRead({ client, taskKey: draft.key });
     await root.answered;
     const members = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: {
         channels: [
           createMember(motor, "Speed", "float64"),
@@ -1229,10 +1227,12 @@ describe("Read structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.READ_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId, field }) => ({ nodeId, field }))).toEqual([
-        { nodeId: held.nodeId, field: "" },
-        { nodeId: motor.nodeId, field: "Speed" },
-        { nodeId: motor.nodeId, field: "Torque" },
+      expect(
+        config.channels.map(({ nodeId, field, name }) => ({ nodeId, field, name })),
+      ).toEqual([
+        { nodeId: held.nodeId, field: "", name: "engine.speed" },
+        { nodeId: motor.nodeId, field: "Speed", name: "engine." },
+        { nodeId: motor.nodeId, field: "Torque", name: "engine." },
       ]);
     });
   });

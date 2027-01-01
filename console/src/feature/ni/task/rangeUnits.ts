@@ -38,7 +38,7 @@ type MeasureUnits = Extract<AIChannel, { units: unknown }>["units"];
 
 const MEASURE_UNIT_SYMBOLS = {
   ...TEMPERATURE_UNIT_SYMBOLS,
-  g: "g",
+  g: "g₀",
   MetersPerSecondSquared: "m/s²",
   InchesPerSecondSquared: "in/s²",
   Coulombs: "C",
@@ -46,7 +46,7 @@ const MEASURE_UNIT_SYMBOLS = {
   mVoltsPerVolt: "mV/V",
   VoltsPerVolt: "V/V",
   Newtons: "N",
-  Pounds: "lb",
+  Pounds: "lbf",
   KilogramForce: "kgf",
   MetersPerSecond: "m/s",
   InchesPerSecond: "in/s",

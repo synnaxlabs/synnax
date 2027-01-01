@@ -55,7 +55,7 @@ export interface UnitUseZ extends UnitUseZSchema {}
 /** UnitUse is the unit that a program reads and writes a channel in. */
 export const unitUseZ: UnitUseZ = unitUseZSchema;
 export interface UnitUse extends z.infer<typeof unitUseZ> {}
-const unitChangeZSchema = z.object({
+const programChangeZSchema = z.object({
   /**
    * line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
    * calculation, or the program as a whole.
@@ -65,15 +65,17 @@ const unitChangeZSchema = z.object({
   message: z.string(),
   /** refused is true when the program does not compile with the change. */
   refused: z.boolean().default(false),
+  /** blocking is true when the Core refuses the change because of the program. */
+  blocking: z.boolean().default(false),
 });
-type UnitChangeZSchema = typeof unitChangeZSchema;
-export interface UnitChangeZ extends UnitChangeZSchema {}
+type ProgramChangeZSchema = typeof programChangeZSchema;
+export interface ProgramChangeZ extends ProgramChangeZSchema {}
 /**
- * UnitChange is one place where a program takes other numbers when the unit of a
- * channel changes.
+ * ProgramChange is one place where a program takes other numbers, loses samples, or
+ * does not compile, after a change of a channel.
  */
-export const unitChangeZ: UnitChangeZ = unitChangeZSchema;
-export interface UnitChange extends z.infer<typeof unitChangeZ> {}
+export const programChangeZ: ProgramChangeZ = programChangeZSchema;
+export interface ProgramChange extends z.infer<typeof programChangeZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -198,22 +200,25 @@ export const handleZ = handle.textZ
     "Handle must hold only letters, digits, and underscores, and not start with a digit",
   );
 export type Handle = z.infer<typeof handleZ>;
-const unitEffectZSchema = z.object({
-  /** record is the Arc, or the channel that the calculation writes. */
+const affectedProgramZSchema = z.object({
+  /**
+   * record is the Arc, the channel that the calculation writes, or the task that sends
+   * out commands.
+   */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
   /** changes is each change in the program of the record, in the order of its text. */
-  changes: unitChangeZ.array().default(() => []),
+  changes: programChangeZ.array().default(() => []),
 });
-type UnitEffectZSchema = typeof unitEffectZSchema;
-export interface UnitEffectZ extends UnitEffectZSchema {}
+type AffectedProgramZSchema = typeof affectedProgramZSchema;
+export interface AffectedProgramZ extends AffectedProgramZSchema {}
 /**
- * UnitEffect is a record whose program takes other numbers when the unit of a channel
- * changes.
+ * AffectedProgram is a record that takes other numbers, loses samples or commands, or
+ * does not compile, after a change of a channel.
  */
-export const unitEffectZ: UnitEffectZ = unitEffectZSchema;
-export interface UnitEffect extends z.infer<typeof unitEffectZ> {}
+export const affectedProgramZ: AffectedProgramZ = affectedProgramZSchema;
+export interface AffectedProgram extends z.infer<typeof affectedProgramZ> {}
 const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,

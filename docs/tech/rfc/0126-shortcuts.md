@@ -132,9 +132,12 @@ shortcut sheet.
 
 `Shortcut.Text` takes a command and renders its current keys with the symbols of the
 platform the provider names (`docs/agents/ux/buttons.md`, keycaps). ⌘/ opens the
-shortcut sheet, a floating dialog that is also a palette command. It lists the keys of
-the focused area first, then the global keys, then gestures, and in a schematic the
-control keys. It searches by name or by pressed keys and links to Settings.
+shortcut sheet, a floating dialog that is also a palette command. It lists the keys that
+work now, in groups by what the commands do (`job` in
+`console/src/platform/command/command.tsx`). The groups of the focused view come first,
+with the mouse gestures as the last of them. Then come the groups that every view has.
+In a schematic, it also lists the control keys (§4.5). It searches by name or by pressed
+keys and links to Settings.
 
 On macOS, the desktop Console builds its menu bar from the list with
 `@tauri-apps/api/menu` in place of Tauri's default menu: Synnax, File, Edit, View,
@@ -272,11 +275,10 @@ block, because the Console draws its own context menu (`lyra/src/menu/ContextMen
 The arrow keys lose their global block, because each list blocks the arrows that move
 its cursor (`lyra/src/select/useCursor.ts`).
 
-Phase 7 names each area, so the sheet groups keys by area, and gives each panel tab a
-title and its mouse gestures. Phase 8 comes after phase 7, so its Help menu opens the
-sheet and the keyboard settings, and its items show changed keys. It keeps the plugin's
-Meta+W block (`console/src-tauri/src/main.rs`), so Meta+W cannot close a window before
-the menu bar mounts.
+Phase 7 gives each panel tab a title and its mouse gestures. Phase 8 comes after phase
+7, so its Help menu opens the sheet and the keyboard settings, and its items show
+changed keys. It keeps the plugin's Meta+W block (`console/src-tauri/src/main.rs`), so
+Meta+W cannot close a window before the menu bar mounts.
 
 Phases 9 and 10 are on hold until the other phases ship. Phase 9 lands with no way to
 set a key, so phase 10 ships the setting and the canvas badge together.

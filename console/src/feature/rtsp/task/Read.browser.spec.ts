@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, rtsp, type task } from "@synnaxlabs/client";
+import { rtsp, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -15,9 +15,11 @@ import { describe, expect, it } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack } from "@/feature/rtsp/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   preloadForms,
@@ -66,8 +68,7 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key);
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
-    const help = `Deploying the task creates ${camera.name}_video.`;
-    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
+    await screen.findByPlaceholderText(`${camera.name}_video`);
     const deployed = await deployAndAwaitTask(
       client,
       container,
@@ -76,10 +77,28 @@ describe("RTSP read form", async () => {
     );
     expect(deployed.rack).toBe(rack.key);
     const ch = await client.channels.retrieve(deployed.config.channel);
-    expect(ch.handle).toBe(`${camera.name}_video`);
+    expect(ch.handle).toBe(handleOf(`${camera.name}_video`));
     expect(ch.dataType.toString()).toBe("video");
     expect(ch.virtual).toBe(false);
     expect(deployed.config.dataSavingDisabled).toBe(false);
+  });
+
+  it("should create the channel in the folder that its name gives", async () => {
+    const camera = await createCamera(client, rack.key);
+    const t = await createRead({ device: camera.key, path: "/live" });
+    const { container } = await renderRead(t.key);
+    const path = `${uniqueName("stand")}.north.video`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      t.key,
+      RTSP.Task.READ_SCHEMAS,
+    );
+    const [made] = await client.channels.lookUp([deployed.config.channel], {
+      includePath: true,
+    });
+    expect(made.path).toBe(path);
   });
 
   it("should warn about the size of the video while data saving is on", async () => {
@@ -174,8 +193,6 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key, { name });
     const t = await createRead({ device: camera.key, path: "/live" });
     await renderRead(t.key);
-    const expected = `${channel.escapeInvalidName(name)}_video`;
-    const help = `Deploying the task creates ${expected}.`;
-    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
+    await screen.findByPlaceholderText(handleOf(`${name}_video`));
   });
 });

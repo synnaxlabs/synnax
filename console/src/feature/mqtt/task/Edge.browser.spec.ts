@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -157,6 +157,20 @@ describe("MQTT Edge form", () => {
       expect(await retrieveTags(draft.key)).toMatchObject([
         { key: "t1" },
         { tagType: "int16" },
+      ]),
+    );
+  });
+
+  it("should keep folders out of the names of tags", async () => {
+    const { draft } = await renderEdge([createTag("t1", { name: "oven.temp" })]);
+    await openTagMenu();
+    await screen.findByText("Add command channel");
+    expect(screen.queryByText("Move to folder")).toBeNull();
+    fireEvent.click(screen.getByText("Add tag"));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { name: "oven.temp" },
+        { name: "" },
       ]),
     );
   });
@@ -496,7 +510,7 @@ describe("MQTT Edge form", () => {
       const failing = createTag("t2", {
         name: "b",
         channel: ch.key,
-        command: { type: "create", name: "???" },
+        command: { type: "create", name: "bad..name" },
       });
       const first = await renderEdge([tag, failing]);
       await clickDeploy(first.container);

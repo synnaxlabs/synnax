@@ -140,8 +140,16 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  folders, then its visualizations in no folder. It never lists panels: the panel strip
-  does.
+  folders, then its visualizations in no folder. No panel is an item of it: the panel
+  strip lists them.
+- A gray panel icon at the right end of a visualization shows that a panel the user sees
+  holds it. A hover, or the arrow keys, opens its card on the range card's frame: the
+  type icon, the name, and the first holding panel in the strip's order with " +N", or
+  "Not open". Under the divider are the facts of the search palette, without the
+  project. While the pointer or the arrow keys rest on the item, each tab that holds the
+  visualization is marked, and so is the pill of each other panel that holds it.
+  Rejected: pictures, one-word labels, channel lists on the item, two-line items, "Go
+  to" items, and a tree selection that follows the focused tab.
 - Its "+" opens a picker of visualizations only, "Create visualization".
 - A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
@@ -171,6 +179,12 @@
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
+- A double click adds the channel to the plot or log in focus, when it fits there and
+  the user can edit it. With anything else in focus, it opens the page of the channel. A
+  double click never changes a schematic or a table, because the user must choose the
+  symbol or the cell: they drag the channel there. The Devices toolbar does the same.
+- Rejected: a double click that always makes a new plot, since a look at five channels
+  left five plots in the project.
 
 ## Search palette
 
@@ -194,7 +208,7 @@
   that describe it, then its actions at the foot.
 - The pane of a record with a handle shows its path under the name, as its page does
   (`explorers.md`, "Record headers").
-- A channel that opens in a plot shows its reading first, edge to edge under the name:
+- A channel that goes to a plot shows its reading first, edge to edge under the name:
   the newest value at the top left, "Live" or the age of the last sample at the top
   right, and a filled plot of the last 2 min of data that starts at the pane's edge.
   Hairlines name the highest and the lowest value at the right, and "2 min ago" and
@@ -208,21 +222,20 @@
   folder, then what writes it and what reads it, one per line with its icon. Up to five
   show by name. A longer list shows four and "and 3 more". A fact that is empty takes no
   room.
-- Enter does what a click does. Cmd+Enter does the same in a new place: beside the
-  focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
-  type, and a type can have none. Cmd+E renames the result, and on a calculated channel
-  it edits the calculation. Cmd+K opens the menu of the result with these actions first.
-  A right-click opens the same menu.
+- Enter does what a click does. Cmd+Enter opens the result in a new place: beside the
+  focused tab, or for a channel, in a new plot, log, or video view. Alt+Enter is the
+  most used other action of the type, and a type can have none. Cmd+E renames the
+  result. Cmd+K opens the menu of the result with these actions first. A right-click
+  opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual
   channel with no expression, or a string, JSON, bytes, or UUID channel. Other channels
-  go to a plot. Enter adds any channel except video to a focused log that the user can
-  edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
-  Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
-  "Create plot" or "Create log". A video channel always opens in a new video view:
-  "Video" or "Create video". A channel of another project always opens in a new view of
-  its own project.
+  go to a plot. Enter adds any channel except video to a focused log: "Add to log". Else
+  Enter adds a plot channel to a focused plot: "Add to plot". Both need a user who can
+  edit the plot or log. Else Enter opens the page of the channel: "Open". Cmd+Enter
+  always makes a new view: "Create plot", "Create log", or "Create video". A channel of
+  another project always opens in its own project.
 - The palette is 81.5rem tall under its search field for every type of result, so it
   never changes size as a person types a name. The command list is as tall when it shows
   every command, and shrinks to the ones that match.

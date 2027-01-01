@@ -26,6 +26,7 @@
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
@@ -39,7 +40,7 @@ inline Scale Scale::parse(x::json::Parser parser) {
     Scale result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
-        .name = parser.field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .raw_unit = parser.field<std::string>("raw_unit", ""),
         .scaled_unit = parser.field<std::string>("scaled_unit", ""),
         .curve = ::x::curve::parse_curve(parser.child("curve")),
@@ -119,7 +120,7 @@ inline x::json::json RawReadings::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

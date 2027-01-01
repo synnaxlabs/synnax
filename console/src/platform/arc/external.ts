@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 export * from "@/platform/arc/ContextMenu";
 export * from "@/platform/arc/icons";
 export * from "@/platform/arc/types";
-export * from "@/platform/arc/UnitEffects";
 export * from "@/platform/arc/useCaptureDeploy";
 export * from "@/platform/arc/useCreate";
 export * from "@/platform/arc/useCreateFolder";

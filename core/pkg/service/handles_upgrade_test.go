@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,8 +53,8 @@ var _ = Describe("Handles of an older release", func() {
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
 		start(ctx, func(*service.Layer) {})
-		forgetApplied(ctx, n.DB, namesStep)
-		forgetApplied(ctx, n.DB, handlesStep)
+		forgetApplied(ctx, n.DB, "Composition", namesStep)
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
 	})
 
 	It("Should fill the handles after it numbers the names, once", func(
@@ -99,7 +99,7 @@ var _ = Describe("Handles of an older release", func() {
 			Expect(l.RBAC.Role.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).
 				To(Succeed())
 		})
-		forgetApplied(ctx, n.DB, handlesStep)
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
 		for _, r := range stored {
 			r.Handle = ""
 			Expect(roles.Set(ctx, &r)).To(Succeed())
@@ -176,7 +176,7 @@ var _ = Describe("Handles of an older release", func() {
 			d.Handle = ""
 			storeOld(ctx, n.DB, d)
 		}
-		forgetApplied(ctx, n.DB, handlesStep)
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
 		start(ctx, names)
 		Expect(handles).To(Equal(map[string]string{
 			"Tank_Lib":      "Tank_Lib",
@@ -184,6 +184,51 @@ var _ = Describe("Handles of an older release", func() {
 			"Fill the tank": "fill_the_tank",
 		}))
 	})
+
+	It(
+		"Should make the handle of an Arc from the name that it gets with a number",
+		func(
+			ctx SpecContext,
+		) {
+			const first, second = "Pump", "Pump (1)"
+			start(ctx, func(l *service.Layer) {
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := l.Arc.NewWriter(tx)
+					for _, name := range []string{first, "Valve"} {
+						if err := w.Create(ctx, &arc.Arc{
+							Variant: arc.AutomationArc{Base: arc.Base{
+								Name:   name,
+								Source: arc.Source{Variant: arc.TextSource{}},
+							}},
+						}); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			})
+			// An older release could store one name twice in a folder, and no handle.
+			for _, a := range retrieveAll[arc.Key, *arc.Arc](ctx, n.DB) {
+				b := a.Base()
+				b.Name, b.Handle = first, ""
+				a.SetBase(b)
+				storeOld(ctx, n.DB, a)
+			}
+			forgetApplied(ctx, n.DB, "Composition", namesStep)
+			forgetApplied(ctx, n.DB, "Composition", handlesStep)
+			start(ctx, func(l *service.Layer) {
+				var arcs []arc.Arc
+				Expect(l.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, n.DB)).To(Succeed())
+				handles := make(map[string]string)
+				for _, a := range arcs {
+					handles[a.Base().Name] = a.Base().Handle
+				}
+				Expect(handles).To(Equal(map[string]string{
+					first: "pump", second: "pump_1",
+				}))
+			})
+		},
+	)
 
 	It("Should tell the hardware of two stands apart by rack", func(ctx SpecContext) {
 		const standA, standB = rack.Key(1<<16 | 101), rack.Key(1<<16 | 102)

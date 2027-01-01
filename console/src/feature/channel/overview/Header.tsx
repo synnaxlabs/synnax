@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ const nameZ = PChannel.formSchema.shape.name;
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const shown = channel.displayName(ch);
+  const nameRef = RecordPage.useNameRef();
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
     null,
@@ -58,6 +59,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         level="h1"
         placeholder="Name"
         aria-label="Name"
+        ref={nameRef}
         value={refused?.name ?? shown}
         onChange={handleChange}
         disabled={!canEdit}

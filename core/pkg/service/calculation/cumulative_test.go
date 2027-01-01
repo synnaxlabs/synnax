@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -59,35 +58,17 @@ var _ = Describe("Cumulative", func() {
 			Channel: channels,
 		}))
 	})
-	// create creates a channel with no calculation.
 	create := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Handle:   UniqueChannelName(),
-			DataType: dataType,
-			Virtual:  true,
-		}
-		Create(ctx, db, channels, &ch)
-		return ch
+		return createVirtual(ctx, db, channels, dataType)
 	}
-	// calculate creates the output of a calculation of expression and ops.
 	calculate := func(
 		ctx SpecContext,
 		expression string,
 		ops ...calculation.Operation,
 	) channel.Channel {
 		GinkgoHelper()
-		var out channel.Channel
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			c := calculation.Calculation{Expression: expression, Operations: ops}
-			created, err := svc.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
-			if err == nil {
-				out = created[0]
-			}
-			return err
-		})).To(Succeed())
-		return out
+		return createOutput(ctx, db, svc, expression, ops...)
 	}
 	// isCumulative returns whether Cumulative returns ch, and expects no other channel.
 	isCumulative := func(ctx SpecContext, ch channel.Channel) bool {

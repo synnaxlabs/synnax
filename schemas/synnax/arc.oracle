@@ -13,6 +13,7 @@ import "schemas/arc/program"
 import "schemas/arc/text"
 import "schemas/synnax/channel"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/crdt"
 import "schemas/x/filter"
@@ -68,12 +69,11 @@ Base struct {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name    string            {
-        @doc value         "is a human-readable name for the module."
+    name    resource.Name     {
+        @doc value    "is a human-readable name for the module."
         @filter
         @index sorted
         @search
-        @validate required
     }
     source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."
@@ -279,6 +279,15 @@ Arc union on type Type extends Base {
         @doc value """
             moves the Arc into the folder with the given key. The root Arcs folder holds
             the Arcs at the top level.
+        """
+    }
+
+    action FollowUnit {
+        channel channel.Key
+
+        @doc value """
+            takes the numbers of the Arc for the channel to be in the unit that the
+            channel has, in place of the one that units names.
         """
     }
 

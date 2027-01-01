@@ -273,6 +273,72 @@ var _ = Describe("Streamer", Ordered, func() {
 		})
 	})
 
+	Describe("Run", func() {
+		var key channel.Key
+		BeforeEach(func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Create(ctx, node.DB, channelSvc, ch)
+			key = ch.Key()
+		})
+		// run runs a streamer of key until its open ack. It returns the channel with
+		// the error of the run.
+		run := func(ctx context.Context, cfg streamer.Config) (
+			confluence.Inlet[streamer.Request],
+			confluence.Outlet[streamer.Response],
+			<-chan error,
+		) {
+			GinkgoHelper()
+			cfg.Keys = channel.Keys{key}
+			cfg.SendOpenAck = true
+			s := MustSucceed(streamerSvc.New(ctx, cfg))
+			runner, ok := s.(confluence.Runner)
+			Expect(ok).To(BeTrue())
+			inlet, outlet := confluencetestutil.Attach(s)
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			Eventually(outlet.Outlet()).Should(Receive())
+			return inlet, outlet, ended
+		}
+		entries := []TableEntry{
+			Entry("no throttle", streamer.Config{}),
+			Entry("a throttle", streamer.Config{ThrottleRate: 100}),
+		}
+		DescribeTable("Should stream frames until its input closes",
+			func(ctx SpecContext, cfg streamer.Config) {
+				inlet, outlet, ended := run(ctx, cfg)
+				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.Now(),
+					Keys:           channel.Keys{key},
+					ControlSubject: testSubject,
+				}))
+				written := frame.NewUnary(key, telem.NewSeriesV[float32](1, 2, 3))
+				Expect(w.Write(written)).To(BeTrue())
+				var res streamer.Response
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Frame).To(MatchWrittenFrame(written.Frame))
+				inlet.Close()
+				Eventually(outlet.Outlet()).Should(BeClosed())
+				Eventually(ended).Should(Receive(BeNil()))
+			},
+			entries,
+		)
+		DescribeTable("Should close its output when its context ends",
+			func(ctx SpecContext, cfg streamer.Config) {
+				canceled, cancel := context.WithCancel(ctx)
+				defer cancel()
+				_, outlet, ended := run(canceled, cfg)
+				cancel()
+				Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+				Expect(outlet.Outlet()).To(BeClosed())
+			},
+			entries,
+		)
+	})
+
 	Describe("Key update acks", func() {
 		DescribeTable("Should deliver a write issued after a key update ack",
 			func(ctx SpecContext, cfg streamer.Config) {

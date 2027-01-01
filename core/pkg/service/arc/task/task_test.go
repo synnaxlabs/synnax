@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -551,20 +551,20 @@ var _ = Describe("Task", func() {
 
 				sequence bb() {
 					stage start {
-						set_authority(value=220, channel=%s),
-						set_authority(value=220, channel=%s),
-						interval(period=50ms) -> high_bang(),
-						interval(period=50ms) -> low_bang(),
+						set_authority(value=220, channel=%s)
+						set_authority(value=220, channel=%s)
+						interval(period=50ms) -> high_bang()
+						interval(period=50ms) -> low_bang()
 						%s => stop
 					}
 					stage stop {
-						0 -> %s,
-						0 -> %s,
+						0 -> %s
+						0 -> %s
 						wait(duration=100ms) => yield
 					}
 					stage yield {
-						set_authority(value=0, channel=%s),
-						set_authority(value=0, channel=%s),
+						set_authority(value=0, channel=%s)
+						set_authority(value=0, channel=%s)
 						%s => start
 					}
 				}
@@ -2205,12 +2205,9 @@ var _ = Describe("Task", func() {
 			return create(ctx, "temp_f_time", "return time.of("+textOf(ch)+")")
 		}
 		// createTimed creates a calculation of a, and the calculation of its time.
-		createTimed := func(
-			ctx context.Context,
-			name string,
-		) (value, stamp channel.Channel) {
+		createTimed := func(ctx context.Context) (value, stamp channel.Channel) {
 			GinkgoHelper()
-			value = create(ctx, name, "return "+a.Handle+" * 2")
+			value = create(ctx, "temp_f", "return "+a.Handle+" * 2")
 			return value, timeOf(ctx, value)
 		}
 		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
@@ -2350,28 +2347,29 @@ var _ = Describe("Task", func() {
 		}
 
 		DescribeTable("Should fire an Arc that reads the value of the same sample",
-			func(ctx SpecContext, name string) {
-				value, stamp := createTimed(ctx, name)
+			func(ctx SpecContext, reference string) {
+				value, stamp := createTimed(ctx)
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+				text := keepText(stamp, value, stamp, kept.Handle, keptTime.Handle)
+				read := "= " + fmt.Sprintf(reference, value.Handle) + "\n"
+				text.Raw = strings.ReplaceAll(text.Raw, "= "+value.Handle+"\n", read)
+				Expect(text.Raw).To(ContainSubstring(read))
 				expectSameSample(
 					ctx,
-					newTask(ctx, newTextFactory(
-						ctx,
-						keepText(stamp, value, stamp, kept.Handle, keptTime.Handle),
-					)),
+					newTask(ctx, newTextFactory(ctx, text)),
 					kept,
 					keptTime,
 				)
 			},
-			Entry("of a calculation with a bare name", "temp_f"),
-			Entry("of a calculation with a handle in quotes", "temp-f"),
+			Entry("of a calculation by its bare handle", "%s"),
+			Entry("of a calculation by its handle in quotes", "'%s'"),
 		)
 
 		It("Should fire an Arc by a value that reads the time of the same sample", func(
 			ctx SpecContext,
 		) {
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			expectSameSample(
@@ -2387,7 +2385,7 @@ var _ = Describe("Task", func() {
 
 		DescribeTable("Should act on a sample of a value and its time",
 			func(ctx SpecContext, source string, want ...uint8) {
-				value, stamp := createTimed(ctx, "temp_f")
+				value, stamp := createTimed(ctx)
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: strings.NewReplacer(
 					"STAMP", stamp.Handle, "VALUE", value.Handle, "KEPT", kept.Handle,
@@ -2423,7 +2421,7 @@ var _ = Describe("Task", func() {
 		It("Should fire a graph that reads the value of the same sample", func(
 			ctx SpecContext,
 		) {
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			nodes, configs := buildGraphNodes(
@@ -2476,7 +2474,7 @@ var _ = Describe("Task", func() {
 					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
 				})).To(Succeed())
 			})
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			expectSameSample(
@@ -2647,10 +2645,10 @@ var _ = Describe("Task", func() {
 				import status
 
 				sequence main() {
-				    status.set(key_or_name="%[1]s_a", message="m", variant="info"),
-				    status.set(key_or_name="%[1]s_b", message="m", variant="error"),
-				    status.set(key_or_name="%[1]s_c", message="m", variant="warning"),
-				    status.set(key_or_name="%[1]s_d", message="m", variant="loading"),
+				    status.set(key_or_name="%[1]s_a", message="m", variant="info")
+				    status.set(key_or_name="%[1]s_b", message="m", variant="error")
+				    status.set(key_or_name="%[1]s_c", message="m", variant="warning")
+				    status.set(key_or_name="%[1]s_d", message="m", variant="loading")
 				}
 
 				%[2]s => main()
@@ -6054,7 +6052,7 @@ var _ = Describe("Task", func() {
 
 							sequence seq() {
 								stage escalated {
-									1 -> set_authority(value=210, channel=%s),
+									1 -> set_authority(value=210, channel=%s)
 									%s => released
 								}
 								stage released {
@@ -6926,8 +6924,8 @@ var _ = Describe("Task", func() {
 					}, err
 				}), "test-kept-units")
 			}
-			// writeBar writes the values of s, in bar, to ch.
-			writeBar := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
+			// writeNow writes the values of s to ch, in the unit that ch has now.
+			writeNow := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
 				GinkgoHelper()
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{ch.Key()},
@@ -6969,7 +6967,7 @@ var _ = Describe("Task", func() {
 				// trips returns what the program makes of value, in bar.
 				trips := func(value float64) bool {
 					GinkgoHelper()
-					writeBar(ctx, input, telem.NewSeriesV(value))
+					writeNow(ctx, input, telem.NewSeriesV(value))
 					var res framer.StreamerResponse
 					Eventually(responses).Should(Receive(&res))
 					got := res.Frame.Get(output.Key()).Series
@@ -6982,6 +6980,62 @@ var _ = Describe("Task", func() {
 				Expect(trips(4)).To(BeTrue())
 			})
 
+			It("Should keep a limit while its channel changes units", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "live_input", telem.Float64T)
+				output := createVirtualCh(ctx, "live_tripped", telem.BooleanT)
+				setUnit := func(text string) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, input.Key(),
+							channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: text},
+							))
+						return err
+					})).To(Succeed())
+				}
+				setUnit("psi")
+				startText(
+					ctx,
+					arc.Text{Raw: input.Handle + " > 50 -> " + output.Handle},
+					"test-live-units",
+				)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				trips := func(value float64) bool {
+					GinkgoHelper()
+					writeNow(ctx, input, telem.NewSeriesV(value))
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					got := res.Frame.Get(output.Key()).Series
+					Expect(got).To(HaveLen(1))
+					return got[0].ValueAt[bool](0)
+				}
+				By("Reading psi")
+				Expect(trips(49)).To(BeFalse())
+				Expect(trips(51)).To(BeTrue())
+				By("Reading bar, where 50 psi is 3.447 bar")
+				setUnit("bar")
+				Expect(trips(3.4)).To(BeFalse())
+				Expect(trips(3.5)).To(BeTrue())
+				By("Reading numbers with no unit as they are")
+				setUnit("")
+				Expect(trips(49)).To(BeFalse())
+				Expect(trips(51)).To(BeTrue())
+				By("Reading kPa, where 50 psi is 344.7 kPa")
+				setUnit("kPa")
+				Expect(trips(344)).To(BeFalse())
+				Expect(trips(345)).To(BeTrue())
+				By("Leaving out volts, which are no pressure")
+				setUnit("V")
+				writeNow(ctx, input, telem.NewSeriesV(60.0))
+				Consistently(responses, 200*time.Millisecond).ShouldNot(Receive())
+				By("Reading psi again")
+				setUnit("psi")
+				Expect(trips(49)).To(BeFalse())
+			})
+
 			It("Should keep the fractions of whole numbers in another unit", func(
 				ctx SpecContext,
 			) {
@@ -6990,7 +7044,7 @@ var _ = Describe("Task", func() {
 				startKept(ctx, input.Handle+" -> "+output.Handle, input)
 				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
 				defer stop()
-				writeBar(ctx, input, telem.NewSeriesV[int16](3))
+				writeNow(ctx, input, telem.NewSeriesV[int16](3))
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
 				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
@@ -7005,10 +7059,25 @@ var _ = Describe("Task", func() {
 				startKept(ctx, input.Handle+" -> "+output.Handle, output)
 				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
 				defer stop()
-				writeBar(ctx, input, telem.NewSeriesV(50.0))
+				writeNow(ctx, input, telem.NewSeriesV(50.0))
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
 				By("Reading the output in bar, the unit of its new samples")
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 3.44738, 1e-5))
+			})
+
+			It("Should write whole numbers in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "whole_input", telem.Float64T)
+				output := openMoved(ctx, telem.Int16T)
+				startKept(ctx, input.Handle+" -> "+output.Handle, output)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeNow(ctx, input, telem.NewSeriesV(50.0))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
 				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
 					To(BeNumerically("~", 3.44738, 1e-5))
 			})

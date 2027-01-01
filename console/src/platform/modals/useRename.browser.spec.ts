@@ -190,3 +190,20 @@ describe("Rename", () => {
     expect(screen.getByText("Range name")).toBeTruthy();
   });
 });
+
+const useAskRangeName = (): ((name: string) => Promise<string | null>) =>
+  Modals.useAskName("Range");
+
+describe("useAskName", () => {
+  it.each([
+    ["the new name", "renamed", "renamed"],
+    ["null when the name stays the same", "original", null],
+  ])("should resolve with %s", async (_, value, expected) => {
+    const handle = await renderModalOpener(useAskRangeName, ["original"]);
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue("original");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual(expected);
+  });
+});

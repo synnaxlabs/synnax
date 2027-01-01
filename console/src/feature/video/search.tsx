@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,9 +17,9 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Video />;
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const doc = Video.use({ key: resourceKey });
-  const { channel, project } = doc;
+  const { channel } = doc;
   return (
     <Search.Fields
       fields={[
@@ -31,9 +31,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
             <Search.Entry icon={<Icon.Channel />}>No channel</Search.Entry>
           ),
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -44,6 +41,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Video",
   useRename: Video.useRename,
   Fields,
+  useProject: Video.useProject,
   ContextMenu,
 });
 

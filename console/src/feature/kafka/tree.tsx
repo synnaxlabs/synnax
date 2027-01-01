@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { kafka } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Cluster } from "@/feature/kafka/cluster";
@@ -32,7 +31,6 @@ const TASK_ITEMS = [
 const TreeItem = Device.createStatusTreeItem({
   typeName: "Kafka cluster",
   icon: <Icon.Logo.Kafka />,
-  resourceID: kafka.cluster.resourceID,
   useRetrieve: Cluster.useRetrieve,
   useDelete: Cluster.useDelete,
   useConnectModal: Cluster.useConnectModal,

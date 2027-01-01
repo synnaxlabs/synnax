@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/label/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrateLabel lifts a v1 label to v2, which stores its color as a reference. The
@@ -32,3 +33,11 @@ func MigrateLabel(ctx context.Context, old v1.Label) (Label, error) {
 
 // Migration lifts stored labels from v1 to v2.
 var Migration = migrate.NewEntry("v63_color_ref", MigrateLabel)
+
+// NameMigration corrects the name of each stored label that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Label",
+	func(l *Label) string { return l.Name },
+	func(l *Label, name string) { l.Name = name },
+)

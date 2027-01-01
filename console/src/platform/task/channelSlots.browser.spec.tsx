@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,7 +63,7 @@ describe("channelSlots", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      identifier: `lj_${id.create().slice(0, 8)}`,
+      identifier: `lj_${id.create().slice(0, 8).toLowerCase()}`,
     });
     const { key: taskKey } = await rack.createTask({
       name: uniqueName("slots"),
@@ -73,7 +73,7 @@ describe("channelSlots", () => {
         channels: KEYS.map((key, i) => ({ type: "analog", key, port: `AIN${i}` })),
       },
     });
-    const names = KEYS.map((_, i) => `${device.identifier}_AIN${i}`);
+    const names = KEYS.map((_, i) => `${device.identifier}_ain${i}`);
     return { taskKey, names };
   };
 
@@ -191,7 +191,7 @@ describe("channelSlots", () => {
     await waitFor(() => expect(sent()).toBeGreaterThan(0));
     expect(screen.getByText(stored.names[0])).toBeTruthy();
     release();
-    await screen.findByText(stored.names[0].replace("AIN0", "AIN9"));
+    await screen.findByText(stored.names[0].replace("ain0", "ain9"));
   });
 
   it("should name the lines at the next answer when the first one fails", async () => {

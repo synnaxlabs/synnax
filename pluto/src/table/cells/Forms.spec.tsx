@@ -102,9 +102,8 @@ describe("ReadoutForm", () => {
     it("should show the sparkline and its settings", () => {
       const { getByText } = show();
       expect(readoutFormMethods().get(path.sparkline.visible).value).toBe(true);
-      ["Overlay", "Redline", "Time span", "Extra channels"].forEach((label) =>
-        expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
-      );
+      for (const label of ["Overlay", "Redline", "Time span", "Extra channels"])
+        expect(getByText(label, { selector: "label *, label" })).toBeDefined();
     });
 
     it("should write the style", () => {

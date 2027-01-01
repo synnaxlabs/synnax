@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { createResizeObserver } from "@/hooks";
 import { prefersReducedMotion } from "@/util";
 
 /**
@@ -78,6 +79,9 @@ const getShift = (el: Element): number => {
   return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
 };
 
+const clipBottom = (cut: number): string =>
+  `inset(${-RING}px ${-RING}px ${cut}px ${-RING}px)`;
+
 /**
  * Turns each change of the content of a modal into one motion: the lines below the
  * change, the new lines, and the bottom edge start and end together.
@@ -103,13 +107,13 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
     const scale = surface.getBoundingClientRect().height / modalHeight;
     const { top } = body.getBoundingClientRect();
     const { scrollTop: scroll, scrollHeight, clientHeight } = body;
-    findLines(body).forEach((el) => {
+    for (const el of findLines(body)) {
       const rect = el.getBoundingClientRect();
       lines.set(el, {
         y: (rect.top - top) / scale + scroll,
         height: rect.height / scale,
       });
-    });
+    }
     const overflows = scrollHeight > clientHeight;
     return { height: modalHeight, scroll, overflows, lines };
   };
@@ -117,7 +121,7 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
   let last = measure();
 
   const settle = (): void => {
-    moves.forEach((move) => move.cancel());
+    for (const move of moves) move.cancel();
     moves = [];
   };
 
@@ -138,24 +142,21 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
   const refresh = (): void => {
     if (!isMoving()) last = measure();
   };
-  const resizes = new ResizeObserver(refresh);
+  const resizes = createResizeObserver(refresh);
   resizes.observe(surface);
-  last.lines.forEach((_, el) => resizes.observe(el));
+  for (const el of last.lines.keys()) resizes.observe(el);
 
   const handleChange = (): void => {
     // Read before the old moves stop, so a change in the middle of one starts from what
     // is on the screen.
     const moving = isMoving();
     const before = new Map<HTMLElement, number>();
-    last.lines.forEach(({ y }, el) => {
+    for (const [el, { y }] of last.lines)
       if (el.isConnected) before.set(el, y - last.scroll + (moving ? getShift(el) : 0));
-    });
     const height = moving ? getHeight(surface) : last.height;
     settle();
     last = measure();
-    last.lines.forEach((_, el) => {
-      if (!before.has(el)) resizes.observe(el);
-    });
+    for (const el of last.lines.keys()) if (!before.has(el)) resizes.observe(el);
     const duration = getDuration(surface);
     if (!(duration > 0)) return;
     const kept = [...last.lines]
@@ -172,28 +173,26 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
     // A second change starts at speed, so the motion does not stop and start again.
     const options = { duration, easing: moving ? "ease-out" : "ease-in-out" };
     moves = moveEdge(height, options);
-    last.lines.forEach((line, el) => {
+    for (const [el, line] of last.lines) {
       const old = before.get(el);
       // A new line moves with the line above it.
       const shift =
         old == null
           ? (kept.findLast(({ y }) => y <= line.y)?.shift ?? 0)
           : old - (line.y - last.scroll);
-      const frames: Keyframe[] = [
-        { transform: `translateY(${shift}px)` },
-        { transform: "none" },
-      ];
+      const start: Keyframe = { transform: `translateY(${shift}px)` };
+      const end: Keyframe = { transform: "none" };
       const bottom = line.y + line.height;
       const below = kept.find(({ y }) => y >= bottom - MIN_MOVE);
       // How much of the line the line below starts on top of, and uncovers as it moves.
       const covered = below == null ? 0 : bottom + shift - below.y - below.shift;
-      if (below != null && covered >= MIN_MOVE)
-        [covered, bottom - below.y].forEach((cut, i) => {
-          frames[i].clipPath = `inset(${-RING}px ${-RING}px ${cut}px ${-RING}px)`;
-        });
+      if (below != null && covered >= MIN_MOVE) {
+        start.clipPath = clipBottom(covered);
+        end.clipPath = clipBottom(bottom - below.y);
+      }
       if (Math.abs(shift) >= MIN_MOVE || covered >= MIN_MOVE)
-        moves.push(el.animate(frames, options));
-    });
+        moves.push(el.animate([start, end], options));
+    }
   };
 
   const handleScroll = (): void => {

@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 Rename a [channel](/reference/channels) to change the text that people read. Change its
@@ -23,9 +24,9 @@ of its data.
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Rename**. Type the new name
-and press **Enter**. You can also rename the channel on its page: right-click it and
-select **Open**.
+Right-click the channel in the channels toolbar, or in a list where you choose a
+channel, and select **Rename**. Type the new name and press <Keys keys="Enter" />. You
+can also rename the channel on its page: right-click it and select **Open**.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -195,10 +196,10 @@ await client.channels.dispatch(tankPressure.key, [
 </Client.Tabs>
 
 Two actions change the [unit](/reference/channels/reference#properties) of a channel,
-and neither changes a number. `set_unit` gives a channel with no unit one for its new
-samples. `label_unit` corrects a unit of samples that the channel has, by its key in
-`units`. This example gives the stored samples of a channel their first unit. New
-samples take it too, because they have the same key.
+and neither changes a number. `set_unit` sets the unit of its new samples, and the
+stored ones stay in their own. `label_unit` corrects a unit of samples that the channel
+has, by its key in `units`. This example gives the stored samples of a channel their
+first unit. New samples take it too, because they have the same key.
 
 <Client.Tabs exclude={["console"]}>
 

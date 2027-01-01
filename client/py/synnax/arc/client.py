@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -72,21 +72,35 @@ class _UpdateTaskResponse(BaseModel):
     task: task_.Payload | None = None
 
 
-class _UnitChangesRequest(BaseModel):
+class _AffectedProgramsRequest(BaseModel):
     arc: Key | None = None
     channel: channel_.Key | None = None
-    labels: list[channel_.LabelUnitPayload] | None = None
+    actions: list[channel_.Action] | None = None
+    tasks: list[task_.Key] | None = None
 
 
-class UnitChanges(BaseModel):
-    """The records whose programs take other numbers, or do not compile, with a change
-    of units.
-    """
+class UnitMove(BaseModel):
+    """A channel whose new samples get another unit."""
 
-    effects: list[channel_.UnitEffect] = Field(default_factory=list)
-    """Each record that changes and that you may read, with its changes."""
+    channel: channel_.Key
+    """The key of the channel."""
+    name: str
+    """The name of the channel."""
+    old: str
+    """The unit of the stored samples."""
+    new: str
+    """The unit of the new samples."""
+
+
+class AffectedPrograms(BaseModel):
+    """The records whose programs a change affects."""
+
+    programs: list[channel_.AffectedProgram] = Field(default_factory=list)
+    """Each record that you may read, with what changes in its program."""
     hidden: int = 0
-    """The number of records that change and that you may not read."""
+    """The number of records that you may not read."""
+    unit_moves: list[UnitMove] = Field(default_factory=list)
+    """Each channel that you may read and that gets another unit."""
 
 
 class Automation(AutomationPayload):
@@ -509,43 +523,48 @@ class Client:
         return None if res.task is None else self._tasks.sugar([res.task])[0]
 
     @overload
-    def retrieve_unit_changes(self, *, arc: Key) -> UnitChanges: ...
+    def retrieve_affected_programs(self, *, arc: Key) -> AffectedPrograms: ...
 
     @overload
-    def retrieve_unit_changes(
-        self,
-        *,
-        channel: channel_.Key,
-        labels: Sequence[channel_.LabelUnitPayload],
-    ) -> UnitChanges: ...
+    def retrieve_affected_programs(
+        self, *, channel: channel_.Key, actions: Sequence[channel_.Action]
+    ) -> AffectedPrograms: ...
 
-    def retrieve_unit_changes(
+    @overload
+    def retrieve_affected_programs(
+        self, *, tasks: Sequence[task_.Key]
+    ) -> AffectedPrograms: ...
+
+    def retrieve_affected_programs(
         self,
         *,
         arc: Key | None = None,
         channel: channel_.Key | None = None,
-        labels: Sequence[channel_.LabelUnitPayload] | None = None,
-    ) -> UnitChanges:
-        """Retrieves the records whose programs take other numbers, or do not compile,
-        once an Arc reads its channels in their units, or once a channel has the
-        labels. Changes nothing.
+        actions: Sequence[channel_.Action] | None = None,
+        tasks: Sequence[task_.Key] | None = None,
+    ) -> AffectedPrograms:
+        """Retrieves the records whose programs take other numbers, lose samples, or do
+        not compile after a change. Changes nothing.
 
-        :param arc: The key of the Arc that would read its channels in their units, as
+        :param arc: The key of an Arc that would read its channels in their units, as
             update_task with use_units makes it do.
-        :param channel: The key of the channel that would get the labels.
-        :param labels: The new texts of units of the channel.
-        :returns: The records that change.
-        :raises NotFoundError: When the Arc or the channel does not exist.
-        :raises ValidationError: When a label is not valid.
+        :param channel: The key of a channel that would get the actions.
+        :param actions: The edits of the channel, as for client.channels.dispatch.
+        :param tasks: The keys of tasks to deploy. A task that a deploy would refuse
+            adds no record.
+        :returns: The records whose programs the change affects.
+        :raises NotFoundError: When the Arc, the channel, or a task does not exist.
+        :raises ValidationError: When an action is not valid.
         """
         return self._client.send(
-            "/arc/unit-changes",
-            _UnitChangesRequest(
+            "/arc/affected-programs",
+            _AffectedProgramsRequest(
                 arc=arc,
                 channel=channel,
-                labels=None if labels is None else list(labels),
+                actions=None if actions is None else list(actions),
+                tasks=None if tasks is None else list(tasks),
             ),
-            UnitChanges,
+            AffectedPrograms,
         )
 
     def _sugar(self, payloads: list[Payload]) -> list[Arc]:

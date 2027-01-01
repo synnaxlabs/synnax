@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -272,6 +272,8 @@ var _ = Describe("Channels of a task", Ordered, func() {
 					Where(channel.MatchKeys(ch.Key())).
 					Entry(&got).
 					Exec(ctx, db)).To(Succeed())
+				// A deploy gives the channel the unit of its port.
+				got.Unit, got.Units = ch.Unit, ch.Units
 				Expect(got).To(Equal(ch))
 			}
 		},

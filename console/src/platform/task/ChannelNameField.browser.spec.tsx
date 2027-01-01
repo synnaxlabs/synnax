@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,10 +12,10 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   planChannelNames,
@@ -61,14 +61,14 @@ describe("ChannelNameField", () => {
         virtual: true,
       });
 
-    /** Creates a program that names the channel. */
-    const createProgram = async (handle: string) =>
+    /** Creates a program that names the channel, so its rename opens the dialog. */
+    const createProgram = async (name: string) =>
       await client.arcs.create({
         name: uniqueName("program"),
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `func a() f64 {\n    return ${handle}\n}` },
+          text: { raw: `func a() f64 {\n    return ${name}\n}` },
         },
       });
 
@@ -98,26 +98,6 @@ describe("ChannelNameField", () => {
       expect(input.disabled).toBe(true);
     });
 
-    it("should say when a deploy numbers the typed name", async () => {
-      const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
-      const Field = () => {
-        const [name, setName] = useState("tank");
-        return (
-          <Task.ChannelNameField
-            channel={0}
-            path={path.config.channel}
-            name={name}
-            onNameChange={setName}
-          />
-        );
-      };
-      await renderInTaskFormWithClient(<Field />, { client, values: { key } });
-      await screen.findByText("Saves as tank_2");
-      // The plan is about the earlier name until the Core answers again.
-      fireEvent.change(screen.getByDisplayValue("tank"), { target: { value: "oil" } });
-      await waitFor(() => expect(screen.queryByText(/^Saves as/)).toBeNull());
-    });
-
     it("should rename a channel that exists on the Core", async () => {
       const ch = await createChannel();
       const name = uniqueName("renamed");
@@ -128,34 +108,28 @@ describe("ChannelNameField", () => {
       await screen.findByDisplayValue(name);
     });
 
-    it("should keep the program that names the channel when its name changes", async () => {
+    it("should keep the old name when the user cancels the rename", async () => {
       const ch = await createChannel();
-      const { key, source } = await createProgram(ch.handle);
-      await renameIn(ch, "Tank pressure");
-      await waitFor(async () =>
-        expect(await client.channels.retrieve(ch.key)).toMatchObject({
-          name: "Tank pressure",
-          handle: ch.handle,
-        }),
-      );
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect((await client.arcs.retrieve(key)).source).toEqual(source);
+      const program = await createProgram(ch.name);
+      const name = uniqueName("renamed");
+      const input = await renameIn(ch, name);
+      await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      await screen.findByText(program.name);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(input).toHaveProperty("value", ch.name);
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
-    it("should mark a missing channel and take a new name", async () => {
+    it("should mark a missing channel, read only", async () => {
       const ch = await client.channels.create({
         name: uniqueName("gone"),
         dataType: DataType.FLOAT32,
         virtual: true,
       });
       await client.channels.delete(ch.key);
-      const handleNameChange = vi.fn();
       await renderInTaskFormWithClient(
-        <Task.ChannelNameField
-          channel={ch.key}
-          path={path.config.channel}
-          onNameChange={handleNameChange}
-        />,
+        <Task.ChannelNameField channel={ch.key} path={path.config.channel} />,
         { client },
       );
       const icon = await screen.findByRole("img", { name: "Channel not found" });
@@ -163,9 +137,10 @@ describe("ChannelNameField", () => {
         "Channel not foundIt may have been deleted. Deploying the task creates a new " +
           "channel with this name.",
       );
-      const input = screen.getByPlaceholderText("Channel name");
-      fireEvent.change(input, { target: { value: "renamed" } });
-      expect(handleNameChange).toHaveBeenCalledWith("renamed");
+      expect(screen.getByPlaceholderText("Channel name")).toHaveProperty(
+        "disabled",
+        true,
+      );
     });
 
     it("should show the name of a channel that exists, with no state icon", async () => {

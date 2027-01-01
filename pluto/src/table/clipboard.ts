@@ -23,7 +23,6 @@ import { Cell } from "@/table/cells";
 import { useSingleDispatch } from "@/table/dispatch";
 import { lookOf } from "@/table/format";
 import { growTo } from "@/table/insert";
-import { findCellPosition, layoutOf } from "@/table/layout";
 import { Merge } from "@/table/merge";
 import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
@@ -50,8 +49,8 @@ export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
   /**
    * @returns the value that a cell shows, for a cell whose config holds none, or null
-   * until the table has read it. A copy gives it to other programs. Without it, these
-   * cells are empty there.
+   * while the table has not read it. A copy gives it to other programs. Without it,
+   * these cells are empty there.
    */
   textOf?: (cellKey: string) => string | null;
   /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */
@@ -138,13 +137,15 @@ const useClipboardBase = ({
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
     if (client == null || t == null) return [];
-    const rows = layoutOf(t);
+    const places = new Map(
+      t.rows.flatMap(({ cells }, y) => cells.map(({ key }, x) => [key, { x, y }])),
+    );
     const shown = Borders.shown(t.rows);
     const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
     for (const cellKey of selectedRef.current) {
-      const p = findCellPosition(rows, cellKey);
+      const p = places.get(cellKey);
       if (p == null) continue;
       const cell = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};

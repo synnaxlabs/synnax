@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import {
   bounds,
   type breaker,
   dynamicWindow,
-  id,
   Rate,
   type Reduction,
   scale,
@@ -37,6 +36,7 @@ import {
   TimeStamp,
   unit,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -334,6 +334,47 @@ describe("remote", () => {
       await expect
         .poll(() => source.value().data, POLL)
         .toBe(`valve ${NEWEST}: open, 3.5 bar!`);
+    });
+
+    describe("sample", () => {
+      const createSample = (
+        core: SyntheticCore,
+        ch: channel.Key,
+        units?: string,
+      ): telem.Source<number | string> => {
+        const spec = telem.streamChannelSample({ channel: ch, units });
+        const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+          spec,
+        ) as telem.Source<number | string>;
+        closers.push(() => source.cleanup?.());
+        return source;
+      };
+
+      it("should read a number as a number", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const source = createSample(core, key);
+        await expect
+          .poll(() => source.value().data, POLL)
+          .toBe(newest(core, key).at(-1));
+      });
+
+      it("should convert a number to the unit asked", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        core.setUnit(key, "bar");
+        const source = createSample(core, key, "kPa");
+        const recorded = Number(newest(core, key).at(-1, true));
+        await expect.poll(() => source.value().data, POLL).toBeCloseTo(recorded * 100);
+      });
+
+      it("should read a string as text", async () => {
+        const core = createCore({ text: (i) => `sample ${i}` });
+        const { key } = core.data[0];
+        core.retype(key, DataType.STRING);
+        const source = createSample(core, key);
+        await expect.poll(() => source.value().data, POLL).toBe(`sample ${NEWEST}`);
+      });
     });
 
     it("should read a bytes channel as text", async () => {
@@ -2127,7 +2168,7 @@ describe("remote", () => {
       const start = TimeStamp.now().sub(TimeSpan.seconds(100));
       const at = (i: number): TimeStamp => start.add(TimeSpan.milliseconds(100 * i));
       const samples = Array.from({ length: 400 }, (_, i) => i);
-      const names = [id.create(), id.create()];
+      const names = [uniqueName("a"), uniqueName("b")];
       for (const name of names) {
         const data = await client.channels.create({ name, dataType: DataType.FLOAT64 });
         await client.write(start, {

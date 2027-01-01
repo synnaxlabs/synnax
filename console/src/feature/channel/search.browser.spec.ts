@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,8 @@ import {
   type group,
   lineplot,
   log,
+  panel,
+  project,
   type Synnax,
   user,
 } from "@synnaxlabs/client";
@@ -28,8 +30,9 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -39,7 +42,7 @@ import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
-import { createResource } from "@/platform/tree/testutil";
+import { createResource, renderResourceMenu } from "@/platform/tree/testutil";
 import { createTestClientWithGrants, getBySelector, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
@@ -67,7 +70,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
-  it("should show no expression and no edit when the user cannot retrieve the calculation", async () => {
+  it("should show no expression when the user cannot retrieve the calculation", async () => {
     await renderCalculatedPane(
       await createTestClientWithGrants(client, {
         retrieve: [channel.TYPE_RESOURCE_ID],
@@ -75,32 +78,14 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Calculated")).toBeTruthy();
     expect(document.querySelector(".console-code-preview")).toBeNull();
-    expect(screen.queryByText("Edit calculation")).toBeNull();
   });
 
-  it("should edit the calculation of a calculated channel in place of a rename", async () => {
-    await renderCalculatedPane();
-    expect(await screen.findByText("Edit calculation")).toBeTruthy();
-    expect(screen.queryByText("Rename")).toBeNull();
-  });
-
-  it("should rename in place of an edit when the user cannot retrieve the calculation", async () => {
-    await renderCalculatedPane(
-      await createTestClientWithGrants(client, {
-        retrieve: [channel.TYPE_RESOURCE_ID],
-        update: [channel.TYPE_RESOURCE_ID],
-      }),
-    );
-    expect(await screen.findByText("Rename")).toBeTruthy();
-    expect(screen.queryByText("Edit calculation")).toBeNull();
-  });
-
-  it("should plot a channel that stores data against an index", async () => {
+  it("should offer the page and a new plot for a stored channel", async () => {
     const ch = await newStoredChannel(client);
     await renderChannelPane(ch);
     // The type shows once the channel loads, and the labels depend on the channel.
     expect(await screen.findByText(ch.dataType.toString())).toBeTruthy();
-    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("Open")).toBeTruthy();
     expect(screen.getByText("Create plot")).toBeTruthy();
   });
 
@@ -143,7 +128,27 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     await screen.findByText("Add to plot");
     highlight(1);
-    await screen.findByText("Plot");
+    await screen.findByText("Open");
+    expect(screen.queryByText("Add to plot")).toBeNull();
+  });
+
+  it("should not offer to add a channel to a focused plot that the user cannot edit", async () => {
+    const ch = await newStoredChannel(client);
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const viewer = await createTestClientWithGrants(client, {
+      retrieve: [channel, lineplot, panel, project].map((t) => t.TYPE_RESOURCE_ID),
+    });
+    const store = await renderChannelPane(ch, viewer);
+    await act(async () => {
+      const id = lineplot.resourceID(plot.key);
+      const { panelKey } = await focusResource(client, store, id, plot.project);
+      // The pane knows what has the focus once the panel loads.
+      await viewer.panels.retrieve(panelKey);
+    });
+    expect(await screen.findByText("Open")).toBeTruthy();
     expect(screen.queryByText("Add to plot")).toBeNull();
   });
 
@@ -352,25 +357,52 @@ describe("channel/search facts", () => {
   );
 });
 
-describe("channel/search rename", () => {
-  it("should rename the channel through the dialog when a program names it", async () => {
-    const ch = await newVirtualChannel(client);
-    const program = await createProgram(client, ch.handle);
-    await renderChannelPane(ch);
-    fireEvent.click(await screen.findByText("Rename"));
-    const suffix = id.create();
-    const name = `Renamed ${suffix}`;
-    const handle = `renamed_${suffix}`.toLowerCase();
-    fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByRole("dialog", { name: `Rename channel ${ch.name} to ${name}` });
-    fireEvent.click(await findLastEnabledButton("Rename"));
-    await waitFor(async () => {
-      expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
-      expect(await readProgram(client, program)).toBe(programText(handle));
-    });
-    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+describe("channel/search menu", () => {
+  const renderMenu = async (ch: channel.Channel): Promise<void> => {
+    const Item = Channel.SEARCH_LIST_ITEMS.channel;
+    assertDefined(Item);
+    const item = createResource(channel.resourceID(ch.key), ch.name);
+    await renderResourceMenu(createElement(Item.ContextMenu, { item }), { client });
+    await screen.findByText("Move to folder");
+    await screen.findByText(/^Create (log|plot)$/);
+  };
+
+  it.each([
+    ["channel", newVirtualChannel],
+    ["calculated channel", createTestCalculatedChannel],
+  ])("should offer the rename of the palette once on a %s", async (_, create) => {
+    await renderMenu(await create(client));
+    expect(screen.getAllByText("Rename")).toHaveLength(1);
   });
+});
+
+describe("channel/search rename", () => {
+  it.each([
+    ["channel", newVirtualChannel],
+    ["calculated channel", createTestCalculatedChannel],
+  ])(
+    "should rename the %s through the dialog when a program names it",
+    async (_, create) => {
+      const ch = await create(client);
+      const program = await createProgram(client, ch.handle);
+      await renderChannelPane(ch);
+      fireEvent.click(await screen.findByText("Rename"));
+      const suffix = id.create();
+      const name = `Renamed ${suffix}`;
+      const handle = `renamed_${suffix}`.toLowerCase();
+      fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("dialog", {
+        name: `Rename channel ${ch.name} to ${name}`,
+      });
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitFor(async () => {
+        expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
+        expect(await readProgram(client, program)).toBe(programText(handle));
+      });
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    },
+  );
 });
 
 interface Shown {

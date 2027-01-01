@@ -131,25 +131,14 @@ var _ = Describe("Tombstone", Ordered, func() {
 		Expect(t.Group).To(Equal(&g.Key))
 	})
 
-	DescribeTable("Should keep whether the deleted channel had a unit", func(
-		ctx SpecContext,
-		ch channel.Channel,
-		expected bool,
-	) {
-		ch = deleteHeld(ctx, ch)
-		Expect(MustBeOK(tombstoneOf(ctx, ch.Key())).Labeled).To(Equal(expected))
-	},
-		Entry("for no unit", channel.Channel{}, false),
-		Entry("for a unit", channel.Channel{
-			Units: map[channel.UnitKey]string{0: "psi"},
-		}, true),
-		Entry("for a unit, then none", channel.Channel{
-			Unit: 1, Units: map[channel.UnitKey]string{0: "psi", 1: ""},
-		}, true),
-		Entry("for a unit that nobody knows", channel.Channel{
-			Units: map[channel.UnitKey]string{0: ""},
-		}, false),
-	)
+	It("Should keep the units of the deleted channel", func(ctx SpecContext) {
+		ch := deleteHeld(ctx, channel.Channel{
+			Unit: 7, Units: map[channel.UnitKey]string{0: "psi", 7: "bar"},
+		})
+		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
+		Expect(t.Unit).To(Equal(channel.UnitKey(7)))
+		Expect(t.Units).To(Equal(ch.Units))
+	})
 
 	It("Should keep no path of a deleted channel that nothing holds", func(
 		ctx SpecContext,

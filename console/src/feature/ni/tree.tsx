@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, query, task } from "@synnaxlabs/client";
+import { type ni, query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Synnax } from "@synnaxlabs/pluto";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
@@ -23,11 +23,10 @@ import { Handle } from "@/platform/handle";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
-const useDeleteDevice = Tree.createUseDelete({
+const useDeleteDevice = PlatformDevice.createUseDelete({
   type: "NI device",
-  icon: "Logo.NI",
+  icon: <Icon.Logo.NI />,
   useUpdate: Device.useDelete,
-  convertKey: String,
 });
 
 const useRenameDevice = Tree.createUseRename({
@@ -131,25 +130,19 @@ const TASK_ITEMS = [
   }),
 ];
 
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids },
-  } = props;
-  const resourceIDs = ids.map((id) => ni.device.resourceID(id.key));
-  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
-  const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-  const handleDelete = useDeleteDevice(props);
-  const resources = Tree.useResources(props.state, ids);
-  const rename = useRenameDevice();
+const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
+  const client = Synnax.use();
+  const ids = resources.map(({ id }) => id);
+  const { rename } = Tree.useMenuCommands();
+  const selection = { ids };
+  const hasUpdatePermission = Access.useUpdateGranted(ids);
+  const hasDeletePermission = Access.useDeleteGranted(ids);
+  const handleDelete = useDeleteDevice(resources);
   const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const configure = PlatformDevice.useConfigureModal();
   const deviceKeys = ids.map(({ key }) => key);
   const several = deviceKeys.length > 1;
   const devices = Device.useTypedByKeys(deviceKeys);
-  if (ids.length === 0) return null;
-  // The Core keeps a module that a chassis holds out of every group.
-  const groupable =
-    devices?.length === deviceKeys.length && devices.every((d) => d.chassis == null);
   // A task runs on one rack.
   const oneRack =
     devices?.length === deviceKeys.length &&
@@ -157,7 +150,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   let taskItems = TASK_ITEMS;
   if (several) taskItems = oneRack ? TASK_ITEMS.filter((i) => i.multiDevice) : [];
   const configureIfNeeded = () => {
-    const dev = props.client.ni.devices.watch(ids[0].key).getCached();
+    const dev = client?.ni.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier == null)
       configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
   };
@@ -166,13 +159,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {ids.length === 1 && (
         <>
           <ConfigureMenuItem
-            {...props}
+            selection={selection}
             onConfigure={(deviceKey) =>
               configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
-          <ChangeIdentifierMenuItem {...props} />
-          <ReplaceMenuItem {...props} />
+          <ChangeIdentifierMenuItem selection={selection} />
+          <ReplaceMenuItem selection={selection} />
           <Menu.Divider />
         </>
       )}
@@ -188,16 +181,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <Menu.Divider />
         </>
       )}
-      {hasUpdatePermission && ids.length === 1 && (
+      {hasUpdatePermission && ids.length === 1 && onRename != null && (
         <>
           <ContextMenu.RenameItem
-            onClick={() => rename(resources[0])}
-            shortcut={ContextMenu.RENAME_COMMAND}
+            onClick={() => onRename(resources[0])}
+            shortcut={rename}
           />
           <Handle.ChangeMenuItem id={ids[0]} />
         </>
       )}
-      {hasUpdatePermission && groupable && <Group.CreateFromSelectionItem {...props} />}
+      {hasUpdatePermission && editMenuItems}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -206,6 +199,15 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       <ContextMenu.ReloadConsoleItem />
     </ContextMenu.Menu>
   );
+};
+
+const FolderItem = (props: Tree.ContextMenuProps) => {
+  const deviceKeys = props.selection.ids.map(({ key }) => key);
+  const devices = Device.useTypedByKeys(deviceKeys);
+  // The Core keeps a module that a chassis holds out of every group.
+  const groupable =
+    devices?.length === deviceKeys.length && devices.every((d) => d.chassis == null);
+  return groupable ? <Group.CreateFromSelectionItem {...props} /> : null;
 };
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
@@ -239,7 +241,12 @@ const TreeItem = Tree.createItem({
   canDrop: PlatformDevice.canDropChannels,
   useDrop: PlatformDevice.useDropChannels,
   Content,
-  ContextMenu: TreeContextMenu,
+  ContextMenu: PlatformDevice.createTreeContextMenu({
+    Menu: DeviceMenu,
+    useRename: useRenameDevice,
+    EditMenuItems: FolderItem,
+  }),
+  Menu: DeviceMenu,
 });
 
 export const TREE_ITEMS = { ni_device: TreeItem } satisfies Tree.Items;

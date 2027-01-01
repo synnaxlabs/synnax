@@ -21,6 +21,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
 )
@@ -206,7 +207,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class SecuredChannel(BaseModel):
@@ -327,7 +328,7 @@ class Server(BaseModel):
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     connection: Connection
     status: Status | None = None
     group: group_.Key | None = None

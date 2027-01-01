@@ -19,6 +19,7 @@ import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
+import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
@@ -98,12 +99,13 @@ const useRenameFolder = Tree.createUseRename({
   convertKey: String,
 });
 
-const useDeleteFolder = Tree.createUseDelete({
-  type: "Folder",
-  icon: "Group",
-  useUpdate: Arc.Folder.useDelete,
-  convertKey: String,
-});
+const useDeleteFolders = (folders: Tree.Resource[]): (() => void) => {
+  const confirm = Modals.useConfirmDelete({ type: "Folder", icon: "Group" });
+  const { update } = Arc.Folder.useDelete({
+    beforeUpdate: async () => await confirm(folders),
+  });
+  return () => update(folders.map(({ id }) => id.key));
+};
 
 const FolderContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -120,9 +122,9 @@ const FolderContextMenu: Tree.ContextMenu = (props) => {
     root: rootID,
   });
   const rename = useRenameFolder();
-  const handleDelete = useDeleteFolder(props);
   const handleLink = Core.useCopyLinkToClipboard();
   const resources = Tree.useResources(state, ids);
+  const handleDelete = useDeleteFolders(resources);
   const isSingle = ids.length === 1;
   return (
     <ContextMenu.Menu>

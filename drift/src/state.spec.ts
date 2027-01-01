@@ -32,7 +32,12 @@ import {
   type WindowState,
   ZERO_SLICE_STATE,
 } from "@/index";
-import { configureMockStore, createWindowState, MockRuntime } from "@/testutil";
+import {
+  configureMockStore,
+  createWindowState,
+  MockRuntime,
+  mustWindow,
+} from "@/testutil";
 
 const reserved = (key: string, props: Partial<WindowState> = {}): WindowState =>
   createWindowState({ key, reserved: true, ...props });
@@ -49,11 +54,11 @@ const runtimeProps = (payload: Partial<WindowState> & { label: string }) => ({
 const sliceState = (windows: Record<string, WindowState>): SliceState => {
   const labelKeys: Record<string, string> = {};
   const keyLabels: Record<string, string> = {};
-  Object.entries(windows).forEach(([label, win]) => {
-    if (!win.reserved) return;
+  for (const [label, win] of Object.entries(windows)) {
+    if (!win.reserved) continue;
     labelKeys[label] = win.key;
     keyLabels[win.key] = label;
-  });
+  }
   return { ...ZERO_SLICE_STATE, windows, labelKeys, keyLabels };
 };
 
@@ -77,8 +82,10 @@ describe("createWindow", () => {
   });
 
   const created = (s: SliceState, size?: { width: number; height: number }) =>
-    reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa", size }))
-      .windows.la;
+    mustWindow(
+      reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa", size })),
+      "la",
+    );
 
   it("should center a new window on the main window", () => {
     expect(created(withMain(), { width: 400, height: 200 }).position).toEqual({
@@ -98,6 +105,13 @@ describe("createWindow", () => {
     expect(created(withMain()).position).toBeUndefined();
   });
 
+  it("should leave a window unplaced when the slice has no main window", () => {
+    const s: SliceState = { ...noPrerender, windows: {}, labelKeys: {}, keyLabels: {} };
+    const win = created(s, { width: 400, height: 200 });
+    expect(win.key).toEqual("a");
+    expect(win.position).toBeUndefined();
+  });
+
   it("should keep a position the caller asked for", () => {
     const s = withMain({ defaultWindowProps: { size: { width: 400, height: 200 } } });
     const next = reducer(
@@ -109,15 +123,15 @@ describe("createWindow", () => {
         position: { x: 12, y: 34 },
       }),
     );
-    expect(next.windows.la.position).toEqual({ x: 12, y: 34 });
+    expect(next.windows.la?.position).toEqual({ x: 12, y: 34 });
   });
 
   it("should assign increasing ordinals to freshly created windows", () => {
     let s = noPrerender;
     s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
     s = reducer(s, createWindow({ key: "b", label: "lb", prerenderLabel: "pb" }));
-    expect(s.windows.la.ordinal).toEqual(2);
-    expect(s.windows.lb.ordinal).toEqual(3);
+    expect(s.windows.la?.ordinal).toEqual(2);
+    expect(s.windows.lb?.ordinal).toEqual(3);
     expect(s.nextOrdinal).toEqual(4);
   });
 
@@ -130,8 +144,8 @@ describe("createWindow", () => {
       s,
       createWindow({ key: "a", label: "la", prerenderLabel: "pa" }),
     );
-    expect(next.windows.spare.key).toEqual("a");
-    expect(next.windows.spare.ordinal).toEqual(2);
+    expect(next.windows.spare?.key).toEqual("a");
+    expect(next.windows.spare?.ordinal).toEqual(2);
     expect(next.nextOrdinal).toEqual(3);
   });
 
@@ -149,7 +163,7 @@ describe("createWindow", () => {
         sized,
         createWindow({ key: "a", label: "la", prerenderLabel: "pa" }),
       );
-      expect(next.windows.la.reserved).toBe(true);
+      expect(next.windows.la?.reserved).toBe(true);
       expect(next.windows.pa).toEqual({
         ...prerender(),
         size: { width: 400, height: 200 },
@@ -172,8 +186,8 @@ describe("createWindow", () => {
         createWindow({ key: "a", label: "la", prerenderLabel: "pa" }),
       );
       s = reducer(s, createWindow({ key: "b", label: "lb", prerenderLabel: "pb" }));
-      expect(s.windows.pa.key).toEqual("b");
-      expect(s.windows.pa.size).toEqual({ width: 400, height: 200 });
+      expect(s.windows.pa?.key).toEqual("b");
+      expect(s.windows.pa?.size).toEqual({ width: 400, height: 200 });
       expect(s.windows.pb).toEqual({
         ...prerender(),
         size: { width: 400, height: 200 },
@@ -190,7 +204,7 @@ describe("createWindow", () => {
     s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
     s = reducer(s, setWindowPosition(moveLa));
     s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
-    expect(s.windows.la.position).toEqual({ x: 5, y: 6 });
+    expect(s.windows.la?.position).toEqual({ x: 5, y: 6 });
   });
 
   it("should not center an existing window that it focuses", () => {
@@ -198,7 +212,14 @@ describe("createWindow", () => {
     s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
     s = reducer(s, setWindowPosition(moveLa));
     s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
-    expect(s.windows.la.position).toEqual({ x: 5, y: 6 });
+    expect(s.windows.la?.position).toEqual({ x: 5, y: 6 });
+  });
+
+  it("should throw when a key names a label that has no window", () => {
+    const s: SliceState = { ...noPrerender, keyLabels: { a: "la" } };
+    expect(() =>
+      reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" })),
+    ).toThrow("no window at la");
   });
 
   it("should not consume an ordinal when focusing an existing window", () => {
@@ -207,7 +228,7 @@ describe("createWindow", () => {
     const before = s.nextOrdinal;
     s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
     expect(s.nextOrdinal).toEqual(before);
-    expect(s.windows.la.ordinal).toEqual(2);
+    expect(s.windows.la?.ordinal).toEqual(2);
   });
 });
 
@@ -303,7 +324,7 @@ describe("setWindowProps", () => {
       withPrerender(),
       runtimeProps({ label: "pre", visible: true }),
     );
-    expect(next.windows.pre.visible).toEqual(false);
+    expect(next.windows.pre?.visible).toEqual(false);
   });
 
   it("should ignore runtime prop echoes on an unreserved window", () => {
@@ -311,7 +332,7 @@ describe("setWindowProps", () => {
       withPrerender(),
       runtimeProps({ label: "pre", minimized: true }),
     );
-    expect(next.windows.pre.minimized).toBeUndefined();
+    expect(mustWindow(next, "pre").minimized).toBeUndefined();
   });
 
   it("should apply props once the window is claimed", () => {
@@ -319,10 +340,10 @@ describe("setWindowProps", () => {
       withPrerender(),
       createWindow({ key: "a", label: "la", prerenderLabel: "pa" }),
     );
-    expect(s.windows.pre.reserved).toEqual(true);
-    expect(s.windows.pre.visible).toEqual(true);
+    expect(s.windows.pre?.reserved).toEqual(true);
+    expect(s.windows.pre?.visible).toEqual(true);
     s = reducer(s, runtimeProps({ label: "pre", position: { x: 5, y: 5 } }));
-    expect(s.windows.pre.position).toEqual({ x: 5, y: 5 });
+    expect(s.windows.pre?.position).toEqual({ x: 5, y: 5 });
   });
 });
 
@@ -332,7 +353,7 @@ describe("focusWindow", () => {
   it("should leave an unreserved pre-rendered window hidden", async () => {
     const { store, label } = await withPrerender();
     store.dispatch(focusWindow({ key: label }));
-    const win = store.getState().drift.windows[label];
+    const win = mustWindow(store.getState().drift, label);
     expect(win.visible).toEqual(false);
     expect(win.focusCount).toEqual(0);
   });
@@ -341,7 +362,7 @@ describe("focusWindow", () => {
     const { store, label } = await withPrerender();
     store.dispatch(createWindow({ key: "a" }));
     store.dispatch(focusWindow({ key: "a" }));
-    const win = store.getState().drift.windows[label];
+    const win = mustWindow(store.getState().drift, label);
     expect(win.visible).toEqual(true);
     expect(win.focusCount).toEqual(2);
   });
@@ -357,14 +378,13 @@ describe("window prop setters", () => {
     ["setWindowTitle", setWindowTitle({ key: "gone", title: "t" })],
   ];
 
-  SETTERS.forEach(([name, action]) =>
+  for (const [name, action] of SETTERS)
     it(`should ignore ${name} for a window that is already closed`, async () => {
       const store = await configureMockStore();
       const before = store.getState().drift;
       store.dispatch(action);
       expect(store.getState().drift).toEqual(before);
-    }),
-  );
+    });
 });
 
 describe("configureStore", () => {

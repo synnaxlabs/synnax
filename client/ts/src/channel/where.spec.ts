@@ -50,7 +50,7 @@ describe("Where", () => {
               virtual: ch.virtual,
             })),
           );
-          kept.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
+          for (const [i, [, ch]] of kept.entries()) keys.set(ch.key, created[i].key);
           return {
             keys: new Map(
               kept.map(([alias, ch]): [string, number] => [
@@ -120,7 +120,7 @@ describe("Where", () => {
         .poll(() => keys(virtual))
         .toEqual(expect.arrayContaining([plain.key, calculated.key]));
     } finally {
-      closers.forEach((close) => close());
+      for (const close of closers) close();
     }
   });
 

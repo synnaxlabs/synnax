@@ -58,34 +58,34 @@ type Context[ASTNode antlr.ParserRuleContext] struct {
 
 // Child returns a context that shares the parent's state but points at the given child
 // AST node, whose type may differ from the parent's.
-func (ctx Context[P]) Child[ASTNode antlr.ParserRuleContext](
+func (c Context[P]) Child[ASTNode antlr.ParserRuleContext](
 	node ASTNode,
 ) Context[ASTNode] {
 	return Context[ASTNode]{
-		Context:          ctx.Context,
-		Resolver:         ctx.Resolver,
-		Scope:            ctx.Scope,
-		Writer:           ctx.Writer,
-		Module:           ctx.Module,
-		TypeMap:          ctx.TypeMap,
-		FmtStrings:       ctx.FmtStrings,
+		Context:          c.Context,
+		Resolver:         c.Resolver,
+		Scope:            c.Scope,
+		Writer:           c.Writer,
+		Module:           c.Module,
+		TypeMap:          c.TypeMap,
+		FmtStrings:       c.FmtStrings,
 		AST:              node,
-		Hint:             ctx.Hint,
-		Outputs:          ctx.Outputs,
-		OutputMemoryBase: ctx.OutputMemoryBase,
-		WriterID:         ctx.WriterID,
-		blockDepth:       ctx.blockDepth,
-		loopStack:        ctx.loopStack,
-		LoopBudget:       ctx.LoopBudget,
+		Hint:             c.Hint,
+		Outputs:          c.Outputs,
+		OutputMemoryBase: c.OutputMemoryBase,
+		WriterID:         c.WriterID,
+		blockDepth:       c.blockDepth,
+		loopStack:        c.loopStack,
+		LoopBudget:       c.LoopBudget,
 	}
 }
 
-func (c Context[AstNode]) WithHint(hint types.Type) Context[AstNode] {
+func (c Context[ASTNode]) WithHint(hint types.Type) Context[ASTNode] {
 	c.Hint = hint
 	return c
 }
 
-func (c Context[AstNode]) WithScope(scope *symbol.Symbol) Context[AstNode] {
+func (c Context[ASTNode]) WithScope(scope *symbol.Symbol) Context[ASTNode] {
 	c.Scope = scope
 	return c
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -137,9 +138,9 @@ describe("Logix read task form", () => {
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
     expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
-      [`Main_${prefix}`, "float32"],
-      [`${prefix}_3_`, "int16"],
-      [`${prefix}_Valve`, "boolean"],
+      [handleOf(`Main_${prefix}`), "float32"],
+      [handleOf(`${prefix}_3_`), "int16"],
+      [handleOf(`${prefix}_Valve`), "boolean"],
     ]);
   });
 
@@ -190,7 +191,7 @@ describe("Logix read task form", () => {
         async ({ channel }) => (await client.channels.retrieve(channel)).handle,
       ),
     );
-    expect(names).toEqual([tag, `${tag}_2`]);
+    expect(names).toEqual([handleOf(tag), handleOf(`${tag}_2`)]);
   });
 
   it("should change the data type of the channel for a new data type", async () => {
@@ -295,7 +296,7 @@ describe("Logix read task form", () => {
     await renderRead(draft.key);
     const tag = uniqueName("Rate");
     commitFieldInput(await screen.findByLabelText<HTMLInputElement>("Tag"), ` ${tag} `);
-    expect(await screen.findByText(tag)).toBeTruthy();
+    expect(await screen.findByText(handleOf(tag))).toBeTruthy();
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({
         key: draft.key,
@@ -311,7 +312,7 @@ describe("Logix read task form", () => {
     const channels = [createChannel(`Program:Main.${tag}`)];
     const draft = await createDraft(client, controller.key, channels);
     await renderRead(draft.key);
-    expect(await screen.findByText(`Main_${tag}`)).toBeTruthy();
+    expect(await screen.findByText(handleOf(`Main_${tag}`))).toBeTruthy();
   });
 
   it("should not start with an enabled channel that has no tag", async () => {
@@ -507,6 +508,27 @@ describe("Logix read task form", () => {
           { tag: "", dataType: "int32" },
         ]),
       );
+    });
+
+    it("should put the channel of a dropped tag in the folder of the last one", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("Speed", { name: "engine.speed" }),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Rate"), await screen.findByLabelText("Tag"));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Logix.Task.READ_SCHEMAS,
+        });
+        expect(config.channels.map(({ name }) => name)).toEqual([
+          "engine.speed",
+          "engine.",
+        ]);
+      });
     });
 
     it("should take nothing from the browser of another controller", async () => {

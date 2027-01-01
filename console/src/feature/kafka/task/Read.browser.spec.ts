@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,10 +29,12 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
   holdBatches,
+  moveToFolder,
   pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
@@ -940,6 +942,33 @@ describe("Kafka read form", () => {
       expect(screen.queryByRole("treeitem", { name: /^temperature/ })).toBeNull();
     });
 
+    it("should put the new channels of each record of a topic in the picked folder", async () => {
+      const { name } = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const pump = await createRecord({
+        fields: [createField("pressure", "float")],
+        recordKey: "pump",
+      });
+      const { draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+        records: [pump],
+        topics: [await createTopic("plant", [createField("flow", "float")])],
+      });
+      await moveToFolder(
+        await screen.findByRole("treeitem", { name: /Topic.*oven/ }),
+        name,
+      );
+      await waitFor(async () =>
+        expect(
+          (await retrieveTopics(draft.key)).map(({ records }) =>
+            records.map(({ messages }) => messages[0].bindings[0].name),
+          ),
+        ).toEqual([[`${name}.`, `${name}.`], [""]]),
+      );
+    });
+
     it("should not offer to remove a topic chosen with a record", async () => {
       await renderRead({ fields: [createField("temperature", "float")] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
@@ -1098,7 +1127,7 @@ describe("Kafka read form", () => {
         messages: [
           {
             ...original.messages[0],
-            bindings: [{ field: temperature.key, channel: 0 }],
+            bindings: [{ field: temperature.key, channel: 0, name: "" }],
           },
         ],
       });
@@ -4337,6 +4366,24 @@ describe("Kafka read form", () => {
       });
     });
 
+    it("should read an added field in the folder of the last field of its record", async () => {
+      const { readOven } = await createOvenICD();
+      const oven = readOven();
+      oven.messages[0].bindings[0].name = "oven.temperature";
+      const { draft, dev } = await renderRead({ records: [oven] });
+      await screen.findByRole("treeitem", { name: /^temperature/ });
+      const dialog = await openAddData(dev, { data: sampleOf(PRESSURE_SHAPE) });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record /pressure" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      await waitFor(async () =>
+        expect(
+          (await retrieveRecords(draft.key))[0].messages[0].bindings,
+        ).toMatchObject([{ name: "oven.temperature" }, { name: "oven." }]),
+      );
+    });
+
     it("should mark only the fields that the topic of the dialog reads as in the task", async () => {
       const { dev } = await renderRead({
         fields: [createField("temperature", "float")],
@@ -4633,7 +4680,7 @@ describe("Kafka read form", () => {
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
           messages[0].bindings[0],
-          { field: added.key, channel: 0 },
+          { field: added.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -4722,7 +4769,7 @@ describe("Kafka read form", () => {
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0 },
+          { field: temperature.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -4733,7 +4780,7 @@ describe("Kafka read form", () => {
         recordKey: "pump",
       });
       await selectField("temperature");
-      await screen.findByDisplayValue(`${dev.name}_oven_pump_temperature`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_pump_temperature`);
       const item = screen.getByRole("treeitem", { name: /^temperature/ });
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
@@ -4751,7 +4798,7 @@ describe("Kafka read form", () => {
       fireEvent.click(options.getByText("int32"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0, dataType: "int32" },
+          { field: count.key, channel: 0, dataType: "int32", name: "" },
         ]),
       );
     });
@@ -4780,7 +4827,7 @@ describe("Kafka read form", () => {
       await selectField("count");
       await screen.findByDisplayValue(ch.handle);
       expect(await retrieveBindings(draft.key)).toEqual([
-        { field: count.key, channel: ch.key },
+        { field: count.key, channel: ch.key, name: "" },
       ]);
       await deploy(container, draft.key);
       expect((await retrieveBindings(draft.key))[0].channel).toBe(ch.key);
@@ -4858,13 +4905,13 @@ describe("Kafka read form", () => {
           bindings: [{ field: temperature.key, channel: 0 }],
         }),
       );
-      expect(screen.queryByDisplayValue(`${dev.name}_oven_time`)).toBeNull();
+      expect(screen.queryByPlaceholderText(`${dev.name}_oven_time`)).toBeNull();
       expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
-          bindings: [{ field: temperature.key, channel: 0 }],
+          bindings: [{ field: temperature.key, channel: 0, name: "" }],
           disabledBindings: [],
         }),
       );
@@ -5207,7 +5254,7 @@ describe("Kafka read form", () => {
       const { ch, next, draft } = await switchTemperature("integer");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: ch.key },
+          { field: next.key, channel: ch.key, name: "" },
         ]),
       );
     });
@@ -5216,7 +5263,7 @@ describe("Kafka read form", () => {
       const { next, draft } = await switchTemperature("string");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: 0 },
+          { field: next.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -5234,7 +5281,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("temperature");
-      await screen.findByDisplayValue(`${dev.name}_oven_temperature_2`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_temperature_2`);
     });
 
     it("should not offer the channel of another field of the message", async () => {
@@ -5274,10 +5321,10 @@ describe("Kafka read form", () => {
       expect(items).toHaveLength(2);
       const name = `${dev.name}_oven_temperature`;
       fireEvent.click(items[1]);
-      await screen.findByDisplayValue(`${name}_2`);
+      await screen.findByPlaceholderText(`${name}_2`);
       fireEvent.click(items[0]);
-      await screen.findByDisplayValue(name);
-      expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
+      await screen.findByPlaceholderText(name);
+      expect(screen.queryByPlaceholderText(`${name}_2`)).toBeNull();
     });
 
     it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
@@ -5310,7 +5357,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("level");
-      await screen.findByDisplayValue(`${dev.name}_oven_level_2`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_level_2`);
     });
   });
 
@@ -5356,7 +5403,7 @@ describe("Kafka read form", () => {
       expect(created.rack).toBe(dev.rack);
       const [binding] = created.config.topics[0].records[0].messages[0].bindings;
       const dataCh = await client.channels.retrieve(binding.channel);
-      expect(dataCh.handle).toBe(`${dev.name}_oven_temperature`);
+      expect(dataCh.handle).toBe(handleOf(`${dev.name}_oven_temperature`));
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
     });
 
@@ -5382,8 +5429,8 @@ describe("Kafka read form", () => {
           ch: await client.channels.retrieve(rec.messages[0].bindings[0].channel),
         })),
       );
-      expect(oven.ch.handle).toBe(`${dev.name}_oven_temperature`);
-      expect(plant.ch.handle).toBe(`${dev.name}_plant_temperature`);
+      expect(oven.ch.handle).toBe(handleOf(`${dev.name}_oven_temperature`));
+      expect(plant.ch.handle).toBe(handleOf(`${dev.name}_plant_temperature`));
     });
 
     it("should create a data channel and no channel for the time field", async () => {
@@ -5439,7 +5486,7 @@ describe("Kafka read form", () => {
       const created = await deploy(container, draft.key);
       const [first, second] = created.config.topics[0].records[0].messages;
       const b = await client.channels.retrieve(second.bindings[0].channel);
-      expect(b.handle).toBe(`${dev.name}_oven_rate`);
+      expect(b.handle).toBe(handleOf(`${dev.name}_oven_rate`));
       expect([0, b.key]).not.toContain(first.bindings[0].channel);
     });
 

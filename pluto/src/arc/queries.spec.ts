@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -400,6 +400,20 @@ describe("Arc queries", () => {
       expect(created.source.mode).toEqual("text");
     });
 
+    it("should create an arc without the spaces at the ends of its name", async () => {
+      const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      const name = `form-arc-${id.create()}`;
+      act(() => result.current.form.set(path.name, ` ${name} `));
+      await act(async () => {
+        result.current.save();
+      });
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).name).toBe(name);
+    });
+
     it("should not create an arc when the name is empty", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
 
@@ -718,34 +732,43 @@ describe("Arc queries", () => {
       await waitFor(() => expect(result.current).toBe(true));
     });
 
-    it("useResultUnitChanges asks again once its answer is discarded", async () => {
+    it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
       const { ch, arc: a } = await createReader();
       const query = { arc: a.key };
       const { result, rerender } = renderHook(
-        (q: arc.UnitChangesParams | null) => ({
-          changes: Arc.useResultUnitChanges(q),
-          invalidate: Arc.useInvalidateUnitChanges(),
+        (q: Arc.AffectedProgramsQuery | null) => ({
+          changes: Arc.useResultAffectedPrograms(q),
+          invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as arc.UnitChangesParams | null },
+        { wrapper, initialProps: query as Arc.AffectedProgramsQuery | null },
       );
-      await waitFor(() => expect(result.current.changes.data?.effects).toEqual([]));
+      await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
       rerender(null);
       await labelUnit(ch, "bar");
       result.current.invalidate(query);
       rerender(query);
       await waitFor(() =>
-        expect(result.current.changes.data?.effects).toEqual([
+        expect(result.current.changes.data?.programs).toEqual([
           {
             record: arc.resourceID(a.key),
             name: a.name,
-            changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
           },
         ]),
       );
     });
 
-    it("useResultUnitChanges reads nothing without a query", () => {
-      const { result } = renderHook(() => Arc.useResultUnitChanges(null), { wrapper });
+    it("useResultAffectedPrograms reads nothing without a query", () => {
+      const { result } = renderHook(() => Arc.useResultAffectedPrograms(null), {
+        wrapper,
+      });
       expect(result.current.variant).toBe("disabled");
     });
   });

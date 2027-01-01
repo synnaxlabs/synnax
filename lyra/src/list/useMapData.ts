@@ -57,19 +57,19 @@ export const useMapData = <
   const dataRef = useInitializerRef(() => {
     const data = new Map<K, E>();
     if (initialData == null) return data;
-    initialData.forEach((i) => data.set(i.key, i));
+    for (const i of initialData) data.set(i.key, i);
     return data;
   });
   const { notifyListeners, subscribe } = Store.useKeyedListeners<K>();
   const setItem = (item: E | E[]) => {
     const items = array.toArray(item);
     const itemKeys = items.map((i) => i.key);
-    items.forEach((i) => dataRef.current.set(i.key, i));
+    for (const i of items) dataRef.current.set(i.key, i);
     notifyListeners(itemKeys);
   };
   const deleteItem = (key: K | K[]) => {
     const keys = array.toArray(key);
-    keys.forEach((k) => dataRef.current.delete(k));
+    for (const k of keys) dataRef.current.delete(k);
     notifyListeners(keys);
   };
   const getItem = ((key?: K | K[]) => {

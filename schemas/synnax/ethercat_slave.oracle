@@ -10,6 +10,7 @@
 import "schemas/synnax/ethercat_master"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -465,7 +466,7 @@ Slave struct {
         @ref kind      place
         @ref on_delete restrict
     }
-    name               string              {
+    name               resource.Name       {
         @doc value     "is a human-readable name for the slave."
         @filter
         @index sibling project

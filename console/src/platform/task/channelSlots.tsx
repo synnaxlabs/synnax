@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, query, type task } from "@synnaxlabs/client";
+import { type channel, query, type scale, type task } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
+import { useMemoArray } from "@synnaxlabs/lyra/memo";
 import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
@@ -56,10 +57,15 @@ const placed = (config: unknown, path: string[]): unknown[] =>
     return [entry?.message ?? entry?.field];
   });
 
-/** Reads a part of the last answer of the Core. Renders only when that part changes. */
-const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
+/**
+ * Reads a part of the last answer of the Core for the task with the key. Renders only
+ * when that part changes.
+ */
+const useAnswerFor = <T,>(
+  key: task.Key | null | undefined,
+  select: (answer?: task.ChannelSlots | null) => T,
+): T => {
   const slots = Synnax.use()?.tasks.channelSlots;
-  const key = useKey();
   const live = key == null ? undefined : slots?.watch(key);
   return useSyncExternalStoreWithSelector(
     (handler) => live?.onChange(handler) ?? (() => {}),
@@ -67,6 +73,28 @@ const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
     (answer) => select(query.isLive(answer) ? answer : undefined),
     deep.equal,
   );
+};
+
+/** Reads a part of the last answer of the Core for the task of the form. */
+const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T =>
+  useAnswerFor(useKey(), select);
+
+/** Reads the channel slots of tasks, which the client keeps current from then on. */
+const useRetrieve = (taskKeys: readonly task.Key[]): void => {
+  const client = Synnax.use();
+  const keys = useMemoArray(taskKeys);
+  useEffect(() => {
+    let isOpen = true;
+    keys.forEach((key) => {
+      client?.tasks.channelSlots.retrieve(key).catch((e: unknown) => {
+        // The slots only tell what a deploy does, and a deploy reports each failure.
+        if (isOpen) console.error("failed to read the channel slots", e);
+      });
+    });
+    return () => {
+      isOpen = false;
+    };
+  }, [client, keys]);
 };
 
 /** Reads a part of the config in the form. Renders only when that part changes. */
@@ -99,26 +127,13 @@ export interface ChannelSlotsProviderProps extends PropsWithChildren {
   taskKey: task.Key;
 }
 
-/**
- * Reads the channel slots of the task of a form as the form opens. The client keeps the
- * answer current from then on.
- */
+/** Reads the channel slots of the task of a form as the form opens. */
 export const ChannelSlotsProvider = ({
   taskKey,
   children,
 }: ChannelSlotsProviderProps): ReactElement => {
-  const client = Synnax.use();
   const held = useHeld();
-  useEffect(() => {
-    let isOpen = true;
-    client?.tasks.channelSlots.retrieve(taskKey).catch((e: unknown) => {
-      // The slots only name what a deploy makes, and a deploy reports each failure.
-      if (isOpen) console.error("failed to read the channel slots", e);
-    });
-    return () => {
-      isOpen = false;
-    };
-  }, [client, taskKey]);
+  useRetrieve([taskKey]);
   return <HeldContext value={held}>{children}</HeldContext>;
 };
 
@@ -159,6 +174,54 @@ export const useNewChannelCount = (): number | undefined => {
   });
 };
 
+/** The unit that a task gives a channel at each deploy. */
+export interface StatedUnit {
+  task: task.Key;
+  unit: string;
+  /** The scale that sets the unit. Absent when the input itself does. */
+  scale?: scale.Key;
+}
+
+const findStating = (
+  answer: task.ChannelSlots | null,
+  channelKey: channel.Key,
+): task.ChannelSlot | undefined =>
+  slotsOf(answer).find(({ channel, unit }) => channel === channelKey && unit !== "");
+
+/**
+ * @returns the unit that the first of the tasks to state one gives the channel, or null
+ * when none does, or before the Core answers.
+ */
+export const useStatedUnit = (
+  taskKeys: readonly task.Key[],
+  channelKey: channel.Key,
+): StatedUnit | null => {
+  const keys = useMemoArray(taskKeys);
+  useRetrieve(keys);
+  const slots = Synnax.use()?.tasks.channelSlots;
+  const answers = keys.flatMap((key) => slots?.watch(key) ?? []);
+  return useSyncExternalStoreWithSelector(
+    (handler) => {
+      const stops = answers.map((answer) => answer.onChange(handler));
+      return () => stops.forEach((stop) => stop());
+    },
+    () =>
+      answers
+        .map((answer) => answer.getCached())
+        .filter(query.isLive)
+        .find((answer) => findStating(answer, channelKey) != null),
+    (answer) => {
+      if (answer == null) return null;
+      const slot = findStating(answer, channelKey);
+      if (slot == null) return null;
+      const entry = createReader(answer.config)(slot.path.slice(0, -1));
+      const { scale } = (entry ?? {}) as { scale?: scale.Key };
+      return { task: answer.key, unit: slot.unit, scale };
+    },
+    deep.equal,
+  );
+};
+
 /** @returns the channels that the slots of the task of the form hold. */
 export const useHeldChannels = (): ReadonlySet<channel.Key> => useHeldContext();
 
@@ -173,13 +236,19 @@ export const usePlannedChannelName = (
   return primitive.isNonZero(name) ? name : undefined;
 };
 
-const NUMBER = /^_\d+$/;
-
 /**
- * @returns the help text of a typed name that a deploy numbers, because another channel
- * has it. A planned name for an earlier text says nothing about this one.
+ * @returns the name that a deploy gives the new channel at the path, or undefined while
+ * the last answer of the Core is not about the typed name, which namePath holds.
  */
-export const numberedHelpText = (typed: string, planned = ""): string | undefined =>
-  typed !== "" && planned.startsWith(typed) && NUMBER.test(planned.slice(typed.length))
-    ? `Saves as ${planned}`
-    : undefined;
+export const useSavedChannelName = (
+  path: deep.Target<channel.Key>,
+  namePath: deep.Target<string | undefined>,
+  typed: string,
+): string | undefined => {
+  const planned = usePlannedChannelName(path);
+  const isCurrent = useAnswer(
+    (answer) =>
+      (deep.get({ config: answer?.config }, String(namePath)) ?? "") === typed,
+  );
+  return isCurrent ? planned : undefined;
+};

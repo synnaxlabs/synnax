@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -424,11 +424,18 @@ class WriteTask final : public driver::task::Task {
         std::unique_ptr<common::Sink> internal;
 
     private:
-        /// @brief guards logged_warning, write_warned, and each status change of the
-        /// sink.
+        /// @brief guards last_warning, last_logged, warning_limits, write_warned, and
+        /// each status change of the sink.
         std::mutex logged_mu;
-        /// @brief the warning last written to the log. Empty if there is none.
-        Warning logged_warning;
+        /// @brief the last warning, logged or skipped. Empty if there is none.
+        Warning last_warning;
+        /// @brief true when last_warning was written to the log.
+        bool last_logged = false;
+        /// @brief the limit of the lines of each warning message, so that a warning
+        /// that changes with each command hides no other one.
+        std::unordered_map<std::string, LineLimit> warning_limits;
+        /// @brief the clock of warning_limits.
+        std::function<std::chrono::steady_clock::time_point()> now;
         /// @brief true while the status shows the warning or temporary error of the
         /// latest write.
         bool write_warned = false;
@@ -519,31 +526,82 @@ class WriteTask final : public driver::task::Task {
         }
 
         /// @brief shows warning as the task status, or clears the warning status when
-        /// warning is empty. Logs a warning that differs from the last one. Requires
-        /// logged_mu.
+        /// warning is empty. Logs a warning that differs from the last one, within the
+        /// limit of its message. Requires logged_mu.
         void show_locked(const Warning &warning) {
             if (warning.empty()) {
                 if (this->missed_shown) return;
-                this->logged_warning = {};
+                this->last_warning = {};
                 this->p.state.clear_warning();
                 return;
             }
-            if (warning != this->logged_warning)
-                LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
-                             << warning.description;
-            this->logged_warning = warning;
+            const bool repeat = warning == this->last_warning;
+            if (!repeat || !this->last_logged) {
+                const x::telem::Timestamp t(
+                    x::telem::TimeSpan(this->now().time_since_epoch())
+                );
+                auto &limit = this->warning_limits[warning.message];
+                // A repeat of a skipped warning is not one more line.
+                if (repeat) limit.retry();
+                const auto skipped = limit.take(t);
+                if (skipped)
+                    LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
+                                 << warning.description << LineLimit::note(*skipped);
+                this->last_logged = skipped.has_value();
+                this->last_warning = warning;
+            }
             this->missed_shown = warning == MISSED_COMMANDS;
             this->p.state.send_warning(warning.message, warning.description);
         }
 
     public:
-        WrappedSink(WriteTask &p, std::unique_ptr<common::Sink> sink):
-            p(p), internal(std::move(sink)) {}
+        WrappedSink(
+            WriteTask &p,
+            std::unique_ptr<common::Sink> sink,
+            std::function<std::chrono::steady_clock::time_point()> now
+        ):
+            p(p), internal(std::move(sink)), now(std::move(now)) {
+            state_units(
+                this->internal->units,
+                this->internal->cmd_channels,
+                p.state.task
+            );
+        }
 
-        /// @brief forgets the logged warning, so that the next one is logged again.
+        /// @brief takes the commands out of frame whose unit does not convert to the
+        /// unit of their output, since their numbers mean something else.
+        /// @returns the warning that names them, or an empty one.
+        Warning drop_foreign(x::telem::Frame &frame) {
+            std::vector<std::string> foreign;
+            for (const auto &[key, s]: frame) {
+                const auto unit = this->internal->units.find(key);
+                if (unit == this->internal->units.end()) continue;
+                if (is_in(unit->second, s.unit_key)) continue;
+                this->internal->refused.insert(key);
+                foreign.push_back(
+                    std::format(
+                        "The unit of the last command on {} does not convert to {}.",
+                        this->internal->command_name(key).value_or("a channel"),
+                        unit->second.text
+                    )
+                );
+            }
+            if (foreign.empty()) return {};
+            frame = std::move(frame).keep([this](const synnax::channel::Key key) {
+                return !this->internal->refused.contains(key);
+            });
+            return {
+                .message = "Skipped invalid command",
+                .description = x::strings::join(foreign, " "),
+            };
+        }
+
+        /// @brief forgets the last warning and the skipped lines, so that the next
+        /// warning is logged again.
         void forget_warning() {
             std::lock_guard lock(this->logged_mu);
-            this->logged_warning = {};
+            this->last_warning = {};
+            this->warning_limits.clear();
             this->write_warned = false;
             this->missed_shown = false;
             this->dropped_names.clear();
@@ -645,8 +703,17 @@ class WriteTask final : public driver::task::Task {
             const auto commands = skipped ? log.describe(frame) : std::string();
             this->internal->answers_logged = skipped.has_value();
             this->internal->write_unsent = false;
-            auto err = this->internal->write(frame);
-            const auto warning = this->internal->take_warning();
+            const auto foreign = this->drop_foreign(frame);
+            x::errors::Error err;
+            if (frame.empty())
+                this->internal->write_unsent = true;
+            else
+                err = this->internal->write(frame);
+            auto warning = this->internal->take_warning();
+            if (warning.empty())
+                warning = foreign;
+            else if (!foreign.empty())
+                warning.description += " " + foreign.description;
             if (skipped) {
                 log.log(
                     CommandLog::write_line(
@@ -664,7 +731,7 @@ class WriteTask final : public driver::task::Task {
             this->refused = this->internal->take_refused();
             this->last_err = err;
             if (err) {
-                this->logged_warning = {};
+                this->last_warning = {};
                 this->missed_shown = false;
                 this->write_warned = err.matches(errors::TEMPORARY_HARDWARE_ERROR);
                 if (this->write_warned)
@@ -724,6 +791,7 @@ class WriteTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->p.sink->internal->writer_config();
+            state_units(cfg.units, cfg.channels, this->p.state.task);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
@@ -993,7 +1061,8 @@ public:
     /// caller to stub cluster communication during tests.
     /// @param max_command_age the longest time from the arrival of a command to its
     /// write, after which the task drops it and warns.
-    /// @param now the clock that measures the age of each command from its arrival.
+    /// @param now the clock that measures the age of each command from its arrival, and
+    /// that limits the lines of each warning.
     explicit WriteTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
@@ -1011,7 +1080,7 @@ public:
         cmd_wait(this->core_warning_delay),
         state_wait(this->core_warning_delay),
         command_log(task.name + " (" + task.key.to_string() + ")", sink->names),
-        sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
+        sink(std::make_shared<WrappedSink>(*this, std::move(sink), now)),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(
             streamer_factory,

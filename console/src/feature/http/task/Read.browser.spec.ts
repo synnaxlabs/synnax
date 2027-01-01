@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,6 +36,7 @@ import {
   answerNextCommand,
   awaitEditableForm,
   awaitTare,
+  clickFailedDeploy,
   clickListButton,
   commitFieldInput,
   deployAndAwaitTask,
@@ -830,7 +831,9 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
+      expect(await bindings()).toEqual([
+        { field: temperature.key, channel: ch.key, name: "" },
+      ]),
     );
   });
 
@@ -1087,7 +1090,32 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(httpServer.key, [ep]));
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
-    await screen.findByDisplayValue(`${httpServer.name}_data_level_2`);
+    await screen.findByPlaceholderText(`${httpServer.name}_data_level_2`);
+  });
+
+  it("should create the channel of a field in the folder that its name gives", async () => {
+    const { container, draft } = await renderWithServer([
+      await createEndpoint({ path: "/data", fields: [createField("level")] }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    const path = `${uniqueName("engine")}.fuel.level`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const { config } = await deploy(container, draft.key);
+    const [{ channel: key }] = config.endpoints[0].messages[0].bindings;
+    const [made] = await client.channels.lookUp([key], { includePath: true });
+    expect(made.path).toBe(path);
+  });
+
+  it("should show the error of a folder with no name at the channel name", async () => {
+    const { container } = await renderWithServer([
+      await createEndpoint({ path: "/data", fields: [createField("level")] }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    const folder = `${uniqueName("engine")}..`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), `${folder}level`);
+    await clickFailedDeploy(container);
+    // The toast says the same with a capital letter.
+    await screen.findByText(`a folder in '${folder}' has no name`);
   });
 
   it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {
@@ -1147,6 +1175,24 @@ describe("Read", () => {
     await screen.findByRole("treeitem", { name: /\/data/ });
     const created = await deploy(container, draft.key);
     expect(created.config.endpoints[0].messages[0].bindings[0].channel).toBe(0);
+  });
+
+  it("should show under the body why it does not parse", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      method: "POST",
+      body: '{"query": "latest"}',
+    });
+    await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const body = await screen.findByDisplayValue('{"query":"latest"}');
+    fireEvent.change(body, { target: { value: "{" } });
+    fireEvent.blur(body);
+    await waitFor(() => expect(body.getAttribute("aria-invalid")).toBe("true"));
+    const id = body.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(id)?.textContent).not.toBe("");
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("should drop a request body left over from POST when the method switches to GET", async () => {
@@ -1574,6 +1620,26 @@ describe("Add data", () => {
       },
       request: { message: ep.request?.message, bindings: values },
     });
+  });
+
+  it("should put the picked values in the folder of the last field that is read", async () => {
+    const level = icd.jsonFieldZ.parse({
+      name: "level",
+      pointer: "/level",
+      type: "float",
+    });
+    const ep = await createEndpoint({ key: "ep1", path: "/status", fields: [level] });
+    ep.messages[0].bindings[0].name = "tank.level";
+    const { scan, draft } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () =>
+      expect(
+        (await retrieveEndpoints(draft.key))[0].messages[0].bindings,
+      ).toMatchObject([{ name: "tank.level" }, { name: "tank." }]),
+    );
   });
 
   it("should add the picked values to the message of the endpoint, timed by the timestamp", async () => {

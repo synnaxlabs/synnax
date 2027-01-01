@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -582,7 +582,7 @@ export class Client extends query.Retriever<
    * Creates a single channel with the given properties.
    * @param channel - The properties of the channel. `handle` names the channel in
    * paths, Arc programs, and scripts. With only a `name`, the Core makes the handle
-   * from it: "PT 01" gives `PT_01`. `dataType` is the data type of its samples. The
+   * from it: "PT 01" gives `pt_01`. `dataType` is the data type of its samples. The
    * Core keeps the time of each sample: a write gives it as `time`. See
    * https://docs.synnaxlabs.com/reference/channels. `project` is the key of the project
    * to put the channel in, at its top. A channel in a group is in the project of the

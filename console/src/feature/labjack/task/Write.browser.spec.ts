@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import {
   createDigitalWriteChannel,
   createLabJackDevice,
 } from "@/feature/labjack/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
@@ -430,15 +431,15 @@ describe("Write", () => {
 
     const { identifier } = dev;
     const doCmd = await client.channels.retrieve(doCh.cmdChannel);
-    expect(doCmd.handle).toBe(`${identifier}_DIO4_cmd`);
+    expect(doCmd.handle).toBe(handleOf(`${identifier}_DIO4_cmd`));
     expect(doCmd.dataType.toString()).toBe("uint8");
     const doState = await client.channels.retrieve(doCh.stateChannel);
-    expect(doState.handle).toBe(`${identifier}_DIO4_state`);
+    expect(doState.handle).toBe(handleOf(`${identifier}_DIO4_state`));
     const aoCmd = await client.channels.retrieve(aoCh.cmdChannel);
     expect(aoCmd.dataType.toString()).toBe("float32");
 
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
-    expect(aoState.handle).toBe(`${identifier}_DAC0_state`);
+    expect(aoState.handle).toBe(handleOf(`${identifier}_DAC0_state`));
   });
 
   it("should honor custom command and state channel names", async () => {
@@ -499,8 +500,8 @@ describe("Write", () => {
     );
     await renderWrite({ client, taskKey: draft.key });
     const { identifier } = dev;
-    expect(await screen.findByText(`${identifier}_DIO4_cmd`)).toBeTruthy();
-    expect(screen.getByText(`${identifier}_DIO4_state`)).toBeTruthy();
+    expect(await screen.findByText(handleOf(`${identifier}_DIO4_cmd`))).toBeTruthy();
+    expect(screen.getByText(handleOf(`${identifier}_DIO4_state`))).toBeTruthy();
     expect(screen.queryByText("No channel")).toBeNull();
   });
 

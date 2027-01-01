@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/unit/unit.h"
 
 namespace api::channel::pb {
 class RetrieveResponse;
@@ -29,8 +30,9 @@ class RetrieveRequest;
 namespace synnax::channel {
 /// @brief a unit that a channel has or had.
 struct Unit {
-    /// @brief the key of the unit in the units of its channel. A corrected label
-    /// changes the text of a unit and keeps its key.
+    /// @brief the key of the unit in the units of its channel, or x::unit::NAMED_KEY
+    /// for a unit that only its text names. A corrected label changes the text of a
+    /// unit and keeps its key.
     UnitKey key = 0;
     /// @brief the text of the unit when the caller read it, such as "psi". Empty when
     /// it has none.
@@ -42,6 +44,9 @@ struct Unit {
     std::string first_text;
 
     bool operator==(const Unit &) const = default;
+
+    /// @returns true when only its text names the unit.
+    [[nodiscard]] bool named() const { return this->key == x::unit::NAMED_KEY; }
 };
 
 const std::string SET_CHANNEL = "sy_channel_set";

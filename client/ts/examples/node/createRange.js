@@ -28,15 +28,6 @@ const client = new Synnax({
   insecure: true,
 });
 
-// Define the data.
-const start = TimeStamp.now();
-const end = start.add(TimeSpan.seconds(10));
-
-const timeData = BigInt64Array.from({ length: 1000 }, (_, i) =>
-  start.add(TimeSpan.milliseconds(i * 10)).valueOf(),
-);
-const data = Float64Array.from({ length: 1000 }, (_, i) => Math.sin(i * 0.01));
-
 // Create a data channel that will be used to store our fake sensor data.
 const dataChannel = await client.channels.create(
   {
@@ -45,6 +36,23 @@ const dataChannel = await client.channels.create(
   },
   { retrieveIfExists: true },
 );
+
+// We'll start our write at the current time. A second run reuses the same channel, so if
+// an earlier run wrote data that ends after now, start one period after that data
+// instead. Writing over stored data fails.
+const PERIOD = TimeSpan.milliseconds(10);
+let start = TimeStamp.now();
+const stored = await client.readLatest([dataChannel.name], 1);
+const lastTime = stored.time(dataChannel.name).as("bigint").at(-1);
+if (lastTime != null) start = TimeStamp.max(start, new TimeStamp(lastTime).add(PERIOD));
+
+// Define the data. The end of the range is one period after the last sample.
+const SAMPLE_COUNT = 1000;
+const end = start.add(PERIOD.mult(SAMPLE_COUNT));
+const timeData = BigInt64Array.from({ length: SAMPLE_COUNT }, (_, i) =>
+  start.add(PERIOD.mult(i)).valueOf(),
+);
+const data = Float64Array.from({ length: SAMPLE_COUNT }, (_, i) => Math.sin(i * 0.01));
 
 // Write the data to the Synnax cluster, with the time of each sample.
 await client.write(start, { time: timeData, [dataChannel.name]: data });

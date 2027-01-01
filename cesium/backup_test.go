@@ -376,6 +376,17 @@ var _ = Describe("Meta backup", func() {
 			},
 		)
 
+		It("Should move no channel when a file has the name of the orphans", func() {
+			writeOldChannels(fs, metaIndexCh)
+			backUpMeta(fs, backup)
+			writeOldChannels(fs, metaAddedCh)
+			Expect(xfs.WriteFile(fs, "orphans", nil)).To(Succeed())
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).
+				To(MatchError(syscall.ENOTDIR))
+			Expect(fs.Exists(channelKeyToPath(metaAddedCh.Key))).To(BeTrue())
+		})
+
 		It(
 			"Should keep the data of a deleted index that a kept data channel names",
 			func(ctx SpecContext) {

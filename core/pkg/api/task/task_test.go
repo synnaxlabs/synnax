@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -294,6 +295,14 @@ var _ = Describe("Provision", func() {
 			},
 		}
 	}
+	// readInto asks for a task that reads into a new channel at path.
+	readInto := func(path string) apitask.ProvisionRequest {
+		t := newTask()
+		t.Config["channels"] = []any{map[string]any{
+			"key": "a", "type": "analog", "port": "AIN0", "name": path,
+		}}
+		return apitask.ProvisionRequest{Task: t}
+	}
 	named := func(ctx SpecContext, name string) int {
 		GinkgoHelper()
 		return MustSucceed(svc.Channel.NewRetrieve().
@@ -363,6 +372,49 @@ var _ = Describe("Provision", func() {
 		Expect(named(ctx, dev.Identifier+"_AIN0")).To(BeZero())
 	})
 
+	It("Should make a folder only in a folder that the subject can update", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		above := group.Group{Name: uuid.New().String(), Scope: resource.TypeChannel}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Group.NewWriter(tx).Create(ctx, &above)
+		})).To(Succeed())
+		folders := resource.ID{Type: resource.TypeGroup}
+		grant(ctx, access.ActionCreate, u.ResourceID(), folders)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), folders)
+		name := "c" + uuid.New().String()[:8]
+		path := above.Name + ".fuel." + name
+		Expect(provision(AuthedCtx(ctx, u), readInto(path))).Error().
+			To(denied(u, access.ActionUpdate, above.ResourceID()))
+		Expect(named(ctx, name)).To(BeZero())
+		grant(ctx, access.ActionUpdate, u.ResourceID(), folders)
+		MustSucceed(provision(AuthedCtx(ctx, u), readInto(path)))
+		Expect(named(ctx, name)).To(Equal(1))
+	})
+
+	It("Should make a folder only for a subject that can create folders", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		name := "c" + uuid.New().String()[:8]
+		path := "f" + uuid.New().String()[:8] + "." + name
+		Expect(provision(AuthedCtx(ctx, u), readInto(path))).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(named(ctx, name)).To(BeZero())
+		allow(ctx, resource.TypeGroup)
+		MustSucceed(provision(AuthedCtx(ctx, u), readInto(path)))
+		Expect(named(ctx, name)).To(Equal(1))
+	})
+
 	DescribeTable(
 		"Should refuse a request with",
 		func(
@@ -405,7 +457,7 @@ var _ = Describe("Provision", func() {
 			return res.Tasks[0].ChannelSlots
 		}
 		Expect(slotsOf(ready.Name, true)).To(HaveExactElements(
-			HaveField("Name", dev.Identifier+"_AIN0"),
+			HaveField("Name", strings.ToLower(dev.Identifier)+"_ain0"),
 		))
 		Expect(slotsOf(ready.Name, false)).To(BeEmpty())
 		Expect(slotsOf(draft.Name, true)).To(BeEmpty())

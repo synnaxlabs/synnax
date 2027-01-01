@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -17,7 +17,7 @@ import pytest
 import synnax as sy
 from synnax import labjack
 from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
-from tests.driver import Driver, set_reply
+from tests.driver import Driver, read_command, set_reply
 from x.strings import random_name
 
 
@@ -34,6 +34,32 @@ class Rig:
             )
             for _ in range(2)
         )
+
+    def set_running(self, task: UUID) -> None:
+        """Sets the status that a Driver sends for a task that runs."""
+        self.client.statuses.set(
+            sy.task.Status(
+                variant=sy.status.VARIANT_SUCCESS,
+                message="Running",
+                details=sy.task.StatusDetails(running=True),
+                owner=sy.task.resource_id(task),
+            )
+        )
+
+    def create_read(self, data_type: sy.DataType) -> tuple[sy.Channel, UUID]:
+        """Creates a task that reads a new channel of the data type, and does not deploy
+        it."""
+        ch = self.client.channels.create(
+            name=random_name(), data_type=data_type, virtual=True
+        )
+        entry = {"key": "0", "type": "analog", "port": "AIN0", "channel": ch.key}
+        task = self.client.tasks.create(
+            name=random_name(),
+            type="labjack_read",
+            rack=self.rack.key,
+            config={"device": str(self.daq.key), "channels": [entry]},
+        )
+        return ch, task.key
 
     def device(self) -> labjack.device.Device:
         return self.client.labjack.devices.create(
@@ -173,14 +199,7 @@ class TestChangeSource:
             channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=rig.b.key)],
         )
         client.tasks.configure(new)
-        client.statuses.set(
-            sy.task.Status(
-                variant=sy.status.VARIANT_SUCCESS,
-                message="Running",
-                details=sy.task.StatusDetails(running=True),
-                owner=sy.task.resource_id(old.key),
-            )
-        )
+        rig.set_running(old.key)
         commands: list[tuple[UUID, str]] = []
 
         def driver(ready: threading.Event) -> None:
@@ -200,6 +219,41 @@ class TestChangeSource:
         client.tasks.change_source(rig.a, 4, device=other.name, deploy=True)
         d.join()
         assert commands == [(old.key, "stop"), (new.key, "start")]
+
+    def test_deploy_before_start(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should deploy a task before it starts it."""
+        ch, task = rig.create_read(sy.DataType.INT32)
+        rig.set_running(task)
+        types: list[sy.DataType] = []
+
+        def driver(ready: threading.Event) -> None:
+            cmd = read_command(client, ready)
+            assert (cmd.task, cmd.type) == (task, "start")
+            types.append(client.channels.retrieve(ch.key).data_type)
+            set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
+
+        d = Driver(driver)
+        client.tasks.change_source(ch, 4, deploy=True)
+        d.join()
+        assert types == [sy.DataType.FLOAT32]
+
+    def test_deploy_refused(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should stop no task when the Core refuses a deploy."""
+        text, new = rig.create_read(sy.DataType.STRING)
+        old = rig.read(rig.device().key, AIN0=rig.a)
+        rig.set_running(old.key)
+
+        def driver(ready: threading.Event) -> None:
+            cmd = read_command(client, ready)
+            # Commands arrive in order, so a stop would come before this start.
+            assert (cmd.task, cmd.type) == (new, "start")
+
+        d = Driver(driver)
+        with pytest.raises(ValidationError, match=f"{text.handle} holds string"):
+            client.tasks.change_source(rig.a, 4, device=rig.daq.name, deploy=True)
+        client.tasks.execute_commands([sy.task.NewCommand(task=new, type="start")])
+        d.join()
+        assert rig.ports(new) == {text.key: "AIN0", rig.a.key: "AIN4"}
 
     def test_unknown(self, client: sy.Synnax, rig: Rig) -> None:
         """Should fail for a channel and for a device that do not exist."""

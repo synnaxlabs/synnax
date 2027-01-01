@@ -427,7 +427,7 @@ Symbol struct {
         @index sibling group project
         @search
     }
-    name    string         {
+    name    resource.Name  {
         @doc value     "is a human-readable name for the symbol."
         @index sibling group project
         @index sorted

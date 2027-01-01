@@ -11,7 +11,6 @@ import type { Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement, ReactNode } from "react";
@@ -67,9 +66,7 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
     return (
       <Select.Item {...props} className={CSS.BE(block, "item")} align="center">
         <Flex.Box y grow className={CSS.BE(block, "item-text")}>
-          <Text.Text el="span" overflow="fade">
-            {item.name}
-          </Text.Text>
+          <Select.ItemName itemKey={props.itemKey}>{item.name}</Select.ItemName>
           {detail?.(item)}
         </Flex.Box>
         <Status.Indicator status={item.status} tooltipLocation="left" />

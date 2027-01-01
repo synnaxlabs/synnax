@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   createChannelReadOnlyClient,
@@ -120,11 +121,13 @@ describe("Write", () => {
     expect(holding.channel).not.toBe(0);
 
     const coilCmd = await client.channels.retrieve(coil.channel);
-    expect(coilCmd.handle).toBe(`${dev.name}_coil_output_0_cmd`);
+    expect(coilCmd.handle).toBe(handleOf(`${dev.name}_coil_output_0_cmd`));
     expect(coilCmd.dataType.toString()).toBe("uint8");
 
     const holdingCmd = await client.channels.retrieve(holding.channel);
-    expect(holdingCmd.handle).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);
+    expect(holdingCmd.handle).toBe(
+      handleOf(`${dev.name}_holding_register_output_1_u16_cmd`),
+    );
     expect(holdingCmd.dataType.toString()).toBe("uint16");
   });
 
@@ -331,7 +334,7 @@ describe("Write", () => {
       const [firstCh, secondCh] = await Promise.all(
         [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
       );
-      expect(secondCh.handle).toBe(`${firstCh.handle}_2`);
+      expect(secondCh.handle).toBe(handleOf(`${firstCh.handle}_2`));
       await save((c) => ({ disabled: c.key !== first.key }));
       expect(await deploy()).toEqual([firstKey, secondKey]);
     });
@@ -379,7 +382,9 @@ describe("Write", () => {
     });
     await screen.findByText(dev.name);
     fireEvent.click(getIconButton(container, "add"));
-    fireEvent.contextMenu(await screen.findByText(`${dev.name}_coil_output_0_cmd`));
+    fireEvent.contextMenu(
+      await screen.findByText(handleOf(`${dev.name}_coil_output_0_cmd`)),
+    );
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
     commitTextEdit(editable, "my_cmd_channel");
@@ -402,7 +407,9 @@ describe("Write", () => {
     });
     await screen.findByText(dev.name);
     fireEvent.click(getIconButton(container, "add"));
-    fireEvent.contextMenu(await screen.findByText(`${dev.name}_coil_output_0_cmd`));
+    fireEvent.contextMenu(
+      await screen.findByText(handleOf(`${dev.name}_coil_output_0_cmd`)),
+    );
     // Remove is ungated, so its presence proves the menu resolved before the
     // absence below is read.
     expect(await screen.findByText("Remove")).toBeTruthy();
@@ -466,7 +473,9 @@ describe("Write", () => {
     );
     const [bit] = created.config.channels;
     const cmd = await client.channels.retrieve(bit.channel);
-    expect(cmd.handle).toBe(`${dev.name}_holding_register_bit_output_4_3_cmd`);
+    expect(cmd.handle).toBe(
+      handleOf(`${dev.name}_holding_register_bit_output_4_3_cmd`),
+    );
     expect(cmd.dataType.toString()).toBe("uint8");
   });
 

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -37,7 +38,7 @@ Named struct {
         @patch
         @search
     }
-    name     string        {
+    name     resource.Name {
         @doc value     "is the name of the color."
         @index sibling group project
         @index sorted

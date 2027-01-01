@@ -21,6 +21,7 @@ from synnax import (
     color as color_,
     group as group_,
     project as project_,
+    resource,
     text,
     vis,
 )
@@ -188,7 +189,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class TextCellConfig(BaseModel):
@@ -357,7 +358,7 @@ class Table(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     gridlines: Gridlines = "always"
     frozen_row: str | None = Field(default=None, min_length=1)
     frozen_column: str | None = Field(default=None, min_length=1)

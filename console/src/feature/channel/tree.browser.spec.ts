@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, impact } from "@synnaxlabs/client";
+import { channel, DataType, impact, query } from "@synnaxlabs/client";
 import {
   createTestClient,
   newStoredChannel,
@@ -16,15 +16,9 @@ import {
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
@@ -42,7 +36,9 @@ import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { changeRowHandle, findHandleField } from "@/platform/handle/testutil";
 import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
+import { Tree } from "@/platform/tree";
 import {
+  createHostItems,
   createResource,
   findTreeRow,
   findTreeRowIcon,
@@ -54,9 +50,12 @@ import {
 import { Session } from "@/session";
 import {
   awaitTextEditingElement,
+  CaptureStatuses,
+  type CaptureStatusesProps,
   commitTextEdit,
   createTestClientWithGrants,
   resolveFocusedTab,
+  resolvePendingOpen,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -88,11 +87,36 @@ const renameRow = async (from: string, to = uniqueName("renamed")): Promise<stri
   return to;
 };
 
-const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
+/**
+ * Renders a tree with an entry for the calculation that writes the channel, named after
+ * the channel, and with a new project open.
+ */
+const renderCalculationTree = async (output: channel.Channel) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...Channel.TREE_ITEMS,
+      ...createHostItems((c) => [
+        Tree.createSource(c.channels, query.keysRequest([output.key]), ({ payload }) =>
+          createResource(
+            { type: "calculation", key: payload.calculation ?? "" },
+            payload.name,
+          ),
+        ),
+      ]),
+    },
+  });
+
+const renderChannelTree = async (
+  host: ReturnType<typeof hostChannels>,
+  onStatuses: CaptureStatusesProps["onStatuses"] = () => {},
+) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
+    extra: createElement(CaptureStatuses, { onStatuses }),
   });
 
 describe("channel/tree", () => {
@@ -139,7 +163,7 @@ describe("channel/tree", () => {
   });
 
   describe("onSelect", () => {
-    it("creates a line plot for the selection when no plot is focused", async () => {
+    it("opens the page of the channel when no plot or log is focused", async () => {
       const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
@@ -150,10 +174,34 @@ describe("channel/tree", () => {
       fireEvent.doubleClick(await findTreeRow(ch.name));
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe("lineplot");
-      const plot = await client.linePlots.retrieve(tab.resource.key);
-      expect(plot.name).toBe("Line plot");
-      expect(plot.channels.y1).toContain(ch.key);
+      expect(tab.resource).toEqual(channel.resourceID(ch.key));
+    });
+
+    it("opens the page of the channel that a calculation writes", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      const { store } = await renderCalculationTree(ch);
+      fireEvent.doubleClick(await findTreeRow(ch.name));
+      const tab = await resolveFocusedTab(store, client);
+      expect(tab).toMatchObject({
+        variant: "resource",
+        resource: channel.resourceID(ch.key),
+      });
+    });
+
+    it("waits for the project of the channel that a calculation writes to open", async () => {
+      const other = await client.projects.create({ name: uniqueName("other") });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: "return 1",
+        project: other.key,
+      });
+      const ch = await client.channels.retrieve(output);
+      const { store } = await renderCalculationTree(ch);
+      fireEvent.doubleClick(await findTreeRow(ch.name));
+      expect(await resolvePendingOpen(store)).toEqual({
+        project: other.key,
+        resource: channel.resourceID(output),
+      });
     });
   });
 
@@ -240,15 +288,23 @@ describe("channel/tree", () => {
       const other = await createVirtualChannel(client);
       const ch = await createVirtualChannel(client);
       const program = await createProgram(client, ch.handle);
-      await renderChannelTree(hostChannels(ch));
+      const handleStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+      await renderChannelTree(hostChannels(ch), handleStatuses);
       await renameRow(ch.name, other.name);
       await waitFor(async () => {
         const stored = await client.channels.retrieve(ch.key);
         expect(stored.name).toBe(other.name);
         expect(stored.handle).toBe(ch.handle);
       });
-      await screen.findByText(`The handle stays ${ch.handle}`);
-      await screen.findByText(`"${other.name}" has the handle ${other.handle}.`);
+      await waitFor(() =>
+        expect(handleStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            name: other.name,
+            message: `The handle stays ${ch.handle}`,
+            description: `"${other.name}" has the handle ${other.handle}.`,
+          }),
+        ]),
+      );
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
@@ -355,16 +411,6 @@ describe("channel/tree", () => {
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await expectGone(async () => await client.channels.retrieve(ch.key));
-    });
-
-    it("opens the calculation editor for a calculated channel", async () => {
-      const calc = await createTestCalculatedChannel(client);
-      const host = hostChannels(calc);
-      await renderChannelTree(host);
-      await openTreeRowContextMenu(calc.name);
-      const edit = await screen.findByText("Edit calculation");
-      await act(async () => fireEvent.click(edit));
-      expect(await screen.findByDisplayValue(calc.name)).toBeTruthy();
     });
 
     it("should show the calculation icon to a reader that cannot read the calculation", async () => {

@@ -54,12 +54,12 @@ export const useVisProps = ({
 }: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
   showScale: boolean;
 } => {
-  const resolve = Color.useResolve();
+  const [level, axis] = Color.useValues([levelColor, axisColor]);
   const look = Text.useLook(textStyle, textColor);
   return {
     bounds,
-    color: resolve(levelColor),
-    axisColor: resolve(axisColor),
+    color: level,
+    axisColor: axis,
     look,
     units,
     stalenessTimeout,

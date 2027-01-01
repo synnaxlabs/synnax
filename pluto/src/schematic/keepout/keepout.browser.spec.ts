@@ -40,7 +40,9 @@ const createFrames = () => {
   const reads: Array<() => void> = [];
   return {
     frame: (read: () => void) => reads.push(read),
-    run: () => reads.splice(0).forEach((r) => r()),
+    run: () => {
+      for (const r of reads.splice(0)) r();
+    },
     count: () => reads.length,
   };
 };

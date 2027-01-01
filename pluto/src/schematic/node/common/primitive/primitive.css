@@ -9,6 +9,16 @@
  * included in the file licenses/APL.txt.
  */
 
+/* Each control and readout draws a 1px border, also where the theme thins its own on a
+   dense screen. A shorthand takes the width where it is declared, so they repeat. */
+.pluto-schematic__node,
+.pluto-symbol-primitive,
+.pluto-symbol-readout {
+    --pluto-border-width: 1px;
+    --pluto-border: var(--pluto-border-width) solid var(--pluto-border-color);
+    --pluto-border-l6: var(--pluto-border-width) solid var(--pluto-gray-l6);
+}
+
 .pluto-symbol-primitive {
     width: fit-content;
     height: fit-content;
@@ -262,7 +272,7 @@
    opaque mix: alpha over the dark canvas muddies saturated hues and renders differently
    per backdrop. */
 .pluto-symbol-readout {
-    border: 1px solid var(--pluto-gray-l6);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
     border-radius: var(--pluto-border-radius);
     background: var(--pluto-gray-l1);
     transition:

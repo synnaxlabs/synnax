@@ -12,21 +12,35 @@
 package arc
 
 import (
+	"regexp"
 	"strconv"
 
 	servicearc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Cursor is a position in an order of arcs: the sort value and the key of a arc.
 type Cursor struct {
 	// Key is the key of the arc at the position.
 	Key servicearc.Key `json:"key" msgpack:"key"`
 	// Name is the name of the arc at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Handle is the handle of the arc at the position, when the order sorts by it.
 	Handle *handle.Text `json:"handle,omitzero" msgpack:"handle,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Name != nil {
+		v.Ternary("name", !validatePattern0.MatchString(string(*c.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
 }
 
 // OrderField is a field that arcs can be sorted by.
@@ -92,6 +106,9 @@ func (r RetrieveRequest) Validate() error {
 	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }

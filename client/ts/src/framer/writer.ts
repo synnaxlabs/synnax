@@ -40,7 +40,7 @@ export enum WriterMode {
   Stream = 3,
 }
 
-/** `autoIndexPersistInterval` that flushes the index on every auto commit. */
+/** `autoIndexPersistInterval` that saves every auto commit to disk. */
 export const ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = new TimeSpan(-1);
 
 export class WriterClosedError
@@ -102,12 +102,17 @@ const baseWriterConfigZ = z.object({
   errOnUnauthorized: z.boolean().default(false),
   /**
    * enableAutoCommit determines whether the writer will automatically commit. If
-   * enableAutoCommit is true, then the writer will commit after each write, and will
-   * flush that commit to index after the specified autoIndexPersistInterval.
+   * enableAutoCommit is true, then the writer will commit after each write, and the
+   * Core saves those commits to disk as autoIndexPersistInterval says.
    */
   enableAutoCommit: z.boolean().default(true),
-  /** autoIndexPersistInterval sets the interval at which commits will be flushed to
-   * disk. */
+  /**
+   * autoIndexPersistInterval sets the least time between two saves of auto commits to
+   * the disk of the Core. When the Core stops without warning, it can lose the samples
+   * of the last interval. {@link ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT} saves every auto
+   * commit. Zero gives the default of 1 second. The interval has no effect when
+   * enableAutoCommit is false.
+   */
   autoIndexPersistInterval: TimeSpan.z.default(TimeSpan.SECOND),
   /**
    * arrivalTimed causes the Core to stamp the samples when a write arrives, so a write
@@ -463,6 +468,7 @@ export class Writer {
    * Closes the writer, raising any accumulated error encountered during operation.
    * A writer MUST be closed after use: declare it with `await using`, or close it in a
    * `finally` block. Closing a closed writer raises the same error again, or nothing.
+   * Samples that no commit stored are lost, with no error.
    */
   async close(): Promise<void> {
     this.closing = true;

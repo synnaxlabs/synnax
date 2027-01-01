@@ -20,6 +20,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -169,7 +170,7 @@ struct Cursor {
     /// @brief key is the key of the arc at the position.
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
     /// @brief handle is the handle of the arc at the position, when the order sorts by
     /// it.
     std::optional<::x::handle::Text> handle;
@@ -267,7 +268,7 @@ struct Base {
     /// @brief key is the unique identifier for this module.
     Key key;
     /// @brief name is a human-readable name for the module.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
     /// @brief folder is the key of the folder that holds the Arc.

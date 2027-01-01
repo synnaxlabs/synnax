@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,12 +19,12 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Log />;
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const doc = Log.use({ key: resourceKey });
-  const { channels, project } = doc;
-  const resolve = Color.useResolve();
+  const { channels } = doc;
+  const values = Color.useValues(channels.map((c) => c.color));
   const colors = new Map<channel.Key, color.Color | undefined>(
-    channels.map((c) => [c.channel, resolve(c.color)]),
+    channels.map((c, i) => [c.channel, values[i]]),
   );
   return (
     <Search.Fields
@@ -41,9 +41,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
               <Search.Entry icon={<Icon.Channel />}>No channels</Search.Entry>
             ),
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -54,6 +51,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Log",
   useRename: Log.useRename,
   Fields,
+  useProject: Log.useProject,
   ContextMenu,
 });
 

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -145,12 +146,12 @@ describe("references", () => {
 
   beforeAll(async () => {
     ({ clusterKey } = (await client.connect()).details);
-    [project, elsewhere] = (
-      await client.projects.create([
-        { name: uniqueName("project") },
-        { name: uniqueName("elsewhere") },
-      ])
-    ).map(({ key }) => key);
+    const projects = await client.projects.create([
+      { name: uniqueName("project") },
+      { name: uniqueName("elsewhere") },
+    ]);
+    project = mustAt(projects, 0).key;
+    elsewhere = mustAt(projects, 1).key;
   });
 
   // Pastes the nodes, and creates a schematic of the project with the result.
@@ -267,8 +268,8 @@ describe("references", () => {
     let symbol: schematic.symbol.Key;
 
     beforeAll(async () => {
-      link = (await LINKS[0].create(elsewhere)).key as channel.Key;
-      symbol = (await LINKS[2].create(elsewhere)).key as string;
+      link = (await mustAt(LINKS, 0).create(elsewhere)).key as channel.Key;
+      symbol = (await mustAt(LINKS, 2).create(elsewhere)).key as string;
     });
 
     it("should name a channel with no name by its handle", async () => {
@@ -278,7 +279,7 @@ describe("references", () => {
     });
 
     it("should take out only the command that writes to the channel", async () => {
-      const kept = (await LINKS[0].create(project)).key as channel.Key;
+      const kept = (await mustAt(LINKS, 0).create(project)).key as channel.Key;
       const stop = { key: "stop", channel: kept };
       const nodeWith = (commands: schematic.CommandBinding[]) =>
         nodeOf({ variant: "symbol", spec: { type: "missing", key: "pump" }, commands });
@@ -314,7 +315,7 @@ describe("references", () => {
     });
 
     it("should take out only the sparkline channel of another project", async () => {
-      const { key } = await LINKS[0].create(project);
+      const { key } = await mustAt(LINKS, 0).create(project);
       const cell = (channels: channel.Key[]) =>
         table.cellConfigZ.parse({ variant: "readout", sparkline: { channels } });
       const pasted = await client.references.paste({
@@ -358,7 +359,7 @@ describe("references", () => {
     });
 
     it("should leave out one record and keep another that the person cannot read", async () => {
-      const hidden = (await LINKS[0].create(project)).key as channel.Key;
+      const hidden = (await mustAt(LINKS, 0).create(project)).key as channel.Key;
       const reader = await createReader([channel.resourceID(link)]);
       const [gone, kept] = [link, hidden].map((channel) =>
         nodeOf({ variant: "readout", channel }),
@@ -374,7 +375,7 @@ describe("references", () => {
     });
 
     it("should let a person paste inside a schematic whose channel they cannot read", async () => {
-      const hidden = (await LINKS[0].create(project)).key as channel.Key;
+      const hidden = (await mustAt(LINKS, 0).create(project)).key as channel.Key;
       const node = nodeOf({ variant: "readout", channel: hidden });
       const { key } = await client.schematics.create({
         name: uniqueName("source"),
@@ -415,7 +416,7 @@ describe("references", () => {
       { name: "names no cluster", carried: {} },
       { name: "comes from a client that never connected", carried: { clusterKey: "" } },
     ])("should leave out a channel when the copy $name", async ({ carried }) => {
-      const { key } = await LINKS[0].create(project);
+      const { key } = await mustAt(LINKS, 0).create(project);
       const node = nodeOf({ variant: "readout", channel: key as channel.Key });
       const { value, leftOut } = await paste([node], carried);
       expect(value).toEqual([nodeOf({ variant: "readout" })]);
@@ -425,7 +426,10 @@ describe("references", () => {
 
   describe("copy", () => {
     it("should carry the cluster, and the names of the records", async () => {
-      const [a, b] = [await LINKS[0].create(project), await LINKS[1].create(project)];
+      const [a, b] = [
+        await mustAt(LINKS, 0).create(project),
+        await mustAt(LINKS, 1).create(project),
+      ];
       const nodes = [
         nodeOf({
           variant: "readout",
@@ -463,7 +467,7 @@ describe("references", () => {
   });
 
   it("should fail when a request for the records fails", async () => {
-    const { key } = await LINKS[1].create(project);
+    const { key } = await mustAt(LINKS, 1).create(project);
     const failing = createTestClient({
       middleware: [
         async (ctx, next) => {
