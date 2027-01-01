@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1913,6 +1913,33 @@ start_cmd == 1 => fill()
 			"single output no parens",
 			"func foo() f64{return 0}",
 			"func foo() f64 {\n    return 0\n}\n",
+		),
+	)
+
+	DescribeTable(
+		"An item after a closing brace on its line",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry(
+			"starts a function on a new line",
+			"func a() {} func b() {}",
+			"func a() {}\nfunc b() {}\n",
+		),
+		Entry(
+			"starts a sequence on a new line",
+			"func a() {} sequence s {}",
+			"func a() {}\nsequence s {}\n",
+		),
+		Entry(
+			"keeps a space before a flow",
+			"stage s { a -> b } start -> s",
+			"stage s {\n    a -> b\n} start -> s\n",
+		),
+		Entry(
+			"keeps a space before a statement",
+			"func f() i32 { if true { return 1 } return 2 }",
+			"func f() i32 {\n    if true {\n        return 1\n    } return 2\n}\n",
 		),
 	)
 
