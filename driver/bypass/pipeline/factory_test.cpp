@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -495,6 +497,36 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     ASSERT_EQ(stored_values(*client, data, bounds), want);
 }
 
+/// DIAGNOSTIC: closes forwarder and prints the time of the close, the drops, and the
+/// size of each text that the spool still holds.
+void diag_close(
+    Forwarder &forwarder,
+    ::driver::spool::Spool &spool,
+    const std::vector<synnax::channel::Key> &keys
+) {
+    const auto began = std::chrono::steady_clock::now();
+    ASSERT_NIL(forwarder.close());
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - began
+    )
+                          .count();
+    std::cerr << "DIAG close_ms=" << took << " dropped=" << forwarder.dropped().total()
+              << " refused=" << forwarder.dropped().refused << " spool:";
+    for (const auto seg: spool.segments()) {
+        const auto reader = ASSERT_NIL_P(spool.open_reader(seg));
+        std::cerr << " seg" << seg;
+        while (true) {
+            const auto [fr, err] = reader->read();
+            if (err || !fr) break;
+            for (size_t i = 0; i < fr->size(); i++)
+                std::cerr << " ch"
+                          << std::ranges::find(keys, fr->channels->at(i)) - keys.begin()
+                          << "=" << fr->series->at(i).byte_size();
+        }
+    }
+    std::cerr << std::endl;
+}
+
 /// @returns the texts of ch that the Core stores in bounds, in time order.
 std::vector<std::string> stored_texts(
     synnax::Synnax &client,
@@ -527,6 +559,7 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     const auto gate = std::make_shared<GatedCore>(client);
     gate->allow(1'000'000);
     const auto opened = std::make_shared<std::atomic<bool>>(false);
+    const auto diag_spool = open_temp_spool();
     Forwarder forwarder(
         gate,
         {.channels = {text.key},
@@ -536,7 +569,7 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
          .time_groups = {{text.key}}},
         {.on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = 5 * x::telem::MILLISECOND},
-         .spool = open_temp_spool(),
+         .spool = diag_spool,
          .segment_header = fixed_header({
              .cluster = x::uuid::create(),
              .channels = {text.key},
@@ -584,7 +617,7 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     wait_refused(4);
     write_around();
     wait_refused(5);
-    ASSERT_NIL(forwarder.close());
+    diag_close(forwarder, *diag_spool, {text.key});
     ASSERT_EQ(forwarder.dropped().total(), 5);
     ASSERT_EQ(stored_texts(*client, text, {base, base + x::telem::SECOND}), want);
 }
@@ -604,6 +637,7 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
     }
     const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto warnings = std::make_shared<x::sync::List<std::string>>();
+    const auto diag_spool = open_temp_spool();
     Forwarder forwarder(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
         {.channels = keys,
@@ -615,7 +649,7 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
              [warnings](const std::string &message, const std::string &) {
                  warnings->push_back(message);
              },
-         .spool = open_temp_spool(),
+         .spool = diag_spool,
          .segment_header = fixed_header({
              .cluster = x::uuid::create(),
              .channels = keys,
@@ -642,7 +676,7 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(5)
     );
-    ASSERT_NIL(forwarder.close());
+    diag_close(forwarder, *diag_spool, keys);
     EXPECT_EQ(forwarder.dropped().total(), 1);
     const auto shown = warnings->snapshot();
     EXPECT_NE(std::ranges::find(shown, "The Core refused frames"), shown.end());
