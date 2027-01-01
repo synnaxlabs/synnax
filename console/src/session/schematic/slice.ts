@@ -45,8 +45,8 @@ const toolbarStateZ = z.object({
   selectedSymbolGroup: z.string().default("general"),
   /** The set of built-in symbols that the symbols tab offers. */
   symbolSet: Schematic.Node.symbolSetZ.default("full"),
-  /** The last tab selected in a symbol's properties form. A tab that this Console does not
-   * have reads as none, so the rest of the slice still loads. */
+  /** The last tab selected in a symbol's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
   propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   /** Whether a click in the symbols tab changes the selected symbols. */
   changing: z.boolean().default(false),

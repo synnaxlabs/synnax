@@ -127,14 +127,11 @@ func caretSide(cfg v13.NodeConfigVariant) (spatial.Location, bool) {
 	if !ok || !tank.CaretVisible {
 		return "", false
 	}
-	switch tank.CaretSide {
-	case spatial.OuterLocationLeft:
-		return spatial.LocationLeft, true
-	case spatial.OuterLocationRight:
-		return spatial.LocationRight, true
-	default:
-		return spatial.LocationCenter, true
+	side := spatial.Location(tank.CaretSide)
+	if side == spatial.LocationLeft || side == spatial.LocationRight {
+		return side, true
 	}
+	return spatial.LocationCenter, true
 }
 
 // turns returns whether the body of cfg turns with its orientation. The items around a

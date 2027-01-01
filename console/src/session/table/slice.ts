@@ -31,8 +31,8 @@ const stateZ = z.object({
   position: positionZ.default("center"),
   /** The tab that the toolbar shows. */
   toolbarTab: toolbarTabZ.default("cells"),
-  /** The last tab selected in a cell's properties form. A tab that this Console does not
-   * have reads as none, so the rest of the slice still loads. */
+  /** The last tab selected in a cell's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
   propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   controlStatus: control.statusZ.default("released"),
 });
