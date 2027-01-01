@@ -18,7 +18,7 @@ import { type Config, resolveSpec, type Variant } from "@/schematic/node/registr
 const FIELD = "M3 4H17Q19 4 19 6V14Q19 16 17 16H3Q1 16 1 14V6Q1 4 3 4Z";
 const OUTLINES: Partial<Record<Variant, string>> = {
   button: "M7 4H13A6 6 0 0 1 13 16H7A6 6 0 0 1 7 4Z",
-  gauge: "M4 16A8.5 8.5 0 1 1 16 16M10 10L14 6",
+  gauge: "M2.6 15.2A8.5 8.5 0 1 1 17.4 15.2M13.4 6.7L15.2 4.3M7.5 11H12.5",
   input: `${FIELD}M6 7V13`,
   off_page_reference: "M1 4H13L19 10L13 16H1Z",
   readout: `${FIELD}M13 4V16`,

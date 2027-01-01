@@ -485,3 +485,18 @@ type ColumnGroupLayout = v14.ColumnGroupLayout
 
 // GridGroupLayout fills lines of a fixed number of members, from the top.
 type GridGroupLayout = v14.GridGroupLayout
+
+// GaugeShape is how much of a circle the ring of a gauge covers.
+type GaugeShape = v14.GaugeShape
+
+const (
+	// GaugeShapeTwoThirds covers 240 degrees.
+	GaugeShapeTwoThirds GaugeShape = v14.GaugeShapeTwoThirds
+	// GaugeShapeThreeQuarters covers 270 degrees.
+	GaugeShapeThreeQuarters GaugeShape = v14.GaugeShapeThreeQuarters
+	// GaugeShapeHalf covers 180 degrees.
+	GaugeShapeHalf GaugeShape = v14.GaugeShapeHalf
+)
+
+// ScaleSymbolConfig is a straight gauge on a schematic.
+type ScaleSymbolConfig = v14.ScaleSymbolConfig

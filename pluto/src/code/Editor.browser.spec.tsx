@@ -30,6 +30,7 @@ import {
   vi,
 } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
+import { cleanup } from "vitest-browser-react";
 
 import { Code } from "@/code";
 import { CSS } from "@/css";
@@ -268,6 +269,110 @@ describe("Editor", () => {
       </div>,
     );
     expect(await selectedByTripleClick(getByText(CODE).element())).toContain(CODE);
+  });
+
+  describe("plain", () => {
+    const frame = (): Element => {
+      const el = document.querySelector(`.${CSS.B("editor")}`);
+      if (el == null) throw new Error("no editor frame");
+      return el;
+    };
+
+    /** Renders an editor and resolves once Monaco draws its code. */
+    const renderDrawn = async (props: Partial<Code.EditorProps>): Promise<void> => {
+      await renderEditor({ bordered: true, ...props });
+      await expect
+        .poll(() => document.querySelector(".monaco-editor .view-line > span"))
+        .not.toBeNull();
+    };
+
+    /** @returns the distance of the code from the left and the top of the frame. */
+    const inset = (): { left: number; top: number } => {
+      const [code, box] = [codeLine(), frame()].map((e) => e.getBoundingClientRect());
+      return { left: code.left - box.left, top: code.top - box.top };
+    };
+
+    const lineNumbers = (): string[] =>
+      Array.from(
+        document.querySelectorAll(".monaco-editor .line-numbers"),
+        (e) => e.textContent,
+      );
+
+    it("should show line numbers and a fold column only when it is off", async () => {
+      await renderDrawn({ plain: false });
+      await expect.poll(lineNumbers).toEqual(["1"]);
+      const numbered = inset();
+      await cleanup();
+      await renderDrawn({ plain: true });
+      expect(lineNumbers().join("")).toBe("");
+      expect(inset().left).toBeLessThan(numbered.left);
+    });
+
+    it("should draw the code in the typeface and size of a code preview", async () => {
+      await renderDrawn({ plain: true });
+      expect(computed(codeLine(), "font-family")).toContain(
+        resolve("var(--pluto-code-font-family)", "font-family").split(",")[0],
+      );
+      expect(computed(codeLine(), "font-size")).toBe(
+        resolve("var(--pluto-small-size)", "font-size"),
+      );
+    });
+
+    it("should start the code at the padding of the frame, with no column beside it", async () => {
+      await renderDrawn({ plain: true });
+      const side = (edge: "left" | "top"): number =>
+        parseFloat(computed(frame(), `padding-${edge}`)) +
+        parseFloat(computed(frame(), `border-${edge}-width`));
+      expect(inset().left).toBeCloseTo(side("left"), 0);
+      expect(inset().top).toBeCloseTo(side("top"), 0);
+      expect(side("left")).toBeGreaterThan(side("top"));
+    });
+
+    const viewLines = (): number =>
+      document.querySelectorAll(".monaco-editor .view-line").length;
+
+    it("should wrap a long line and grow with its text", async () => {
+      const { editor } = await mountEditor({
+        plain: true,
+        bordered: true,
+        initialValue: "1 + ".repeat(60),
+        style: { width: 300 },
+      });
+      await expect.poll(viewLines).toBeGreaterThan(1);
+      const wrapped = frame().getBoundingClientRect().height;
+      const { height } = codeLine().getBoundingClientRect();
+      expect(editor.getScrollHeight()).toBe(editor.getLayoutInfo().height);
+      editor.getModel()?.setValue("1");
+      await expect.poll(viewLines).toBe(1);
+      await expect
+        .poll(() => frame().getBoundingClientRect().height)
+        .toBeLessThan(wrapped - height);
+    });
+
+    it("should take the focus on a click below the text of a taller box", async () => {
+      await renderDrawn({ plain: true, style: { minHeight: 200 } });
+      const { left, bottom } = frame().getBoundingClientRect();
+      const below = document.elementFromPoint(left + 40, bottom - 40);
+      if (below == null) throw new Error("nothing below the text");
+      await userEvent.click(below, { position: { x: 20, y: 80 } });
+      await expect
+        .poll(() => document.querySelector(".monaco-editor.focused"))
+        .not.toBeNull();
+    });
+
+    it.each([true, false])(
+      "should keep the code in its place when it takes the focus, with plain %s",
+      async (plain) => {
+        await renderDrawn({ plain });
+        const idle = inset();
+        await userEvent.click(codeLine());
+        await expect
+          .poll(() => computed(frame(), "border-top-color"))
+          .toBe(resolve("var(--pluto-primary-z)"));
+        expect(inset().left).toBeCloseTo(idle.left, 1);
+        expect(inset().top).toBeCloseTo(idle.top, 1);
+      },
+    );
   });
 
   it.each(["error", "warning"] as const)(

@@ -20,3 +20,6 @@ type ReadConfig = versions.ReadConfig
 // WriteConfig configures a TCP write task, which sends ICD messages on a TCP connection
 // from the commands of channels.
 type WriteConfig = versions.WriteConfig
+
+// ScanConfig configures the TCP scan task, which carries no settings.
+type ScanConfig = versions.ScanConfig

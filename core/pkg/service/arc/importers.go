@@ -23,14 +23,14 @@ import (
 	"go.uber.org/zap"
 )
 
-// pathOf returns the import path of a in snap: the names of its folders below Arcs,
-// then its own name.
+// pathOf returns the import path of a in snap: the handles of its folders below
+// Arcs, then its own handle.
 func (s *Service) pathOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	a Arc,
 ) (string, error) {
-	segments := []string{a.Base().Name}
+	segments := []string{a.Base().Handle}
 	parent := a.Base().Folder
 	for {
 		if parent == nil {
@@ -46,7 +46,7 @@ func (s *Service) pathOf(
 			Exec(ctx, snap); err != nil {
 			return "", err
 		}
-		segments = append(segments, d.Name)
+		segments = append(segments, d.Handle)
 		parent = d.Parent
 	}
 	slices.Reverse(segments)
