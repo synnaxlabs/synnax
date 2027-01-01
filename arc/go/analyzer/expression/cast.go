@@ -44,7 +44,7 @@ func Casts[T antlr.ParserRuleContext](ctx context.Context[T]) []Cast {
 		if err != nil {
 			continue
 		}
-		source := ctx.Constraints.ResolveExpression(typ).UnwrapChan()
+		source := ctx.Constraints.ApplySubstitutions(typ).UnwrapChan()
 		found = append(found, Cast{AST: cast, Source: source, Target: target})
 	}
 	slices.SortFunc(found, func(a, b Cast) int {
