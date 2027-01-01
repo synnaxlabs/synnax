@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,8 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 
-const { createConfig, fitsNames, frameOf, labelOf, paddingOf, partBox } = Node.GroupBox;
+const { createConfig, fitsNames, frameOf, isSeen, labelOf, paddingOf, withIconRoom } =
+  Node.GroupBox;
 
 const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
 const HIDDEN = schematic.labelConfigZ.parse({ hidden: true });
@@ -61,26 +62,25 @@ describe("GroupBox.paddingOf", () => {
   });
 });
 
-describe("GroupBox.partBox", () => {
-  const body = box.construct({ x: 10, y: 20 }, { width: 40, height: 40 });
+describe("GroupBox.withIconRoom", () => {
+  const reach = { above: 18, below: 6, left: 5, right: 7 };
 
-  it("should hold what the part draws above and below its body", () => {
-    expect(partBox(body, { above: 18, below: 6 })).toEqual(
-      box.construct({ x: 10, y: 2 }, { width: 40, height: 64 }),
-    );
+  it("should keep what the part draws when it has no control icon", () => {
+    expect(withIconRoom(reach)).toEqual(reach);
   });
 
   it("should keep room for a control icon on its side", () => {
-    expect(partBox(body, { above: 18, below: 6 }, "bottom")).toEqual(
-      box.construct({ x: 10, y: 2 }, { width: 40, height: 82 }),
-    );
-    expect(partBox(body, { above: 0, below: 18 }, "top")).toEqual(
-      box.construct({ x: 10, y: -4 }, { width: 40, height: 82 }),
-    );
+    expect(withIconRoom(reach, "bottom")).toEqual({ ...reach, below: 24 });
+    expect(withIconRoom(reach, "top")).toEqual({ ...reach, above: 24 });
   });
 
-  it("should be the body before the canvas reads the part", () => {
-    expect(partBox(body, undefined)).toEqual(body);
+  it("should keep only the room of the icon before the canvas reads the part", () => {
+    expect(withIconRoom(undefined, "bottom")).toEqual({
+      above: 0,
+      below: 24,
+      left: 0,
+      right: 0,
+    });
   });
 });
 
@@ -95,6 +95,20 @@ describe("GroupBox.labelOf", () => {
     expect(labelOf(createConfig({ label: HIDDEN }), "Fuel")).toEqual("");
     expect(labelOf(createConfig({ wall: WALL }), "Fuel")).toEqual("");
     expect(labelOf(createConfig({ assembly: true }), "Fuel")).toEqual("");
+  });
+});
+
+describe("GroupBox.isSeen", () => {
+  it.each([
+    ["a group with no name", {}, "", false],
+    ["a group with a name", {}, "Fuel", true],
+    ["a hidden label", { label: HIDDEN }, "Fuel", false],
+    ["a fill", { fillColor: RED }, "", true],
+    ["a border", { strokeColor: RED }, "", true],
+    ["a layout", { layout: ROW }, "", false],
+    ["an assembly", { assembly: true }, "Fuel", false],
+  ])("should tell it of %s", (_, fields, name, want) => {
+    expect(isSeen(createConfig(fields), name)).toBe(want);
   });
 });
 
@@ -157,6 +171,19 @@ describe("GroupBox.frameOf", () => {
     expect(box.width(content)).toBe(40);
   });
 
+  it("should hold a name that is wider than its part", () => {
+    const named = {
+      ...part("a", 0, 0),
+      reach: { above: 18, below: 0, left: 25, right: 25 },
+    };
+    const { box: b } = frameOf({
+      ...base,
+      config: createConfig({ fillColor: RED }),
+      parts: [named],
+    });
+    expect(box.width(b)).toBe(16 + 25 + 40 + 25 + 16);
+  });
+
   it("should fit a live value that outgrows its place", () => {
     const config = createConfig({ layout: ROW });
     const { box: b, gaps } = frameOf({
@@ -172,13 +199,28 @@ describe("GroupBox.frameOf", () => {
 
   it("should keep the place of a held part, and not follow the pointer", () => {
     const config = createConfig({ layout: ROW });
-    const { box: b } = frameOf({
+    const { box: b, body } = frameOf({
       ...base,
       config,
       parts: [part("a", 0, 0), part("b", 300, 500)],
       held: new Set(["b"]),
     });
     expect(b).toEqual(box.construct(xy.ZERO, { width: 90, height: 40 }));
+    expect(body).toEqual(b);
+  });
+
+  it("should fit the names and the tees of its parts, but not in its body", () => {
+    const named = {
+      ...part("a", 0, 0),
+      reach: { above: 18, below: 0, left: 0, right: 0 },
+    };
+    const tee = { ...part("tee", 0, 60), tee: true };
+    const config = createConfig();
+    const { box: b, body } = frameOf({ ...base, config, parts: [named, tee] });
+    expect(b).toEqual(box.construct({ x: 0, y: -18 }, { width: 40, height: 118 }));
+    expect(body).toEqual(named.box);
+    const alone = frameOf({ ...base, config, parts: [tee] });
+    expect(alone.body).toEqual(alone.box);
   });
 
   it("should give a group with no parts a size that a person can see", () => {
