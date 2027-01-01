@@ -21,10 +21,9 @@ func tally() {v i64} i64 {
 func reaches_ten() {v i64} bool {
     n i64 $= 0
     n = n + v
+    ss_total = n
     return n >= 10
 }
-
-ss_x -> ss_seen
 
 start_step_state_cmd => main()
 
@@ -49,8 +48,8 @@ INPUTS = [
     ("ss_next", sy.DataType.UINT8),
 ]
 OUTPUTS = [
-    ("ss_seen", sy.DataType.INT64),
     ("ss_tally_out", sy.DataType.INT64),
+    ("ss_total", sy.DataType.INT64),
     ("ss_log", sy.DataType.STRING),
 ]
 
@@ -69,27 +68,23 @@ class StepState(ArcCase):
         create_virtual_channels(self.client, INPUTS + OUTPUTS)
         super().setup()
 
-    def _round(self, tallied: int, below: list[int], last: int) -> None:
-        """Run the steps once. The values of below keep the gate closed, and last
-        opens it."""
+    def _round(self, tallied: int, gated: list[tuple[int, int]]) -> None:
+        """Run the steps once. Each sample of gated comes with the total that the gate
+        then holds. A gate that opens before the last sample never gives its total."""
         self.wait_for_eq("ss_log", "ready")
         self.writer.write("ss_next", 1)
         self.wait_for_eq("ss_log", "tally")
         self.writer.write("ss_x", tallied)
         self.wait_for_eq("ss_tally_out", tallied)
         self.wait_for_eq("ss_log", "gate")
-        for value in below:
+        for value, total in gated:
             self.writer.write("ss_x", value)
-            self.wait_for_eq("ss_seen", value)
-            actual = self.read_tlm("ss_log", "")
-            if actual != "gate":
-                self.fail(f"the gate opened at {value}, and {actual} runs")
-        self.writer.write("ss_x", last)
+            self.wait_for_eq("ss_total", total)
         self.wait_for_eq("ss_log", "done")
 
     def verify_sequence_execution(self) -> None:
         self.log("[First] The gate adds up the samples of its step")
-        self._round(5, below=[4, 3], last=6)
+        self._round(5, [(4, 4), (3, 7), (6, 13)])
         self.writer.write("ss_next", 1)
         self.log("[Again] Both steps start from zero")
-        self._round(8, below=[2, 7], last=1)
+        self._round(8, [(2, 2), (7, 9), (1, 10)])
