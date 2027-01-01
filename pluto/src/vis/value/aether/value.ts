@@ -396,8 +396,9 @@ export class Value
 
   private agrees({ data, mismatched }: telem.Result<number>): boolean {
     const { asked, stale, precision } = this.state;
-    if (asked == null || stale || mismatched === true) return false;
-    return command.agree(asked.value, data, { from: this.internal.from, precision });
+    const reported = mismatched === true ? null : data;
+    const { from } = this.internal;
+    return command.showsCheck(asked?.value, reported, stale, { from, precision });
   }
 
   get box(): box.Box {

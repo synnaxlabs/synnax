@@ -671,8 +671,7 @@ const OptionState = ({
   const { cellKey, box: b, fill } = props;
   const t = Theming.use();
   const muted = theme.mutedTextOn(t, fill);
-  const agrees =
-    asked != null && entry != null && !stale && command.agree(asked, entry.key);
+  const agrees = command.showsCheck(asked, entry?.key, stale);
   useShownText(cellKey, entry == null ? undefined : Options.optionName(entry));
   return (
     <State box={b} className={CSS.BEM("table", "control-state", "named")}>

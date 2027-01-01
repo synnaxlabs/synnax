@@ -132,7 +132,7 @@ export class StringValue
     const text = empty ? this.state.placeholder : value;
     if (text.length === 0) return null;
     const { size } = this.state.look;
-    const agrees = asked != null && !stale && command.agree(asked, value);
+    const agrees = command.showsCheck(asked, value, stale);
     const room = agrees ? command.CHECK_GAP + size : 0;
     const width = Math.max(0, box.width(full) - room);
     const b = box.construct(box.topLeft(full), width, box.height(full));

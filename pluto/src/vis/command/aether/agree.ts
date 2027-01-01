@@ -55,6 +55,20 @@ export const agree = <V extends number | string>(
 };
 
 /**
+ * @returns whether a check follows the value that a device reports: it is what the
+ * device was asked for, and it is not old.
+ * @param asked - Null while nobody knows it, as while a person types another value.
+ * @param reported - Null while the device reports nothing that asked can equal.
+ */
+export const showsCheck = <V extends number | string>(
+  asked: V | null | undefined,
+  reported: V | null | undefined,
+  stale: boolean,
+  options?: AgreeOptions,
+): boolean =>
+  asked != null && reported != null && !stale && agree(asked, reported, options);
+
+/**
  * @returns whether a device that reported from when it was asked has moved toward what
  * it was asked for: a number by more than 5% of the change, and the key of an entry or
  * a text by any change.

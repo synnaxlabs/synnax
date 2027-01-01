@@ -98,12 +98,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
             <BasePrimitive.Readout
               size={size}
               value={readback == null ? "-" : Options.optionName(readback)}
-              agrees={
-                readback != null &&
-                !stale &&
-                draft.asked != null &&
-                command.agree(draft.asked.value, readback.key)
-              }
+              agrees={command.showsCheck(draft.asked?.value, readback?.key, stale)}
             />
           )
         }
