@@ -1887,8 +1887,9 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
-			It("Should send each live sample in the unit of its channel", func(
+			DescribeTable("Should send each live sample in the unit", func(
 				ctx SpecContext,
+				unit channel.UnitKey,
 			) {
 				ch := channel.Channel{
 					Name:     "units_" + uuid.New().String()[:8],
@@ -1896,7 +1897,9 @@ var _ = Describe("Engine", func() {
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",
 						40000:                 "bar",
+						50000:                 "",
 					},
+					Unit: unit,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1931,7 +1934,10 @@ var _ = Describe("Engine", func() {
 					point(at(1), 200.0),
 					point(at(2), 300.0),
 				}))
-			})
+			},
+				Entry("of its channel", channel.UnlabeledUnit),
+				Entry("that its channel had first", channel.UnitKey(50000)),
+			)
 
 			It("Should send the samples that only storage holds before a live one",
 				func(ctx SpecContext) {

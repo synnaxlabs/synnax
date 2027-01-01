@@ -580,12 +580,32 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await expect.poll(stored).toEqual([1]);
   });
 
-  it("should fail a command when another writer takes control before its resend", async () => {
-    const openWriter = loseFirst(() => new StreamClosed());
-    const { controller, ch, stored } = await setupHeld(openWriter);
+  it.each(["command", "set"] as const)(
+    "should fail a %s when another writer takes control before its resend",
+    async (method) => {
+      const openWriter = loseFirst(() => new StreamClosed());
+      const { controller, ch, stored } = await setupHeld(openWriter);
+      await hold(ch.key, { authorities: 0 });
+      await expect(controller[method](ch.key, [1])).rejects.toThrow("Control was lost");
+      expect(await stored()).toEqual([]);
+    },
+  );
+
+  it("should change an authority on a new writer that drops another write", async () => {
+    const openWriter: Mock<control.OpenWriter> = vi.fn(async (client, config) => {
+      const lost = openWriter.mock.calls.length === 1;
+      return await openWrapped(client, config, (w) => ({
+        setAuthority: async (...args: Parameters<typeof w.setAuthority>) => {
+          if (lost) throw new StreamClosed();
+          await w.write(ch.key, [1]);
+          await w.setAuthority(...args);
+        },
+      }));
+    });
+    const { controller, ch } = await setupHeld(openWriter);
     await hold(ch.key, { authorities: 0 });
-    await expect(controller.command(ch.key, [1])).rejects.toThrow("Control was lost");
-    expect(await stored()).toEqual([]);
+    await controller.setAuthority([ch.key], 0);
+    expect(openWriter).toHaveBeenCalledTimes(2);
   });
 
   it("should propagate another error from the close of a lost writer", async () => {
@@ -1290,9 +1310,12 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
 
     describe("of a channel that had none when its writer opened", () => {
-      /** Mounts a controller that holds a channel, which then gets each unit. */
-      const setupLate = async (...units: string[]) => {
+      /** Mounts a controller that holds a channel, which gets each of had before that,
+       * and each of units after it. */
+      const setupLate = async (units: string[], had: string[] = []) => {
         const ch = await newVirtualChannel(client);
+        for (const unit of had)
+          await client.channels.dispatch(ch.key, channel.setUnit({ unit }));
         const { openWriter } = countWriters();
         const { controller, status } = await setup([ch.key], openWriter);
         commandOn(controller, ch.key);
@@ -1313,18 +1336,23 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       };
 
       it.each([
-        ["the first unit, with the same writer", "psi", ["psi"], [3.45, ""], 1],
-        ["another unit, with a new writer", "bar", ["psi"], [50.038, "psi"], 2],
-        ["a later unit, with a new writer", "bar", ["psi", "bar"], [3.45, "bar"], 2],
-      ])("should send a command in %s", async (_, asked, units, sent, opens) => {
-        const { controller, ch, next, openWriter } = await setupLate(...units);
-        await controller.command(ch.key, [3.45], asked);
-        expect(await next()).toEqual([sent]);
-        expect(openWriter).toHaveBeenCalledTimes(opens);
-      });
+        ["its only unit", "psi", [], ["psi"], [3.45, ""], 1],
+        ["the unit that it had before", "psi", ["psi", ""], ["psi"], [3.45, ""], 1],
+        ["another unit", "bar", [], ["psi"], [50.038, "psi"], 2],
+        ["a later unit", "bar", [], ["psi", "bar"], [3.45, "bar"], 2],
+        ["the first of two units", "psi", [], ["psi", "bar", "psi"], [3.45, "psi"], 2],
+      ])(
+        "should send a command in %s, with a new writer only when it needs one",
+        async (_, asked, had, units, sent, opens) => {
+          const { controller, ch, next, openWriter } = await setupLate(units, had);
+          await controller.command(ch.key, [3.45], asked);
+          expect(await next()).toEqual([sent]);
+          expect(openWriter).toHaveBeenCalledTimes(opens);
+        },
+      );
 
       it("should refuse a unit that does not convert, and keep control", async () => {
-        const { controller, ch, openWriter } = await setupLate("psi");
+        const { controller, ch, openWriter } = await setupLate(["psi"]);
         await expect(controller.command(ch.key, [50], "°C")).rejects.toThrow(
           `${ch.name} takes psi, and °C does not convert to it.`,
         );
