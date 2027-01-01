@@ -338,6 +338,10 @@ A button gets a strip under it in the color of the reported state. With no
 value. To name the states and pick their colors, select an [enumeration](#enumerations).
 A select gets the same strip when a state of its enumeration has a color.
 
+With a state channel, a control also shows that it waits for the device. After you press
+it, a light goes round it until the device responds, for at most 5 seconds. See
+[wait for the device](/reference/control/manual#wait-for-the-device-to-respond).
+
 <Divider.Divider x />
 
 ## Select and arrange symbols
@@ -895,6 +899,24 @@ You do not have permission to edit the schematic.
 <Problem.Fix>
 
 Ask an administrator for access.
+
+</Problem.Fix>
+</Problem.Body>
+
+### A symbol shows "Not applied"
+
+<Problem.Body>
+<Problem.Cause>
+
+You sent a command, and within 5 seconds the value on the state channel did not move
+toward what you asked for.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device is on, and that the task of the **Command** channel is running. If
+the device moves but the symbol does not, check the **State** channel on the **Control**
+tab. A slow device can still respond, and the indicator then goes away.
 
 </Problem.Fix>
 </Problem.Body>

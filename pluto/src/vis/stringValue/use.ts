@@ -10,11 +10,12 @@
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import type { command } from "@/vis/command/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 
 export interface UseProps extends Omit<
   z.input<typeof stringValue.stateZ>,
-  "stale" | "received"
+  "stale" | "received" | "wait"
 > {
   aetherKey: string;
 }
@@ -23,6 +24,8 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
+  /** What the control of the value shows of the text that it sent. */
+  wait: command.WaitPhase;
 }
 
 /**
@@ -35,5 +38,5 @@ export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
     type: stringValue.StringValue.TYPE,
     schema: stringValue.stateZ,
     props,
-    select: ({ stale, received }) => ({ stale, received }),
+    select: ({ stale, received, wait }) => ({ stale, received, wait }),
   }).reported;

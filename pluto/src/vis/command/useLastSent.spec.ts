@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,23 +18,20 @@ import { Command } from "@/vis/command";
 const setup = (initial: number | null = null) => {
   let now = TimeStamp.seconds(100);
   const clock = () => now;
-  let renders = 0;
   const { result, rerender } = renderHook(
-    (props: Command.UseLastSentProps) => {
-      renders++;
-      return Command.useLastSent(props);
-    },
+    (props: Command.UseLastSentProps) => Command.useLastSent(props),
     {
-      initialProps: { reported: { a: initial }, lost: false },
+      initialProps: { reported: { a: initial }, lost: false, channels: [1] },
       wrapper: ({ children }) =>
         createElement(ClockProvider, { value: clock }, children),
     },
   );
   return {
-    renders: () => renders,
+    sent: () => result.current.sent,
     get: (key = "a") => result.current.get(key),
     send: (value: number) => act(() => result.current.record("a", value)),
-    report: (value: number, lost = false) => rerender({ reported: { a: value }, lost }),
+    report: (value: number, lost = false, channels = [1]) =>
+      rerender({ reported: { a: value }, lost, channels }),
     wait: (span: TimeSpan) => {
       now = now.add(span);
     },
@@ -57,11 +54,16 @@ describe("Command.useLastSent", () => {
     expect(h.get("b")).toBeNull();
   });
 
-  it("should render nothing for a sent value", () => {
+  it("should give what was sent for the control to wait on", () => {
     const h = setup(0);
-    const before = h.renders();
+    expect(h.sent()).toEqual({ value: null, sends: 0, waits: false });
     h.send(1);
-    expect(h.renders()).toBe(before);
+    expect(h.sent()).toEqual({ value: 1, sends: 1, waits: true });
+    h.report(0, true);
+    expect(h.sent()).toEqual({ value: 1, sends: 1, waits: false });
+    h.send(1);
+    h.report(0, false, [2]);
+    expect(h.sent()).toEqual({ value: 1, sends: 2, waits: false });
   });
 
   it("should follow the channel again once it reports the sent value", () => {

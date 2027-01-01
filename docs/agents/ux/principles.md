@@ -110,7 +110,7 @@ locks a rule, add it to its file in the same PR.
 - task form, device, port map: `tasks.md`
 - shared item, named color, enumeration, picker: `shared-items.md`
 - symbol, symbol editor, schematic line, tee, readout, unit, redline, setpoint, state of
-  a button, control cell: `symbols.md`
+  a button, waiting light, control cell: `symbols.md`
 - menu, context menu, select, dropdown: `menus.md`
 - list, caret, group heading, record table: `lists.md`
 - explorer, view tab, filter chip, record page, Settings: `explorers.md`
