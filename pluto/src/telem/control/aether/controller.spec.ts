@@ -580,6 +580,14 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await expect.poll(stored).toEqual([1]);
   });
 
+  it("should fail a command when another writer takes control before its resend", async () => {
+    const openWriter = loseFirst(() => new StreamClosed());
+    const { controller, ch, stored } = await setupHeld(openWriter);
+    await hold(ch.key, { authorities: 0 });
+    await expect(controller.command(ch.key, [1])).rejects.toThrow("Control was lost");
+    expect(await stored()).toEqual([]);
+  });
+
   it("should propagate another error from the close of a lost writer", async () => {
     const openWriter = loseFirst(() => new Error("close failed"));
     const { controller, ch } = await setupHeld(openWriter);
@@ -1321,16 +1329,6 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           `${ch.name} takes psi, and °C does not convert to it.`,
         );
         expect(openWriter).toHaveBeenCalledOnce();
-      });
-
-      it("should fail a command when another writer takes control first", async () => {
-        const { controller, ch, next } = await setupLate("psi");
-        const other = await hold(ch.key, { authorities: 0 });
-        await expect(controller.command(ch.key, [3.45], "bar")).rejects.toThrow(
-          "Another writer took control",
-        );
-        await other.write(ch.key, 7);
-        expect(await next()).toEqual([[7, "psi"]]);
       });
     });
 

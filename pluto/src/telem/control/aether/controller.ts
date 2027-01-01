@@ -439,6 +439,7 @@ export class Controller
    * them as they are.
    * @throws ValidationError when the values do not convert to the unit of the writer,
    * or when control is released before they are sent.
+   * @throws UnauthorizedError when another writer takes control before they are resent.
    */
   async command(
     key: channel.Key,
@@ -701,12 +702,11 @@ export class Controller
       if (writer != null && this.writer === writer) await this.closeWriter(writer);
       await this.ensureWriter(tenure, message);
       await fn();
-      // Another writer can take control while none is open here. The Core then drops
-      // the write with no error.
+      // Control can move between writers, and only a commit reports a dropped write.
       const res = await this.writer?.commitResult();
       if (res?.authorized === false)
         throw new UnauthorizedError(
-          "Another writer took control before the command was sent. Take control back, then send the command again.",
+          "Control was lost before the command was sent. Take control, then send the command again.",
         );
     }
   }
