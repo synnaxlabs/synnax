@@ -36,9 +36,12 @@ func kindOf(dt *telem.DataType, prev XAxisKind) XAxisKind {
 	return absoluteTime()
 }
 
-// setXKind sets the kind of x. An axis that plots time has no unit.
-func setXKind(x *XAxis, kind XAxisKind) {
+// resetX gives x another kind or channel and returns its bounds to auto, as they mean
+// nothing for the new one. An axis that plots time has no unit.
+func resetX(x *XAxis, kind XAxisKind) {
 	x.Kind = kind
+	x.Bounds = nil
+	x.ManualBounds = ManualBounds{}
 	if _, ok := kind.Variant.(TimeXAxisKind); ok {
 		x.Units = ""
 	}
@@ -109,10 +112,10 @@ func (w Writer) synced(
 	if reflect.DeepEqual(kind, x.Kind) {
 		return lp, false, nil
 	}
-	setXKind(x, kind)
-	if resetBounds {
-		x.Bounds = nil
-		x.ManualBounds = ManualBounds{}
+	prev := *x
+	resetX(x, kind)
+	if !resetBounds {
+		x.Bounds, x.ManualBounds = prev.Bounds, prev.ManualBounds
 	}
 	return lp, true, nil
 }

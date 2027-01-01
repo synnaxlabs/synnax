@@ -517,7 +517,7 @@ var _ = Describe("Units on screens", func() {
 			Expect(p.Channels.Y1).To(Equal([]channel.Key{key}))
 			Expect(p.Axes.Y1.Units).To(Equal(axis))
 		},
-		Entry("that never had a unit", "", "psi", ""),
+		Entry("that never had a unit", "", "psi", "psi"),
 		Entry("whose number a typed unit converted", "kPa", "bar", "kPa"),
 		Entry("whose number showed in its own unit", "kPa", "kPa", "kPa"),
 	)

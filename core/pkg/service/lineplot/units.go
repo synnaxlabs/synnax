@@ -111,26 +111,23 @@ func (s *Service) adoptedUnits(
 		if a.units == "" && !hasNumber(p, a) {
 			continue
 		}
-		giver, adopts, err := s.unitChannel(ctx, snap, a, func(
+		key, adopts, err := s.unitChannel(ctx, snap, a, func(
 			key channel.Key, c channel.Channel,
 		) bool {
 			label, ok := labels[key]
-			if !ok || c.UnitText() != label.New {
-				return false
-			}
 			// An axis names a unit only once a channel gave it one, so the first unit
 			// of another channel leaves it.
-			if label.Old == "" {
-				return a.units == ""
+			if !ok || label.Old == "" {
+				return ok && a.units == ""
 			}
-			return vis.Follows(a.units, label)
+			return c.UnitText() == label.New && vis.Follows(a.units, label)
 		})
 		if err != nil {
 			return nil, err
 		}
 		if adopts {
 			acts = append(acts, NewSetAxisUnitsAction(
-				SetAxisUnitsPayload{Key: a.key, Units: giver.UnitText()},
+				SetAxisUnitsPayload{Key: a.key, Units: labels[key].New},
 			))
 		}
 	}
@@ -180,19 +177,18 @@ func (s *Service) prepareExport(
 		if a.units != "" || !hasNumber(*p, a) {
 			continue
 		}
-		giver, ok, err := s.unitChannel(ctx, snap, a, func(
+		var units string
+		if _, _, err := s.unitChannel(ctx, snap, a, func(
 			_ channel.Key, c channel.Channel,
 		) bool {
-			return c.UnitText() != ""
-		})
-		if err != nil {
+			units = c.UnitText()
+			return units != ""
+		}); err != nil {
 			return err
 		}
-		if ok {
-			acts = append(acts, NewSetAxisUnitsAction(
-				SetAxisUnitsPayload{Key: a.key, Units: giver.UnitText()},
-			))
-		}
+		acts = append(acts, NewSetAxisUnitsAction(
+			SetAxisUnitsPayload{Key: a.key, Units: units},
+		))
 	}
 	var err error
 	*p, err = Reduce(*p, acts...)
@@ -262,24 +258,24 @@ func valueChannels(p LinePlot) []channel.Key {
 	return []channel.Key{*p.Channels.X1}
 }
 
-// unitChannel returns the channel that gives the axis a its unit, and whether changed
-// accepts it. It is the first one that changed accepts, or that has a unit that shows
-// in the one that a names. It is the zero Channel for none. changed gets a zero Channel
-// for a key that snap does not hold, as in a heal, which moves the numbers of a deleted
-// channel. Pluto picks the unit of an axis that names none by the same rule.
+// unitChannel returns the key of the channel that gives the axis a its unit, and
+// whether changed accepts it. It is the first one that changed accepts, or whose unit
+// shows in the one that a names, and 0 for none. changed gets a zero Channel for a key
+// that snap does not hold, as in a heal, which moves the numbers of a deleted channel.
+// Pluto picks the unit of an axis that names none by the same rule.
 func (s *Service) unitChannel(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	a axisUnit,
 	changed func(channel.Key, channel.Channel) bool,
-) (channel.Channel, bool, error) {
+) (channel.Key, bool, error) {
 	var found []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(a.channels...)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return channel.Channel{}, false, err
+		return 0, false, err
 	}
 	byKey := lo.KeyBy(found, channel.Channel.Key)
 	for _, key := range a.channels {
@@ -287,13 +283,11 @@ func (s *Service) unitChannel(
 		if ok && !unit.Measures(c.DataType) {
 			continue
 		}
-		if changed(key, c) {
-			return c, true, nil
-		}
 		has := c.UnitText()
-		if has != "" && (a.units == "" || unit.Converts(has, a.units)) {
-			return c, false, nil
+		shows := has != "" && (a.units == "" || unit.Converts(has, a.units))
+		if accepted := changed(key, c); accepted || shows {
+			return key, accepted, nil
 		}
 	}
-	return channel.Channel{}, false, nil
+	return 0, false, nil
 }
