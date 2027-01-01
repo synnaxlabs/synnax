@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -373,7 +373,7 @@ interface PanelScopesProps extends PropsWithChildren {
 
 /**
  * Provides the Pluto panel and tab scopes the way the panel mosaic does, so
- * tab-scoped hooks (Session.Panel.useSelectIsFocused, panel view args) resolve.
+ * tab-scoped hooks (Session.Panel.useSelectIsTabFocused, panel view args) resolve.
  */
 const PanelScopes = ({ panelKey, tabKey, children }: PanelScopesProps) => (
   <Panel.Scope.Provider value={panelKey}>
