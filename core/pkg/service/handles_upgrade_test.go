@@ -51,8 +51,8 @@ var _ = Describe("Handles of an older release", func() {
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
 		start(ctx, func(*service.Layer) {})
-		forgetApplied(ctx, n.DB, namesStep)
-		forgetApplied(ctx, n.DB, handlesStep)
+		forgetApplied(ctx, n.DB, "Composition", namesStep)
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
 	})
 
 	It("Should fill the handles after it numbers the names, once", func(
@@ -97,7 +97,7 @@ var _ = Describe("Handles of an older release", func() {
 			Expect(l.RBAC.Role.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).
 				To(Succeed())
 		})
-		forgetApplied(ctx, n.DB, handlesStep)
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
 		for _, r := range stored {
 			r.Handle = ""
 			Expect(roles.Set(ctx, &r)).To(Succeed())

@@ -15,7 +15,7 @@ namespace driver::daemon {
 /// @brief the init script of the Driver service on NI Linux Real-Time, with the marker
 /// "(pid_file)" in place of the path of the PID file. Each command exits with the LSB
 /// exit code of its action.
-const std::string INIT_SCRIPT_TEMPLATE = R"###(#!/bin/sh
+inline const std::string INIT_SCRIPT_TEMPLATE = R"###(#!/bin/sh
 ### BEGIN INIT INFO
 # Provides:          synnax-driver
 # Required-Start:    $network $local_fs $ni_rseries

@@ -14,6 +14,7 @@
    than the usual 32rem. */
 .lyra-dialog__dialog.lyra-menu-dialog {
     --pluto-btn-transition: none;
+    --pluto-status-inset: 0rem;
 
     padding: 1rem;
 

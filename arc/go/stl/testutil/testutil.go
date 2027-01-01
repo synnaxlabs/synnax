@@ -14,11 +14,12 @@ package testutil
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"math"
-	"sort"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
@@ -88,8 +89,8 @@ func (r *Runtime) Passthrough(ctx context.Context, hostModuleName string) {
 			results: def.ResultTypes(),
 		})
 	}
-	sort.Slice(imports, func(i, j int) bool {
-		return imports[i].name < imports[j].name
+	slices.SortFunc(imports, func(a, b funcImport) int {
+		return cmp.Compare(a.name, b.name)
 	})
 
 	wasmBytes := buildPassthroughWASM(hostModuleName, imports)

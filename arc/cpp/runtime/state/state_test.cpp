@@ -1464,6 +1464,16 @@ TEST(NumericInputTest, ReturnsALiteralParamsConfiguredValue) {
     EXPECT_EQ(c.numeric_input<uint8_t>("offset"), 9);
 }
 
+/// @brief builds a unit of the given name, scale, and dimensions.
+types::Unit
+unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
+    types::Unit unit;
+    unit.dimensions = dimensions;
+    unit.scale = scale;
+    unit.name = std::move(name);
+    return unit;
+}
+
 /// @brief builds a time unit of the given name and scale.
 types::Unit time_unit(std::string name, const double scale) {
     types::Unit unit;
@@ -1531,6 +1541,56 @@ TEST(NumericInputTest, KeepsALargeIntegerExact) {
     EXPECT_EQ(c.numeric_input<int64_t>("span"), 9007199255000000000);
 }
 
+/// @brief numeric_input should wrap a value that does not fit in the smaller unit.
+TEST(NumericInputTest, WrapsAValueThatDoesNotFitInTheSmallerUnit) {
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), -1166744073709551616);
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{-200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), 1166744073709551616);
+}
+
+/// @brief numeric_input should stop at the bounds for a factor that is not whole.
+TEST(NumericInputTest, StopsAtTheBoundsForAFactorThatIsNotWhole) {
+    types::Dimensions length;
+    length.length = 1;
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        unit_of("in", 0.0254, length),
+        unit_of("mm", 0.001, length),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{10});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), 254);
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{1000000000000000000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), std::numeric_limits<int64_t>::max());
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{-1000000000000000000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), std::numeric_limits<int64_t>::min());
+}
+
+/// @brief numeric_input should stop at the bounds for a factor above them.
+TEST(NumericInputTest, StopsAtTheBoundsForAFactorAboveThem) {
+    const auto s = new_unit_input_state(
+        types::Kind::I32,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int32_t>{1});
+    EXPECT_EQ(c.numeric_input<int32_t>("span"), std::numeric_limits<int32_t>::max());
+}
+
 /// @brief numeric_input should convert to a larger unit.
 TEST(NumericInputTest, ConvertsToALargerUnit) {
     const auto s = new_unit_input_state(
@@ -1571,16 +1631,6 @@ TEST(NumericInputTest, ConvertsAFloat) {
     const auto c = ASSERT_NIL_P(s->node("c"));
     *v.output(0) = x::telem::Series(std::vector<double>{1500.0});
     EXPECT_EQ(c.numeric_input<double>("span"), 1.5);
-}
-
-/// @brief builds a unit of the given name, scale, and dimensions.
-types::Unit
-unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
-    types::Unit unit;
-    unit.dimensions = dimensions;
-    unit.scale = scale;
-    unit.name = std::move(name);
-    return unit;
 }
 
 /// @brief numeric_input should convert a pressure by a factor that is not whole.

@@ -120,12 +120,12 @@ const measure = (node: Element, scale: number, width: number): void => {
     bottom = Math.max(bottom, axis + pipe);
   }
   // SVG reports the centerline of the thick strokes around the exchanger bends.
-  group.querySelectorAll(".pluto-exchanger__wall").forEach((wall) => {
+  for (const wall of group.querySelectorAll(".pluto-exchanger__wall")) {
     const half = parseFloat(getComputedStyle(wall).strokeWidth) / 2;
     const rect = wall.getBoundingClientRect();
     top = Math.min(top, rect.top - half);
     bottom = Math.max(bottom, rect.bottom + half);
-  });
+  }
   const gaps = {
     left: drawing.left - bounds.left,
     right: bounds.right - drawing.right - (TRAVEL[name] ?? 0) * scale,
@@ -230,9 +230,8 @@ describe("Built-in symbol bounds", () => {
       const names = width === 0 || width === 14 ? CASES : SIZED;
       const scale = width === 14 ? 2 : 1;
       const { container, unmount } = await renderSymbols(names, scale, width);
-      container
-        .querySelectorAll(".react-flow__node")
-        .forEach((node) => measure(node, scale, width));
+      for (const node of container.querySelectorAll(".react-flow__node"))
+        measure(node, scale, width);
       await unmount();
     },
     30000,

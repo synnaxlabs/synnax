@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // The pure entry leaves the act environment of the browser specs alone.
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react/pure";
 import { type ReactElement, Suspense, use, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,7 +208,9 @@ describe("menu filter", () => {
     it("should light the first match while the search has the focus", async () => {
       await openContextMenu();
       await userEvent.keyboard("re");
-      const [first, second] = page.getByRole("menuitem").elements();
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const second = mustAt(rows, 1);
       await expect
         .poll(() => computed(first, "background-color"))
         .not.toBe(computed(second, "background-color"));
@@ -225,7 +228,9 @@ describe("menu filter", () => {
         </Menu.Menu>,
       );
       await userEvent.keyboard("re");
-      const [first, , third] = page.getByRole("menuitem").elements();
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const third = mustAt(rows, 2);
       await userEvent.hover(page.getByRole("menuitem", { name: "Remove" }));
       await expect
         .poll(() => computed(first, "background-color"))
@@ -247,7 +252,9 @@ describe("menu filter", () => {
       await expect.element(page.getByRole("textbox")).toHaveValue("re");
       load();
       await expect.poll(() => page.getByRole("menuitem").elements().length).toBe(2);
-      const [first, second] = page.getByRole("menuitem").elements();
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const second = mustAt(rows, 1);
       await expect
         .poll(() => computed(first, "background-color"))
         .not.toBe(computed(second, "background-color"));

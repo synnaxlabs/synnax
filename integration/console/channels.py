@@ -389,6 +389,32 @@ class ChannelClient(ResourceClient):
         self.hide_channels()
         return result
 
+    def open(self, name: str) -> None:
+        """Double-click a channel in the sidebar.
+
+        :param name: The name of the channel to open.
+        """
+        self.show_channels()
+        item = self._find_channel_item(name)
+        if item is None:
+            raise ValueError(f"Channel {name} not found")
+        item.dblclick()
+
+    def plot(self, name: str) -> None:
+        """Open a new line plot of a channel from its context menu.
+
+        :param name: The name of the channel to plot.
+        """
+        self._ctx_menu_action(name, "Plot")
+
+    def wait_for_page(self, name: str) -> None:
+        """Wait until the page of a channel shows.
+
+        :param name: The name of the channel.
+        """
+        page = self.layout.page.locator(".console-record-page").visible
+        expect(page.get_by_label("Name", exact=True)).to_have_value(name, timeout=5000)
+
     def copy_link(self, name: str) -> str:
         """Copy link to a channel via context menu.
 
