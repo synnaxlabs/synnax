@@ -89,19 +89,19 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     this.failed.clear();
     const changed: box.Box[] = [];
     const present = new Set(elements.map(({ key }) => key));
-    this.layouts.forEach((layout, key) => {
-      if (present.has(key)) return;
+    for (const [key, layout] of this.layouts) {
+      if (present.has(key)) continue;
       if (layout != null) changed.push(layout.box);
       this.layouts.delete(key);
-    });
+    }
     if (this.takeAll()) return [ctx.region];
-    elements.forEach((el) => {
-      if (!this.marked.has(el.key)) return;
+    for (const el of elements) {
+      if (!this.marked.has(el.key)) continue;
       const last = this.layouts.get(el.key);
       if (last != null) changed.push(last.box);
       const next = this.layout(el, ctx);
       if (next != null) changed.push(next.box);
-    });
+    }
     this.marked.clear();
     const rounded = changed.map((b) => roundOut(b, dpr));
     const distinct: box.Box[] = [];
@@ -129,31 +129,30 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     this.takeAll();
     const drawn: Entry[] = [];
     const after: (() => void)[] = [];
-    elements.forEach((el) => {
-      if (this.failed.has(el.key)) return;
+    for (const el of elements) {
+      if (this.failed.has(el.key)) continue;
       const kept = this.marked.has(el.key) ? undefined : this.layouts.get(el.key);
       const layout = kept === undefined ? this.layout(el, ctx) : kept;
-      if (layout == null) return;
+      if (layout == null) continue;
       if (!damage.some((d) => meets(d, layout.box))) {
         after.push(() => el.afterDraw?.(layout, null));
-        return;
+        continue;
       }
       const en = entry(el, layout);
       drawn.push(en);
       after.push(en.afterDraw);
-    });
+    }
     this.marked.clear();
     this.failed.clear();
     const errors = this.errors;
     this.errors = [];
     errors.push(...drawPasses(passes, drawn, ctx.canvases, renderCtx));
-    after.forEach((f) => {
+    for (const f of after)
       try {
         f();
       } catch (e) {
         errors.push(e);
       }
-    });
     return errors;
   }
 

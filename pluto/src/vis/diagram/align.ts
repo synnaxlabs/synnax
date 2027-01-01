@@ -26,14 +26,14 @@ export const alignNodesToLocation = (
     ? Math.min(...layouts.map((l) => box.loc(l.box, loc)))
     : Math.max(...layouts.map((l) => box.loc(l.box, loc)));
 
-  layouts.forEach((layout) => {
+  for (const layout of layouts) {
     const offset = target - box.loc(layout.box, loc);
     const newPos = xy.translate(
       box.topLeft(layout.box),
       alignDir === "x" ? { x: offset, y: 0 } : { x: 0, y: offset },
     );
     layout.box = box.construct(newPos, box.dims(layout.box));
-  });
+  }
   return layouts;
 };
 
@@ -54,8 +54,8 @@ export const alignNodesAlongDirection = (
     ),
   );
 
-  layouts.forEach((layout, i) => {
-    if (i === 0) return;
+  for (const [i, layout] of layouts.entries()) {
+    if (i === 0) continue;
     const prev = layouts[i - 1];
 
     const prevHandlesInDir = handlesInDir[i - 1];
@@ -67,7 +67,7 @@ export const alignNodesAlongDirection = (
       const dist = xy.set(xy.sub(prevCenter, currentCenter), dir, 0);
       const newPos = xy.translate(box.topLeft(layout.box), dist);
       layout.box = box.construct(newPos, box.dims(layout.box));
-      return;
+      continue;
     }
 
     const prevHandle =
@@ -83,7 +83,7 @@ export const alignNodesAlongDirection = (
     );
     const newPos = xy.translate(box.topLeft(layout.box), dist);
     layout.box = box.construct(newPos, box.dims(layout.box));
-  });
+  }
   return layouts;
 };
 
@@ -109,18 +109,16 @@ const snapToGrid = (
   const ups = [0, ...middle.map((l) => modulo(-gridPoint(l, dir), grid)), 0];
   const changes = ups.slice(1).map((up, i) => modulo(up - ups[i], grid) - grid);
   const raised = Math.round(-math.sum(changes) / grid);
-  [...changes.keys()]
+  const lowest = [...changes.keys()]
     .sort((a, b) => changes[a] - changes[b])
-    .slice(0, raised)
-    .forEach((i) => {
-      changes[i] += grid;
-    });
+    .slice(0, raised);
+  for (const i of lowest) changes[i] += grid;
   let shift = 0;
-  middle.forEach((l, i) => {
+  for (const [i, l] of middle.entries()) {
     shift += changes[i];
     const point = gridPoint(l, dir);
     l.box = box.translate(l.box, dir, snap.toGrid(point + shift, grid) - point);
-  });
+  }
 };
 
 /**
@@ -154,14 +152,14 @@ export const distributeNodes = (
 
   // Distribute middle nodes evenly between first and last (even if gap is negative)
   let current = box.loc(first.box, oppositeLoc) + gapSize;
-  middleNodes.forEach((node) => {
+  for (const node of middleNodes) {
     const pos = xy.construct(
       dir === "x" ? current : box.loc(node.box, "left"),
       dir === "y" ? current : box.loc(node.box, "top"),
     );
     node.box = box.construct(pos, box.dims(node.box));
     current += box.dim(node.box, dir) + gapSize;
-  });
+  }
   if (grid != null) snapToGrid(middleNodes, dir, grid);
 
   return layouts;
@@ -179,7 +177,7 @@ export const rotateNodesAroundCenter = (
     y: (box.top(bounds) + box.bottom(bounds)) / 2,
   };
 
-  layouts.forEach((layout) => {
+  for (const layout of layouts) {
     const nodeCenter = box.center(layout.box);
     const newCenter = xy.rotate(nodeCenter, center, dir);
     const dims = box.dims(layout.box);
@@ -188,7 +186,7 @@ export const rotateNodesAroundCenter = (
       y: newCenter.y - dims.height / 2,
     };
     layout.box = box.construct(newPos, dims);
-  });
+  }
 
   return layouts;
 };
@@ -206,7 +204,7 @@ export const keepStill = (
   const a = layouts.find((l) => l.key === anchor);
   if (a == null) return layouts;
   const shift = xy.sub(before, box.topLeft(a.box));
-  layouts.forEach((l) => (l.box = box.translate(l.box, shift)));
+  for (const l of layouts) l.box = box.translate(l.box, shift);
   return layouts;
 };
 
@@ -249,7 +247,7 @@ export const sharedGap = (
   // Rounding each gap to a pixel can add one pixel to the spread.
   if (Math.max(...gaps) - Math.min(...gaps) > grid + 1) return null;
   const counts = new Map<number, number>();
-  gaps.forEach((g) => counts.set(g, (counts.get(g) ?? 0) + 1));
+  for (const g of gaps) counts.set(g, (counts.get(g) ?? 0) + 1);
   return [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
 };
 
@@ -277,9 +275,8 @@ export const stackNodes = (
     starts[i] = starts[i - 1] + box.dim(sorted[i - 1].box, dir) + gapAt(i - 1);
   for (let i = at - 1; i >= 0; i--)
     starts[i] = starts[i + 1] - gapAt(i) - box.dim(sorted[i].box, dir);
-  sorted.forEach((l, i) => {
+  for (const [i, l] of sorted.entries())
     l.box = box.construct(xy.set(box.topLeft(l.box), dir, starts[i]), box.dims(l.box));
-  });
   return layouts;
 };
 
@@ -392,8 +389,9 @@ export const straightenLines = ({
       joined.set(mover, side);
       return side;
     };
-    const join = (a: Set<string>, b: Set<string>): void =>
-      b.forEach((mover) => joined.set(mover, a.add(mover)));
+    const join = (a: Set<string>, b: Set<string>): void => {
+      for (const mover of b) joined.set(mover, a.add(mover));
+    };
     const shiftOf = ({ mover }: LineEnd): number => moves.get(mover)?.[across] ?? 0;
 
     const wanted = facingOf(lines, across);
@@ -448,10 +446,10 @@ export const flipNodesAcrossCenter = (
 ): NodeLayout[] => {
   if (layouts.length === 0) return [];
   const center = box.center(box.bound(layouts.map((l) => l.box)));
-  layouts.forEach((layout) => {
+  for (const layout of layouts) {
     const c = box.center(layout.box);
     const shift = xy.construct(dir, 2 * (center[dir] - c[dir]));
     layout.box = box.translate(layout.box, shift);
-  });
+  }
   return layouts;
 };

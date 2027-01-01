@@ -50,6 +50,7 @@
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "algoliasearch": "catalog:",
+    "axe-core": "catalog:",
     "eslint": "catalog:",
     "gray-matter": "catalog:",
     "jsdom": "catalog:",

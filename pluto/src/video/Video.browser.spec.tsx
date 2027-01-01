@@ -171,7 +171,7 @@ describe("Video", () => {
         playVideo({ channel, start: timeRange.start }),
       );
       // A view that streamed first would show live video before the range.
-      streams().forEach((s) => expect(s.range).toEqual(timeRange));
+      for (const s of streams()) expect(s.range).toEqual(timeRange);
     });
 
     it("should stay where it opened when the range is edited", async () => {
