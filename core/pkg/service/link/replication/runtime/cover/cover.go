@@ -51,9 +51,8 @@ type Coverage struct {
 	// policies holds what the last Set read, and is valid only while isRead is true.
 	policies Policies
 	isRead   bool
-	// doubted is the last commit that changed a policy, and changed the last one that
-	// changed a policy or what one covers.
-	doubted, changed uint64
+	// doubted is the last commit that changed a policy.
+	doubted uint64
 	// delivered is the last commit that Deliver got.
 	delivered uint64
 	// undecided holds the deletes from while policies was not valid or in doubt, oldest
@@ -69,8 +68,8 @@ type undecided struct {
 	channel   channel.Key
 	timeRange telem.TimeRange
 	end       telem.TimeStamp
-	// from is the last commit before the delete that changed a policy or what one
-	// covers, and until the first one after it, or zero.
+	// from is the last commit before the delete that changed a policy. until is the
+	// first one after it that changed what a policy covers, or zero.
 	from, until uint64
 }
 
@@ -126,7 +125,6 @@ func (c *Coverage) Deliver(seq uint64, change Change) (crosses bool) {
 		c.doubted = max(c.doubted, seq)
 	}
 	if change != ChangeNone {
-		c.changed = max(c.changed, seq)
 		for i, u := range c.undecided {
 			if u.from < seq && (u.until == 0 || seq < u.until) {
 				c.undecided[i].until = seq
@@ -154,8 +152,7 @@ func (c *Coverage) Set(p Policies) (crosses bool) {
 // can hide in the policies. c.mu must be held.
 func (c *Coverage) decide() (crosses bool) {
 	p := c.policies
-	if len(c.undecided) == 0 || !c.isRead || c.delivered < p.Seq ||
-		p.Seq < c.undecided[0].from {
+	if len(c.undecided) == 0 || !c.isRead || c.delivered < p.Seq {
 		return false
 	}
 	waiting := c.undecided
@@ -219,7 +216,7 @@ func (c *Coverage) Lose(
 	if crosses {
 		if !c.isRead || c.policies.Seq < c.doubted {
 			c.undecided = append(c.undecided, undecided{
-				channel: key, timeRange: tr, end: end, from: c.changed,
+				channel: key, timeRange: tr, end: end, from: c.doubted,
 			})
 		} else if c.policies.crosses(key) {
 			return c.deletes.Add(key, tr, end)
