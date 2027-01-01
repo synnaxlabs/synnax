@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -839,8 +839,11 @@ describe("control cells", () => {
       await client.channels.delete(deleted === "command" ? command : state);
       const config = { variant, commandChannel: command, stateChannel: state };
       const values = { [command]: 1, [state]: 1 };
-      const s = await setup(config, { client, values });
+      const s = await setup(config, { client, values, width: 72 });
       await expect.poll(() => s.find("td").textContent).toBe("Deleted channel");
+      const text = s.find(".pluto-deleted-channel");
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
       expect(s.copied()).toBeUndefined();
       expect(s.queryByRole("textbox")).toBeNull();
       expect(s.queryByRole("checkbox")).toBeNull();

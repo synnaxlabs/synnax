@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -6,6 +6,8 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
+import "@/channel/Deleted.css";
 
 import {
   type channel,
@@ -20,6 +22,7 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { retrieveDefinition } from "@/channel/aether/queries";
 import { createResultSelector } from "@/channel/queries";
+import { CSS } from "@/css";
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -103,9 +106,17 @@ export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> =>
   return new Set(watched.filter((key) => deleted.has(key)));
 };
 
-/** Says that the Core deleted the channel, in a view of its value. */
+/**
+ * Says that the Core deleted the channel, in a view of its value. It takes a line for
+ * each word where one line is too narrow, and never shows a part of a line.
+ */
 export const Deleted = (): ReactElement => (
-  <Text.Text level="small" color={9} overflow="fade">
+  <Text.Text
+    level="small"
+    color={9}
+    overflow="wrap"
+    className={CSS.B("deleted-channel")}
+  >
     {DELETED_TEXT}
   </Text.Text>
 );
