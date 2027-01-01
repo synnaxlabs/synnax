@@ -735,7 +735,8 @@ var _ = Describe("Copy", func() {
 		arrives("After")
 	})
 
-	It("Should write no channel there when nothing changed here", func(
+	for i := range 40 {
+	It(fmt.Sprintf("Probe of the rename %d", i), func(
 		ctx SpecContext,
 	) {
 		keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
@@ -757,10 +758,18 @@ var _ = Describe("Copy", func() {
 		here.store(ctx, keys, 5)
 		here.arrive(ctx, other, keys, 1, 5)
 		changed := MustSucceed(here.copyOf(ctx, other, keys[1]))
-		Expect(changed.Name).To(Equal("p_04"))
+		if changed.Name != "p_04" {
+			began := time.Now()
+			Eventually(func() string {
+				return MustSucceed(here.copyOf(ctx, other, keys[1])).Name
+			}).WithTimeout(20 * time.Second).WithPolling(5 * time.Millisecond).
+				Should(Equal("p_04"), "the name never came")
+			Fail("the name came late, after " + time.Since(began).String())
+		}
 		Expect(written).To(Receive(Equal(changed.Key())))
 		Expect(written).ToNot(Receive())
 	})
+	}
 
 	Describe("A change while the copy works", func() {
 		var (
