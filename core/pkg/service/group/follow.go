@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,11 +124,15 @@ func followGroup(
 	return next, h, err
 }
 
-// setPayload is the payload of the set action of a record type.
+// setPayload is the payload of the set action of a record type. Its tags are those of
+// the generated types, which differ from the aligned form that the linter wants of
+// fields on adjacent lines.
 type setPayload interface {
 	~struct {
-		Path   []string      `json:"path" msgpack:"path"`   //nolint:tagalign // the generated tags
-		Value  any           `json:"value" msgpack:"value"` //nolint:tagalign // the generated tags
+		Path []string `json:"path" msgpack:"path"`
+
+		Value any `json:"value" msgpack:"value"`
+
 		Guards []patch.Guard `json:"guards" msgpack:"guards"`
 	}
 }

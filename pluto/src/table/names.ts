@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,13 +16,15 @@ const MAX_LISTED = 4;
 /** Channels by their handle. Several channels can share one in different folders. */
 export type Named = Map<string, channel.Payload[]>;
 
-/** @returns the channels with each of the handles. */
+/** @returns the channels with each of the handles, in any case. */
 export const byHandle = (handles: string[], channels: channel.Payload[]): Named => {
-  const groups = Map.groupBy(channels, ({ handle }) => handle);
-  return new Map(handles.map((handle) => [handle, groups.get(handle) ?? []]));
+  const groups = Map.groupBy(channels, ({ handle }) => handle.toLowerCase());
+  return new Map(
+    handles.map((handle) => [handle, groups.get(handle.toLowerCase()) ?? []]),
+  );
 };
 
-/** @returns the channels with each of the handles, from the Core. */
+/** @returns the channels with each of the handles, in any case, from the Core. */
 export const findByHandle = async (
   client: Synnax,
   handles: string[],
