@@ -124,7 +124,7 @@
     color: var(--pluto-gray-l8);
 }
 
-.console-schematic-layers__item--held {
+.console-schematic-layers__item--within {
     --pluto-bg: color-mix(in srgb, var(--pluto-selected-list-bg) 35%, transparent);
     --pluto-hover-bg: color-mix(
         in srgb,

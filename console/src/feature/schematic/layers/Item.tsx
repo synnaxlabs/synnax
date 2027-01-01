@@ -12,6 +12,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Schematic } from "@synnaxlabs/pluto";
@@ -50,13 +51,10 @@ const [ActionsContext, useActionsContext] = context.create<Actions>({
   providerName: "Layers.Body",
 });
 
-/** HeldContext holds the items that a selected group holds. */
-const [HeldContext, useHeld] = context.create<ReadonlySet<string>>({
-  defaultValue: new Set(),
-  displayName: "Layers.HeldContext",
-});
+export { ActionsContext };
 
-export { ActionsContext, HeldContext };
+/** Within holds the keys of the selected items that a selected group holds. */
+export const Within = Store.createMembership("Layers.Within");
 
 // A drop over a group's middle half goes inside it. Any other drop goes over or under.
 const zoneOf = (event: DragEvent, kind: Schematic.Layers.Kind): Zone => {
@@ -80,7 +78,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   const item = List.useItem<string, Schematic.Layers.Item>(itemKey);
   const config = Schematic.useElementConfig({ elKey: itemKey });
   const actions = useActionsContext("Layers.Item");
-  const held = useHeld().has(itemKey);
+  const within = Within.useIsMember(itemKey);
   const dispatch = Schematic.useSingleDispatch();
   const lock = Schematic.useLock();
   const highlight = Schematic.useHighlight();
@@ -125,7 +123,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
       className={CSS.cls(
         ITEM_CLASS,
         locked && CSS.BEM("schematic-layers", "item", "locked"),
-        held && CSS.BEM("schematic-layers", "item", "held"),
+        within && CSS.BEM("schematic-layers", "item", "within"),
         dropZone != null && dropZone !== "inside" && DROP_CLASSES[dropZone],
       )}
       draggingOver={dropZone === "inside"}
