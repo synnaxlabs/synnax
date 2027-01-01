@@ -402,9 +402,8 @@ const Targets = ({
         name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
-      inferred.forEach((d, i) =>
-        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) }),
-      );
+      for (const [i, d] of inferred.entries())
+        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) });
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
     // One at a time, so each reuse of a message sees the edits of the last.

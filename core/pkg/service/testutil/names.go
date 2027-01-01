@@ -11,13 +11,16 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,7 +43,13 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// NumberDuplicateNames is the method of the service. Nil for a service whose
 	// records had unique names from their first release.
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
+	// AnyName is true for a service whose records do not follow the rule of
+	// resource.Name.
+	AnyName bool
 }
+
+// nameRule is the text of the error of a name that breaks the rule of resource.Name.
+const nameRule = "Name must contain text and must not start or end with a space"
 
 // DescribeNames describes the unique names of the records of a service. names runs
 // before each spec, after the suite setup. The specs commit nothing.
@@ -98,6 +107,39 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			}
 			n.expectNumbered(ctx, tx, name)
 		})
+
+		ginkgo.DescribeTable("Should refuse a name that breaks the rule of names",
+			func(ctx ginkgo.SpecContext, format, message string) {
+				if n.AnyName {
+					ginkgo.Skip("the records take any name")
+				}
+				bad := strings.ReplaceAll(format, "Tank", name)
+				refused := gomega.SatisfyAll(
+					gomega.MatchError(validate.ErrValidation),
+					gomega.MatchError(gomega.ContainSubstring("name: "+message)),
+				)
+				gomega.Expect(n.Create(ctx, tx, n.New(bad), false)).To(refused)
+				if n.Rename == nil {
+					return
+				}
+				e := n.New(name)
+				gomega.Expect(n.Create(ctx, tx, e, false)).To(gomega.Succeed())
+				gomega.Expect(n.Rename(ctx, tx, e, bad)).To(refused)
+			},
+			ginkgo.Entry("empty", "", "required"),
+			ginkgo.Entry("only spaces", "  ", nameRule),
+			ginkgo.Entry("a space at the start", " Tank", nameRule),
+			ginkgo.Entry("a space at the end", "Tank ", nameRule),
+			ginkgo.Entry("a tab", "Tank\t", nameRule),
+			ginkgo.Entry("a non-breaking space", "\u00A0Tank", nameRule),
+		)
+
+		ginkgo.It("Should accept a name with spaces inside", func(
+			ctx ginkgo.SpecContext,
+		) {
+			gomega.Expect(n.Create(ctx, tx, n.New(name+"  1"), false)).
+				To(gomega.Succeed())
+		})
 	})
 }
 
@@ -126,4 +168,41 @@ func (n Names[K, E]) expectNumbered(ctx context.Context, tx gorp.Tx, name string
 	gomega.Expect(moved).To(gomega.HaveKeyWithValue(name, name+" (1)"))
 	gomega.Expect(moved).ToNot(gomega.HaveKey(name + " B"))
 	gomega.Expect(n.NumberDuplicateNames(ctx, tx)).To(gomega.BeEmpty())
+}
+
+// DescribeNameMigration describes migration, which corrects the stored names that break
+// the rule of resource.Name. kind starts the name that a record with a blank name gets.
+// newRecord returns a record with a new key and the given name, and nameOf returns the
+// name of a record.
+func DescribeNameMigration[K gorp.Key, E gorp.Entry[K]](
+	migration gorp.Migration,
+	kind string,
+	newRecord func(name string) E,
+	nameOf func(e E) string,
+) bool {
+	ginkgo.GinkgoHelper()
+	return ginkgo.Describe("NameMigration", func() {
+		ginkgo.DescribeTable("Should correct a stored name", func(
+			ctx ginkgo.SpecContext, stored, expected string,
+		) {
+			db := testutil.DeferClose(gorp.Wrap(memkv.New()))
+			testutil.StartRun(db.Run)
+			tx := testutil.DeferClose(db.OpenTx())
+			e := newRecord(stored)
+			// A write past the table runs no check, as v0.62 ran none.
+			gomega.Expect(gorp.WrapWriter[K, E](tx).Set(ctx, e)).To(gomega.Succeed())
+			gomega.Expect(migration.Run(ctx, tx, alamos.Instrumentation{})).
+				To(gomega.Succeed())
+			if expected == "" {
+				expected = kind + " " + gorp.FormatKey(e.GorpKey())[:8]
+			}
+			reader := gorp.WrapReader[K, E](tx)
+			got := testutil.MustSucceed(reader.Get(ctx, e.GorpKey()))
+			gomega.Expect(nameOf(got)).To(gomega.Equal(expected))
+		},
+			ginkgo.Entry("only spaces", "  ", ""),
+			ginkgo.Entry("spaces at the ends", " Tank ", "Tank"),
+			ginkgo.Entry("spaces inside", "Tank  1", "Tank  1"),
+		)
+	})
 }

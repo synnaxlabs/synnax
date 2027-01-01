@@ -116,7 +116,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Secret: secrettestutil.OpenService(ctx, db),
 		Rack:   secrettestutil.CoreRack,
 	}))
-	arcTable := MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+	arcTable := MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 	arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:     db,

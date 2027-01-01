@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -64,7 +63,7 @@ type RenderOptions struct {
 func Render(decls []Decl, opts RenderOptions) string {
 	r := renderer{opts: opts}
 	imports := append([]string(nil), opts.Imports...)
-	sort.Strings(imports)
+	slices.Sort(imports)
 	for _, imp := range imports {
 		r.linef(`import %q`, imp)
 	}
