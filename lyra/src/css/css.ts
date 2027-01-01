@@ -51,12 +51,10 @@ type ClassValue =
 
 const appendClasses = (out: string[], value: ClassValue): void => {
   if (!value || value === true) return;
-  if (Array.isArray(value)) value.forEach((v) => appendClasses(out, v));
-  else if (typeof value === "object")
-    Object.entries(value).forEach(([name, on]) => {
-      if (on) out.push(name);
-    });
-  else out.push(value.toString());
+  if (Array.isArray(value)) for (const v of value) appendClasses(out, v);
+  else if (typeof value === "object") {
+    for (const [name, on] of Object.entries(value)) if (on) out.push(name);
+  } else out.push(value.toString());
 };
 
 /**

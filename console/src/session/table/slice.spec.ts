@@ -322,7 +322,7 @@ describe("persistence", () => {
         windows: inWindow({ [KEY]: state }),
       },
     };
-    Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Table.PERSIST_EXCLUDE) exclude(stored);
     return documentIn(stored[Table.SLICE_NAME], KEY);
   };
 
@@ -347,7 +347,7 @@ describe("persistence", () => {
         },
       },
     };
-    Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Table.PERSIST_EXCLUDE) exclude(stored);
     expect(stored[Table.SLICE_NAME].copied).toBeNull();
   });
 

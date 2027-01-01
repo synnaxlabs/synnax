@@ -32,7 +32,7 @@ const useWaitFor = (
   useLayoutEffect(() => {
     metRef.current = met;
     if (!met) return;
-    waitersRef.current.forEach((resolve) => resolve());
+    for (const resolve of waitersRef.current) resolve();
     waitersRef.current = [];
   }, [met]);
   return async (): Promise<void> => {

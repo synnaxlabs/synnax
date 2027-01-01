@@ -515,7 +515,7 @@ describe("problems of a table", () => {
       await viewer.close();
       await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
-        contents.forEach((spy) => spy.mockClear());
+        for (const spy of contents) spy.mockClear();
         await s.focus(...keys);
         await settle();
         return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();
