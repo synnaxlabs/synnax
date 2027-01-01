@@ -2422,22 +2422,29 @@ public:
 
 /// @brief it should cost a write no wait while the Core takes no frames.
 TEST(ForwarderTest, DoesNotWaitOnAStalledCore) {
-    const auto server = std::make_shared<SlowThenStuckFactory>(100);
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
-    x::defer::defer release([&server] { server->lose(); });
+    const auto server = std::make_shared<GatedFactory>();
+    const auto clock = std::make_shared<TestClock>();
+    const auto reads = std::make_shared<std::atomic<size_t>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .clock = [clock, reads] {
+             ++*reads;
+             return clock->now();
+         }}
+    );
+    x::defer::defer release([&server] { server->allow_all(); });
     ASSERT_NIL(forwarder.opened());
-    const Deadline deadline("the Core to stall");
-    while (!server->stuck) {
-        ASSERT_TRUE(deadline.check());
-        ASSERT_NIL(forwarder.write(frame(0)));
-    }
-    // Lets the stall bound pass once, so the writes below see a stalled Core.
     ASSERT_NIL(forwarder.write(frame(0)));
-    const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < 2000; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    // A write that polls for the Core first would take 50 us each.
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(40));
+    // The Core holds this frame, so only the writes below read the clock.
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
+    clock->advance(std::chrono::hours(1));
+    const size_t before = *reads;
+    constexpr size_t writes = 2000;
+    for (size_t i = 1; i <= writes; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // Each write reads the clock once to see the stall. A wait would read it again.
+    EXPECT_EQ(*reads - before, writes);
 }
 
 /// @brief it should stop making writes wait once a slow Core stops taking frames, so
