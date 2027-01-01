@@ -47,6 +47,15 @@ FILTERS: dict[str, Callable[[list[float]], list[float]]] = {
 }
 """Each filter call, and the function that gives its expected output."""
 
+PASS_ALL = {
+    "low_pass": "low_pass(cutoff=1000000000hz)",
+    "high_pass": "high_pass(cutoff=0.000001hz)",
+    "band_pass": "band_pass(low=0.000001hz, high=1000000000hz)",
+}
+"""A call of each filter with cutoffs that pass a step whole."""
+BAR = 6.894757293168362
+"""100 psi in bar."""
+
 
 class StlFilters(ArcCase):
     """math.low_pass, math.high_pass, and math.band_pass filter a channel.
@@ -57,6 +66,32 @@ class StlFilters(ArcCase):
 
     arc_name_prefix = "ArcStlFilters"
     start_cmd_channel = "start_stl_filters_cmd"
+
+    def run(self) -> None:
+        super().run()
+        self.verify_units()
+
+    def verify_units(self) -> None:
+        """Check that the output of each filter converts from psi to bar."""
+        tag = random_name()
+        psi = f"filter_psi_{tag}"
+        bars = {f"{name}_bar_{tag}": call for name, call in PASS_ALL.items()}
+        self.client.channels.create(
+            [
+                sy.Channel(
+                    name=name, data_type=sy.DataType.FLOAT64, virtual=True, unit=unit
+                )
+                for name, unit in [(psi, "psi"), *((bar, "bar") for bar in bars)]
+            ]
+        )
+        self.subscribe(list(bars))
+        flows = "\n".join(f"{psi} -> math.{call} -> {b}" for b, call in bars.items())
+        self.load_arc(f"import math\n{flows}\n", name_prefix="ArcFilterUnits")
+        for value, expected in ((0.0, 0.0), (100.0, BAR)):
+            self.log(f"Writing {value} psi")
+            self.writer.write(psi, value)
+            for bar in bars:
+                self.wait_for_near(bar, expected, tolerance=1e-3)
 
     def setup(self) -> None:
         tag = random_name()

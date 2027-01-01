@@ -190,7 +190,8 @@ the same with infinity. The Core and the Driver give the same values.
 Each filter is first order.
 
 - Trigger -> a numeric value, but not a time in `i64 ns`: `f64` cannot hold it exactly.
-- Output -> one `f64` value for each trigger value, with the same timestamp.
+- Output -> one `f64` value for each trigger value, in the same unit and with the same
+  timestamp.
 - Runs -> on each new trigger. It starts again when its stage starts.
 
 <Field.List>

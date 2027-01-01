@@ -64,7 +64,7 @@ var (
 		doc.Paragraph(
 			"Applies a first-order low-pass filter with a cutoff in Hz. It passes "+
 				"changes slower than the cutoff and smooths faster ones. Output is "+
-				"always f64, one value for each input sample.",
+				"always f64 in the unit of the input, one value for each input sample.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.low_pass(cutoff=5hz) -> output"),
@@ -75,7 +75,8 @@ var (
 		doc.Paragraph(
 			"Applies a first-order high-pass filter with a cutoff in Hz. It passes "+
 				"changes faster than the cutoff and removes slower ones, such as a "+
-				"steady offset. Output is always f64, one value for each input sample.",
+				"steady offset. Output is always f64 in the unit of the input, one "+
+				"value for each input sample.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.high_pass(cutoff=0.1hz) -> output"),
@@ -144,8 +145,11 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 		Kind: symbol.KindFunction,
 		Exec: symbol.ExecFlow,
 		Type: types.Function(types.FunctionProperties{
-			Inputs:  inputs,
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+			Inputs: inputs,
+			Outputs: types.Params{{
+				Name: ir.DefaultOutputParam,
+				Type: types.WithUnitOf(types.F64(), inputs[0].Type),
+			}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
 		Doc:              d,
