@@ -267,4 +267,6 @@ LinePlot struct extends v10.LinePlot {
     rules  {
         @doc value "holds the rules drawn over the plot."
     }
+
+    @go imex prepare
 }
