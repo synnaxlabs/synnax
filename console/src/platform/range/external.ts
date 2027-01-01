@@ -10,6 +10,10 @@
 export * from "@/platform/range/code";
 export * from "@/platform/range/FavoriteButton";
 export * from "@/platform/range/menu/ContextMenu";
+export {
+  type IntegrationItemsProps,
+  IntegrationItemsProvider,
+} from "@/platform/range/menu/integrationItems";
 export { ParentDialog } from "@/platform/range/menu/Parent";
 export * from "@/platform/range/order";
 export * from "@/platform/range/stage";
