@@ -32,6 +32,6 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 		[]gorp.Migration{v1.Migration},
 		v2.Migrations,
 		[]gorp.Migration{v3.Migration},
-		[]gorp.Migration{v5.Migration},
+		[]gorp.Migration{v5.Migration, v5.NameMigration},
 	)
 }

@@ -23,7 +23,7 @@ export const Symbol = ({
   onConfigChange,
   config: { label, orientation, fillColor, page, doubleClickNavigationDisabled },
 }: NodeProps<schematic.OffPageReferenceNodeConfig>): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const look = Text.useLook(label.textStyle, label.textColor);
   return (
     <Primitive.OffPageReference
@@ -34,7 +34,7 @@ export const Symbol = ({
       label={label.text || name}
       look={look}
       orientation={orientation}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       linked={page.key.length > 0}
       pageType={page.type}
       title={Primitive.offPageReferenceTooltip(page, doubleClickNavigationDisabled)}
@@ -48,14 +48,14 @@ export const Preview = ({
   fillColor,
   ...rest
 }: schematic.OffPageReferenceNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const look = Text.useLook(textStyle, textColor);
   return (
     <Primitive.OffPageReference
       look={look}
       label="Off page"
       {...rest}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       orientation="right"
     />
   );

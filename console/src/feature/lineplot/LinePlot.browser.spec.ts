@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -353,8 +353,8 @@ describe("LinePlot legend menu", () => {
     });
     await renderPlot("relative", { variant: "key", key: range.key });
     const menu = await openEntryMenu(range.name);
-    for (const text of ["Isolate", "Zoom to range", "Set T0...", "Open", "Labels"])
-      expect(await within(menu).findByText(text)).toBeDefined();
+    const texts = ["Isolate", "Zoom to range", "Set T0...", "Open", "Rename", "Labels"];
+    for (const text of texts) expect(await within(menu).findByText(text)).toBeDefined();
     expect(within(menu).queryByText("Undo")).toBeNull();
   });
 

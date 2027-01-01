@@ -69,22 +69,46 @@ describe("useNow", () => {
     expect(result.current.equals(start.add(TimeSpan.HOUR))).toBe(true);
   });
 
-  it("should re-arm a far instant instead of firing at once", () => {
+  it("should wait for a far instant without a render", () => {
     const at = TimeStamp.now().add(TimeSpan.days(30));
-    const { result } = renderHook(() => useNow((now) => (at.after(now) ? at : null)));
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useNow((now) => (at.after(now) ? at : null));
+    });
     const start = result.current;
+    const before = renders;
+    act(() => {
+      vi.advanceTimersByTime(TimeSpan.days(30).milliseconds - 1);
+    });
+    expect(result.current).toBe(start);
+    expect(renders).toBe(before);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current.equals(at)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("should catch up within a minute after the computer sleeps", () => {
+    const at = TimeStamp.now().add(TimeSpan.hours(12));
+    const { result } = renderHook(() => useNow((now) => (at.after(now) ? at : null)));
+    // A sleep moves the clock and leaves the timers where they were.
+    const woke = at.add(TimeSpan.hours(8));
+    vi.setSystemTime(woke.date());
     act(() => {
       vi.advanceTimersByTime(TimeSpan.MINUTE.milliseconds);
     });
-    expect(result.current).toBe(start);
+    expect(result.current.equals(woke.add(TimeSpan.MINUTE))).toBe(true);
+  });
+
+  it("should stop waiting when it unmounts", () => {
+    const { unmount } = renderHook(() => useNow((now) => now.add(TimeSpan.DAY)));
     act(() => {
-      vi.advanceTimersByTime(TimeSpan.days(25).milliseconds);
+      vi.advanceTimersByTime(TimeSpan.HOUR.milliseconds);
     });
-    expect(result.current.before(at)).toBe(true);
-    act(() => {
-      vi.advanceTimersToNextTimer();
-    });
-    expect(result.current.equals(at)).toBe(true);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("should read the time from the nearest clock provider", () => {

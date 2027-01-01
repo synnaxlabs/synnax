@@ -1154,7 +1154,7 @@ describe("ICD editor", () => {
       );
     });
 
-    it("should say this message and this ICD for blank names", async () => {
+    it("should say this message for a blank name, and the saved name of the ICD", async () => {
       const engine = createMessage([createBinaryField("Rpm", 0)]);
       const { ic } = await createUsedICD([engine]);
       await renderEditor(ic, client, [engine.key]);
@@ -1165,7 +1165,7 @@ describe("ICD editor", () => {
       fireEvent.change(messageName, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "JSON" }));
       await screen.findByText("Change this message to JSON?");
-      await screen.findByText("Tasks that use this ICD");
+      await screen.findByText(`Tasks that use ${ic.name}`);
     });
 
     it("should say why it cannot list the tasks and still change the format", async () => {
