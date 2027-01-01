@@ -104,13 +104,6 @@ constexpr bool is_idempotent(const Method m) {
     return m != Method::POST && m != Method::PATCH;
 }
 
-/// @brief returns true if a request of the method only reads (RFC 9110 §9.2.1), so it
-/// makes no device act.
-constexpr bool is_safe(const Method m) {
-    return m == Method::GET || m == Method::HEAD || m == Method::OPTIONS ||
-           m == Method::QUERY_METHOD;
-}
-
 /// @brief the name and the value of each query parameter of a request, in the order
 /// that the request sends them. A name can repeat.
 using QueryParams = std::vector<std::pair<std::string, std::string>>;

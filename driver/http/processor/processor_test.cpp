@@ -1663,21 +1663,40 @@ TEST(DigestTest, EachRequestLogsIn) {
     EXPECT_EQ(accepted_bodies(*server).size(), 3);
 }
 
-/// @brief it should read from a device that asks for no login.
-TEST(DigestTest, OpenDeviceRead) {
-    auto route = run_route(Method::GET);
+class OpenEndpointTest : public ::testing::TestWithParam<Method> {};
+
+/// @brief it should send an idempotent request once, whole, to an endpoint that asks
+/// for no login, and return the answer.
+TEST_P(OpenEndpointTest, AcceptsIdempotentRequest) {
+    auto route = run_route(GetParam());
     route.open = true;
     const auto server = serve_digest({route});
     Processor proc;
-    const auto resp = ASSERT_NIL_P(proc.execute(run_request(*server, Method::GET)));
+    auto req = run_request(*server, GetParam());
+    req.idempotent = !is_idempotent(GetParam());
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
     EXPECT_EQ(resp.body, "ok");
     EXPECT_EQ(server->received_requests().size(), 1);
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre(req.body));
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    DigestTest,
+    OpenEndpointTest,
+    ::testing::Values(
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DEL
+    )
+);
 
 class OpenDeviceTest : public ::testing::TestWithParam<Method> {};
 
-/// @brief it should fail a command that a device ran with no login, and say so. The
-/// device gets the command once, whole.
+/// @brief it should fail a command that is not idempotent and that a device ran with no
+/// login, and say so. The device gets the command once, whole.
 TEST_P(OpenDeviceTest, FailsCommand) {
     auto route = run_route(GetParam());
     route.open = true;
@@ -1694,7 +1713,7 @@ TEST_P(OpenDeviceTest, FailsCommand) {
 INSTANTIATE_TEST_SUITE_P(
     DigestTest,
     OpenDeviceTest,
-    ::testing::Values(Method::POST, Method::PUT, Method::PATCH, Method::DEL)
+    ::testing::Values(Method::POST, Method::PATCH)
 );
 
 /// @brief it should return an error status that comes before the login as it is.

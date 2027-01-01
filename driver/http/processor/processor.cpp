@@ -424,11 +424,11 @@ bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
     long status_code = 0;
     curl_easy_getinfo(t.handle, CURLINFO_RESPONSE_CODE, &status_code);
     const bool accepted = status_code >= 200 && status_code <= 299;
-    if (!is_safe(t.method) && accepted) {
+    if (!t.idempotent && accepted) {
         t.login_error = x::errors::Error(
             http::errors::CRITICAL_ERROR,
-            "the device ran the request without a login, so it does not use Digest. "
-            "Set the authentication of the server to None."
+            "the device ran the request without a login, so the endpoint does not use "
+            "Digest. Move the endpoint to a server whose authentication is None."
         );
         return false;
     }
