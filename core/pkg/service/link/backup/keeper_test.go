@@ -421,6 +421,37 @@ var _ = Describe("Run", func() {
 			},
 		)
 
+		It("Should delete the oldest backup, also when a newer one is of another link",
+			func(ctx SpecContext) {
+				second := b.link(ctx, "Core A again", a.route())
+				Eventually(b.linkStatus).WithArguments(ctx, second).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Details.State", link.StateConnected))
+				awaitLink(ctx, true)
+				first := key
+				if second.Compare(first) < 0 {
+					first, second = second, first
+				}
+				keep(ctx, first, &link.Backups{Interval: telem.Hour, Keep: 2})
+				run()
+				settle()
+				Expect(times()).To(HaveExactElements(start))
+				// From here on, only the second link makes backups.
+				half := 30 * time.Minute
+				keep(ctx, second, &link.Backups{
+					Interval: telem.TimeSpan(half), Keep: 2,
+				})
+				Eventually(clock.Pending).Should(Equal(2))
+				for end := start.Add(2*half + time.Minute); clock.Now().Before(end); {
+					clock.Advance(time.Minute)
+					Eventually(clock.Pending).Should(Equal(2))
+				}
+				Expect(times()).To(HaveExactElements(
+					start.Add(half), start.Add(2*half),
+				))
+			},
+		)
+
 		It("Should let only one of two links to one Core delete old backups",
 			func(ctx SpecContext) {
 				second := b.link(ctx, "Core A again", a.route())
@@ -446,6 +477,10 @@ var _ = Describe("Run", func() {
 						Eventually(clock.Pending).Should(Equal(2))
 					}
 				}
+				// The link that deletes may see the newest backup only at its next
+				// look.
+				clock.Advance(time.Minute)
+				Eventually(clock.Pending).Should(Equal(2))
 				Expect(a.asked.Load()).To(BeEquivalentTo(4))
 				Expect(times()).To(HaveExactElements(
 					start.Add(2*interval), start.Add(3*interval),

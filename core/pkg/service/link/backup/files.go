@@ -198,9 +198,8 @@ func (s *Service) checkRoom(newest *Backup) error {
 
 // store keeps the archive that r reads as the backup with key, of the Core that l leads
 // to. It returns storage.ErrInvalidBackup for an archive that is not whole, an error
-// marked with
-// errHere when this Core cannot write it, and any error of r. It keeps no part of an
-// archive that is not whole.
+// marked with errHere when this Core cannot write it, and any error of r. It keeps no
+// part of an archive that is not whole.
 func (s *Service) store(
 	l link.Link,
 	key Key,
@@ -225,13 +224,32 @@ func (s *Service) store(
 	if err != nil {
 		return Backup{}, markHere(err)
 	}
-	if err = xfs.Replace(s.files, partial, file); err != nil {
+	if err = s.finish(partial, file, key); err != nil {
 		return Backup{}, markHere(err)
 	}
 	if err = errors.Join(s.files.SyncDir(dir), s.files.SyncDir("")); err != nil {
 		return Backup{}, markHere(err)
 	}
 	return b, nil
+}
+
+// finish gives the whole archive in partial the name file, as the last backup made.
+func (s *Service) finish(partial, file string, key Key) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := xfs.Replace(s.files, partial, file); err != nil {
+		return err
+	}
+	s.made[key.Core] = key.Time
+	return nil
+}
+
+// lastMade returns when this Service made the last backup of the Core with the given
+// cluster key, or zero for none.
+func (s *Service) lastMade(core uuid.UUID) telem.TimeStamp {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.made[core]
 }
 
 // writePartial writes the archive that r reads to the file name and makes it durable.
@@ -257,19 +275,27 @@ func (s *Service) writePartial(
 	return version, w.size, markHere(f.Sync())
 }
 
-// prune removes the oldest backups of the Core of latest over keep, but never latest. A
-// clock that was set back can make the latest one older than the others.
-func (s *Service) prune(latest Key, keep uint32) error {
-	backups, err := s.listOf(latest.Core)
-	if err != nil {
+// prune removes the oldest backups of the Core with the given cluster key over keep,
+// but never the last one that this Service made. A clock that was set back can make
+// that one
+// older than the others.
+func (s *Service) prune(core uuid.UUID, keep uint32) error {
+	s.mu.Lock()
+	backups, err := s.listOf(core)
+	latest := s.made[core]
+	s.mu.Unlock()
+	if err != nil || len(backups) == 0 {
 		return err
+	}
+	if latest == 0 {
+		latest = backups[len(backups)-1].Time
 	}
 	over := len(backups) - int(keep)
 	for _, old := range backups {
 		if over <= 0 {
 			break
 		}
-		if old.Time == latest.Time {
+		if old.Time == latest {
 			continue
 		}
 		if err = s.Delete(old.Key); err != nil {

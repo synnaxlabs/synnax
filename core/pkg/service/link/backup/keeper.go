@@ -72,10 +72,8 @@ type keeper struct {
 	// downSince is when a look first found the link down. It is zero after a look that
 	// did not.
 	downSince time.Time
-	// since is when run began, or made its last backup.
+	// since is when run began.
 	since telem.TimeStamp
-	// made names the last backup that the keeper made.
-	made Key
 	// shown is what the stored status says.
 	shown shown
 }
@@ -200,7 +198,8 @@ func (s *Service) coreOf(ctx context.Context, key link.Key) (uuid.UUID, error) {
 }
 
 // due reports whether the next backup is due, with newest as the newest one. The clock
-// of this Core can be set back, and a backup from the future then counts from since.
+// of this Core can be set back. A backup from the future then counts from the last one
+// that this Core made since its start, or from since.
 func (k *keeper) due(newest *Backup, interval telem.TimeSpan) bool {
 	if newest == nil {
 		return true
@@ -208,7 +207,7 @@ func (k *keeper) due(newest *Backup, interval telem.TimeSpan) bool {
 	now := telem.NewTimeStamp(k.svc.cfg.Clock.Now())
 	last := newest.Time
 	if last.After(now) {
-		last = k.since
+		last = max(k.since, k.svc.lastMade(newest.Core))
 	}
 	return !now.Before(last.Add(interval))
 }
@@ -267,7 +266,6 @@ func (k *keeper) backUp(
 	if err != nil {
 		return newest, err
 	}
-	k.since, k.made = made.Time, made.Key
 	return &made, nil
 }
 
@@ -315,11 +313,7 @@ func (k *keeper) prune(
 	if first.Key != l.Key {
 		return first, nil
 	}
-	latest := newest.Key
-	if k.made.Core == newest.Core {
-		latest = k.made
-	}
-	if err = k.svc.prune(latest, l.Backups.Keep); err != nil {
+	if err = k.svc.prune(newest.Core, l.Backups.Keep); err != nil {
 		return l, failure{
 			message: "Failed to delete an old backup of " + l.Name,
 			description: "This Core has a new backup, but it cannot delete an older " +
