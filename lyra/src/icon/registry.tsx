@@ -114,6 +114,7 @@ import {
   MdAlignVerticalBottom,
   MdAlignVerticalCenter,
   MdAlignVerticalTop,
+  MdAlternateEmail,
   MdAreaChart,
   MdArrowOutward,
   MdAutoAwesome,
@@ -622,6 +623,7 @@ export const User = wrapSVGIcon(MdPerson, "user");
 export const Role = wrapSVGIcon(MdPeople, "role");
 export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
+export const Handle = wrapSVGIcon(MdAlternateEmail, "handle");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");

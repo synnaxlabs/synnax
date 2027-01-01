@@ -68,6 +68,49 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("channel_1");
   });
 
+  it("should show the description until an error takes its place", async () => {
+    await openRename({
+      initialValue: "bad",
+      description: "The plot shows it",
+      validate: () => "Name is taken",
+    });
+    await screen.findByText("The plot shows it");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Name is taken");
+    expect(screen.queryByText("The plot shows it")).toBeNull();
+  });
+
+  it("should close only after the save ends", async () => {
+    let finish = () => {};
+    const save = vi.fn(
+      async () => await new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const handle = await openRename({ initialValue: "tank", save });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith("tank"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(save).toHaveBeenCalledOnce();
+    fireEvent.click(findDismissButton());
+    expect(screen.getByRole("textbox")).toBeTruthy();
+    finish();
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await expect(handle.result()).resolves.toEqual("tank");
+  });
+
+  it("should show why a save failed and stay open until one succeeds", async () => {
+    const save = vi
+      .fn<(name: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("Name is taken"))
+      .mockResolvedValueOnce();
+    const handle = await openRename({ initialValue: "tank", save });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText("Name is taken");
+    fireEvent.change(getInput(), { target: { value: "tank_2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await expect(handle.result()).resolves.toEqual("tank_2");
+  });
+
   it("should show why a name is invalid and stay open until it is valid", async () => {
     const validate = (name: string) =>
       name.includes(" ") ? "Name cannot have spaces" : undefined;

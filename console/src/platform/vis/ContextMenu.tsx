@@ -16,6 +16,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Export } from "@/platform/export";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -111,7 +112,10 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+              <>
+                <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+                <Handle.ChangeMenuItem id={resourceID(single.key)} />
+              </>
             )}
             {editMenuItems}
             <MoveToProject current={current} onMove={handleMove} />
