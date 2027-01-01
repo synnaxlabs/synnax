@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -247,6 +247,25 @@ func (r *fileReader) readProject(unit, p string) error {
 	return nil
 }
 
+// typeOfFile returns the top folder of the file at rest, a path inside its unit, and
+// the
+// type of the records in that folder.
+func typeOfFile(rest string) (string, resource.Type, error) {
+	top, _, inFolder := strings.Cut(rest, "/")
+	if inFolder && top == devicesFolder {
+		return "", "", errors.Wrap(
+			validate.ErrValidation, "a copy or an apply does not read device files yet",
+		)
+	}
+	typ, ok := folderTypes[top]
+	if !inFolder || !ok {
+		return "", "", errors.Wrap(
+			validate.ErrValidation, "a tree has no such file or folder",
+		)
+	}
+	return top, typ, nil
+}
+
 // readRecords adds the records of the file at p to its unit.
 func (r *fileReader) readRecords(p string) error {
 	folder, rest := split(p)
@@ -263,17 +282,9 @@ func (r *fileReader) readRecords(p string) error {
 			validate.ErrValidation, "folder %s has no %s", folder, projectFilename,
 		)
 	}
-	top, _, inFolder := strings.Cut(rest, "/")
-	if inFolder && top == devicesFolder {
-		return errors.Wrap(
-			validate.ErrValidation, "a copy or an apply does not read device files yet",
-		)
-	}
-	typ, ok := folderTypes[top]
-	if !inFolder || !ok {
-		return errors.Wrap(
-			validate.ErrValidation, "a tree has no such file or folder",
-		)
+	top, typ, err := typeOfFile(rest)
+	if err != nil {
+		return err
 	}
 	env, err := decodeText(File{Text: r.files[p]})
 	if err != nil {
