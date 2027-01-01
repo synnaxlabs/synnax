@@ -419,6 +419,19 @@ describe("a drop of channels on a table", () => {
         ]);
       });
 
+      it("should fill to the right from tall ones side by side", () => {
+        const t = merged([EMPTY, EMPTY, EMPTY], "b1", "b2");
+        for (const cell of t.rows.flatMap(({ cells }) => cells))
+          if (cell.key === "c1" || cell.key === "c2") cell.merge = "n";
+        expect(
+          shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "b2", "c1", "c2"])),
+        ).toEqual([
+          ["", "readout 1", "readout 3"],
+          ["", "", ""],
+          ["", "", ""],
+        ]);
+      });
+
       it("should be passed by the next channel when it is tall", () => {
         const t = merged([EMPTY, EMPTY, EMPTY], "b1", "b2");
         expect(shown(drop(t, [PRESSURE, FLOW], "b2"))).toEqual([

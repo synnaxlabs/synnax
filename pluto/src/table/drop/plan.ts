@@ -68,12 +68,16 @@ const startOf = (
   if (target == null || at == null)
     // A new table has empty rows, which take the channels before any new row.
     return { x: 0, y: rows.every(isEmptyRow) ? 0 : rows.length, right: false };
+  const shown = Merge.shownOf(merges, selected);
   const block =
-    count > 1 && Merge.shownOf(merges, selected).length > 1 && selected.includes(target)
+    count > 1 && shown.length > 1 && selected.includes(target)
       ? blockOf(layout, selected)
       : null;
   if (block == null) return { ...at, right: false };
-  return { ...block.start, right: block.start.y === block.end.y };
+  const right = shown.every(
+    (key) => findCellPosition(layout, key)?.y === block.start.y,
+  );
+  return { ...block.start, right };
 };
 
 // placesFrom returns the cells for a number of entries. A merged cell takes one entry,
