@@ -2043,6 +2043,25 @@ var _ = Describe("Read", func() {
 			}))
 		})
 
+		It("Should keep the samples of a byte-clash piece past a time clash, where "+
+			"the stamp after its last sample is good", func() {
+			root.channel(idx(1))
+			root.file(1, 1, append(stamps(10, 11, 12, 13, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 16, 1, 0, 48}, old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d", "e", "f")
+			root.file(2, 1, text)
+			root.file(2, 2, strs("x"))
+			root.pointers(2, old{10, 16, 1, 0, 30}, old{30, 31, 1, 15, 5},
+				old{11, 12, 2, 0, 5})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(10, 10, 1, 0, 0, 5, 1),
+				ptr(12, 12, 1, 2, 10, 5, 1),
+				ptr(14, 15, 1, 4, 20, 10, 2),
+			}))
+		})
+
 		It("Should not count a data record from an end that its index does not reach, "+
 			"where a sector edge tore its start", func() {
 			root.channel(idx(1))

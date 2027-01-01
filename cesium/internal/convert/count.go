@@ -182,8 +182,8 @@ func (s *splitter) before(
 	if got == n {
 		return d, true, nil
 	}
-	// The bytes end first, so d ends at the stamp of its last sample. Lost stamps can
-	// repeat that stamp, so d can have fewer samples than stamps.
+	// The bytes end first, so d ends at the stamp of its last sample. Lost stamps after
+	// it can repeat that stamp, so d can have fewer samples than stamps.
 	k, pos, _ = s.c.at(from.k, from.pos, got-1)
 	last, err := s.stampAt(k, pos)
 	if err != nil {
@@ -191,6 +191,13 @@ func (s *splitter) before(
 	}
 	if last != 0 {
 		d.end = max(last, d.start) + 1
+		if nk, npos, ok := s.c.at(from.k, from.pos, got); ok {
+			next, err := s.stampAt(nk, npos)
+			if err != nil {
+				return pointer{}, false, err
+			}
+			d.cut = next == 0
+		}
 		return d, true, nil
 	}
 	// The stamp of the last sample is lost, so d ends at the next good stamp above its
