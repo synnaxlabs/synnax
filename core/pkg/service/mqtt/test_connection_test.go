@@ -126,7 +126,7 @@ var _ = Describe("Connection test", func() {
 			username: "operator", password: "valve-7",
 		})
 		key := createPassword(ctx, "valve-7")
-		draft := newDraft(broker.port, withPassword("operator", key))
+		draft := newDraft(broker.port, withPassword(key))
 		expectPass(testWith(ctx, draft, key))
 	})
 
@@ -135,7 +135,7 @@ var _ = Describe("Connection test", func() {
 			username: "operator", password: "valve-7",
 		})
 		key := createPassword(ctx, "wrong")
-		draft := newDraft(broker.port, withPassword("operator", key))
+		draft := newDraft(broker.port, withPassword(key))
 		expectFailure(
 			testWith(ctx, draft, key),
 			"Authentication failed",
@@ -146,7 +146,7 @@ var _ = Describe("Connection test", func() {
 	It("Should refuse a password that no grant holds", func(ctx SpecContext) {
 		broker := startBroker()
 		key := createPassword(ctx, "valve-7")
-		stat := testWith(ctx, newDraft(broker.port, withPassword("operator", key)))
+		stat := testWith(ctx, newDraft(broker.port, withPassword(key)))
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
 		Expect(broker.connectedIDs()).To(BeEmpty())
@@ -226,6 +226,16 @@ var _ = Describe("Connection test", func() {
 				testWith(ctx, stored), "Failed to reach broker", "127.0.0.1:1",
 			)
 			Expect(broker.clientCount()).To(Equal(1))
+		})
+
+		It("Should log in with an edited client ID", func(ctx SpecContext) {
+			broker := startBroker()
+			stored := createBroker(ctx, rackKey, broker.port, withClientID("line-7"))
+			startRead(ctx, stored)
+			Eventually(broker.connectedIDs).Should(Equal([]string{"line-7"}))
+			withClientID("line-8")(&stored)
+			expectPass(testWith(ctx, stored))
+			Expect(broker.connectedIDs()).To(Equal([]string{"line-7", "line-8"}))
 		})
 
 		It("Should log in to another broker with the same ID", func(ctx SpecContext) {

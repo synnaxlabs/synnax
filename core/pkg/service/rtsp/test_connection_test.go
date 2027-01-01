@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -63,7 +62,7 @@ var _ = Describe("Connection test", func() {
 			var g grant.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				g, err = svc.Secret.Grant(ctx, tx, grant.Grant{
-					Subject: rack.Key(rackKey).ResourceID(),
+					Subject: rackKey.ResourceID(),
 					Secrets: []secret.Key{*auth.Password},
 					Command: cmd,
 				})
