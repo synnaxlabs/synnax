@@ -121,6 +121,9 @@ export const CREDENTIALS = { username: "synnax", password: "synnax-test-password
 /** Mirrors DEV_PORT_KEY in console/src/platform/core/detectConnection.ts. */
 const DEV_PORT_KEY = "synnax-dev-connection-port";
 
+/** Title of the page a Core built without the Console serves in its place. */
+const NO_CONSOLE_TITLE = "Synnax Core";
+
 /**
  * Stands in for the Synnax Desktop shell, which tells a Desktop build of the Console
  * how to reach its embedded Core. It answers that the Core at `connection` runs, the
@@ -487,6 +490,13 @@ export class CaptureSession {
         document.head.appendChild(style);
       });`);
     await page.goto(opts.url, { timeout: 30_000 });
+    if ((await page.title()) === NO_CONSOLE_TITLE) {
+      await browser.close();
+      throw new Error(
+        `the Core at ${opts.url} was built without the Console: build both as ` +
+          "studio/README.md says, or pass --url with the address of a dev server",
+      );
+    }
     const cdp = await context.newCDPSession(page);
     await mkdir(path.join(opts.outDir, "frames"), { recursive: true });
     const session = new CaptureSession(browser, page, cdp, opts, origin, workers);

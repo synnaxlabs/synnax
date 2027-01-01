@@ -40,7 +40,10 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
       if (req.url === "/answer") setTimeout(() => res.end("ok"), ANSWER_MS);
       else if (req.url === "/worker.js")
         res.setHeader("Content-Type", "text/javascript").end(WORKER);
-      else res.setHeader("Content-Type", "text/html").end(PAGE);
+      else
+        res
+          .setHeader("Content-Type", "text/html")
+          .end(req.url === "/no-console" ? "<title>Synnax Core</title>" : PAGE);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -85,6 +88,12 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     const elapsed = performance.now() - start;
     await session.finish();
     expect(elapsed).toBeGreaterThanOrEqual(6 * 170 - 20);
+  });
+
+  it("should fail at once on a Core built without the Console", async () => {
+    await expect(launch({ url: `${url}/no-console` })).rejects.toThrow(
+      "was built without the Console",
+    );
   });
 
   it("should take a still while the workers of the page are idle", async () => {

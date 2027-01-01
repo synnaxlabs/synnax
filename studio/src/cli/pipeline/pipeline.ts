@@ -37,8 +37,8 @@ export interface CaptureRunOptions {
   scriptPath: string;
   /** Directory receiving frames/, timeline.json, and core.log. */
   outDir: string;
-  /** Console dev server URL. */
-  url: string;
+  /** URL of the Console. The one that the capture's Core serves when left out. */
+  url?: string;
   /**
    * URL of a Console dev server started with VITE_DESKTOP=true, for scripts that show
    * Synnax Desktop. Defaults to DESKTOP_URL.
@@ -57,8 +57,7 @@ export interface CaptureRunOptions {
   /** synnax binary for the ephemeral core. */
   coreBin?: string;
   /**
-   * Port the capture's core listens on (the dev Console is pointed at it via
-   * its dev-connection override). Defaults to the studio's own port, away from
+   * Port the capture's core listens on. Defaults to the studio's own port, away from
    * the shared dev core on 9090.
    */
   port?: number;
@@ -124,7 +123,7 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     const width = opts.width ?? mod.viewport?.width;
     const height = opts.height ?? mod.viewport?.height;
     const session = await CaptureSession.launch({
-      url: desktop ? desktopUrl : opts.url,
+      url: desktop ? desktopUrl : (opts.url ?? `http://localhost:${port}`),
       outDir: opts.outDir,
       theme: opts.theme,
       corePort: port,

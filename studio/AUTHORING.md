@@ -16,8 +16,7 @@ list.
 
    ```bash
    cd studio
-   pnpm exec tsx src/cli/batch.ts "<id>" --rehearse \
-     --url http://localhost:5174 --port <your port>
+   pnpm exec tsx src/cli/batch.ts "<id>" --rehearse --port <your port>
    ```
 
 5. Draft it:
@@ -25,7 +24,7 @@ list.
    ```bash
    cd studio
    caffeinate -i pnpm exec tsx src/cli/batch.ts "<id>" --draft --force \
-     --url http://localhost:5174 --port <your port>
+     --port <your port>
    ```
 
 6. Verify frames (below). Iterate until the end frame shows the finished state and no
