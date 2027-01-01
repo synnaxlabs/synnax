@@ -360,6 +360,8 @@ func (s Series) Downsample(factor uint32) Series {
 		out.Data = downsampleFixed[[8]byte](s, skip, f)
 	case Bit128:
 		out.Data = downsampleFixed[[16]byte](s, skip, f)
+	case UnknownDensity:
+		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: cannot downsample data type %q", s.DataType))
 	}
