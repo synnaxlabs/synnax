@@ -75,6 +75,7 @@ Core B".
 ```oracle
 Link struct {
     key    Key = create
+    handle handle.Handle = ""   // Names the link in files and scripts. Unique.
     name   string       // What people here call the other Core. Unique.
     route  Route
     secret secret.Key   // The other Core's API key for this one.
