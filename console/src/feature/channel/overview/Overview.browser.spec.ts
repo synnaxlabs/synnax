@@ -885,7 +885,7 @@ describe("Channel.Overview", () => {
       await findInDetails("Set by");
       await findInDetails("V");
       expect(queryUnit()).toBeNull();
-      const link = await findIconButton(await findSection("Details"), "task");
+      const link = await findIconButton(await findSection("Details"), "logo-labjack");
       expect(link).toHaveTextContent(tsk.name);
       fireEvent.click(link);
       await waitFor(async () => {
