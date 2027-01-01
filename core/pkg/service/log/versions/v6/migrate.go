@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 )
 
@@ -49,3 +50,11 @@ func MigrateChannelEntry(
 	}
 	return entry, nil
 }
+
+// NameMigration corrects the name of each stored log that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Log",
+	func(l *Log) string { return l.Name },
+	func(l *Log, name string) { l.Name = name },
+)

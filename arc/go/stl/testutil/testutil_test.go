@@ -14,8 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/stl/testutil"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Testutil", func() {
@@ -103,5 +107,40 @@ var _ = Describe("Testutil", func() {
 			Expect(reserve(2)).To(Equal(telem.TimeStamp(103)))
 			Expect(reserve(1)).To(Equal(telem.TimeStamp(105)))
 		})
+	})
+
+	Describe("NewCoreModules", func() {
+		// signature returns the inputs of a member and the value of each optional one.
+		signature := func(m *symbol.Symbol) []any {
+			return lo.FlatMap(m.Type.Inputs, func(p types.Param, _ int) []any {
+				return []any{p.Name, p.Value}
+			})
+		}
+		DescribeTable("Should return each member with its inputs and outputs",
+			func(module, member string, outputs int, inputs ...any) {
+				mod := MustBeOK(lo.Find(
+					testutil.NewCoreModules(),
+					func(s *symbol.Symbol) bool { return s.Name == module },
+				))
+				Expect(mod.Kind).To(Equal(symbol.KindModule))
+				m := MustBeOK(lo.Find(
+					mod.Children(),
+					func(s *symbol.Symbol) bool { return s.Name == member },
+				))
+				Expect(m.Kind).To(Equal(symbol.KindFunction))
+				Expect(m.Type.Outputs).To(HaveLen(outputs))
+				Expect(signature(m)).To(Equal(inputs))
+			},
+			Entry(
+				"status.set", "status", "set", 1,
+				"key_or_name", "", "message", "", "variant", "",
+			),
+			Entry("program.exit", "program", "exit", 0, "message", "", "variant", ""),
+			Entry(
+				"ranges.create", "ranges", "create", 1,
+				"name", nil, "parent", "", "color", "",
+			),
+			Entry("ranges.end", "ranges", "end", 1, "key", nil),
+		)
 	})
 })

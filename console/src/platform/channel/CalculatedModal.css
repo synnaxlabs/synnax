@@ -11,14 +11,14 @@
 
 .lyra-modal.console-channel-edit-calculated {
     width: 145rem;
-    height: 104rem;
+    height: 116rem;
 
     /* height: 0 + grow makes the editor fill exactly the free space in the body.
     The min-height keeps it usable when the window is small; the body scrolls
     instead of collapsing the editor. */
     & .lyra-field__expression {
         height: 0;
-        min-height: 30rem;
+        min-height: 25rem;
     }
 
     .console-calculated-editor {
@@ -41,4 +41,10 @@
             min-width: 0;
         }
     }
+}
+
+/* Inset by the list's own padding, so the option lines up with its rows. */
+.console-calculated__auto {
+    padding: 1rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
 }

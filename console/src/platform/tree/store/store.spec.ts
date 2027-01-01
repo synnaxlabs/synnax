@@ -38,7 +38,7 @@ const createMemorySource = (
   const handlers = new Set<(window: Tree.Window | undefined) => void>();
   const push = (window: Tree.Window | undefined): void => {
     cached = window;
-    handlers.forEach((handler) => handler(window));
+    for (const handler of handlers) handler(window);
   };
   return {
     retrieve: async () => {

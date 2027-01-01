@@ -583,7 +583,6 @@ describe("AnalogRead ports", () => {
 
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("Minimum value must be less than maximum value"),
     ).toBeTruthy();
@@ -608,7 +607,6 @@ describe("AnalogRead ports", () => {
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
     commitFieldInput(screen.getByLabelText("Minimum value"), "-20");
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("The device has no range from -20 to 5 V"),
     ).toBeTruthy();
@@ -762,8 +760,7 @@ describe("AnalogRead ports", () => {
     ]);
     fireEvent.click(await findChannelListItem("chan_ranged"));
     await waitFor(() => expect(fieldInvalid("Maximum value")).toBe(true));
-
-    fireEvent.pointerEnter(screen.getByLabelText("Maximum value"));
+    expect(fieldInvalid("Minimum value")).toBe(false);
     expect(
       await screen.findByText("The device has no range from 0 to 20 V"),
     ).toBeTruthy();

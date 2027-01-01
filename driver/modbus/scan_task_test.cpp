@@ -62,9 +62,9 @@ test_connection(const std::string &key, const x::json::json &args) {
         .args = args,
     };
     EXPECT_TRUE(scanner.exec(cmd, t, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    if (ctx->statuses.empty()) return {};
-    return ctx->statuses[0];
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    if (ctx->snapshot().empty()) return {};
+    return ctx->snapshot()[0];
 }
 }
 
@@ -101,8 +101,8 @@ TEST(ScanTask, testConnection) {
     cancel.start();
     scan_task->exec(cmd, cancel);
     cancel.stop();
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    auto first = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(first.details.cmd, cmd.key);
@@ -418,8 +418,8 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
     const auto start = std::chrono::steady_clock::now();
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should wait the request delay of the tested device after a task's request
@@ -450,8 +450,8 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(250));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should fail a connection test when the unit does not answer.

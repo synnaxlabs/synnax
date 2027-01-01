@@ -74,6 +74,11 @@ export interface UseSurfaceReturn {
   view: dimensions.Dimensions;
   /** Where the table starts in its container. */
   offset: xy.XY;
+  /**
+   * The part of the cells to have on the page, from the first cell. It holds the view
+   * and a margin round it, and moves in steps, so most scrolls render nothing.
+   */
+  zone: box.Box;
   /** Whether the table is scrolled past its first cells, on each axis. */
   scrolled: Record<direction.Direction, boolean>;
   scroll: ScrollSource;
@@ -85,6 +90,11 @@ export interface UseSurfaceReturn {
   /** Goes on the table, which holds its place until the press ends. */
   onPointerDown: PointerEventHandler<HTMLElement>;
 }
+
+// How far past the view the cells are on the page, and how far a scroll goes before the
+// table renders the next ones, in px.
+const MARGIN = 160;
+const STEP = 80;
 
 // The strips take no part, so the cells keep their place when the strips show or hide.
 const center = (space: number, cells: number, inset: number): number =>
@@ -156,6 +166,13 @@ export const useSurface = ({
     y: useSyncExternalStore(subscribe, isPast("y")),
   };
 
+  // Where the table was scrolled at the last step of the zone.
+  const [near, setNear] = useState(xy.ZERO);
+  const zone = box.construct(
+    { x: near.x - x - inset - MARGIN, y: near.y - y - inset - MARGIN },
+    { width: width + 2 * MARGIN, height: height + 2 * MARGIN },
+  );
+
   const top = y + inset;
   const right = width - x - inset - size.width;
   const bottom = height - y - inset - size.height;
@@ -174,8 +191,13 @@ export const useSurface = ({
     scrolled,
     send: setState,
     requestTexts: methods.texts,
-    onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) =>
-      setState((s) => ({ ...s, scroll: { x: scrollLeft, y: scrollTop } })),
+    zone,
+    onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) => {
+      const next = { x: scrollLeft, y: scrollTop };
+      setState((s) => ({ ...s, scroll: next }));
+      if (Math.abs(next.x - near.x) > STEP || Math.abs(next.y - near.y) > STEP)
+        setNear(next);
+    },
     onPointerDown: handlePointerDown,
   };
 };

@@ -61,9 +61,9 @@ const controlRule = `<?xml version="1.0" encoding="UTF-8"?>
 var errNotAuthorized = errors.New("only an administrator can do this")
 
 // authorize returns nil when the authorization in its external form gives controlRight.
-func (h Host) authorize(authorization []byte) error {
+func (h Host) authorize(ctx context.Context, authorization []byte) error {
 	// The program waits without end for the rest of an authorization that is too short.
-	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, h.Security, "-q", "authorize", "-i", controlRight)
 	cmd.Stdin = bytes.NewReader(authorization)

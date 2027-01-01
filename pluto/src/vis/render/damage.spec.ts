@@ -141,10 +141,10 @@ describe("render.Damage", () => {
       );
       const damage = new render.Damage<render.LayoutContext, Layout>();
       damage.draw(PASSES, stubs, CTX, [REGION], RENDER);
-      stubs.forEach((s) => {
+      for (const s of stubs) {
         s.box = box.translate(s.box!, { x: 0, y: 40 });
         damage.mark(s.key);
-      });
+      }
       expect(damage.collect(stubs, CTX, 1)).toEqual([
         box.construct({ x: -1, y: -1 }, { x: 51, y: 51 }),
       ]);
@@ -158,7 +158,7 @@ describe("render.Damage", () => {
       );
       const damage = new render.Damage<render.LayoutContext, Layout>();
       damage.draw(PASSES, stubs, CTX, [REGION], RENDER);
-      stubs.forEach((s) => damage.mark(s.key));
+      for (const s of stubs) damage.mark(s.key);
       expect(damage.collect(stubs, CTX, 1)).toEqual(stubs.map((s) => grown(s.box!)));
     });
   });

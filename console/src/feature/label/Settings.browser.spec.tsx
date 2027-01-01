@@ -276,9 +276,8 @@ describe("Label.Settings", () => {
     const b = await createLabel(`${prefix}-b`);
     await renderLabels();
     await search(prefix, 2);
-    screen
-      .getAllByRole("checkbox", { name: "Select" })
-      .forEach((box) => fireEvent.click(box));
+    for (const box of screen.getAllByRole("checkbox", { name: "Select" }))
+      fireEvent.click(box);
     await openContextMenu(a.name);
     expect(screen.queryByText("Rename")).toBeNull();
     await clickAndSettle("Delete");

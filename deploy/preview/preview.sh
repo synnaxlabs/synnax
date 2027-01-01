@@ -28,8 +28,8 @@
 #                             them.
 #   preview mark <pr> human|none <time>
 #                             Sets whether a pull request waits on a human review, as
-#                             its labels showed at <time> (Unix seconds). A mark older
-#                             than the saved one changes nothing.
+#                             CI read it at <time> (Unix seconds). A mark older than the
+#                             saved one changes nothing.
 #   preview upgrade           Gets the wildcard certificate, restarts the GitHub login,
 #                             rewrites the site of each preview, starts Caddy or
 #                             recreates it when it runs another image or lacks its
@@ -417,6 +417,42 @@ request() {
     ) 8> "$PREVIEW_SITES/.requests.lock"
 }
 
+# True when container $1 stopped since it was created. Docker starts it again, so its
+# state does not show the stop.
+core_stopped() { [[ $(docker inspect -f '{{.RestartCount}}' "$1") != 0 ]]; }
+
+# Prints each stop of the Core for pull request $1 and the end of its log before the
+# first one, without its secrets, because CI prints the output in a public log. SSM cuts
+# a long output at the end, so only the last 16000 bytes of the log go out.
+report_core() {
+    local name created count stops stop log args=()
+    name=$(container "$1")
+    read -r created count \
+        <<< "$(docker inspect -f '{{.Created}} {{.RestartCount}}' "$name")"
+    # Docker reads whole seconds, so the next one keeps a stop in this second.
+    stops=$(docker events --since "$created" --until "$(($(date +%s) + 1))" \
+        --filter "container=$name" --filter event=die --filter event=oom \
+        --format '{{.TimeNano}} {{.Action}} {{index .Actor.Attributes "exitCode"}}')
+    echo "Core for pull request $1: $count restarts. Stops (time, event, exit code):"
+    echo "${stops:-none}"
+    # Docker reads a time with a fraction as <seconds>.<nanoseconds>.
+    stop=$(awk '$2 == "die" { n = length($1)
+        print substr($1, 1, n - 9) "." substr($1, n - 8); exit }' <<< "$stops")
+    if [[ -n $stop ]]; then args=(--until "$stop"); fi
+    # Not --tail, which can count the lines after the stop.
+    log=$(docker logs ${args[@]+"${args[@]}"} "$name" 2>&1 | tail -n 200)
+    log=${log//"$SYNNAX_PASSWORD"/***}
+    log=${log//"$SYNNAX_LICENSE_KEY"/***}
+    tail -c 16000 <<< "$log"
+}
+
+# Ends an up that exits with status $2 for pull request $1. A Core whose deploy fails
+# keeps running, so it gets the low priority too.
+finish_up() {
+    if (($2 != 0)); then report_core "$1" || true; fi
+    docker update --cpu-shares "$PREVIEW_SHARES" "$(container "$1")" > /dev/null
+}
+
 up() {
     local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
     check_pr "$pr"
@@ -467,9 +503,8 @@ up() {
         --env SYNNAX_PASSWORD \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
-    # A Core whose deploy fails keeps running, so it gets the low priority too.
     # shellcheck disable=SC2064
-    trap "docker update --cpu-shares $PREVIEW_SHARES $name > /dev/null" EXIT
+    trap "finish_up $pr \$?" EXIT
     prune_images
     # Pulled after the prune, which would delete it.
     if [[ -n $devices ]]; then
@@ -500,11 +535,16 @@ up() {
                     --env SYNNAX_PASSWORD "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
+            # A restart empties the Core, so the loaded data is gone.
+            if core_stopped "$name"; then
+                echo "Core for pull request $pr stopped during its deploy" >&2
+                exit 1
+            fi
             return
         fi
+        if core_stopped "$name"; then break; fi
         sleep 2
     done
-    docker logs --tail 100 "$name" >&2
     echo "Core for pull request $pr did not start" >&2
     exit 1
 }

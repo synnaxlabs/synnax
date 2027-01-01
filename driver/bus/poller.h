@@ -18,7 +18,7 @@
 
 namespace driver::bus {
 /// @brief REPLY_TIME is the reply time of a request whose message states none.
-const x::telem::TimeSpan REPLY_TIME = 100 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan REPLY_TIME = 100 * x::telem::MILLISECOND;
 
 /// @brief Poller is the schedule of the requests that take turns on one line. Each
 /// request is due at once and then once per period. One request at a time waits for its

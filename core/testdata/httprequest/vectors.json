@@ -1,5 +1,5 @@
 {
-  "description": "Each case is an HTTP request of an ICD message: its path and its parameters, each with the string value that a task binds to it, its default, or neither. A case expects the path that the request sends, with each path parameter filled in as one encoded path segment, and the query parameters that it sends, in any order. A parameter takes its bound value, else its default, and a parameter with neither is not sent. A {name} that names no path parameter stays as it is. The Core, the Driver, and the Console fill a request by these cases.",
+  "description": "Each case is an HTTP request of an ICD message: its path and its parameters, each with the string value that a task binds to it, its default, or neither. A case expects the path that the request sends, with each path parameter filled in as one encoded path segment, and the query parameters that it sends, in order. A parameter takes its bound value, else its default, and a parameter with neither is not sent. A {name} that names no path parameter stays as it is. The Core, the Driver, and the Console fill a request by these cases.",
   "cases": [
     {
       "name": "a path with no parameters",
@@ -72,6 +72,24 @@
       "expected": {
         "path": "/a/{other}/{",
         "query": [{ "parameter": "q", "value": "x" }]
+      }
+    },
+    {
+      "name": "each value of a repeated query parameter",
+      "path": "/streams",
+      "parameters": [
+        { "name": "webId", "location": "query", "value": "b" },
+        { "name": "time", "location": "query", "default": "now" },
+        { "name": "webId", "location": "query", "value": "a", "default": "c" },
+        { "name": "webId", "location": "query" }
+      ],
+      "expected": {
+        "path": "/streams",
+        "query": [
+          { "parameter": "webId", "value": "b" },
+          { "parameter": "time", "value": "now" },
+          { "parameter": "webId", "value": "a" }
+        ]
       }
     },
     {
