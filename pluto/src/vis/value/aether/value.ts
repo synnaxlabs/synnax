@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,18 +48,11 @@ const MAX_TEXT_INSET = 5;
 // The least space between a number and the footer under it, in pixels.
 const FOOTER_GAP = 2;
 
-// askedZ is what a field asked a device for last.
-const askedZ = z.object({
-  value: z.number(),
-  // sends is how many values the field has sent. A rise marks a new request.
-  sends: z.number(),
-});
-
 const missingZ = z.enum(["samples", "numbers"]);
 
 export type Missing = z.infer<typeof missingZ>;
 
-const valueState = live.stateZ.extend({
+const valueState = live.stateZ.extend(command.waitStateZ(z.number()).shape).extend({
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
@@ -110,13 +103,13 @@ const valueState = live.stateZ.extend({
     .optional(),
   // asked draws a check after the value while the device reports what it was asked for.
   // It is absent while a person types another value.
-  asked: askedZ.optional(),
+  asked: command.askedZ(z.number()).optional(),
   // sparkline draws the recent samples of the value beside it or behind it.
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
   // units is the text that belongs after the number, as the last sample says it. Absent
-  // before a sample arrives.
+  // before a sample arrives, and while an empty value has no placeholder.
   units: z.string().optional(),
   // unitsRequired is true when the number is not in the unit of its channel, so a host
   // with little room still shows the units.
@@ -323,8 +316,9 @@ interface InternalState {
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
   // The last request, and the value that the device reported when it went out.
-  asked?: z.infer<typeof askedZ>;
+  asked?: command.Asked<number>;
   from?: number;
+  wait: command.LeafWait<number>;
   sparkline?: sparkline.Sparkline;
   // Lays the group out again when a held width expires, as data may have stopped.
   release?: ReturnType<typeof setTimeout>;
@@ -341,11 +335,18 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.wait ??= new command.LeafWait(this, () => {
+      const { data, mismatched } = i.live.source.value();
+      const value = Number.isNaN(data) ? null : data;
+      return { value, mismatched, precision: this.state.precision };
+    });
     i.live = new live.Live(ctx, i.live, this, {
       source: this.state.telem,
       // A set width can cut the decimals of a number, which then rounds from its value.
       look: (v) => (this.state.group?.width == null ? this.format(v) : v),
+      onChange: () => i.wait.update(),
       onRepeat: (v) => {
+        i.wait.update();
         // No number shows, so the room that the last one took expires.
         if (Number.isNaN(v)) return;
         const now = TimeStamp.now();
@@ -362,6 +363,7 @@ export class Value
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
     this.followAsked();
+    i.wait.update();
     if (this.state.sparkline == null) {
       i.sparkline?.cleanup();
       i.sparkline = undefined;
@@ -374,6 +376,7 @@ export class Value
   override afterDelete(): void {
     const { internal: i } = this;
     clearTimeout(i.release);
+    i.wait.stop();
     i.sparkline?.cleanup();
     i.live.cleanup();
   }
@@ -393,8 +396,9 @@ export class Value
 
   private agrees({ data, mismatched }: telem.Result<number>): boolean {
     const { asked, stale, precision } = this.state;
-    if (asked == null || stale || mismatched === true) return false;
-    return command.agree(asked.value, data, { from: this.internal.from, precision });
+    const reported = mismatched === true ? null : data;
+    const { from } = this.internal;
+    return command.showsCheck(asked?.value, reported, stale, { from, precision });
   }
 
   get box(): box.Box {
@@ -640,7 +644,7 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
-      units,
+      units: text.length === 0 ? undefined : units,
       unitsRequired,
       missing: this.missing,
       gutter: plot?.gutter ?? 0,

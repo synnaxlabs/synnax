@@ -747,7 +747,14 @@ describe("Arc queries", () => {
           {
             record: arc.resourceID(a.key),
             name: a.name,
-            changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
           },
         ]),
       );

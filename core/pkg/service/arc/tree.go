@@ -293,7 +293,7 @@ func (s *Service) replace(
 		}); err != nil {
 			return err
 		}
-		w.resyncs.Add(w.tx, next.Key)
+		w.resyncs.add(w.tx, next.Key)
 	}
 	if len(acts) > 0 {
 		if err := w.WithDispatchKey("").Apply(ctx, next.Key, acts...); err != nil {

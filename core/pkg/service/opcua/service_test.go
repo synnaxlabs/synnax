@@ -581,6 +581,7 @@ var _ = Describe("Service", func() {
 					Position:     []string{"channels", "0", "channel"},
 					NamePosition: []string{"channels", "0", "name"},
 					Exclusive:    true,
+					Scale:        &factors[0].Key,
 				},
 				{
 					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
@@ -588,6 +589,7 @@ var _ = Describe("Service", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Scale:     &factors[0].Key,
 				},
 				{
 					Name:         "pump_on",
@@ -620,6 +622,7 @@ var _ = Describe("Service", func() {
 				Accepts:      []telem.DataType{telem.StringT},
 				Misfit:       config.MisfitKeep,
 				Exclusive:    true,
+				Command:      true,
 				Path:         []string{"channels", "a", "cmd_channel"},
 				Position:     []string{"channels", "0", "cmd_channel"},
 				NamePosition: []string{"channels", "0", "name"},

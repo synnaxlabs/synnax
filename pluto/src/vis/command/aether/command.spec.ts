@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,45 @@ describe("command.agree", () => {
   it("should need an entry or a text to be equal", () => {
     expect(command.agree("open", "open")).toBe(true);
     expect(command.agree("open", "Open")).toBe(false);
+  });
+});
+
+describe("command.showsCheck", () => {
+  it("should show for a value that is what was asked", () => {
+    expect(command.showsCheck("open", "open", false)).toBe(true);
+  });
+
+  it.each([
+    ["old", "open", "open", true],
+    ["another one", "open", "shut", false],
+    ["missing", "open", null, false],
+    ["known while what was asked is not", null, "open", false],
+    ["missing like what was asked", null, null, false],
+  ])("should not show for a value that is %s", (_, asked, reported, stale) => {
+    expect(command.showsCheck(asked, reported, stale)).toBe(false);
+  });
+
+  it("should show for a number within 5% of the change", () => {
+    expect(command.showsCheck(100, 95, false, { from: 0 })).toBe(true);
+    expect(command.showsCheck(100, 95, false)).toBe(false);
+  });
+});
+
+describe("command.approaches", () => {
+  it.each([
+    ["moved up toward it", 100, 6, 0, true],
+    ["moved down toward it", 0, 94, 100, true],
+    ["went past it", 100, 130, 0, true],
+    ["moved by 5% of the change", 100, 5, 0, false],
+    ["moved away from it", 100, -50, 0, false],
+    ["did not move", 100, 0, 0, false],
+  ])("should say whether a number %s", (_, asked, reported, from, moved) => {
+    expect(command.approaches(asked, reported, from)).toBe(moved);
+  });
+
+  it("should take any other entry or text as a move", () => {
+    expect(command.approaches("open", "opening", "shut")).toBe(true);
+    expect(command.approaches("open", "shut", "shut")).toBe(false);
   });
 });
 
