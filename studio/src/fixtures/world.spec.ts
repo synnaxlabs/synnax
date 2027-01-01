@@ -16,9 +16,9 @@ import { send } from "@/fixtures/testutil";
 it("should run the test stand on a Core", { timeout: 60_000 }, async () => {
   const client = createTestClient();
   const stand = await testStand(testCoreAddress());
-  const project = await client.projects.retrieve({ name: stand.project });
-  const daq = await client.tasks.retrieve({ name: "Stand DAQ" });
   try {
+    const project = await client.projects.retrieve({ name: stand.project });
+    const daq = await client.tasks.retrieve({ name: "Stand DAQ" });
     expect(daq.project).toEqual(project.key);
 
     // One write, so both valves change in the same sample of the stand.
@@ -31,10 +31,12 @@ it("should run the test stand on a Core", { timeout: 60_000 }, async () => {
     // The stand's names are fixed, so the next pass on this Core needs them free.
     const sequence = await client.arcs.retrieve({ name: "Ox Coldflow" });
     await client.arcs.delete(sequence.key);
+    const daq = await client.tasks.retrieve({ name: "Stand DAQ" });
     await client.tasks.delete(daq.key);
     const card = await client.ni.devices.retrieve({ name: "NI PXIe-6363" });
     await client.ni.devices.delete(card.key);
     await client.racks.delete(card.rack);
+    const project = await client.projects.retrieve({ name: stand.project });
     await client.projects.delete(project.key);
     await client.channels.delete(stand.channels);
   }
