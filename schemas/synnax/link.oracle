@@ -12,6 +12,7 @@ import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/synnax/user"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -100,7 +101,13 @@ Link struct {
         @doc value "uniquely identifies the link."
         @key
     }
-    name   string     {
+    handle handle.Handle = "" {
+        @doc value     "names the link in files and scripts. It is unique in the Core."
+        @index sibling
+        @patch
+        @search
+    }
+    name   string        {
         @doc value         "is a human-readable name for the link."
         @filter
         @index sibling
@@ -109,11 +116,11 @@ Link struct {
         @search
         @validate required
     }
-    route  Route      {
+    route  Route         {
         @doc value "is which Core opens the connection, and how."
         @patch
     }
-    secret secret.Key {
+    secret secret.Key    {
         @doc value         """
             is the secret that holds the API key with which this Core logs in to the
             other one.
@@ -124,7 +131,7 @@ Link struct {
         @ref same          rack
         @validate required
     }
-    status Status?    {
+    status Status?       {
         @doc value  "is the current connection status of the link."
         @go marshal omit
         @include
@@ -161,8 +168,9 @@ Link struct {
 
 Where filter Link {
     key
+    handle
     name
-    users user.Key[] {
+    users  user.Key[] {
         @doc value "matches the links that name any of the given users."
     }
 

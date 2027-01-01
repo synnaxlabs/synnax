@@ -39,18 +39,20 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Link{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
 				Route: v0.Route{Variant: v0.DialRoute{
-					Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+					Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-					User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+					User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				}},
-				Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 			}),
 			Entry("zero values", v0.Link{
-				Key:  uuid.Nil(),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Name:   "",
 				Route: v0.Route{Variant: v0.DialRoute{
 					Address:   net.Address{Host: "", Port: nil},
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
@@ -87,14 +89,15 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeLink(b *testing.B) {
 	seed := v0.Link{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
 		Route: v0.Route{Variant: v0.DialRoute{
-			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-			User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}},
-		Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+		Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -135,14 +138,15 @@ func BenchmarkEncodeDecodeRoute(b *testing.B) {
 func FuzzDecodeLink(f *testing.F) {
 	{
 		seed := v0.Link{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
 			Route: v0.Route{Variant: v0.DialRoute{
-				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-				User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}},
-			Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -152,8 +156,9 @@ func FuzzDecodeLink(f *testing.F) {
 	}
 	{
 		seed := v0.Link{
-			Key:  uuid.Nil(),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Name:   "",
 			Route: v0.Route{Variant: v0.DialRoute{
 				Address:   net.Address{Host: "", Port: nil},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},

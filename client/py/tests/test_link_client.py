@@ -88,6 +88,28 @@ class TestLinkClient:
             created.key
         ]
 
+    def test_retrieve_one_by_handle(
+        self, client: sy.Synnax, api_key: secret.Secret
+    ) -> None:
+        """Should make a handle from the name and find the link by it."""
+        suffix = uuid4().hex
+        created = _create(client, api_key, f"Core A {suffix}")
+        assert created.handle == f"core_a_{suffix}"
+        assert client.links.retrieve(handle=created.handle).key == created.key
+
+    def test_dispatch_handle(self, client: sy.Synnax, api_key: secret.Secret) -> None:
+        """Should change a handle, and refuse to clear it."""
+        created = _create(client, api_key)
+        handle = f"core_c_{uuid4().hex}"
+        client.links.dispatch(
+            created.key, link.set(link.SetPayload(path=["handle"], value=handle))
+        )
+        assert client.links.retrieve(handle=handle).key == created.key
+        with pytest.raises(sy.ValidationError, match="cannot be empty"):
+            client.links.dispatch(
+                created.key, link.set(link.SetPayload(path=["handle"], value=""))
+            )
+
     def test_dispatch(self, client: sy.Synnax, api_key: secret.Secret) -> None:
         """Should apply a set action and keep the other fields."""
         created = _create(client, api_key)

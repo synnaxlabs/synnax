@@ -30,6 +30,7 @@ type Writer struct {
 	svc        *Service
 	status     status.Writer
 	named      group.NamedTable[Key, *Link]
+	handled    group.HandledTable[Key, *Link]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -41,18 +42,22 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 // Create stores l and sets its status: connecting when this Core opens l, else not
-// connected. A link with a nil key gets a new one. Create returns a validation error
-// when this Core has no name, when a link is stored under the key or the name of l,
-// when another link has the user of l, or when l fails Validate. It also refuses a
-// secret or a certificate that does not exist or is a file of a rack other than the
-// Core's own, a client certificate with no private key, and a link over plain TCP that
-// serves the API of a Core that uses TLS. After the transaction commits, Create
-// broadcasts a create action that carries the stored link.
+// connected. A link with a nil key gets a new one, and a link with no handle gets one
+// from its name. Create returns a validation error when this Core has no name, when a
+// link is stored under the key, the name, or the handle of l, when another link has the
+// user of l, or when l fails Validate. It also refuses a secret or a certificate that
+// does not exist or is a file of a rack other than the Core's own, a client certificate
+// with no private key, and a link over plain TCP that serves the API of a Core that
+// uses TLS. After the transaction commits, Create broadcasts a create action that
+// carries the stored link.
 func (w Writer) Create(ctx context.Context, l *Link) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
 	if err := w.check(ctx, *l); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, l); err != nil {
@@ -71,7 +76,7 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 // action edits only its path, so edits to other paths that committed before it survive.
 // A rename also renames the status. Apply returns an error wrapping query.ErrNotFound
 // when no link is stored under key, and a validation error when an action is a create
-// or fails, or when the result fails the checks of Create.
+// or fails, when it clears the handle, or when the result fails the checks of Create.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Link
 	if err := w.svc.table.NewUpdate().
@@ -79,6 +84,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, l *Link) (*Link, error) {
 			updated, err := Reduce(*l, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(l, &updated); err != nil {
 				return nil, err
 			}
 			updated.Key = key
