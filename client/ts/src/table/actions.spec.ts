@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { binary, DataType, Series } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, test } from "vitest";
 
 import { table } from "@/table";
@@ -45,13 +46,16 @@ describe("table action wire decode", () => {
     new DataView(buf).setUint32(0, raw.byteLength, true);
     new Uint8Array(buf).set(raw, 4);
     const s = new Series({ data: buf, dataType: DataType.JSON });
-    const [parsed] = s
-      .toStrings()
-      .map((str) => binary.JSON_CODEC.decodeString(str, table.scopedActionZ));
-    const action = parsed.actions[0];
+    const parsed = mustAt(
+      s
+        .toStrings()
+        .map((str) => binary.JSON_CODEC.decodeString(str, table.scopedActionZ)),
+      0,
+    );
+    const action = mustAt(parsed.actions, 0);
     expect(action.type).toEqual("create");
     if (action.type !== "create") return;
-    const [row] = action.create.table.rows;
+    const row = mustAt(action.create.table.rows, 0);
     expect(row.cells.map(({ key, config }) => [key, config.variant])).toEqual([
       ["UnSv19BHjPB", "readout"],
       ["SMm7XhRkCJM", "text"],
@@ -89,11 +93,13 @@ describe("table path actions", () => {
     const { next, targets } = table.reduceAll(state, [
       set(configPath("a", "text_color"), { type: "fixed", value: "#ff0000" }),
     ]);
-    expect(next.rows[0].cells[0].config).toMatchObject({
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).config).toMatchObject({
       variant: "text",
       textColor: { type: "fixed", value: [255, 0, 0, 255] },
     });
-    expect(next.rows[0].cells[1]).toBe(state.rows[0].cells[1]);
+    expect(mustAt(mustAt(next.rows, 0).cells, 1)).toBe(
+      mustAt(mustAt(state.rows, 0).cells, 1),
+    );
     expect(targets).toEqual(["a"]);
   });
 
@@ -107,11 +113,16 @@ describe("table path actions", () => {
       const precise = table.reduceAll(state, [
         set(configPath("a", "precision"), 2),
       ]).next;
-      expect(precise.rows[0].cells[0].config).toMatchObject({ precision: 2 });
+      expect(mustAt(mustAt(precise.rows, 0).cells, 0).config).toMatchObject({
+        precision: 2,
+      });
       const { next } = table.reduceAll(precise, [
         set(configPath("a", "precision"), value),
       ]);
-      expect(next.rows[0].cells[0].config).toHaveProperty("precision", undefined);
+      expect(mustAt(mustAt(next.rows, 0).cells, 0).config).toHaveProperty(
+        "precision",
+        undefined,
+      );
     },
   );
 
@@ -131,11 +142,13 @@ describe("table path actions", () => {
     const { next, inverse, targets } = table.reduceAll(state, [
       set(cellPath("a", "fill_color"), { type: "fixed", value: "#ff0000" }),
     ]);
-    expect(next.rows[0].cells[0].fillColor).toEqual({
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).fillColor).toEqual({
       type: "fixed",
       value: [255, 0, 0, 255],
     });
-    expect(next.rows[0].cells[0].config).toBe(state.rows[0].cells[0].config);
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).config).toBe(
+      mustAt(mustAt(state.rows, 0).cells, 0).config,
+    );
     expect(targets).toEqual(["a"]);
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
@@ -147,7 +160,7 @@ describe("table path actions", () => {
     const { next, inverse } = table.reduceAll(base, [
       set(cellPath("a", "borders", "top"), { style: "none" }),
     ]);
-    expect(next.rows[0].cells[0].borders).toEqual({
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).borders).toEqual({
       bottom: { style: "solid", width: 2 },
       top: { style: "none", width: 1 },
     });
@@ -159,13 +172,16 @@ describe("table path actions", () => {
     const { next, inverse, targets } = table.reduceAll(state, [
       set(cellPath("a", "align"), { x: "right", y: "center" }),
     ]);
-    expect(next.rows[0].cells[0].align).toEqual({ x: "right", y: "center" });
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).align).toEqual({
+      x: "right",
+      y: "center",
+    });
     expect(targets).toEqual(["a"]);
     expect(table.reduceAll(next, inverse).next).toEqual(state);
     const { next: cleared } = table.reduceAll(next, [
       table.remove({ path: cellPath("a"), key: "align" }),
     ]);
-    expect(cleared.rows[0].cells[0].align).toBeUndefined();
+    expect(mustAt(mustAt(cleared.rows, 0).cells, 0).align).toBeUndefined();
   });
 
   it("should set the gridlines", () => {
@@ -255,7 +271,7 @@ describe("table edits after an insert in one batch", () => {
     // A dispatch applies the actions before the last one alone to encode the batch.
     table.reduceAll(create(), [insert]);
     const { next } = table.reduceAll(create(), [insert, setValue("r2", "e", "New")]);
-    expect(next.rows[2].cells[0].config).toEqual(text("New"));
+    expect(mustAt(mustAt(next.rows, 2).cells, 0).config).toEqual(text("New"));
   });
 
   it("should edit one replica of a cell template without changing the others", () => {
@@ -268,7 +284,10 @@ describe("table edits after an insert in one batch", () => {
       }),
       setValue("r2", "t-0000", "New"),
     ]);
-    expect(next.rows[2].cells.map((c) => c.config)).toEqual([text("New"), text("Old")]);
+    expect(mustAt(next.rows, 2).cells.map((c) => c.config)).toEqual([
+      text("New"),
+      text("Old"),
+    ]);
   });
 
   it("should put each given cell in its own column, and fill the others", () => {
@@ -284,7 +303,7 @@ describe("table edits after an insert in one batch", () => {
         cellTemplate: { key: "t", config: text("") },
       }),
     ]);
-    expect(next.rows[2].cells.map(({ key }) => key)).toEqual(["t-0000", "x"]);
+    expect(mustAt(next.rows, 2).cells.map(({ key }) => key)).toEqual(["t-0000", "x"]);
   });
 
   it("should put each given cell in its own row, and fill the others", () => {
@@ -300,7 +319,7 @@ describe("table edits after an insert in one batch", () => {
         cellTemplate: { key: "t", config: text("") },
       }),
     ]);
-    expect(next.rows.map(({ cells }) => cells[0].key)).toEqual(["t-0000", "x"]);
+    expect(next.rows.map(({ cells }) => mustAt(cells, 0).key)).toEqual(["t-0000", "x"]);
   });
 
   it("should give each replica of a cell template its own format", () => {
@@ -318,9 +337,9 @@ describe("table edits after an insert in one batch", () => {
         value: 4,
       }),
     ]);
-    const [first, second] = next.rows[2].cells;
-    expect(first.borders.top?.width).toEqual(4);
-    expect(second).toEqual({ ...template, key: "t-0001" });
+    const { cells } = mustAt(next.rows, 2);
+    expect(mustAt(cells, 0).borders.top?.width).toEqual(4);
+    expect(mustAt(cells, 1)).toEqual({ ...template, key: "t-0001" });
   });
 
   it("should keep the format of a cell that is set or erased", () => {
@@ -335,7 +354,9 @@ describe("table edits after an insert in one batch", () => {
       table.setCell({ cell: { key: "a", config: text("New") } }),
       table.eraseCells({ cells: ["b"], template: text("") }),
     ]);
-    const [a, b] = next.rows[0].cells;
+    const { cells } = mustAt(next.rows, 0);
+    const a = mustAt(cells, 0);
+    const b = mustAt(cells, 1);
     expect([a.config, a.borders.top]).toEqual([text("New"), line]);
     expect([b.config, b.borders.top]).toEqual([text(""), line]);
   });
@@ -345,8 +366,8 @@ describe("table edits after an insert in one batch", () => {
       table.eraseCells({ cells: ["a", "d"], template: text("") }),
       setValue("r0", "a", "New"),
     ]);
-    expect(next.rows[0].cells[0].config).toEqual(text("New"));
-    expect(next.rows[1].cells[1].config).toEqual(text(""));
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).config).toEqual(text("New"));
+    expect(mustAt(mustAt(next.rows, 1).cells, 1).config).toEqual(text(""));
   });
 });
 
@@ -523,7 +544,9 @@ describe("table setChanged", () => {
       state,
       actions.map((a) => table.encode(state, a)),
     );
-    expect(next.rows[0].cells[0].config).toEqual(text("Flow", { fillColor: RED }));
+    expect(mustAt(mustAt(next.rows, 0).cells, 0).config).toEqual(
+      text("Flow", { fillColor: RED }),
+    );
   });
 
   it("should list no action when nothing differs", () => {

@@ -9,54 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-range-card {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    width: 46rem;
-    padding: 0.5rem 0;
-    color: var(--pluto-gray-l10);
-    font-family: var(--pluto-font-family);
-    font-size: var(--pluto-small-size);
-}
-
 .console-range-card__mark {
     flex-shrink: 0;
     width: 1.5rem;
     height: 1.5rem;
     border-radius: 2px;
     background: var(--console-range-color, var(--pluto-gray-l7));
-}
-
-.console-range-card__head {
-    display: flex;
-    align-items: center;
-    gap: 1.25rem;
-}
-
-.console-range-card__name {
-    overflow: hidden;
-    flex: 1;
-    min-width: 0;
-    color: var(--pluto-gray-l11);
-    font-size: var(--pluto-p-size);
-    font-weight: 500;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.console-range-card__stage {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--pluto-gray-l9);
-    font-size: var(--pluto-tiny-size);
-
-    & svg {
-        width: 1.75rem;
-        height: 1.75rem;
-    }
 }
 
 .console-range-card__path {
@@ -80,8 +38,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding-top: 1rem;
-    border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
 
     & > span:first-child {
         display: flex;
@@ -178,7 +134,7 @@
         margin: 0 var(--console-palette-pane-inset);
     }
 
-    & > .console-range-card__head {
+    & > .console-toolbar-card__head {
         height: var(--console-palette-item-height);
         margin-bottom: -1rem;
     }

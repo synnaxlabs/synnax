@@ -166,17 +166,17 @@ export const useItem = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
 >(
-  key: K,
+  key: K | undefined,
 ): E | undefined => {
   const { getItem, subscribe } = useUtilCtx(
     "List.useItem",
   ) as unknown as UtilContextValue<K, E>;
   return useSyncExternalStore(
     (callback) => {
-      if (subscribe == null) return () => {};
+      if (subscribe == null || key == null) return () => {};
       return subscribe(callback, key);
     },
-    () => getItem?.(key),
+    () => (key == null ? undefined : getItem?.(key)),
     () => undefined as E | undefined,
   );
 };
@@ -271,7 +271,7 @@ const useIntersectionFetchMore = (
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isFetchingRef.current) {
+        if (entries[0]?.isIntersecting === true && !isFetchingRef.current) {
           isFetchingRef.current = true;
           onFetchMoreRef.current?.();
         }
@@ -503,7 +503,7 @@ const VirtualFrame = <
       data,
       totalSize,
       items: virtualItems.map(({ index, start }) => ({
-        key: data[index],
+        key: data.at(index)!,
         index,
         translate: start - scrollMargin,
       })),

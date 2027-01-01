@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -233,6 +234,30 @@ func setAt(value any, path ...string) task.Action {
 	return task.NewSetAction(task.SetPayload{
 		Path: append([]string{"config"}, path...), Value: value,
 	})
+}
+
+// setDataType sets the data type of the channel with the given key.
+func setDataType(ctx SpecContext, key channel.Key, dt telem.DataType) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := channels.NewWriter(tx).Apply(
+			ctx,
+			key,
+			channel.NewSetAction(channel.SetPayload{
+				Path: []string{"data_type"}, Value: string(dt),
+			}),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// hashOf returns the stored config hash of the task with the given key.
+func hashOf(ctx SpecContext, key task.Key) string {
+	GinkgoHelper()
+	var t task.Task
+	Expect(tasks.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).
+		Exec(ctx, db)).To(Succeed())
+	return t.ConfigHash
 }
 
 // keyAt returns the channel key at path of the config of t, with entries by key.
@@ -548,6 +573,7 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(key))
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Float32T))
+			Expect(after.ConfigHash).To(Equal(hashOf(ctx, t.Key)))
 		})
 
 		It("Should keep the data type of the channel of a digital input", func(
@@ -656,6 +682,51 @@ var _ = Describe("Service", func() {
 				Expect(retrieveChannel(ctx, key).Name).
 					To(Equal(id + "_" + strconv.Itoa(i)))
 			}
+		})
+
+		Describe("A channel that changes after the deploy", func() {
+			DescribeTable(
+				"Should give the task another config hash for another data type",
+				func(ctx SpecContext, makeTask func(SpecContext, channel.Key) task.Task) {
+					ch := createChannel(ctx, channel.Channel{})
+					t := makeTask(ctx, ch.Key())
+					Expect(create(ctx, &t)).To(Succeed())
+					deployed := t.ConfigHash
+					Expect(deployed).To(Equal(hashOf(ctx, t.Key)))
+					setDataType(ctx, ch.Key(), telem.Float64T)
+					Expect(hashOf(ctx, t.Key)).ToNot(Equal(deployed))
+					setDataType(ctx, ch.Key(), telem.Float32T)
+					Expect(hashOf(ctx, t.Key)).To(Equal(deployed))
+				},
+				Entry("of an input", func(ctx SpecContext, key channel.Key) task.Task {
+					return readTask(
+						createDevice(ctx, newIdentifier()),
+						analog("a", "AIN0", entry{"channel": key}),
+					)
+				}),
+				Entry("of an output", func(ctx SpecContext, key channel.Key) task.Task {
+					return writeTask(
+						createDevice(ctx, newIdentifier()),
+						analog("a", "DAC0", entry{"cmd_channel": key}),
+					)
+				}),
+			)
+
+			It("Should keep the config hash when only the name changes", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					createDevice(ctx, newIdentifier()),
+					analog("a", "AIN0", entry{"channel": ch.Key()}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						Rename(ctx, ch.Key(), ch.Name+"_new", false)
+				})).To(Succeed())
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+			})
 		})
 
 		Describe("One channel in two entries", func() {
@@ -1377,6 +1448,61 @@ var _ = Describe("Service", func() {
 				after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
 				Expect(keyAt(after, "a", "channel")).To(Equal(ch.Key()))
 			})
+		})
+	})
+
+	Describe("Changes", func() {
+		changes := func(
+			ctx SpecContext, keys ...task.Key,
+		) (changes channel.Changes, err error) {
+			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				changes, err = svc.Changes(ctx, snap, keys)
+				return err
+			})
+			return changes, err
+		}
+		whole := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			return createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+		}
+		// input stores a task that reads decimals into ch.
+		input := func(ctx SpecContext, ch channel.Channel, more ...entry) task.Task {
+			GinkgoHelper()
+			t := readTask(createDevice(ctx, newIdentifier()), append(
+				[]entry{analog("a", "AIN0", entry{"channel": ch.Key()})}, more...,
+			)...)
+			store(ctx, &t)
+			return t
+		}
+
+		It("Should give the channels of each task whose type changes", func(
+			ctx SpecContext,
+		) {
+			first, second := whole(ctx), whole(ctx)
+			kept := createChannel(ctx, channel.Channel{})
+			got := MustSucceed(changes(ctx,
+				input(ctx, first, analog("b", "AIN1", entry{"channel": kept.Key()}),
+					analog("c", "AIN2")).Key,
+				input(ctx, second).Key,
+			))
+			Expect(got.Keys()).To(ConsistOf(first.Key(), second.Key()))
+			for _, c := range got {
+				Expect(c.Prev.DataType).To(Equal(telem.Int16T))
+				Expect(c.Next.DataType).To(Equal(telem.Float32T))
+			}
+			Expect(retrieveChannel(ctx, first.Key())).To(Equal(first))
+		})
+
+		It("Should give none for a task that a deploy refuses", func(ctx SpecContext) {
+			ch := whole(ctx)
+			t := input(ctx, ch, analog("b", "AIN1", entry{"channel": ch.Key()}))
+			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
+			Expect(changes(ctx, t.Key)).To(BeEmpty())
+		})
+
+		It("Should fail for a task that does not exist", func(ctx SpecContext) {
+			Expect(changes(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

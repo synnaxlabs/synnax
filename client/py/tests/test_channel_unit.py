@@ -52,14 +52,15 @@ class TestChannelUnit:
         """Should create a channel with no unit when none is given."""
         assert _create(client).unit == ""
 
-    def test_refuse_another_unit(self, client: sy.Synnax) -> None:
-        """Should refuse to change the unit of a channel that has one."""
+    def test_change_the_unit(self, client: sy.Synnax) -> None:
+        """Should change the unit of new samples, and keep the one from before."""
         ch = _create(client, "psi")
-        with pytest.raises(sy.ValidationError, match='already has the unit "psi"'):
-            client.channels.dispatch(
-                ch.key,
-                [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
-            )
+        client.channels.dispatch(
+            ch.key, [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))]
+        )
+        ch = client.channels.retrieve(ch.key)
+        assert ch.unit == "bar"
+        assert sorted((ch.units or {}).values()) == ["bar", "psi"]
 
     def test_set_and_label(self, client: sy.Synnax) -> None:
         """Should set a first unit, then correct it and label the old samples."""

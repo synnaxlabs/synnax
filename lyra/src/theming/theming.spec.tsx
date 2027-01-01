@@ -96,6 +96,12 @@ describe("Theming", () => {
     expect(result.current.theme.key).toBe("synnaxLight");
   });
 
+  it("should throw when no theme has the selected key", () => {
+    const renderMissing = () =>
+      renderHook(() => Theming.useProvider({ darkTheme: "missing" }));
+    expect(renderMissing).toThrow('no theme has the key "missing"');
+  });
+
   describe("OS color-scheme sync", () => {
     let matches = false;
     let listener: ((e: MediaQueryListEvent) => void) | null = null;

@@ -13,7 +13,6 @@ package pinning_test
 
 import (
 	"flag"
-	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,7 +26,7 @@ func TestMain(m *testing.M) {
 	if err := flag.Set("test.memprofilerate", "1"); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 func TestPinning(t *testing.T) {

@@ -694,12 +694,12 @@ TEST(TestCommonReadTask, testNamesTheConfiguredTypesOnEachOpen) {
     ASSERT_TRUE(read_task.start("start_1", cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 1);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
     ASSERT_TRUE(read_task.stop("stop_1", true));
     *data_type = x::telem::FLOAT64_T;
     ASSERT_TRUE(read_task.start("start_2", cancel));
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
 }
 
 /// @brief it should report error status when read fails during operation.
@@ -1168,11 +1168,11 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
     read_task.stop("stop_cmd", true);
     using Keys = std::vector<synnax::channel::Key>;
-    EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
-    EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
-    EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(factory->last_config().channels, (Keys{1, 2}));
+    EXPECT_EQ(factory->last_config().time_groups, (std::vector<Keys>{{1, 2}}));
+    EXPECT_EQ(factory->last_config().data_types.at(2), x::telem::FLOAT64_T);
     EXPECT_EQ(
-        factory->config.units,
+        factory->last_config().units,
         (synnax::framer::Units{
             {1, {.key = 3, .text = "psi"}},
             {2, {.key = 0, .text = "V"}},
@@ -1330,6 +1330,26 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     read_task.stop("stop_cmd", true);
     ASSERT_EQ(factory->writes->size(), 1);
     EXPECT_EQ(factory->writes->at(0).at<std::uint8_t>(1, 0), 255);
+}
+
+/// @brief it should warn of the channels with no scale that the source truncated.
+TEST(TestCommonReadTask, testWarnsOfTruncatedChannels) {
+    x::breaker::Breaker cancel;
+    const auto ctx = create_context();
+    ReadTask read_task(
+        synnax::task::Task{.key = x::uuid::create()},
+        ctx,
+        x::breaker::default_config("truncated"),
+        std::make_unique<ScriptedSource>(
+            std::vector<ReadResult>{{.truncated = {"PT-1 (int32)"}}}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Values lose their fraction");
 }
 
 /// @brief it should send no queued status while the stop of a removed task waits on

@@ -101,11 +101,11 @@ export const useLabelsRoom = (): RefCallback<HTMLElement> => {
     let frame = 0;
     const observe = (): void => {
       frame = 0;
-      list.querySelectorAll(ITEM).forEach((item) => {
-        if (observed.has(item)) return;
+      for (const item of list.querySelectorAll(ITEM)) {
+        if (observed.has(item)) continue;
         observed.add(item);
         resize.observe(item);
-      });
+      }
     };
     // A name or a parent's path that loads or changes leaves the items' widths as they
     // were, so only the content tells.

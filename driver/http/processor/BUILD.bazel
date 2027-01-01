@@ -57,6 +57,7 @@ cc_test(
         "//driver/http/errors",
         "//driver/http/testutil",
         "//x/cpp/defer",
+        "//x/cpp/env",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/strings",

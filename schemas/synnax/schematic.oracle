@@ -12,6 +12,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/symbol"
 import "schemas/synnax/text"
 import "schemas/synnax/vis"
@@ -741,13 +742,12 @@ Schematic struct {
         @patch
         @search
     }
-    name    string        {
-        @doc value         "is a human-readable name for the schematic."
-        @index sibling     group project
+    name    resource.Name {
+        @doc value     "is a human-readable name for the schematic."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
     }
     ends    Ends?         {
         @doc value """
@@ -866,7 +866,7 @@ Schematic struct {
         handles, and dynamic state visualization.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "schematic"

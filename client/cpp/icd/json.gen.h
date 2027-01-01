@@ -30,6 +30,7 @@
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/scale/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/handle/types.gen.h"
@@ -213,7 +214,7 @@ inline ICD ICD::parse(x::json::Parser parser) {
     ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
-        .name = parser.field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .framing = parser.has("framing") &&
                            !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
@@ -492,7 +493,7 @@ inline x::json::json ShapesResponse::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 
