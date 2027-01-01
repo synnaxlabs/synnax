@@ -25,7 +25,14 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  control as xcontrol,
+  DataType,
+  id,
+  TimeRange,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -1031,6 +1038,25 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await holdAdded(1);
       addedCommand.set(1);
       await expect.poll(addedStored).toEqual([1]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should share it with a writer of equal authority when it is shared", async () => {
+      const { controller, statuses } = await setupAdded();
+      const shared = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        concurrency: xcontrol.Concurrency.shared,
+      });
+      await hold(shared.key, { controlSubject: { name: "Arc" }, authorities: 5 });
+      await expect
+        .poll(async () => await controller.client?.control.retrieve([shared.key]))
+        .toHaveLength(1);
+      await using streamer = await client.openStreamer(shared.key);
+      commandOn(controller, shared.key).set(7);
+      const frame = await streamer.read();
+      expect(Array.from(frame.get(shared.key))).toEqual([7]);
       expect(statuses()).toEqual([]);
     });
 

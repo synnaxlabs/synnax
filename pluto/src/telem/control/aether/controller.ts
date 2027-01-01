@@ -476,7 +476,7 @@ export class Controller
   /**
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
-   * @throws {ValidationError} if the channel has no writer yet and another one keeps it.
+   * @throws {ValidationError} if the channel has no writer here and another keeps it.
    */
   private async claim(key: channel.Key, tenure: symbol | null): Promise<void> {
     const { client } = this.internal;
@@ -574,8 +574,8 @@ export class Controller
 
   /**
    * @returns the channels that the next writer opens on. The first writer takes every
-   * channel. A later one takes only what was asked for or lost, so a symbol that another
-   * person adds takes no control before a person here commands it.
+   * channel. A later one takes only what was asked for or lost, so a symbol that
+   * another person adds takes no control before a person here commands it.
    */
   private channelsToOpen(asked: channel.Key[]): channel.Key[] {
     const { needsControlOf } = this.state;
