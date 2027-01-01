@@ -19,7 +19,6 @@ import (
 
 	ihttp "github.com/synnaxlabs/freighter/integration/http"
 	"github.com/synnaxlabs/x/errors"
-	xsignal "github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
 
@@ -38,18 +37,18 @@ func main() {
 	signal.Notify(interruptC, os.Interrupt)
 
 	err = func() error {
-		sCtx, cancel := xsignal.Isolated()
-		// cancel ends the streams after the server drains.
-		sCtx.Go(handler.Run)
-		sCtx.Go(func(context.Context) error {
-			return errors.Skip(srv.ListenAndServe(), http.ErrServerClosed)
-		})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		errs := make(chan error, 2)
+		go func() { errs <- handler.Run(ctx) }()
+		go func() { errs <- errors.Skip(srv.ListenAndServe(), http.ErrServerClosed) }()
 		<-interruptC
-		if err := srv.Shutdown(context.Background()); err != nil {
+		if err := srv.Shutdown(ctx); err != nil {
 			return err
 		}
+		// The streams end only after the server drains.
 		cancel()
-		return sCtx.Wait()
+		return errors.Combine(<-errs, <-errs)
 	}()
 	if err != nil {
 		zap.S().Fatalw("failed to start server", "error", err)

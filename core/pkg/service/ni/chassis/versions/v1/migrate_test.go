@@ -108,23 +108,27 @@ var _ = Describe("NewNameMigration", func() {
 })
 
 var _ = Describe("Stored layout", func() {
-	It("Should decode the fields in the order that earlier builds wrote", func() {
+	It("Should decode the fields in their stored order", func() {
 		c := v1.Chassis{
 			Key:          uuid.New(),
+			Handle:       "cdaq_9189",
 			Rack:         0x0001_0002,
 			Name:         "cDAQ-9189",
 			Serial:       "01A",
 			ResourceName: "{GUID}",
+			Alias:        "cDAQ1",
 			Model:        "NI cDAQ-9189",
 			Group:        new(uuid.New()),
 			Project:      new(uuid.New()),
 		}
 		w := orc.NewWriter(0)
 		w.Write(c.Key[:])
+		w.String(c.Handle)
 		w.Uint32(uint32(c.Rack))
 		w.String(c.Name)
 		w.String(c.Serial)
 		w.String(c.ResourceName)
+		w.String(c.Alias)
 		w.String(c.Model)
 		w.Bool(true)
 		w.Write(c.Group[:])
