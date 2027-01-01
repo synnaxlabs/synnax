@@ -324,6 +324,8 @@ inline spool::Header segment_header(
         );
         const auto unit = units.find(ch.key);
         base.unit_keys.push_back(unit == units.end() ? ch.unit_key : unit->second.key);
+        if (unit != units.end() && unit->second.named())
+            base.unit_texts.emplace(ch.key, unit->second.text);
     }
     base.time_groups.assign(time_groups.begin(), time_groups.end());
     base.subject = subject;

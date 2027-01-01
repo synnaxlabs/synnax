@@ -179,13 +179,13 @@ export const groups = ({
   for (let start = 0; start < positives.length; start += PAIRED_GROUP) {
     const chunk = positives.slice(start, start + PAIRED_GROUP);
     const cells: Task.Port.Cell[] = [];
-    chunk.forEach(({ port, negative }, i) => {
+    for (const [i, { port, negative }] of chunk.entries()) {
       const differential = on(port).some(({ channel }) =>
         on(negative).some((c) => c.negative && c.channel === channel),
       );
       if (differential) cells.push(cell(port, 1, i + 1, negative));
       else cells.push(cell(port, 1, i + 1), cell(negative, 2, i + 1));
-    });
+    }
     result.push({ key: `pairs-${chunk[0].port}`, columns: chunk.length, cells });
   }
   const rest = ports.filter(

@@ -100,7 +100,9 @@ describe("Connection", () => {
     render(<Shell.Connection core={core} />, { wrapper });
     expect(await screen.findByRole("button", { name: "Unreachable" })).toBeTruthy();
     const { host, port } = CONNECTION_PARAMS;
-    expect(urls()).toContain(`${TLS_PROXY}/${host}/${port}/api/v1/connectivity/check`);
+    expect(urls()).toContain(
+      `${TLS_PROXY}/cnsa2/${host}/${port}/api/v1/connectivity/check`,
+    );
   });
 
   it("should report a CNSA 2.0 Core unreachable when the proxy did not start", async () => {

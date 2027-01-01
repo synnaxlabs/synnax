@@ -40,7 +40,7 @@ export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
     if (box == null || drawing == null) return;
     const sizes = new Map<Element, ResizeObserverSize>();
     const observer = new ResizeObserver((entries) => {
-      entries.forEach((e) => sizes.set(e.target, e.borderBoxSize[0]));
+      for (const e of entries) sizes.set(e.target, e.borderBoxSize[0]);
       const room = sizes.get(box);
       const drawn = sizes.get(drawing);
       if (room == null || drawn == null) return;

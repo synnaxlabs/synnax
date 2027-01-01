@@ -76,6 +76,7 @@ func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 	sourceType, targetType types.Type,
 	sourceValue *float64,
 ) {
+	sourceType, targetType = sourceType.Unwrap(), targetType.Unwrap()
 	if sourceType.Unit == nil || targetType.Unit == nil {
 		return
 	}

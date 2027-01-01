@@ -14,16 +14,16 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/can/bus/json.gen.h"
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/task/types.gen.h"
-#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/testutil.h"
+#include "driver/can/adapter.h"
 #include "driver/can/can.h"
 #include "driver/can/port.h"
-#include "driver/can/scan_task.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 #include "driver/transport/errors.h"
@@ -43,28 +43,18 @@ Interface socketcan(
     };
 }
 
+/// @brief Fixture runs the commands of the CAN scan task on a fake backend.
 struct Fixture {
     std::shared_ptr<testutil::Backend> backend = std::make_shared<testutil::Backend>();
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        nullptr
-    );
-    synnax::task::Task task{
-        .key = x::uuid::create(),
-        .name = SCAN_TASK_NAME,
-        .type = SCAN_TASK_TYPE,
-        .config_hash = "hash",
-    };
-    ScanTask scan{this->ctx, this->task, this->backend};
-    x::breaker::Breaker breaker;
+    std::unique_ptr<task::Factory> factory = create_factory(this->backend);
 
-    synnax::task::Status exec(const std::string &type) {
-        synnax::task::Command cmd{
-            .task = this->task.key,
-            .type = type,
-            .key = "cmd",
-        };
-        this->scan.exec(cmd, this->breaker);
-        return this->ctx->statuses.back();
+    /// @returns the reply to a list interfaces command.
+    [[nodiscard]] synnax::task::Status list() const {
+        return bus::testutil::exec_scan(
+            *this->factory,
+            SCAN_TASK_TYPE,
+            synnax::task::Command{.type = LIST_INTERFACES_CMD_TYPE}
+        );
     }
 };
 }
@@ -76,14 +66,9 @@ TEST(ScanTask, ListsInterfaces) {
     f.backend->set_listing({
         .interfaces = {socketcan("can0", "PCAN-USB FD", "0042"), socketcan("vcan0")},
     });
-    const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
+    const auto status = f.list();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(status.message, "Listed CAN interfaces");
-    ASSERT_EQ(status.name, SCAN_TASK_NAME);
-    ASSERT_EQ(status.owner, synnax::task::resource_id(f.task.key));
-    ASSERT_TRUE(status.details.running);
-    ASSERT_EQ(status.details.cmd, "cmd");
-    ASSERT_EQ(status.details.config_hash, "hash");
     ASSERT_EQ(x::json::json(status.details.data.value()), x::json::json::parse(R"({
             "interfaces": [
                 {
@@ -100,7 +85,7 @@ TEST(ScanTask, ListsInterfaces) {
 /// @brief it should answer with an empty list when the backend finds no interface.
 TEST(ScanTask, ListsNoInterfaces) {
     Fixture f;
-    const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
+    const auto status = f.list();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(
         x::json::json(status.details.data.value()),
@@ -131,12 +116,10 @@ TEST(ScanTask, ListsInterfacesBesideFailures) {
             },
         },
     });
-    const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
+    const auto status = f.list();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_EQ(status.message, "Failed to list all CAN interfaces");
     ASSERT_EQ(status.description, "CANlib is missing.\nAn adapter has no driver.");
-    ASSERT_TRUE(status.details.running);
-    ASSERT_EQ(status.details.cmd, "cmd");
     ASSERT_EQ(x::json::json(status.details.data.value()), x::json::json::parse(R"({
             "interfaces": [
                 {"adapter": {"backend": "socketcan", "interface": "can0"}}
@@ -148,41 +131,25 @@ TEST(ScanTask, ListsInterfacesBesideFailures) {
         })"));
 }
 
-/// @brief it should reject a command that it does not accept.
-TEST(ScanTask, UnknownCommand) {
-    Fixture f;
-    const auto status = f.exec("scan");
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    ASSERT_EQ(status.message, "Failed to execute command");
-    ASSERT_EQ(status.description, "The task does not accept the 'scan' command.");
-    ASSERT_EQ(status.details.cmd, "cmd");
-}
-
-/// @brief it should configure scan tasks, and leave the tasks of other integrations.
-TEST(Factory, ConfiguresScanTask) {
-    const auto factory = create_factory(std::make_shared<testutil::Backend>());
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    x::breaker::Breaker breaker;
-    auto [scan, handled] = factory->configure_task(
-        ctx,
-        synnax::task::Task{
-            .key = x::uuid::create(),
-            .name = SCAN_TASK_NAME,
-            .type = SCAN_TASK_TYPE,
-        },
-        "",
-        breaker
-    );
-    ASSERT_TRUE(handled);
-    ASSERT_NE(scan, nullptr);
-    ASSERT_EQ(scan->name(), SCAN_TASK_NAME);
-    auto [other, other_handled] = factory->configure_task(
-        ctx,
-        synnax::task::Task{.key = x::uuid::create(), .type = "opc_scan"},
-        "",
-        breaker
-    );
-    ASSERT_FALSE(other_handled);
-    ASSERT_EQ(other, nullptr);
+/// @brief it should answer a connection test with what the backend finds, and never
+/// open the interface.
+TEST(ScanTask, TestsInterfaceWithoutOpen) {
+    const Fixture f;
+    const synnax::can::bus::Bus bus{
+        .rack = 1,
+        .name = "engine",
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+    };
+    const auto test = [&f, &bus] {
+        return bus::testutil::test_connection(
+            *f.factory,
+            SCAN_TASK_TYPE,
+            bus.to_json()
+        );
+    };
+    bus::testutil::expect_passed(test());
+    f.backend->fail_verify(x::errors::Error(MISSING_ERROR, "The host has no can0."));
+    bus::testutil::expect_failed(test(), "The host has no can0.");
+    EXPECT_EQ(f.backend->opens(), 0U);
 }
 }

@@ -1,0 +1,53 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@py output "client/py/synnax/defaults"
+
+Mode enum {
+	a = 1
+	b = 2
+}
+
+Level enum {
+	low = 1
+}
+
+Scale union on type {
+	linear {
+		slope float64
+	}
+	log {}
+	exp {}
+}
+
+Item struct {
+	level Level
+}
+
+Inner struct {
+	x    int32
+	mode Mode
+}
+
+Outer struct {
+	inner Inner
+	scale Scale
+}
+
+Defaults struct {
+	key uuid
+
+	action Set {
+		mode  Mode   = b
+		outer Outer  = { inner = { x = 1, mode = b }, scale = exp }
+		scale Scale  = { type = "linear", slope = 2 }
+		log   Scale  = log
+		items Item[] = [{ level = low }]
+	}
+}

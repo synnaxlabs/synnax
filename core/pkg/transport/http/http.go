@@ -1254,9 +1254,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/arc/update-task",
 		),
-		ArcUnitChanges: unary[arc.UnitChangesRequest, arc.UnitChangesResponse](
+		ArcAffectedPrograms: unary[arc.AffectedProgramsRequest, arc.AffectedProgramsResponse](
 			router,
-			"/api/v1/arc/unit-changes",
+			"/api/v1/arc/affected-programs",
 		),
 		ArcRetrieveFolder: unary[
 			arcfolder.RetrieveRequest,

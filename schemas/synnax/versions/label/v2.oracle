@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
@@ -18,6 +19,10 @@ Label struct extends v1.Label {
         @doc value """
             names the label in files, links, and scripts. It is unique in the Core.
         """
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the label."
+        @validate min_length 1
     }
     color  color.Ref     {
         @doc value """

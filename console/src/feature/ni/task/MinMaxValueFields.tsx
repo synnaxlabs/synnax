@@ -11,6 +11,7 @@ import { Bounds } from "@synnaxlabs/lyra/bounds";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { closedBounds, deep } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
@@ -51,8 +52,13 @@ export const MinMaxValueFields = ({
   const ctx = Form.useContext();
   const lowerPath = path.range.lower;
   const upperPath = path.range.upper;
-  const lower = Form.useFieldValue(lowerPath);
-  const upper = Form.useFieldValue(upperPath);
+  const { value: lower, status: lowerState } = Form.useFieldState(lowerPath);
+  const { value: upper, status: upperState } = Form.useFieldState(upperPath);
+  Form.useStatusDisplay(lowerPath);
+  Form.useStatusDisplay(upperPath);
+  const lowerStatus = Status.removeVariants(lowerState.variant, "success");
+  const upperStatus = Status.removeVariants(upperState.variant, "success");
+  const problem = lowerStatus == null ? upperState : lowerState;
   const at = String(lowerPath);
   const [held, setHeld] = useState<Held>();
   const stale =
@@ -92,7 +98,7 @@ export const MinMaxValueFields = ({
   };
 
   return (
-    <Input.Item label="Range">
+    <Input.Item label="Range" status={problem.variant} helpText={problem.message}>
       <Flex.Box x gap="small">
         {ranges.length > 0 && (
           <Bounds.Select
@@ -103,42 +109,28 @@ export const MinMaxValueFields = ({
             resourceName="range"
           />
         )}
-        <Form.Field<number>
-          path={lowerPath}
-          label="Minimum value"
-          showLabel={false}
-          showHelpText={false}
-        >
-          {(p) => (
-            <Input.Numeric
-              {...p}
-              value={shown.lower}
-              onChange={handleChange("lower")}
-              endContent={units}
-              unit={unit}
-              grow
-              aria-label="Minimum value"
-            />
-          )}
-        </Form.Field>
-        <Form.Field<number>
-          path={upperPath}
-          label="Maximum value"
-          showLabel={false}
-          showHelpText={false}
-        >
-          {(p) => (
-            <Input.Numeric
-              {...p}
-              value={shown.upper}
-              onChange={handleChange("upper")}
-              endContent={units}
-              unit={unit}
-              grow
-              aria-label="Maximum value"
-            />
-          )}
-        </Form.Field>
+        <Input.Numeric
+          value={shown.lower}
+          onChange={handleChange("lower")}
+          preview={ctx.mode === "preview"}
+          status={lowerStatus}
+          aria-invalid={lowerStatus === "error"}
+          endContent={units}
+          unit={unit}
+          grow
+          aria-label="Minimum value"
+        />
+        <Input.Numeric
+          value={shown.upper}
+          onChange={handleChange("upper")}
+          preview={ctx.mode === "preview"}
+          status={upperStatus}
+          aria-invalid={upperStatus === "error"}
+          endContent={units}
+          unit={unit}
+          grow
+          aria-label="Maximum value"
+        />
       </Flex.Box>
     </Input.Item>
   );

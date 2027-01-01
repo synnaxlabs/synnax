@@ -45,10 +45,10 @@ const select = (tree: Element, path: string): void => {
   let current = items.findIndex(
     (item) => normalizeRoute(item.getAttribute("href") ?? "") === target,
   );
-  items.forEach((item, i) => {
+  for (const [i, item] of items.entries()) {
     item.setAttribute("aria-selected", String(i === current));
     item.classList.toggle(SELECTED_CLASS, i === current);
-  });
+  }
   if (current === -1) return layout(items);
   if (items[current].hasAttribute("aria-expanded")) setExpanded(items[current], true);
   // Walks back to open each ancestor of the current page.

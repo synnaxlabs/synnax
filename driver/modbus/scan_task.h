@@ -27,8 +27,8 @@
 #include "driver/task/task.h"
 
 namespace driver::modbus {
-const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 
 /// @brief Configuration for the Modbus scanner.
 struct ScanTaskConfig : common::ScanTaskConfig {

@@ -1,0 +1,103 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/color"
+import "schemas/ranger"
+
+@go output "core/pkg/service/names"
+@pb
+
+Member struct {
+    key string
+
+    @go name "Part"
+}
+
+Members struct {
+    count int32
+}
+
+Row = Member[]
+
+Strata Row[]
+
+Stage struct {
+    all    Members
+    strata Strata
+    list   Member[]
+    many   Members[]
+}
+
+Options struct {
+    timeout    uint32 = 5
+    name       string = "x"
+    a_1        string
+    ai0_val    string
+    string     string
+    reset      uint32
+    descriptor string
+}
+
+Renamed struct {
+    key uuid
+
+    @pb name "ProtoRenamed"
+}
+
+User struct {
+    key uuid
+}
+
+Users User
+
+Bound struct<T extends numeric = float64> {
+    lower T
+}
+
+Bounds struct {
+    count int32
+}
+
+Group struct {
+    users  User[]
+    all    Bounds
+    bound  Bound
+    bounds Bound[]
+}
+
+Skipped struct {
+    key uuid
+
+    @pb omit
+}
+
+Base struct {
+    color color.Color
+}
+
+Paint union on variant extends Base {
+    solid {
+        color_2 color.Color
+    }
+    plain color.Color
+}
+
+Gradient struct {
+    color  color.Color
+    maybe  color.Color?
+    stops  color.Color[]
+    by_key map<string, color.Color>
+    edge   color.Edge
+    other  ranger.Range
+}
+
+TSRange ranger.Range {
+    @go output "core/pkg/service/names/ts"
+    @pb output "core/pkg/service/names/ts/pb"
+}

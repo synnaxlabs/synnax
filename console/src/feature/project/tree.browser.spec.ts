@@ -52,7 +52,7 @@ describe("project tree item", () => {
   // No tree shows a project row, but Copy in the project menu reads the item.
   it("should make Copy write a link to the project", async () => {
     const write = stubClipboardWrite();
-    const core = createCore("Alpha");
+    const core = createCore("Alpha", { host: "core.example.com" });
     await renderCopyContextMenuItem({
       resources: [projectResource("p1", "Stand")],
       items: Project.TREE_ITEMS,

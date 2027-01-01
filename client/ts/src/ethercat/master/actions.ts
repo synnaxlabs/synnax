@@ -22,6 +22,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   interface: z.string(),
   networkName: z.string(),
   slaves: z.uuid().array(),

@@ -130,7 +130,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
 		// A range is not in a file, so the copy opens at live video.
 		v.Key, v.Range = MustSucceed(uuid.Parse(id.Key)), nil
-		v.Name = "Exported (1)"
+		v.Name, v.Handle = "Exported (1)", "exported_2"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 
@@ -190,9 +190,10 @@ var _ = Describe("ImEx", func() {
 		var res video.Video
 		Expect(svc.NewRetrieve().Where(video.MatchKeys(v.Key)).Entry(&res).
 			Exec(ctx, tx)).To(Succeed())
-		Expect(res).To(Equal(
-			video.Video{Key: v.Key, Name: "After", Project: &proj.Key},
-		))
+		// A file holds no handle, so the view keeps the one it has.
+		Expect(res).To(Equal(video.Video{
+			Key: v.Key, Handle: v.Handle, Name: "After", Project: &proj.Key,
+		}))
 	})
 
 	It("Should return not found for a video view to replace that does not exist", func(

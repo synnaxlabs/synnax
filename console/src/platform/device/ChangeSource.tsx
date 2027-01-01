@@ -48,6 +48,7 @@ import {
   wordFor,
 } from "@/platform/device/sourceLines";
 import { Modals } from "@/platform/modals";
+import { Task as PlatformTask } from "@/platform/task";
 
 /** A device that channels can go to. */
 interface Target {
@@ -130,6 +131,8 @@ interface SaveParams {
   /** Whether the plan that the person saw swaps channels. */
   swap: boolean;
   deploy: boolean;
+  /** Asks before a deploy that changes what others use. A no resolves to null. */
+  confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
 
 interface SaveResult {
@@ -140,14 +143,42 @@ interface SaveResult {
   deployError?: unknown;
 }
 
+/**
+ * Leaves out the tasks that stopped while the person answered, so that the deploy does
+ * not start them again. By the rule of the Core, a task deploys when it runs, or when
+ * it takes a channel from a task that runs.
+ */
+const leaveOutStopped = async (
+  client: Synnax,
+  saved: task.SourceChanges,
+): Promise<task.SourceChanges> => {
+  const { moved, stop, deploy } = saved;
+  const keys = unique.unique(moved.flatMap(({ from, to }) => [from.task, to.task]));
+  const running = new Set(await PlatformTask.retrieveRunning(client, keys));
+  const takesFromRunning = (key: task.Key): boolean =>
+    moved.some(({ from, to }) => to.task === key && running.has(from.task));
+  return {
+    ...saved,
+    stop: stop.filter((key) => running.has(key)),
+    deploy: deploy.filter((key) => running.has(key) || takesFromRunning(key)),
+  };
+};
+
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   name: "source",
   verbs: VERBS,
-  update: async ({ client, data: { changes, swap, deploy } }) => {
-    const saved = await client.tasks.changeSource(changes, { swap });
+  update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
+    let saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
+    let options: task.ProvisionOptions | null = {};
+    // The check reads the stored configs, so it comes after the save.
+    if (saved.deploy.length > 0) {
+      options = await confirmDeploy(client, saved.deploy);
+      if (options == null) return { changes: saved, deployed: false };
+      saved = await leaveOutStopped(client, saved);
+    }
     try {
-      await client.tasks.redeploy(saved);
+      await client.tasks.redeploy(saved, options);
       return { changes: saved, deployed: true };
     } catch (deployError) {
       return { changes: saved, deployed: false, deployError };
@@ -160,7 +191,9 @@ const useReport = (word: string): ((name: string, result: SaveResult) => void) =
   const handleError = Status.useErrorHandler();
   return (name, { changes: { stop, deploy, moved }, deployed, deployError }) => {
     if (deployError != null) {
-      handleError(deployError, {
+      // The path of a refusal names a field of the config, which no form shows here.
+      const cause = PathError.matchExact(deployError) ? deployError.error : deployError;
+      handleError(cause, {
         name,
         message: `Failed to deploy the new ${word}`,
         description: `The ${word} changed. Open the task and deploy it again.`,
@@ -258,6 +291,7 @@ export const createChangeSourceProvider = (
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
     const report = useReport(word);
+    const confirmDeploy = PlatformTask.useConfirmDeploy();
     const keys = lines.flatMap(({ channels }) => channels.map(({ key }) => key));
     const names = unique.unique(lines.map(nameOfLine));
     const name =
@@ -343,7 +377,8 @@ export const createChangeSourceProvider = (
           });
     const ready = !busy && plan?.changes != null;
     const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;
-    const handleSave = (deploy: boolean): void => save({ changes, swap, deploy });
+    const handleSave = (deploy: boolean): void =>
+      save({ changes, swap, deploy, confirmDeploy });
     const restarts =
       plan?.changes != null &&
       plan.changes.stop.length + plan.changes.deploy.length > 0;

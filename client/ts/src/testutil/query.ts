@@ -223,7 +223,7 @@ export const expectUsesFetchOnlyOnMatch = async <D extends UsesRecord>({
   await waitForStreamLive(client.connection);
   const list = watchMatched(client);
   const foreign = watchForeign(client);
-  [list, foreign].forEach((l) => onTestFinished(l.onChange(() => {})));
+  for (const l of [list, foreign]) onTestFinished(l.onChange(() => {}));
   await list.retrieve();
   await foreign.retrieve();
   const count = await countRequests(client);

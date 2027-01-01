@@ -34,7 +34,7 @@ export interface ChangeKindZ extends ChangeKindZSchema {}
 export const changeKindZ: ChangeKindZ = changeKindZSchema;
 export type ChangeKind = z.infer<typeof changeKindZ>;
 
-export const ORDER_FIELDS = ["name"] as const;
+export const ORDER_FIELDS = ["name", "handle"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
@@ -74,6 +74,11 @@ const calculationZSchema = z.object({
   primary: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
+  /**
+   * programUnits is the unit that program reads and writes each of its channels in, as
+   * program_units of an automation.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
   /**
    * cumulative is true when a value of the channel depends on every sample since the
    * calculation started, so a read of stored samples cannot give a live value.
@@ -142,6 +147,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   name?: filter.String;
   folders?: string[];
   projects?: project.Key[];
@@ -150,6 +156,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
     /** folders matches the Arcs in any of the given folders. */
@@ -163,7 +171,9 @@ const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
+  /** handle is the handle of the arc at the position, when the order sorts by it. */
+  handle: z.string().optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -174,11 +184,24 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
   /** folder is the key of the folder that holds the Arc. */
   folder: z.uuid().optional(),
+  /**
+   * handle names the Arc in files, links, and scripts. The handle of a module is the
+   * last segment of its import path. It is unique in its folder. In a create, an empty
+   * handle asks the Core to make one from the name.
+   */
+  handle: z
+    .string()
+    .check(zod.maxLength(128, { label: "Handle" }))
+    .regex(
+      /^([A-Za-z_][A-Za-z0-9_]*)?$/u,
+      "Handle must hold only letters, digits, and underscores, and not start with a digit",
+    )
+    .default(""),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -229,6 +252,12 @@ const automationArcZSchema = baseZ.extend({
   type: z.literal("automation"),
   /** program is the compiled module output including IR and WebAssembly bytecode. */
   program: program.programZ.optional(),
+  /**
+   * programUnits is the unit that program reads and writes each of its channels in, and
+   * is empty without program. A stream or a writer of the program names these units, so
+   * a later unit of a channel does not change the numbers of a running program.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
 });
