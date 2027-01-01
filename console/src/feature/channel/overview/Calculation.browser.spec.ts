@@ -370,9 +370,13 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       const ch = await createCalculated();
       await renderOverview(ch.key);
       await waitForShown("return 2");
-      const [text] = boxes(getBySelector(document.body, ".console-code-preview pre"));
+      const shown = getBySelector(document.body, ".console-code-preview pre");
+      const [text] = boxes(shown);
+      const [typeface] = computed(shown, "font-family").split(",");
       await startEdit("return 2");
-      const [line] = boxes(getBySelector(document.body, ".pluto-editor .view-line"));
+      const edited = getBySelector(document.body, ".pluto-editor .view-line");
+      const [line] = boxes(edited);
+      expect(computed(edited, "font-family")).toContain(typeface);
       expect(line.left).toBeCloseTo(text.left, 0);
       expect(line.top).toBeCloseTo(text.top, 0);
       expect(line.height).toBeCloseTo(text.height, 0);

@@ -18,6 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
@@ -511,7 +512,11 @@ const use = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
-  const plainRef = useSyncedRef(plain);
+  const { codeFamily } = Theming.use().typography;
+  // The typeface of a code preview, which a plain editor takes the place of.
+  const plainOptionsRef = useSyncedRef(
+    plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : {},
+  );
   const placeholderRef = useSyncedRef(placeholder);
   const openContextMenuRef = useSyncedRef(openContextMenu);
   const onValueChangeRef = useSyncedRef(onValueChange);
@@ -553,7 +558,7 @@ const use = ({
       language: customURI != null ? undefined : language,
       theme,
       ...ZERO_OPTIONS,
-      ...(plainRef.current ? PLAIN_OPTIONS : {}),
+      ...plainOptionsRef.current,
       scrollBeyondLastLine,
     });
     editorRef.current = editor;
