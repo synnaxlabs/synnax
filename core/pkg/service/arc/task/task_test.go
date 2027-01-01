@@ -1587,7 +1587,7 @@ var _ = Describe("Task", func() {
 				stat, _ := stopWithFaults(ctx, logFaults)
 				Expect(stat.Description).To(SatisfyAll(
 					ContainSubstring("Log append failed: %v", fstestutil.ErrFault),
-					Not(ContainSubstring("channel ")),
+					Not(MatchRegexp("[Cc]hannel ")),
 				))
 			},
 		)

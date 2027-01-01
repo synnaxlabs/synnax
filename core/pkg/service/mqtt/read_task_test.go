@@ -1063,7 +1063,7 @@ var _ = Describe("Read task", func() {
 			},
 			Entry(
 				"until the timeout",
-				200*time.Millisecond, time.Minute, "timed out waiting for the broker",
+				200*time.Millisecond, time.Minute, "Timed out waiting for the broker",
 			),
 			Entry(
 				"until the start is cancelled",

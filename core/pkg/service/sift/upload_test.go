@@ -763,7 +763,7 @@ var _ = Describe("Upload", func() {
 				"channels":    []channel.Key{ch.Key()},
 				"asset":       "stand",
 			}
-		}, "A range or a time range is required"),
+		}, "Range: a range or a time range is required."),
 		Entry("a range and a time range", func() map[string]any {
 			return map[string]any{
 				"environment": dev.Key,

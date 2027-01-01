@@ -714,7 +714,7 @@ var _ = Describe("Cluster scan", func() {
 				stat := testCluster(ctx, c)
 				expectFailure(stat, "Failed to read cluster metadata")
 				Expect(stat.Description).To(MatchRegexp(
-					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
+					`^[A-Z].*[^.?][.?] Check that the TLS and SASL settings match the ` +
 						`listener of the broker\.$`,
 				))
 			},
