@@ -132,22 +132,18 @@ export const reactCompiled: Linter.Config = {
 };
 
 /**
- * Bans every forEach call in a package that uses for...of loops. The selector has no
- * type information, so it also matches a class's own forEach method. Give such a class
- * an iterator before a package that calls the method adds this config.
+ * Bans every use of a property named forEach, a call or not, in a package that uses
+ * for...of loops. The rule has no type information, so it also matches a class's own
+ * forEach method. Give such a class an iterator before a package that uses the method
+ * adds this config.
  */
 export const forOf: Linter.Config = {
-  // Generated code keeps its own selector list.
-  ignores: ["**/*.gen.ts"],
   rules: {
-    // A later config replaces the rule's whole selector list, so this one repeats it.
-    "no-restricted-syntax": [
+    // Not a no-restricted-syntax selector: the later of this config and reactCompiled
+    // would replace the selector list of the other.
+    "no-restricted-properties": [
       "error",
-      ...RESTRICTED_SYNTAX,
-      {
-        selector: "CallExpression[callee.property.name='forEach']",
-        message: "Use for...of.",
-      },
+      { property: "forEach", message: "Use for...of." },
     ],
   },
 };

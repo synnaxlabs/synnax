@@ -54,8 +54,8 @@ Synnax, an HTTP server is one base address with its authentication and health ch
 9. Click **Connect**.
 
 Before it saves, the Console has the Driver send the health check once. If the check
-fails, the Console still saves the server and shows the warning "Failed to connect to
-server" with the reason. The status of the server in the devices toolbar then shows the
+fails, the dialog shows the reason and keeps your entries. To save a server that is off,
+click **Save anyway**. The status of the server in the devices toolbar then shows the
 result of each health check.
 
 <Video
@@ -232,7 +232,7 @@ than the **Timeout** (1 s by default) can cause it.
 <Problem.Fix>
 
 1. Make sure that the Driver can reach the server on the network.
-2. Right-click the server and select **Edit connection**.
+2. For a saved server, right-click it and select **Edit connection**.
 3. Match **Encryption** to the server. For a local device, you often must select
    **None**.
 4. For a server with a certificate from a private authority, set **Trust** to
@@ -240,25 +240,6 @@ than the **Timeout** (1 s by default) can cause it.
 5. For a slow server, open **Timing** and increase **Timeout**.
 6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Failed to connect to server"}>
-<Problem.Cause>
-
-The health check that the Console sends before it saves the server failed. The
-description shows the reason, such as an address that the Driver cannot reach or an
-HTTP 401.
-
-</Problem.Cause>
-<Problem.Fix>
-
-1. Make sure that **Host** has no `http://` or `https://`.
-2. Match **Encryption** to the server. For a local device, you often must select
-   **None**.
-3. For a server with a certificate from a private authority, set **Trust** to
-   **Certificate authority**. See [TLS](#tls).
 
 </Problem.Fix>
 </Problem.Item>

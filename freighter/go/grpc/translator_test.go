@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter/grpc"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/freighter/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )

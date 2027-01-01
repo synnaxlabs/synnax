@@ -935,7 +935,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			key := storeNamedArcV062(ctx, n, "text", passing(daqTime, stampIn))
 			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
 			Expect(nodesOf(ctx, key)["on"]).To(HaveKeyWithValue("type", "time.of"))
-			forgetApplied(ctx, n.DB, "v63_graph_arcs_to_text")
+			forgetApplied(ctx, n.DB, "Composition", "v63_graph_arcs_to_text")
 			const want = "import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n"
 			for range 2 {
 				l := MustSucceed(layer.Open(ctx, n))

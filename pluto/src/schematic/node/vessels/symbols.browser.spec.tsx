@@ -730,10 +730,10 @@ describe("Vessel symbols", () => {
     const pixel = async (el: Element, p: xy.XY): Promise<number[]> =>
       (await pixels(el, [p]))[0];
 
-    const expectNear = (got: number[], want: number[]): void =>
-      got.forEach((c, i) =>
-        expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4),
-      );
+    const expectNear = (got: number[], want: number[]): void => {
+      for (const [i, c] of got.entries())
+        expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4);
+    };
 
     it.each(Object.keys(OUTLINES) as Outline[])(
       "should show the level where a pipe enters the wall of the %s outline",
@@ -803,9 +803,8 @@ describe("Vessel symbols", () => {
         const y = h.y + h.height / 2 - t.y;
         const down = Array.from({ length: 25 }, (_, i) => ({ x, y: y - 4 + i / 2 }));
         const seen = await pixels(tank, down);
-        seen.forEach((c, i) =>
-          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
-        );
+        for (const [i, c] of seen.entries())
+          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24);
       },
     );
 
@@ -1181,7 +1180,7 @@ describe("Vessel symbols", () => {
           });
           const [inside, ...rest] = await pixels(flow, through);
           expect(inside).not.toEqual(rgbOf(getComputedStyle(flow).backgroundColor));
-          rest.forEach((c) => expectNear(c, inside));
+          for (const c of rest) expectNear(c, inside);
         },
       );
 
@@ -1243,13 +1242,13 @@ describe("Vessel symbols", () => {
         return (near.x - from.x) * out.x + (near.y - from.y) * out.y;
       };
 
-      const expectColor = (seen: number[][], want: number[], what: string): void =>
-        seen.forEach((c, i) =>
+      const expectColor = (seen: number[][], want: number[], what: string): void => {
+        for (const [i, c] of seen.entries())
           expect(
             Math.hypot(...c.map((v, j) => v - want[j])),
             `${what} at sample ${i}: ${c.join(",")}`,
-          ).toBeLessThan(48),
-        );
+          ).toBeLessThan(48);
+      };
 
       it.each([1, 3])(
         "should run both walls of a flanged nozzle on a sphere's side into its flange with no gap at zoom %i",
@@ -1372,9 +1371,8 @@ describe("Vessel symbols", () => {
           y: y + (i - 2) * zoom,
         }));
         const seen = await pixels(flow, down);
-        seen.forEach((c, i) =>
-          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
-        );
+        for (const [i, c] of seen.entries())
+          expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24);
       });
 
       it.each([

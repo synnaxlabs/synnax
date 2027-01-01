@@ -133,7 +133,7 @@ describe("Diagram.Commands", () => {
       expect(press("z")).toBe(true);
       expect(press("d")).toBe(true);
       expect(press("g")).toBe(true);
-      Object.values(handlers).forEach((h) => expect(h).not.toHaveBeenCalled());
+      for (const h of Object.values(handlers)) expect(h).not.toHaveBeenCalled();
     });
   });
 });

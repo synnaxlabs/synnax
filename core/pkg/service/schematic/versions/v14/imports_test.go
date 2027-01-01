@@ -111,6 +111,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Selectors: []string{".b"},
 		})
 		src.Data.Looks = append(src.Data.Looks, nodePaint)
+		src.Handle = "valve"
 		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		state, ok := src.Data.States[0].Variant.(symbol.EnumerationState)
@@ -246,6 +247,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		))
 		Expect(created).To(HaveLen(1))
 		c := created[0]
+		Expect(c.Handle).To(BeEmpty())
 		Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: c.Key}))
 		Expect(c.Name).To(Equal("Valve (Panel)"))
 		Expect(c.Group).To(Equal(src.Group))

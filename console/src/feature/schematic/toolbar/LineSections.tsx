@@ -28,9 +28,8 @@ export const linesOf = (
   configs: Map<string, Schematic.ElementConfig>,
 ): Map<string, Config> => {
   const lines = new Map<string, Config>();
-  configs.forEach((cfg, key) => {
+  for (const [key, cfg] of configs)
     if (Schematic.Edge.isConfig(cfg)) lines.set(key, cfg);
-  });
   return lines;
 };
 

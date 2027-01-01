@@ -31,11 +31,11 @@ export const ListItem = ({
   ...rest
 }: List.ItemRenderProps<label.Key>): ReactElement | null => {
   const item = List.useItem<label.Key, label.Label>(itemKey);
-  const resolve = Color.useResolve();
+  const [color] = Color.useValues([item?.color]);
   if (item == null) return null;
   return (
     <Select.Item itemKey={itemKey} {...rest}>
-      <Icon.Circle color={resolve(item.color)} size="2.5em" />
+      <Icon.Circle color={color} size="2.5em" />
       {item.name}
     </Select.Item>
   );
@@ -59,15 +59,10 @@ const MultipleTag = (
 ): ReactElement | null => {
   const { itemKey, onClick, onRemove } = props;
   const item = List.useItem<label.Key, label.Label>(itemKey);
-  const resolve = Color.useResolve();
+  const [color] = Color.useValues([item?.color]);
   if (item == null) return null;
   return (
-    <Tag.Tag
-      color={resolve(item.color)}
-      onClose={onRemove}
-      onClick={onClick}
-      size="small"
-    >
+    <Tag.Tag color={color} onClose={onRemove} onClick={onClick} size="small">
       {item.name}
     </Tag.Tag>
   );
