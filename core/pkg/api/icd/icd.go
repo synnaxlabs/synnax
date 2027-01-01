@@ -188,28 +188,17 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.ICDs); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.ICDs,
+			s.internal.Uses,
+			func(ic *icd.ICD, uses []resource.ID) { ic.Uses = uses },
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each ICD to the tasks that use it, leaving out the tasks
-// that the subject cannot retrieve. An ICD with no readable uses gets empty uses.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	icds []icd.ICD,
-) error {
-	for i := range icds {
-		uses, err := s.internal.Uses(ctx, snap, icds[i].Key)
-		if err != nil {
-			return err
-		}
-		icds[i].Uses = snap.Visible(uses)
-	}
-	return nil
 }
 
 type CheckRequest struct {

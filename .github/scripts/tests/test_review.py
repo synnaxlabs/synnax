@@ -199,9 +199,10 @@ class TestParse:
         [
             ({"score": 6}, "score 6 is not between 1 and 5"),
             ({"severity": "P3"}, "severity 'P3' is not one of"),
-            ({"start_line": 10}, "lines 10-9 of x.go are invalid"),
             ({"start_line": 0}, "lines 0-9 of x.go are invalid"),
             ({"line": 0}, "lines None-0 of x.go are invalid"),
+            ({"line": -1}, "lines None--1 of x.go are invalid"),
+            ({"line": 0, "start_line": 9}, "lines 0-9 of x.go are invalid"),
         ],
     )
     def test_should_reject_values_out_of_range(
@@ -213,6 +214,12 @@ class TestParse:
         data = top | rest
         with pytest.raises(ValueError, match=error):
             parse(data)
+
+    def test_should_put_reversed_lines_in_order(self) -> None:
+        f = finding(line=66, start_line=89, suggestion="x")
+        data = dataclasses.asdict(review(f, score=3))
+        want = dataclasses.replace(f, start_line=66, line=89)
+        assert parse(data) == review(want, score=3)
 
     def test_should_reject_an_unknown_field(self) -> None:
         f = {"severity": "P1", "title": "T", "body": "B", "path": "x.go", "line": 9}
@@ -251,6 +258,12 @@ class TestInlineFindings:
         assert "```suggestion\ntwo\nthree\n```" in first["body"]
         rule = f"[`AGENTS.md`](https://github.com/{REPO}/blob/head/AGENTS.md)"
         assert rule in first["body"]
+
+    def test_should_post_one_with_reversed_lines(self, gh: FakeGH) -> None:
+        post(record(finding(line=2, start_line=3)), target=TARGET, gh=gh)
+        [posted] = gh.written("POST", "pulls/7/reviews")
+        [comment] = posted["comments"]
+        assert (comment["start_line"], comment["line"]) == (2, 3)
 
     def test_should_post_them_on_a_head_that_a_push_kept(self, gh: FakeGH) -> None:
         gh.head = "newer"

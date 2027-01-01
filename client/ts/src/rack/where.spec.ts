@@ -32,7 +32,7 @@ describe("Where", () => {
             integrations: r.integrations,
           })),
         );
-        creatable.forEach(([, r], i) => keys.set(r.key, created[i].key));
+        for (const [i, [, r]] of creatable.entries()) keys.set(r.key, created[i].key);
         return {
           keys: new Map(creatable.map(([alias, r]) => [alias, keys.get(r.key) ?? 0])),
           values: new Map<unknown, unknown>(keys),

@@ -54,7 +54,7 @@ describe("Series", () => {
         s.reAlign(3n),
         new Series({ data: ["a", "b"], clock: 5 }).slice(1),
       ];
-      derived.forEach((d) => expect(d.clock).toEqual(5));
+      for (const d of derived) expect(d.clock).toEqual(5);
     });
 
     it("should carry the clock into a compacted series", () => {
@@ -101,7 +101,7 @@ describe("Series", () => {
         s.reAlign(3n),
         new Series({ data: ["a", "b"], ...UNITS }).slice(1),
       ];
-      derived.forEach((d) => expect(d).toMatchObject(UNITS));
+      for (const d of derived) expect(d).toMatchObject(UNITS);
     });
 
     it("should carry the unit into a compacted series", () => {
@@ -129,11 +129,10 @@ describe("Series", () => {
       [["a", "b", "c"], 3],
       [new Float32Array([12]), 1],
     ];
-    CRUDE_SPEC.forEach(([value, length]) => {
+    for (const [value, length] of CRUDE_SPEC)
       it(`should read ${JSON.stringify(value)} as data`, () => {
         expect(new Series(value).length).toEqual(length);
       });
-    });
 
     describe("from a byte view", () => {
       it("should read the bytes of a Uint8Array as samples of the data type", () => {
@@ -1539,7 +1538,7 @@ describe("Series", () => {
 
     it("should read each sample by index without losing a byte", () => {
       const s = create();
-      SAMPLES.forEach((sample, i) => expect(s.at(i)).toEqual(sample));
+      for (const [i, sample] of SAMPLES.entries()) expect(s.at(i)).toEqual(sample);
       expect(s.at(-1)).toEqual(SAMPLES[2]);
     });
 
@@ -2313,12 +2312,11 @@ describe("Series", () => {
         expected: ["1.1", "2.2", "3.3"],
       },
     ];
-    SPECS.forEach(({ name, values, expected, dataType }) => {
+    for (const { name, values, expected, dataType } of SPECS)
       it(`should correctly convert a ${name} series to strings`, () => {
         const s = new Series({ data: values, dataType });
         expect(s.toStrings()).toEqual(expected);
       });
-    });
 
     it("should return an series of length 0 if the series is empty", () => {
       const s = new Series({ data: [], dataType: DataType.STRING });
@@ -2445,11 +2443,10 @@ describe("Series", () => {
         expected: "Series(float32 100 [0,1,2,3,4,...,95,96,97,98,99])",
       },
     ];
-    SPECS.forEach(({ series, expected }) => {
+    for (const { series, expected } of SPECS)
       it(`should convert ${series.toString()} to a string`, () => {
         expect(series.toString()).toEqual(expected);
       });
-    });
   });
 
   describe("sub", () => {
@@ -3476,14 +3473,13 @@ describe("MultiSeries", () => {
         expected: ["1.1", "2.2", "3.3", "4.4", "5.5", "6.6"],
       },
     ];
-    SPECS.forEach(({ name, series, expected, dataType }) => {
+    for (const { name, series, expected, dataType } of SPECS)
       it(`should correctly convert a ${name} multi-series to strings`, () => {
         const multiSeries = new MultiSeries(
           series.map((s) => new Series({ data: s, dataType })),
         );
         expect(multiSeries.toStrings()).toEqual(expected);
       });
-    });
 
     it("should return an empty array if the multi-series is empty", () => {
       const multiSeries = new MultiSeries();

@@ -149,15 +149,18 @@ export const removeDocuments = <Doc>(
   state: DocumentsState<Doc>,
   keys: string[],
 ): void => {
-  Object.values(state.windows).forEach((win) => keys.forEach((key) => delete win[key]));
+  for (const win of Object.values(state.windows))
+    for (const key of keys) delete win[key];
 };
 
 /** Runs purge over every window's copy of every document. */
 export const purgeDocuments = <Doc>(
   state: DocumentsState<Doc>,
   purge: (doc: Doc) => void,
-): void =>
-  Object.values(state.windows).forEach((win) => Object.values(win).forEach(purge));
+): void => {
+  for (const win of Object.values(state.windows))
+    for (const doc of Object.values(win)) purge(doc);
+};
 
 type KeyActionMatcher = Pick<ActionCreatorWithPayload<OptionalKeyParams>, "match">;
 

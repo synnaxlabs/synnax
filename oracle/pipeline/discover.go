@@ -13,7 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/x/errors"
@@ -46,6 +46,6 @@ func globOracleSchemas(repoRoot string) ([]string, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "walk schema directory %q", root)
 	}
-	sort.Strings(matches)
+	slices.Sort(matches)
 	return matches, nil
 }

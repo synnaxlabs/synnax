@@ -34,13 +34,13 @@ describe("Cell.Preview", () => {
     const previews = await renderPreviews();
     expect(previews).toHaveLength(VARIANTS.length);
     const [first] = previews.map((el) => box.construct(el));
-    previews.forEach((el) => {
+    for (const el of previews) {
       const outer = box.construct(el);
       expect(box.dims(outer)).toEqual(box.dims(first));
       const [child] = el.children;
       assertDefined(child);
       expect(box.contains(outer, box.construct(child))).toBe(true);
-    });
+    }
   });
 
   it("should take no focus and no press", async () => {
