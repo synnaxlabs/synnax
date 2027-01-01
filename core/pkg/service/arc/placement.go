@@ -346,8 +346,7 @@ func meets(a, b *project.Key) bool { return a == nil || b == nil || *a == *b }
 
 // checkName returns an error wrapping validate.ErrValidation when an entry of n has
 // name. When quoted is true, the error holds the name, for an edit of several entries
-// or
-// with no name field.
+// or with no name field.
 func (w Writer) checkName(
 	ctx context.Context,
 	n neighbors,
