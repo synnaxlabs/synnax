@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -662,6 +662,33 @@ describe("viewport/use", () => {
       });
       await settle();
       expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a zoom drag ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 10, y: 10 }, { x: 30, y: 30 });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a pan ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 70, y: 50 }, { held: SHIFT });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("pan");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a click ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("click");
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
