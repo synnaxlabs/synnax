@@ -95,22 +95,16 @@ var _ = Describe("Move", func() {
 		return e
 	}
 
-	It(
-		"Should move a record with no project and return its key",
-		func(ctx SpecContext) {
-			e := create(ctx, nil)
+	DescribeTable(
+		"Should move a record that is not in the project and return its key",
+		func(ctx SpecContext, proj func() *project.Key) {
+			e := create(ctx, proj())
 			Expect(move(ctx, e.Key)).To(Equal([]uuid.UUID{e.Key}))
 			Expect(retrieve(ctx, e.Key).Project).To(Equal(&p))
 		},
+		Entry("with no project", func() *project.Key { return nil }),
+		Entry("in another project", func() *project.Key { return &other }),
 	)
-
-	It("Should move a record in another project and return its key", func(
-		ctx SpecContext,
-	) {
-		e := create(ctx, &other)
-		Expect(move(ctx, e.Key)).To(Equal([]uuid.UUID{e.Key}))
-		Expect(retrieve(ctx, e.Key).Project).To(Equal(&p))
-	})
 
 	It("Should not return a record that is already in the project", func(
 		ctx SpecContext,
