@@ -18,6 +18,7 @@ import (
 	"testing"
 	gotime "time"
 
+	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
 	guestwasm "github.com/synnaxlabs/arc/compiler/wasm"
@@ -50,6 +51,8 @@ const (
 	fuzzCycleTimeout = 30 * gotime.Second
 	// fuzzMaxHeap is far above what the limits of strings and series let it hold.
 	fuzzMaxHeap = 2 << 30
+	// nodePanicPrefix starts the error of a WASM node that recovered a panic.
+	nodePanicPrefix = "WASM trap in node"
 )
 
 // fuzzDataTypes are the types that the channels of a fuzzed program can have.
@@ -230,10 +233,39 @@ func isRuntimeDefect(err error) bool {
 		return true
 	}
 	message := err.Error()
-	return strings.HasPrefix(message, "WASM trap in node") &&
+	return strings.HasPrefix(message, nodePanicPrefix) &&
 		!strings.HasSuffix(message, stlstrings.ErrLimit.Error()) &&
 		!strings.HasSuffix(message, series.ErrLimit.Error())
 }
+
+// The WASM node keeps no cause for these panics, so isRuntimeDefect matches their text.
+// This spec fails when the text changes.
+var _ = DescribeTable("Should tell a runtime defect from a limit that a program passes",
+	func(ctx SpecContext, prepare func(*stlstrings.ProgramState), want bool) {
+		resolver := &anyChannel{
+			dataType: telem.StringT,
+			byName:   make(map[string]*symbol.Symbol),
+		}
+		prog := MustSucceed(arc.CompileText(
+			ctx,
+			arc.Text{Raw: "func f() {v str} str { return v }\nlabel -> f() -> text"},
+			symbol.NewRoot(resolver, stl.NewSymbols()),
+		))
+		h := MustSucceed(newFuzzHarness(ctx, prog, resolver.digests))
+		defer h.Close(ctx)
+		prepare(h.strings)
+		h.cycle(ctx, resolver.digests, []any{"a"}, telem.Millisecond)
+		Expect(h.errs).To(HaveLen(1))
+		Expect(h.errs[0]).To(MatchError(HavePrefix(nodePanicPrefix)))
+		Expect(isRuntimeDefect(h.errs[0])).To(Equal(want))
+	},
+	Entry("a Go panic in the node", func(s *stlstrings.ProgramState) {
+		*s = stlstrings.ProgramState{}
+	}, true),
+	Entry("too many strings", func(s *stlstrings.ProgramState) {
+		s.Create(strings.Repeat("a", stlstrings.MaxBytes-stlstrings.HandleBytes))
+	}, false),
+)
 
 func liveHeap() uint64 {
 	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
