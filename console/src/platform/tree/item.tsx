@@ -156,13 +156,20 @@ export interface OnRenameProps {
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
 
-const DefaultRow = ({
+export interface DefaultRowProps extends ContentProps {
+  /** What shows at the end, after the name. */
+  children?: ReactNode;
+}
+
+/** The line of a node with no content of its own: its icon and its name. */
+export const DefaultRow = ({
   onDoubleClick,
   resource,
   icon,
   loading,
+  children,
   ...rest
-}: ContentProps): ReactElement => {
+}: DefaultRowProps): ReactElement => {
   const highlight = useHighlight();
   return (
     <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
@@ -177,6 +184,7 @@ const DefaultRow = ({
         highlight={highlight}
       />
       <MatchGroup id={resource.id} />
+      {children}
     </Tree.Item>
   );
 };

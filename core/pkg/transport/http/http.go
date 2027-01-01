@@ -258,6 +258,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,
 		](router, "/api/v1/channel/count-limited"),
+		ChannelCountWithin: unary[
+			channel.CountWithinRequest,
+			channel.CountWithinResponse,
+		](router, "/api/v1/channel/count-within"),
 		ChannelDispatch: unary[channel.DispatchRequest, channel.DispatchResponse](
 			router,
 			"/api/v1"+api.PathChannelDispatch,

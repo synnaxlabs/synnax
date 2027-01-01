@@ -1,0 +1,72 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* 1rem is 6 px. The device gives up its room before the name of the channel does. With
+   less room than its name or 12rem needs, it wraps onto a second line that nobody sees,
+   because the start of a name, such as "DAQ l", says too little. */
+.console-channel-details__device {
+    display: flex;
+    flex: 0 10000 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    overflow: hidden;
+    height: 3rem;
+    min-width: 0;
+    max-width: 24rem;
+
+    /* As tall as the box, so the second line starts below it. */
+    &::before {
+        content: "";
+        width: 1px;
+        height: 3rem;
+    }
+
+    > * {
+        flex: 1 1 12rem;
+        max-width: max-content;
+    }
+}
+
+/* A port stays whole. Its column holds "AIN127", so the devices line up too. */
+.console-channel-details__port {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    min-width: 7.5rem;
+}
+
+/* A node ID or a topic takes only what the name leaves. */
+.console-channel-details__port--long {
+    flex: 0 1000 auto;
+    min-width: 0;
+    max-width: 20rem;
+    overflow: hidden;
+}
+
+.console-channel-details__device--disabled,
+.console-channel-details__port--disabled {
+    opacity: 0.6;
+}
+
+/* As the toolbar narrows, every line gives up the same fact at the same width, so the
+   edge stays even: the device, then the value, then the port. */
+@container channel-toolbar (width < 50rem) {
+    .console-channel-details__device {
+        display: none;
+    }
+}
+
+@container channel-toolbar (width < 32rem) {
+    .console-channel-details__port {
+        display: none;
+    }
+}

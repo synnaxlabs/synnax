@@ -192,6 +192,74 @@ var _ = Describe("Group", Ordered, func() {
 				To(ConsistOf(inTop.Key(), inMid.Key(), inLow.Key()))
 		})
 
+		Describe("CountWithin", func() {
+			anything := func(resource.ID) bool { return true }
+			count := func(
+				ctx context.Context,
+				allowed func(resource.ID) bool,
+				keys ...group.Key,
+			) []uint32 {
+				GinkgoHelper()
+				return MustSucceed(x.svc.CountWithin(ctx, x.db, allowed, keys...))
+			}
+
+			It("Should count the channels of each group and of every group under it", func(
+				ctx SpecContext,
+			) {
+				create(ctx, nil)
+				create(ctx, top)
+				create(ctx, mid)
+				create(ctx, low)
+				create(ctx, low)
+				Expect(count(ctx, anything, *low, *top, *beside, *mid, *low)).
+					To(Equal([]uint32{2, 4, 0, 3, 2}))
+			})
+
+			It("Should count zero for a key with no group", func(ctx SpecContext) {
+				create(ctx, low)
+				Expect(count(ctx, anything, uuid.New(), *low)).To(Equal([]uint32{0, 1}))
+			})
+
+			It("Should return no count for no group", func(ctx SpecContext) {
+				Expect(count(ctx, anything)).To(BeEmpty())
+			})
+
+			It("Should leave out a refused group and the groups under it", func(
+				ctx SpecContext,
+			) {
+				create(ctx, top)
+				create(ctx, mid)
+				create(ctx, low)
+				allowed := func(id resource.ID) bool {
+					return id != group.ResourceID(*mid)
+				}
+				Expect(count(ctx, allowed, *top, *mid, *low)).
+					To(Equal([]uint32{1, 0, 1}))
+			})
+
+			It("Should leave out a refused channel", func(ctx SpecContext) {
+				create(ctx, low)
+				refused := create(ctx, low)
+				allowed := func(id resource.ID) bool {
+					return id != channel.ResourceID(refused.Key())
+				}
+				Expect(count(ctx, allowed, *low, *top)).To(Equal([]uint32{1, 1}))
+			})
+
+			It("Should follow a move of a channel and of a group", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx, low)
+				Expect(x.move(ctx, beside, ch.Key())).To(Succeed())
+				Expect(count(ctx, anything, *mid, *beside)).To(Equal([]uint32{0, 1}))
+				create(ctx, low)
+				Expect(x.writeGroups(ctx, func(w group.Writer) error {
+					return w.SetParent(ctx, new(group.ResourceID(*beside)), *mid)
+				})).To(Succeed())
+				Expect(count(ctx, anything, *mid, *beside)).To(Equal([]uint32{1, 2}))
+			})
+		})
+
 		It("Should match as a branch of an or", func(ctx SpecContext) {
 			inLow, inBeside := create(ctx, low), create(ctx, beside)
 			create(ctx, top)

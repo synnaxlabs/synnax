@@ -11,6 +11,7 @@ import { group, impact, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
@@ -237,8 +238,21 @@ export const createTreeItems = (
     );
   };
 
+  const Content = (props: Tree.ContentProps): ReactElement => {
+    const root = Tree.useRoot();
+    const { key } = props.resource.id;
+    return (
+      <Tree.DefaultRow {...props}>
+        {membersOf(root).map(
+          ({ type, Summary }) => Summary != null && <Summary key={type} group={key} />,
+        )}
+      </Tree.DefaultRow>
+    );
+  };
+
   const TreeItem = Tree.createItem({
     useRename,
+    Content,
     icon: <Icon.Group />,
     typeName: "Folder",
     children,

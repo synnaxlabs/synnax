@@ -20,7 +20,7 @@ import { type ReactElement, useState } from "react";
 
 import { Address } from "@/feature/channel/Address";
 import type { Line, Place } from "@/feature/channel/explorer/groups";
-import { split } from "@/feature/channel/sources";
+import { split, summarize } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 import { UsedBy } from "@/platform/used-by";
@@ -112,19 +112,11 @@ export const Places = ({
   highlight,
 }: PlacesProps): ReactElement | null => {
   const items = Tree.useItems();
-  const known = unique.by(
-    places.filter(({ device, address }) => device != null || address !== ""),
-    ({ device, address }) => `${device?.key ?? ""} ${address}`,
-  );
-  const [first] = known;
-  if (first == null) return null;
-  const devices = unique.unique(known.map(({ device }) => device?.key));
-  const shown = short || devices.length > 1 ? undefined : first.device;
-  let { address } = first;
-  if (devices.length > 1) address = `${devices.length} devices`;
-  else if (known.length > 1) address = `${known.length} addresses`;
+  const summary = summarize<resource.Resource, Place>(places);
+  if (summary == null) return null;
+  const { address, spread, disabled, places: known } = summary;
+  const shown = short ? undefined : summary.device;
   if (shown == null && address === "") return null;
-  const disabled = places.every(({ disabled }) => disabled);
   return (
     <Tooltip.Dialog>
       <Text.Text level="small">{known.map(describe).join(", ")}</Text.Text>
@@ -135,7 +127,7 @@ export const Places = ({
           disabled && CSS.BM(B, "disabled"),
         )}
       >
-        {devices.length > 1 && <Icon.Device />}
+        {spread && <Icon.Device />}
         {shown != null && (
           <>
             {items[shown.id.type]?.icon(shown) ?? <Icon.Device />}
