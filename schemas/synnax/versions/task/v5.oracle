@@ -108,7 +108,8 @@ ChannelSlot struct {
     }
     unit_key  channel.UnitKey? {
         @doc value """
-            is the key of unit on the channel. Absent when it never had the unit.
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
         """
     }
 

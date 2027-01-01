@@ -289,6 +289,22 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.Item
   message={
+    "Change the unit in the scale or the input of each task that sets it, then deploy the task: <tasks>."
+  }
+>
+  <Problem.Cause>
+    Each deploy of a task in the message sets the unit of the channel, so the next one
+    would undo your change.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the unit in the [scale or the input](/reference/hardware/scales#units), then
+    deploy the task. If the old unit was wrong, pick **It was always** when the Console
+    asks.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
     "Stop each running task that writes the channel, change the unit, and start it again: <tasks>."
   }
 >

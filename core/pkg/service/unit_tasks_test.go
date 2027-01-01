@@ -16,13 +16,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -31,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -55,6 +59,12 @@ var _ = Describe("UnitTasksError", func() {
 			service.UnitTasksError{Outputs: []resource.ID{b}},
 			"Remove the channel from each task that sends it out, since the task "+
 				"cannot use the new unit: Valve Write."),
+		Entry(
+			"Should tell a person where a task takes the unit from",
+			service.UnitTasksError{Sources: []resource.ID{a}},
+			"Change the unit in the scale or the input of each task that sets it, then "+
+				"deploy the task: PT Read.",
+		),
 		Entry("Should tell both",
 			service.UnitTasksError{
 				Running: []resource.ID{a}, Outputs: []resource.ID{b},
@@ -111,7 +121,7 @@ var _ = Describe("Units and tasks", func() {
 		}
 		dev := modbustestutil.NewServer(l.Rack.EmbeddedKey)
 		t := task.Task{
-			Name: typ,
+			Name: typ + "_" + key.String() + "_" + dev.Key.String(),
 			Type: typ,
 			Config: msgpack.EncodedJSON{
 				"device": dev.Key, "channels": []any{entry},
@@ -260,15 +270,14 @@ var _ = Describe("Units and tasks", func() {
 		}))
 	})
 
-	It("Should change the unit under tasks that state one", func(ctx SpecContext) {
-		read, sent := create(ctx, false), create(ctx, true)
+	It("Should change the unit under an output that states one", func(
+		ctx SpecContext,
+	) {
+		sent := create(ctx, true)
 		pressure := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
 		Expect(scaletestutil.Set(
 			ctx, node.DB, l.Scale, pressure, "psi", "scaled_unit",
 		)).To(Succeed())
-		reads := createModbus(ctx, "modbus_read", read.Key(), map[string]any{
-			"type": "holding_register", "data_type": "float32", "scale": pressure,
-		})
 		dev := labjackdevice.Device{
 			Rack:       l.Rack.EmbeddedKey,
 			Name:       "T7",
@@ -295,12 +304,8 @@ var _ = Describe("Units and tasks", func() {
 			return l.Task.NewWriter(tx).Create(ctx, &output)
 		})
 		writes := output.ResourceID()
-		for _, ch := range []channel.Channel{read, sent} {
-			Expect(apply(ctx, ch.Key(), set("psi"))).To(Succeed())
-		}
-		setRunning(ctx, reads, true)
+		Expect(apply(ctx, sent.Key(), set("psi"))).To(Succeed())
 		setRunning(ctx, writes, true)
-		Expect(apply(ctx, read.Key(), set("bar"))).To(Succeed())
 		Expect(apply(ctx, sent.Key(), set("bar"))).To(Succeed())
 		By("Giving the output commands that it cannot convert")
 		err := apply(ctx, sent.Key(), set("V"))
@@ -308,6 +313,119 @@ var _ = Describe("Units and tasks", func() {
 			service.UnitTasksError{Outputs: []resource.ID{writes}},
 		))
 		Expect(unit(ctx, sent.Key())).To(Equal("bar"))
+	})
+
+	DescribeTable("Should keep a channel in the unit that a task sets",
+		func(ctx SpecContext, virtual bool) {
+			key := create(ctx, virtual).Key()
+			pressure := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
+			state := func(unit string) {
+				GinkgoHelper()
+				Expect(scaletestutil.Set(
+					ctx, node.DB, l.Scale, pressure, unit, "scaled_unit",
+				)).To(Succeed())
+			}
+			state("psi")
+			reads := createModbus(ctx, "modbus_read", key, map[string]any{
+				"type": "holding_register", "data_type": "float32", "scale": pressure,
+			})
+			refuses := func(acts ...channel.Action) {
+				GinkgoHelper()
+				before := unit(ctx, key)
+				err := apply(ctx, key, acts...)
+				Expect(MustBeOK(errors.AsType[service.UnitTasksError](err))).To(Equal(
+					service.UnitTasksError{Sources: []resource.ID{reads}},
+				))
+				Expect(unit(ctx, key)).To(Equal(before))
+			}
+			refuses(set("bar"))
+			refuses(label("bar"))
+			Expect(apply(ctx, key, set("psi"))).To(Succeed())
+			refuses(set("bar"))
+			refuses(set(""))
+			By("Giving the unit that the task states, while it runs")
+			setRunning(ctx, reads, true)
+			state("bar")
+			Expect(apply(ctx, key, set("bar"))).To(Succeed())
+			By("Correcting the unit of older samples")
+			first := stored(ctx, key).Units
+			Expect(first).To(HaveLen(2))
+			old := MustBeOK(lo.FindKey(first, "psi"))
+			Expect(apply(ctx, key, channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: old, Unit: "kPa"},
+			))).To(Succeed())
+			By("Correcting the unit to the one that the task states")
+			state("kPa")
+			Expect(apply(ctx, key, channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: stored(ctx, key).Unit, Unit: "kPa"},
+			))).To(Succeed())
+			Expect(unit(ctx, key)).To(Equal("kPa"))
+			By("Dropping the unit from the scale")
+			state("")
+			Expect(apply(ctx, key, set(""))).To(Succeed())
+		},
+		Entry("Should keep a stored channel", false),
+		Entry("Should keep a virtual channel", true),
+	)
+
+	// deploy creates and deploys a task whose scale gives the channel with key unit.
+	deploy := func(ctx context.Context, key channel.Key, unit string) {
+		GinkgoHelper()
+		scaled := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
+		Expect(scaletestutil.Set(
+			ctx, node.DB, l.Scale, scaled, unit, "scaled_unit",
+		)).To(Succeed())
+		id := createModbus(ctx, "modbus_read", key, map[string]any{
+			"type": "holding_register", "data_type": "float32", "scale": scaled,
+		})
+		inTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.TaskProvision.NewWriter(tx).Apply(ctx, uuid.MustParse(id.Key))
+			return err
+		})
+	}
+
+	It("Should let the last deploy decide between two tasks", func(ctx SpecContext) {
+		key := create(ctx, false).Key()
+		deploy(ctx, key, "psi")
+		deploy(ctx, key, "bar")
+		Expect(unit(ctx, key)).To(Equal("bar"))
+	})
+
+	It("Should keep an open writer in its unit when a deploy sets another one", func(
+		ctx SpecContext,
+	) {
+		key := create(ctx, false).Key()
+		Expect(apply(ctx, key, set("bar"))).To(Succeed())
+		w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: control.Subject{Name: "script"},
+			Keys:           channel.Keys{key},
+			Start:          telem.SecondTS,
+		}))
+		write := func(second telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[key], key},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second), telem.NewSeriesV(2.0),
+				},
+			))).To(BeTrue())
+		}
+		write(1)
+		deploy(ctx, key, "kPa")
+		Expect(unit(ctx, key)).To(Equal("kPa"))
+		write(2)
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
+		}))
+		var values []float64
+		for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
+			for _, series := range iter.Value().Get(key).Series {
+				values = append(values, series.Unmarshal[float64]()...)
+			}
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(values).To(HaveExactElements(200.0, 200.0))
 	})
 
 	It("Should refuse a deploy that gives the commands of an output a new unit", func(

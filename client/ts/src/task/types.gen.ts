@@ -116,7 +116,10 @@ const channelSlotZSchema = z.object({
    * in. Empty when the task does not know it.
    */
   unit: z.string().default(""),
-  /** unitKey is the key of unit on the channel. Absent when it never had the unit. */
+  /**
+   * unitKey is the key of unit on the channel, or of the unit that the channel has now
+   * when unit is empty. Absent when the channel never had the unit, or has none.
+   */
   unitKey: channel.unitKeyZ.optional(),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;

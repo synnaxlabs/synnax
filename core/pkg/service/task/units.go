@@ -15,18 +15,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
-// UnitsOf returns the unit that t states for each of keys, for the config of a writer.
-// It leaves out a channel for which t states none, which keeps the unit it has. The
-// caller must have set ChannelSlots.
-func UnitsOf(t Task, keys channel.Keys) map[channel.Key]string {
-	units := make(map[channel.Key]string)
+// UnitsOf returns the unit in which t writes each of keys, for the Units and UnitKeys
+// of a writer config: the text of the unit that t states, else the key of the one that
+// the channel had when ChannelSlots was set. A writer that opens after a deploy gave
+// the channel another unit then still writes the same one. A channel with no unit is in
+// neither map. The caller must have set ChannelSlots.
+func UnitsOf(
+	t Task,
+	keys channel.Keys,
+) (texts map[channel.Key]string, unitKeys map[channel.Key]uint16) {
+	texts, unitKeys = make(map[channel.Key]string), make(map[channel.Key]uint16)
 	for _, slot := range t.ChannelSlots {
-		if slot.Channel == nil || slot.Unit == "" {
+		if slot.Channel == nil || !slices.Contains(keys, *slot.Channel) {
 			continue
 		}
-		if slices.Contains(keys, *slot.Channel) {
-			units[*slot.Channel] = slot.Unit
+		if slot.Unit != "" {
+			texts[*slot.Channel] = slot.Unit
+		} else if slot.UnitKey != nil {
+			unitKeys[*slot.Channel] = uint16(*slot.UnitKey)
 		}
 	}
-	return units
+	return texts, unitKeys
 }

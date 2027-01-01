@@ -1499,16 +1499,18 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should give the unit of each slot in a plan", func(ctx SpecContext) {
-			held, known := in(ctx, "psi"), in(ctx, "bar")
+			held, known, own := in(ctx, "psi"), in(ctx, "bar"), in(ctx, "kPa")
 			t := readTask(dev, analog("a", "AIN0", entry{
 				"channel": held.Key(), "scale": pressure(ctx, "bar"),
 				"raw": entry{"channel": 0},
 			}), analog("b", "AIN1", entry{
 				"channel": known.Key(), "scale": pressure(ctx, "bar"),
+			}), analog("c", "AIN2", entry{
+				"channel": own.Key(), "scale": pressure(ctx, ""),
 			}))
 			store(ctx, &t)
 			slots := MustSucceed(plan(ctx, t))
-			Expect(slots).To(HaveLen(3))
+			Expect(slots).To(HaveLen(4))
 			Expect(slots[0].Unit).To(Equal("bar"))
 			// The channel never had the unit, so it has no key for it.
 			Expect(slots[0].UnitKey).To(BeNil())
@@ -1517,6 +1519,9 @@ var _ = Describe("Service", func() {
 			Expect(slots[1].Channel).To(BeNil())
 			Expect(slots[2].Unit).To(Equal("bar"))
 			Expect(slots[2].UnitKey).To(HaveValue(Equal(known.Unit)))
+			// The task states no unit, so it writes in the one that the channel has.
+			Expect(slots[3].Unit).To(BeEmpty())
+			Expect(slots[3].UnitKey).To(HaveValue(Equal(own.Unit)))
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 		})
 
@@ -1680,6 +1685,18 @@ var _ = Describe("Service", func() {
 				t := readTask(dev, analog("a", "AIN0"))
 				Expect(create(ctx, &t)).To(Succeed())
 				Expect(stated(ctx, t.Key, in(ctx, "psi").Key())).To(BeEmpty())
+			})
+
+			It("Should return the unit of an input only while it is enabled", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi").Key()
+				t := readTask(dev, analog("a", "AIN0", entry{"channel": ch}))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(stated(ctx, t.Key, ch)).To(Equal("V"))
+				Expect(apply(ctx, t.Key, setAt(true, "channels", "a", "disabled"))).
+					Error().ToNot(HaveOccurred())
+				Expect(stated(ctx, t.Key, ch)).To(BeEmpty())
 			})
 
 			It("Should return no unit for a task that cannot deploy yet", func(

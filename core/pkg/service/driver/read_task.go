@@ -293,6 +293,7 @@ func (t *ReadTask) openWriter(
 ) (*frameWriter, error) {
 	// A stop cancels ctx, but the writer must still write its last frames and commit.
 	ctx = context.WithoutCancel(ctx)
+	units, unitKeys := task.UnitsOf(t.cfg.Task, t.cfg.Channels)
 	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   t.cfg.Task.Name,
@@ -300,7 +301,8 @@ func (t *ReadTask) openWriter(
 		},
 		Keys:              t.cfg.Channels,
 		TimeGroups:        t.cfg.TimeGroups,
-		Units:             task.UnitsOf(t.cfg.Task, t.cfg.Channels),
+		Units:             units,
+		UnitKeys:          unitKeys,
 		Mode:              t.cfg.Mode,
 		ErrOnUnauthorized: new(true),
 	})

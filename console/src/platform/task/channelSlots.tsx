@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, query, type task } from "@synnaxlabs/client";
+import { type channel, query, type scale, type task } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
@@ -56,10 +56,15 @@ const placed = (config: unknown, path: string[]): unknown[] =>
     return [entry?.message ?? entry?.field];
   });
 
-/** Reads a part of the last answer of the Core. Renders only when that part changes. */
-const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
+/**
+ * Reads a part of the last answer of the Core for the task with the key. Renders only
+ * when that part changes.
+ */
+const useAnswerFor = <T,>(
+  key: task.Key | null | undefined,
+  select: (answer?: task.ChannelSlots | null) => T,
+): T => {
   const slots = Synnax.use()?.tasks.channelSlots;
-  const key = useKey();
   const live = key == null ? undefined : slots?.watch(key);
   return useSyncExternalStoreWithSelector(
     (handler) => live?.onChange(handler) ?? (() => {}),
@@ -67,6 +72,26 @@ const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
     (answer) => select(query.isLive(answer) ? answer : undefined),
     deep.equal,
   );
+};
+
+/** Reads a part of the last answer of the Core for the task of the form. */
+const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T =>
+  useAnswerFor(useKey(), select);
+
+/** Reads the channel slots of a task, which the client keeps current from then on. */
+const useRetrieve = (taskKey?: task.Key): void => {
+  const client = Synnax.use();
+  useEffect(() => {
+    if (taskKey == null) return;
+    let isOpen = true;
+    client?.tasks.channelSlots.retrieve(taskKey).catch((e: unknown) => {
+      // The slots only tell what a deploy does, and a deploy reports each failure.
+      if (isOpen) console.error("failed to read the channel slots", e);
+    });
+    return () => {
+      isOpen = false;
+    };
+  }, [client, taskKey]);
 };
 
 /** Reads a part of the config in the form. Renders only when that part changes. */
@@ -99,26 +124,13 @@ export interface ChannelSlotsProviderProps extends PropsWithChildren {
   taskKey: task.Key;
 }
 
-/**
- * Reads the channel slots of the task of a form as the form opens. The client keeps the
- * answer current from then on.
- */
+/** Reads the channel slots of the task of a form as the form opens. */
 export const ChannelSlotsProvider = ({
   taskKey,
   children,
 }: ChannelSlotsProviderProps): ReactElement => {
-  const client = Synnax.use();
   const held = useHeld();
-  useEffect(() => {
-    let isOpen = true;
-    client?.tasks.channelSlots.retrieve(taskKey).catch((e: unknown) => {
-      // The slots only name what a deploy makes, and a deploy reports each failure.
-      if (isOpen) console.error("failed to read the channel slots", e);
-    });
-    return () => {
-      isOpen = false;
-    };
-  }, [client, taskKey]);
+  useRetrieve(taskKey);
   return <HeldContext value={held}>{children}</HeldContext>;
 };
 
@@ -156,6 +168,32 @@ export const useNewChannelCount = (): number | undefined => {
     // A deploy, or a pick, has put a channel where the last answer has none.
     const read = createReader(config);
     return created?.filter(({ path, channel }) => read(path) === channel).length;
+  });
+};
+
+/** The unit that a task gives a channel at each deploy. */
+export interface StatedUnit {
+  unit: string;
+  /** The scale that sets the unit. Absent when the input itself does. */
+  scale?: scale.Key;
+}
+
+/**
+ * @returns the unit that the task gives the channel, or null when it gives none, or
+ * before the Core answers.
+ */
+export const useStatedUnit = (
+  taskKey: task.Key | undefined,
+  channelKey: channel.Key,
+): StatedUnit | null => {
+  useRetrieve(taskKey);
+  return useAnswerFor(taskKey, (answer) => {
+    const slot = slotsOf(answer).find(
+      ({ channel, unit }) => channel === channelKey && unit !== "",
+    );
+    if (slot == null) return null;
+    const entry = createReader(answer?.config)(slot.path.slice(0, -1));
+    return { unit: slot.unit, scale: (entry as { scale?: scale.Key } | null)?.scale };
   });
 };
 

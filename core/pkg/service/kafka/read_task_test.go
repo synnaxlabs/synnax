@@ -707,32 +707,32 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
-		It("Should write the records in the unit that the task states", func(
-			ctx SpecContext,
-		) {
-			r := openWith(ctx, 1, stampedRecords, task.ChannelSlot{Unit: "bar"})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := channelSvc.NewWriter(tx).Apply(
-					ctx,
-					r.data.Key(),
-					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}),
-				)
-				return err
-			})).To(Succeed())
-			start(ctx, r.Task, r.task)
-			sendConverted := func(second int) {
-				GinkgoHelper()
-				produce(ctx, record(r.topic, 0, "", second))
-				expectStreamed(r.streamed, r.data.Key(), 100*second)
-			}
-			sendConverted(10)
-			setFull(true)
-			sendConverted(11)
-			sendConverted(12)
-			setFull(false)
-			sendConverted(13)
-			expectValues(ctx, r, 1000, 1100, 1200, 1300)
-		})
+		DescribeTable("Should write every record in one unit",
+			func(ctx SpecContext, slot task.ChannelSlot) {
+				r := openWith(ctx, 1, stampedRecords, slot)
+				apply := func(act channel.Action) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, r.data.Key(), act)
+						return err
+					})).To(Succeed())
+				}
+				apply(channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "bar"}))
+				start(ctx, r.Task, r.task)
+				apply(channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+				// The stream keeps the unit that it started with.
+				send(ctx, r, 10)
+				setFull(true)
+				send(ctx, r, 11, 12)
+				setFull(false)
+				send(ctx, r, 13)
+				expectValues(ctx, r, 1000, 1100, 1200, 1300)
+			},
+			Entry("Should keep the unit that the task states",
+				task.ChannelSlot{Unit: "bar"}),
+			Entry("Should keep the unit that the channel had at the start",
+				task.ChannelSlot{UnitKey: new(channel.UnlabeledUnit)}),
+		)
 
 		It("Should store the records after a restart on the full disk", func(
 			ctx SpecContext,

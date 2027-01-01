@@ -213,10 +213,11 @@ func (w Writer) unitsEdited(
 		moved = moved || left
 		prev = step
 	}
-	if f := w.svc.cfg.CheckUnit; f != nil && next.Unit != first.Unit {
-		return validate.PathedError(f(ctx, w.tx, next, moved, w.deploys), "unit")
+	f := w.svc.cfg.CheckUnit
+	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+		return nil
 	}
-	return nil
+	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it

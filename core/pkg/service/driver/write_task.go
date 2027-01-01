@@ -194,8 +194,10 @@ func (t *WriteTask) open(ctx context.Context) (func(context.Context) error, erro
 // openStream returns once the relay streams the channels, so the task misses no
 // command written after it reports that it started.
 func (t *WriteTask) openStream(ctx context.Context) (stream, error) {
+	texts, unitKeys := task.UnitsOf(t.cfg.Task, t.cfg.Channels)
 	units, err := t.cfg.Framer.NewUnitReader(ctx, framer.UnitSelection{
-		Texts: task.UnitsOf(t.cfg.Task, t.cfg.Channels),
+		Texts: texts,
+		Keys:  unitKeys,
 	}, t.cfg.Channels)
 	if err != nil {
 		return stream{}, err

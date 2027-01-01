@@ -321,9 +321,10 @@ feeds the channel and states no unit runs by its last status, because the Driver
 task can be offline. A change to no unit goes on, since it converts no sample. The error
 names the writer or the task, and the person stops it, sets the unit, and starts it.
 Phase 2 checks the open writers, and phase 7 adds the running tasks. A virtual channel
-stores nothing, and no person can stop the writer of a calculated one, so its unit
-changes at any time. A label has no such limit, because it changes no key. Neither has a
-deploy: until the task restarts, its old writer does send the old unit.
+stores nothing, and no person can stop the writer of a calculated one, so an open writer
+never blocks its unit. A label has no such limit, because it changes no key. Neither has
+a deploy: until the task restarts, its old writer does send the old unit. Besides, a
+channel keeps the unit that a task states (§3.6).
 
 **A calculation**: A new unit on its output says that the calculation now gives that
 unit. When the expression has a unit of its own, such as psi from its inputs, the result
@@ -418,9 +419,7 @@ named is no such change: it gives the channel its first unit (§3.4).
   that will not compile, because converted whole numbers become an `f64`, and one that
   cuts the fraction of each converted sample until its next deploy. It also names the
   calculation for which the Core refuses the change. The clients read the same list
-  (`/arc/affected-programs`). It uses the check of §3.7, and no dialog opens. `Open:` a
-  rename that also changes the unit, and a check that the list is still current, stay
-  out. Default: out.
+  (`/arc/affected-programs`). It uses the check of §3.7, and no dialog opens.
 - **Access**: The person needs update on the channel and on each record that gets a
   unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
   change and names the record. A label (§3.7) follows the same rule. A writer that names
@@ -453,7 +452,11 @@ named is no such change: it gives the channel its first unit (§3.4).
   of the deploy. It goes with the deploy, so the list, the units, and the config are one
   transaction. A script gets the default, and can fix the label first.
 - **A person**, on the channel page, when no task states one. When a task does, the page
-  names the task, since its next deploy sets the unit again.
+  shows the unit read-only and links to the scale that states it, or to the task when
+  its input does. The Core refuses a change away from the stated unit, from a script
+  too, and names each such task. It still takes a change or a label fix to the stated
+  unit. So one place sets the unit, and the next deploy never undoes an edit. A deploy
+  of another task that writes the channel goes through, and the last deploy decides.
 - **A calculation output** has the unit a person gives it.
 - **Files and copies**: A channel file holds the text of the current unit. A copy to a
   linked Core sends `units` before the data, and reads the numbers as stored.
@@ -466,10 +469,9 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 - **Schematics and tables**: The unit changes in edit mode, in the properties or the
   context menu. In view mode it is plain text. A setpoint follows the same rule, and
   sends its command in the unit that its writer named at its open. When its own unit
-  cannot convert to that one, it shows and sends in that one. Open: a readout in another
-  unit than its channel always shows its unit, also in a cell or beside a sparkline
-  where a narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default
-  it does.
+  cannot convert to that one, it shows and sends in that one. A readout in another unit
+  than its channel always shows its unit, also in a cell or beside a sparkline, where a
+  narrow readout leaves it out (`docs/agents/ux/symbols.md`).
 - **Plots**: A plot has no edit mode, so a person who can edit it clicks the unit on the
   axis.
 - **Two units on one axis**: The lines draw in the axis unit, which starts as the unit

@@ -380,6 +380,8 @@ public:
     std::vector<std::shared_ptr<TrackingTaskState>> task_states;
     /// @brief hashes holds the config hash of the revision each task was built from.
     std::vector<std::string> hashes;
+    /// @brief has_slots tells for each built task whether it came with its slots.
+    std::vector<bool> has_slots;
     std::mutex mu;
     std::atomic<bool> stuck{false};
     std::atomic<bool> released;
@@ -404,6 +406,7 @@ public:
         auto built = std::make_unique<TrackingTask>(ctx, task, state);
         this->task_states.push_back(state);
         this->hashes.push_back(task.config_hash);
+        this->has_slots.push_back(task.channel_slots.has_value());
         if (this->races > 0) {
             this->races--;
             this->race(ctx, task);
@@ -3166,6 +3169,8 @@ TEST_F(TaskManagerTest, ConfiguresAgainWhenHashMovesDuringConfigure) {
     std::lock_guard lock(f->mu);
     EXPECT_EQ(f->hashes[0], task.config_hash);
     EXPECT_EQ(f->hashes[1], stored.config_hash);
+    // The slots tell a task the units of its channels.
+    EXPECT_EQ(f->has_slots, std::vector({true, true}));
     EXPECT_TRUE(f->task_states[0]->stopped.load());
     EXPECT_EQ(f->task_states[0]->exec_count.load(), 0);
 }

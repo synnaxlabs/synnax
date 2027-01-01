@@ -30,8 +30,9 @@ import (
 
 // stateUnits sets the Unit of each of slots to the unit that the task gives the samples
 // of its channel, or to an empty string when the task does not know it. The scale of a
-// slot decides before its port does, except for raw readings. A task has one writer, so
-// two slots that share a channel in two units state none.
+// slot decides before its port does, except for raw readings. A disabled slot writes no
+// samples, so it states no unit. A task has one writer, so two slots that share a
+// channel in two units state none.
 func (s *Service) stateUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -49,6 +50,10 @@ func (s *Service) stateUnits(
 	shared := make(map[channel.Key]string, len(slots))
 	for i := range slots {
 		slot := &slots[i]
+		if slot.Disabled {
+			slot.Unit = ""
+			continue
+		}
 		if slot.Scale != nil {
 			sc := scales[*slot.Scale]
 			if !slot.RawOf {
@@ -63,7 +68,7 @@ func (s *Service) stateUnits(
 			text = ""
 		}
 		slot.Unit = text
-		if slot.Channel == 0 || slot.Disabled {
+		if slot.Channel == 0 {
 			continue
 		}
 		if other, ok := shared[slot.Channel]; ok && other != slot.Unit {

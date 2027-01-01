@@ -34,45 +34,55 @@ const FAILED = {
     "Synnax could not find the automations, calculations, and tasks that this deploy changes.",
 };
 
-const STOPS = {
-  message: "Change the data types of channels?",
-  description:
-    "These automations and calculations will not start again until you fix them. The ones that run now keep running.",
-};
-
 const FIRST_UNITS = {
   message: "Set the units of channels?",
   description: Channel.UNIT_CHOICE_TITLES.new,
 };
 
-const wordingOf = (
-  programs: arc.AffectedPrograms["programs"],
-  failure?: string,
-): Pick<Modals.ConfirmParams, "message" | "description"> => {
-  if (failure != null) return FAILED;
-  const stops = programs.every(({ changes }) => changes.some(({ refused }) => refused));
-  return stops ? STOPS : FIRST_UNITS;
+const isStopped = ({ changes }: arc.AffectedPrograms["programs"][number]): boolean =>
+  changes.some(({ refused }) => refused);
+
+/** @returns a note on the programs that will not start again, or null when all will. */
+const describeStops = (programs: arc.AffectedPrograms["programs"]): string | null => {
+  if (!programs.some(isStopped)) return null;
+  const which = programs.every(isStopped)
+    ? "These automations and calculations"
+    : "Some of these";
+  return `${which} will not start again until you fix them. The ones that run now keep running.`;
 };
 
-/** Asks about programs that a deploy changes, or about a check of them that failed. */
-const ConfirmPrograms = ({
-  close,
+const wordingOf = ({
   programs,
   hidden,
   failure,
-}: ConfirmProps): ReactElement => (
+}: Check): Pick<Modals.ConfirmParams, "message" | "description"> => {
+  if (failure != null) return FAILED;
+  const stops = describeStops(programs);
+  // A hidden program can be one that will not start again.
+  if (stops == null && hidden === 0) return FIRST_UNITS;
+  return {
+    message:
+      stops != null && programs.every(isStopped)
+        ? "Change the data types of channels?"
+        : "Change channels that others use?",
+    description: stops ?? Channel.UNIT_CHOICE_TITLES.new,
+  };
+};
+
+/** Asks about programs that a deploy changes, or about a check of them that failed. */
+const ConfirmPrograms = ({ close, ...check }: ConfirmProps): ReactElement => (
   <Modals.ConfirmLayout
     {...LAYOUT}
-    {...wordingOf(programs, failure)}
+    {...wordingOf(check)}
     confirm={{ label: "Deploy", variant: "warning" }}
     onConfirm={() => close({})}
     onCancel={() => close()}
   >
-    {failure == null ? (
-      <Channel.AffectedPrograms programs={programs} hidden={hidden} />
+    {check.failure == null ? (
+      <Channel.AffectedPrograms programs={check.programs} hidden={check.hidden} />
     ) : (
       <Text.Text level="small" color={9}>
-        {failure}
+        {check.failure}
       </Text.Text>
     )}
   </Modals.ConfirmLayout>
@@ -132,6 +142,7 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
   const { unitMoves } = changed;
   const choices = describeChoices(unitMoves);
   const { programs, hidden } = picked === "all" ? (corrected ?? changed) : changed;
+  const stops = describeStops(programs);
   return (
     <Modals.ConfirmLayout
       {...LAYOUT}
@@ -160,6 +171,11 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
         <>
           <Text.Text level="small">{Channel.UNIT_CHOICE_TITLES[picked]}</Text.Text>
           <Channel.AffectedPrograms programs={programs} hidden={hidden} />
+          {stops != null && (
+            <Text.Text level="small" color={9}>
+              {stops}
+            </Text.Text>
+          )}
         </>
       )}
     </Modals.ConfirmLayout>

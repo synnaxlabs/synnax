@@ -10,15 +10,19 @@
 import { channel } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel } from "@synnaxlabs/pluto";
 import { unit } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { ConfirmEdit } from "@/feature/channel/overview/ConfirmEdit";
 import type { PartProps } from "@/feature/channel/overview/Header";
+import { UnitSource } from "@/feature/channel/overview/UnitSource";
+import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
+import { Task } from "@/platform/task";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
 
@@ -159,7 +163,10 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   );
 };
 
-/** The unit of the channel, which a person sets, changes, or corrects. */
+/**
+ * The unit of the channel. A person sets, changes, or corrects it here, unless the task
+ * that writes the channel gives it one.
+ */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
   // A failed change keeps the text, so the user can try again. Text typed while the
@@ -171,6 +178,13 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     },
   });
   const invalidateChanges = Arc.useInvalidateAffectedPrograms();
+  // A disabled input states no unit, and another task can write the channel.
+  const writer = useSplitUses(ch.key)?.sources.find(
+    ({ id, points }) =>
+      id.type === "task" &&
+      (points.length === 0 || points.some(({ disabled }) => !disabled)),
+  )?.id.key;
+  const stated = Task.useStatedUnit(writer, ch.key);
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);
@@ -180,23 +194,31 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.
-  const next = draft === ch.unit ? null : draft;
+  const next = draft === ch.unit || stated != null ? null : draft;
   return (
     <RecordPage.Field
       name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}
       draft={next != null}
     >
       <div className={CSS.BE("record-page", "field-value")}>
-        <Input.Text
-          value={next ?? ch.unit}
-          onChange={handleChange}
-          onlyChangeOnBlur
-          variant="shadow"
-          placeholder="None"
-          disabled={!canEdit}
-          aria-label="Unit"
-          className={CSS.BE("channel-overview", "unit")}
-        />
+        {canEdit && stated == null ? (
+          <Input.Text
+            value={next ?? ch.unit}
+            onChange={handleChange}
+            onlyChangeOnBlur
+            variant="shadow"
+            placeholder="None"
+            aria-label="Unit"
+            className={CSS.BE("channel-overview", "unit")}
+          />
+        ) : (
+          <Text.Text className={CSS.BE("channel-overview", "plain")}>
+            {ch.unit === "" ? "None" : ch.unit}
+          </Text.Text>
+        )}
+        {writer != null && stated != null && (
+          <UnitSource stated={stated} taskKey={writer} unit={ch.unit} />
+        )}
         {next != null && (
           <Change
             key={next}

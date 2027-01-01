@@ -1180,7 +1180,10 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
         }
         if (built == nullptr) return {nullptr, handled};
         // Read on every rack, since the rack client finds no task moved off its rack.
-        auto [stored, err] = this->ctx->client->tasks.retrieve(tsk.key);
+        auto [stored, err] = this->ctx->client->tasks.retrieve(
+            tsk.key,
+            synnax::task::RetrieveOptions{.include_channel_slots = true}
+        );
         if (!err && stored.config_hash == tsk.config_hash)
             return {std::move(built), true};
         built->stop(true);

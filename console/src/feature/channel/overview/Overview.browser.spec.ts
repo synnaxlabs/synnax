@@ -31,6 +31,7 @@ import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil
 import { createIntegerCopier } from "@/platform/arc/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findButton, isModalDrawn } from "@/platform/modals/testutil";
+import { createScale } from "@/platform/scale/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -77,8 +78,8 @@ const createChannelUser = async (
     actions,
   });
 
-/** Creates a LabJack read that reads the channel at AIN0. */
-const createLabJackRead = async (ch: channel.Channel, disabled = false) => {
+/** Creates a LabJack read that reads the channel at AIN0, with entry in its input. */
+const createLabJackRead = async (ch: channel.Channel, entry: object = {}) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   const device = await createLabJack(rack.key);
   const tsk = await rack.createTask({
@@ -86,7 +87,7 @@ const createLabJackRead = async (ch: channel.Channel, disabled = false) => {
     type: "labjack_read",
     config: {
       device: device.key,
-      channels: [{ type: "analog", key: "0", channel: ch.key, port: "AIN0", disabled }],
+      channels: [{ type: "analog", key: "0", channel: ch.key, port: "AIN0", ...entry }],
     },
   });
   return { device, tsk };
@@ -190,7 +191,7 @@ describe("Channel.Overview", () => {
 
     it("should say that the channel is disabled in its task", async () => {
       const ch = await createChannel();
-      const { tsk } = await createLabJackRead(ch, true);
+      const { tsk } = await createLabJackRead(ch, { disabled: true });
       await renderOverview(ch.key, { items: ITEMS });
       const entry = await findEntry("Source", tsk.name);
       await waitFor(() => expect(entry.textContent).toContain("AIN0, disabled"));
@@ -715,6 +716,9 @@ describe("Channel.Overview", () => {
     const findUnit = async (): Promise<HTMLInputElement> =>
       await screen.findByRole<HTMLInputElement>("textbox", { name: "Unit" });
 
+    const queryUnit = (): HTMLElement | null =>
+      screen.queryByRole("textbox", { name: "Unit" });
+
     const pick = async (label: string): Promise<void> => {
       await userEvent.click(await screen.findByText(label));
     };
@@ -861,6 +865,82 @@ describe("Channel.Overview", () => {
       await within(await findSection("Details")).findByText(text);
     const queryInDetails = async (text: string): Promise<HTMLElement | null> =>
       within(await findSection("Details")).queryByText(text);
+
+    it("should name the scale that sets the unit, and open it", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const s = await createScale(client);
+      await createLabJackRead(ch, { scale: s.key });
+      const { store } = await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails("psi");
+      expect(queryUnit()).toBeNull();
+      fireEvent.click(await findInDetails(s.name));
+      await waitFor(async () => {
+        const tab = await resolveFocusedTab(store, client);
+        expect(tab).toMatchObject({ variant: "view", type: "library" });
+      });
+    });
+
+    it("should name the task whose input sets the unit, and open it", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const { tsk } = await createLabJackRead(ch);
+      const { store } = await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails("V");
+      expect(queryUnit()).toBeNull();
+      fireEvent.click(await findInDetails(tsk.name));
+      await waitFor(async () => {
+        const tab = await resolveFocusedTab(store, client);
+        expect(tab).toMatchObject({
+          variant: "resource",
+          resource: task.resourceID(tsk.key),
+        });
+      });
+    });
+
+    it("should say which unit the next deploy sets", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const s = await createScale(client);
+      const { tsk } = await createLabJackRead(ch);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      const path = ["config", "channels", "0", "scale"];
+      await client.tasks.dispatch(tsk.key, task.set({ path, value: s.key }));
+      await findInDetails("The next deploy sets psi, from");
+      await findInDetails(s.name);
+      await findInDetails("V");
+    });
+
+    it("should let a person edit the unit that a disabled input stated", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const { tsk } = await createLabJackRead(ch);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      const path = ["config", "channels", "0", "disabled"];
+      await client.tasks.dispatch(tsk.key, task.set({ path, value: true }));
+      expect(await findUnit()).toHaveValue("V");
+      expect(await queryInDetails("Set by")).toBeNull();
+    });
+
+    it("should name the task that sets the unit when others skip it", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      await createLabJackRead(ch, { disabled: true });
+      const { tsk } = await createLabJackRead(ch);
+      await createLabJackRead(ch, { disabled: true });
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails(tsk.name);
+      expect(queryUnit()).toBeNull();
+    });
+
+    it("should let a person edit a unit that the task does not state", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const tsk = await createReadTask(client, [ch.key]);
+      await renderOverview(ch.key);
+      await within(await findSection("Source")).findByText(tsk.name);
+      expect(await findUnit()).toBeEnabled();
+      expect(await queryInDetails("Set by")).toBeNull();
+    });
 
     it("should list the automations that a correction changes", async () => {
       const ch = await createWithUnit({ unit: "psi" });
@@ -1081,22 +1161,21 @@ describe("Channel.Overview", () => {
       const ch = await createWithUnit({ dataType });
       await renderOverview(ch.key);
       await findSection("Details");
-      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+      expect(queryUnit()).toBeNull();
     });
 
     it("should show the unit to a user who may not edit it", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
-      const input = await findUnit();
-      expect(input).toBeDisabled();
-      expect(input).toHaveValue("psi");
+      await findInDetails("psi");
+      expect(queryUnit()).toBeNull();
     });
 
     it("should show no empty field to a user who may not edit it", async () => {
       const ch = await createWithUnit();
       await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
       await findSection("Details");
-      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+      expect(queryUnit()).toBeNull();
     });
   });
 

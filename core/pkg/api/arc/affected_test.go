@@ -328,9 +328,11 @@ var _ = Describe("AffectedPrograms", func() {
 				"Should return the channels that get another unit",
 				func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := channelSvc.NewWriter(tx).Apply(ctx, whole.Key(),
-							channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
-						)
+						_, err := channelSvc.NewWriter(tx).
+							ForDeploy(task.ResourceID(uuid.New())).
+							Apply(ctx, whole.Key(), channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: "psi"},
+							))
 						return err
 					})).To(Succeed())
 					moves := func(u user.User, correct bool) []apiarc.UnitMove {

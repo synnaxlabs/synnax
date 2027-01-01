@@ -203,7 +203,10 @@ type readSource struct {
 	subject control.Subject
 	// units holds the unit that the task states for each channel.
 	units map[channel.Key]string
-	ins   alamos.Instrumentation
+	// unitKeys holds the key of the unit that each channel had at the start, for a
+	// channel with no entry in units.
+	unitKeys map[channel.Key]uint16
+	ins      alamos.Instrumentation
 	// broker is the key of the broker.
 	broker    broker.Key
 	queueSize int

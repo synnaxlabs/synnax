@@ -100,7 +100,9 @@ class ChannelSlot(BaseModel):
         channel: Is the channel in the slot. Absent when it holds none.
         unit: Is the unit that the task gives the samples of the channel in, or takes
             them in. Empty when the task does not know it.
-        unit_key: Is the key of unit on the channel. Absent when it never had the unit.
+        unit_key: Is the key of unit on the channel, or of the unit that the channel has
+            now when unit is empty. Absent when the channel never had the unit, or has
+            none.
     """
 
     path: list[str] = Field(default_factory=list)

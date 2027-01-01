@@ -20,7 +20,7 @@ import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
 import { CalculationSection, Records } from "@/feature/channel/overview/Source";
-import { split } from "@/feature/channel/sources";
+import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { RecordPage } from "@/platform/record-page";
@@ -53,11 +53,8 @@ interface UsesProps extends ChannelProps {
 }
 
 const Uses = ({ ch, children }: UsesProps): ReactElement => {
-  const uses = Channel.useResultMultiple({
-    where: { key: { in: [ch.key] } },
-    includeUses: true,
-  }).data?.[0]?.uses;
-  const { sources, outputs, rest } = split(uses ?? []);
+  const uses = useSplitUses(ch.key);
+  const { sources = [], outputs = [], rest = [] } = uses ?? {};
   const written = rest.some(({ direction }) => direction === "write");
   // The calculation has a section of its own, with its expression.
   const records = sources.filter(({ id }) => id.type !== "calculation");

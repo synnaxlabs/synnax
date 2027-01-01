@@ -105,7 +105,8 @@ type ChannelSlot struct {
 	// Unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
 	Unit string `json:"unit" msgpack:"unit"`
-	// UnitKey is the key of unit on the channel. Absent when it never had the unit.
+	// UnitKey is the key of unit on the channel, or of the unit that the channel has
+	// now when unit is empty. Absent when the channel never had the unit, or has none.
 	UnitKey *channel.UnitKey `json:"unit_key,omitzero" msgpack:"unit_key,omitempty"`
 }
 

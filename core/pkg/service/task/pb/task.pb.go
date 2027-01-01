@@ -216,7 +216,8 @@ type ChannelSlot struct {
 	// unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
 	Unit string `protobuf:"bytes,6,opt,name=unit,proto3" json:"unit,omitempty"`
-	// unit_key is the key of unit on the channel. Absent when it never had the unit.
+	// unit_key is the key of unit on the channel, or of the unit that the channel has now
+	// when unit is empty. Absent when the channel never had the unit, or has none.
 	UnitKey       *uint32 `protobuf:"varint,7,opt,name=unit_key,json=unitKey,proto3,oneof" json:"unit_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -344,33 +344,51 @@ var _ = Describe("Sparkplug B read entries", func() {
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		})
 
-		It("Should write the live and the stored values in the unit of the task", func(
-			ctx SpecContext,
-		) {
-			data := createChannels(ctx, telem.Float64T)[0]
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := channelSvc.NewWriter(tx).Apply(
+		DescribeTable("Should write the live and the stored values in one unit",
+			func(ctx SpecContext, stated string) {
+				data := createChannels(ctx, telem.Float64T)[0]
+				setUnit := func(unit string) channel.UnitKey {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(
+							ctx,
+							data.Key(),
+							channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: unit},
+							),
+						)
+						return err
+					})).To(Succeed())
+					var ch channel.Channel
+					Expect(channelSvc.NewRetrieve().
+						Where(channel.MatchKeys(data.Key())).
+						Entry(&ch).
+						Exec(ctx, db)).To(Succeed())
+					return ch.Unit
+				}
+				unitKey := setUnit("bar")
+				node.setTags("", live(1))
+				start(
 					ctx,
-					data.Key(),
-					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}),
+					readConfig(
+						ctx, dev, tagEntry("plant", "line1", "", "temperature", data),
+					),
+					task.ChannelSlot{
+						Channel: new(data.Key()), Unit: stated, UnitKey: &unitKey,
+					},
 				)
-				return err
-			})).To(Succeed())
-			node.setTags("", live(1))
-			start(
-				ctx,
-				readConfig(
-					ctx, dev, tagEntry("plant", "line1", "", "temperature", data),
-				),
-				task.ChannelSlot{Channel: new(data.Key()), Unit: "bar"},
-			)
-			expectStored(ctx, data, 100)
-			node.death()
-			node.setTags("", live(4))
-			node.birth()
-			node.data("", past(2), past(3))
-			expectStored(ctx, data, 100, 200, 300, 400)
-		})
+				expectStored(ctx, data, 1)
+				setUnit("kPa")
+				expectStored(ctx, data, 100)
+				node.death()
+				node.setTags("", live(4))
+				node.birth()
+				node.data("", past(2), past(3))
+				expectStored(ctx, data, 100, 200, 300, 400)
+			},
+			Entry("Should keep the unit that the task states", "bar"),
+			Entry("Should keep the unit that the channel had at the start", ""),
+		)
 
 		It("Should save the raw readings of the live and the stored values", func(
 			ctx SpecContext,

@@ -87,8 +87,15 @@ interface RemoveUnitProps {
  * the unit came from a scale that the user removed.
  */
 const RemoveUnit = ({ channel: ch }: RemoveUnitProps): ReactElement | null => {
+  const taskKey = Task.useKey();
   const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
-  const { update, variant } = Channel.useEdit();
+  const { update, variant } = Channel.useEdit({
+    // The Core refuses the change until it holds the edit that drops the scale.
+    beforeUpdate: async ({ client, data }) => {
+      if (taskKey != null) await client.tasks.settled(taskKey);
+      return data;
+    },
+  });
   if (!canEdit || ch.unit === "") return null;
   return (
     <Input.Item label="Unit" padHelpText={false}>
