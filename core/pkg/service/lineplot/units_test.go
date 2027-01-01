@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,11 +49,12 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		return createIn(ctx, unit, telem.Float64T)
 	}
-	// create stores a plot whose y1 axis draws channels in unit, with a limit and a
-	// rule.
-	create := func(
+	// createWith stores a plot whose y1 axis draws channels in unit, with a limit and a
+	// rule, after change.
+	createWith := func(
 		ctx context.Context,
 		unit string,
+		change func(*lineplot.LinePlot),
 		channels ...channel.Key,
 	) lineplot.LinePlot {
 		GinkgoHelper()
@@ -68,10 +69,19 @@ var _ = Describe("Units", func() {
 		plot.Axes.Y1.Units = unit
 		plot.Axes.Y1.Bounds = &spatial.ClosedBounds{Lower: 0, Upper: 800}
 		plot.Axes.Y1.ManualBounds = lineplot.ManualBounds{Upper: true}
+		change(&plot)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &plot)
 		})).To(Succeed())
 		return plot
+	}
+	create := func(
+		ctx context.Context,
+		unit string,
+		channels ...channel.Key,
+	) lineplot.LinePlot {
+		GinkgoHelper()
+		return createWith(ctx, unit, func(*lineplot.LinePlot) {}, channels...)
 	}
 	stored := func(ctx context.Context, key lineplot.Key) lineplot.LinePlot {
 		GinkgoHelper()
@@ -124,6 +134,24 @@ var _ = Describe("Units", func() {
 			"psi", channel.UnitLabel{New: "bar"}, "psi"),
 	)
 
+	DescribeTable("Should give a first unit only to an axis with a number",
+		func(ctx SpecContext, change func(*lineplot.LinePlot), expected string) {
+			key := createChannel(ctx, "psi")
+			plot := createWith(ctx, "", change, key, createChannel(ctx, "bar"))
+			Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
+			plot.Axes.Y1.Units = expected
+			Expect(stored(ctx, plot.Key)).To(Equal(plot))
+		},
+		Entry("for a limit", func(p *lineplot.LinePlot) { p.Rules = nil }, "psi"),
+		Entry("for a rule", func(p *lineplot.LinePlot) {
+			p.Axes.Y1.ManualBounds = lineplot.ManualBounds{}
+		}, "psi"),
+		Entry("but not with neither", func(p *lineplot.LinePlot) {
+			p.Rules = nil
+			p.Axes.Y1.ManualBounds = lineplot.ManualBounds{}
+		}, ""),
+	)
+
 	Describe("KeepUnits", func() {
 		keep := func(ctx context.Context, key channel.Key) {
 			GinkgoHelper()
@@ -137,13 +165,7 @@ var _ = Describe("Units", func() {
 		DescribeTable("Should give an axis with a number the unit that its channel had",
 			func(ctx SpecContext, change func(*lineplot.LinePlot), expected string) {
 				key := createChannel(ctx, "bar")
-				plot := create(ctx, "", key)
-				plot.Key, plot.Handle = lineplot.Key{}, ""
-				plot.Name = uuid.New().String()
-				change(&plot)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createWith(ctx, "", change, key)
 				keep(ctx, key)
 				plot.Axes.Y1.Units = expected
 				Expect(stored(ctx, plot.Key)).To(Equal(plot))
@@ -199,11 +221,14 @@ var _ = Describe("Units", func() {
 		})
 	})
 
-	It("Should name in a file the unit of the first channel with numbers", func(
-		ctx SpecContext,
-	) {
-		text := createIn(ctx, "psi", telem.StringT)
-		plot := create(ctx, "", text, createChannel(ctx, "bar"))
+	It("Should name in a file the unit that the axis shows", func(ctx SpecContext) {
+		text, left := createIn(ctx, "psi", telem.StringT), createChannel(ctx, "psi")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := channelSvc.NewWriter(tx).Apply(ctx, left,
+				channel.NewSetUnitAction(channel.SetUnitPayload{}))
+			return err
+		})).To(Succeed())
+		plot := create(ctx, "", text, left, createChannel(ctx, "bar"))
 		env := WireRoundTrip(
 			MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(plot.Key))),
 		)
@@ -221,14 +246,18 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, plot.Key).Axes.Y1.Units).To(Equal("bar"))
 	})
 
-	It("Should keep the unit of an axis that another channel gives", func(
-		ctx SpecContext,
-	) {
-		first, fixed := createChannel(ctx, "psi"), createChannel(ctx, "bar")
-		plot := create(ctx, "psi", first, fixed)
-		Expect(adopt(ctx, labels{fixed: {Old: "psi", New: "bar"}})).To(Succeed())
-		Expect(stored(ctx, plot.Key)).To(Equal(plot))
-	})
+	DescribeTable("Should keep the unit of an axis that an earlier channel gives",
+		func(ctx SpecContext, earlier, expected string) {
+			first, fixed := createChannel(ctx, earlier), createChannel(ctx, "bar")
+			plot := create(ctx, "psi", first, fixed)
+			Expect(adopt(ctx, labels{fixed: {Old: "psi", New: "bar"}})).To(Succeed())
+			plot.Axes.Y1.Units = expected
+			Expect(stored(ctx, plot.Key)).To(Equal(plot))
+		},
+		Entry("in the same unit", "psi", "psi"),
+		Entry("in one that converts", "kPa", "psi"),
+		Entry("but not in one of another quantity", "V", "bar"),
+	)
 
 	It("Should keep the unit of an axis for a label of older samples", func(
 		ctx SpecContext,
@@ -259,6 +288,22 @@ var _ = Describe("Units", func() {
 		},
 		Entry("when it plots values", telem.Float64T, "bar"),
 		Entry("but not when it plots time", telem.TimestampT, "psi"),
+	)
+
+	DescribeTable("Should keep the unit of the x axis only while it plots values",
+		func(kind lineplot.XAxisKind, expected string) {
+			x := channel.Key(1)
+			plot := valued(lineplot.LinePlot{Channels: lineplot.Channels{X1: &x}})
+			plot.Axes.X1.Units = "psi"
+			next := channel.Key(2)
+			plot = MustSucceed(lineplot.Reduce(plot, lineplot.NewSetXChannelAction(
+				lineplot.SetXChannelPayload{Channel: &next, Kind: kind},
+			)))
+			Expect(plot.Axes.X1.Units).To(Equal(expected))
+		},
+		Entry("of another channel", xValue, "psi"),
+		Entry("but not when it plots time",
+			timeKind(lineplot.TimeModeAbsolute), ""),
 	)
 
 	It("Should leave a line plot that the caller keeps", func(ctx SpecContext) {

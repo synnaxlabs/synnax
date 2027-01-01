@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,6 +34,14 @@ func kindOf(dt *telem.DataType, prev XAxisKind) XAxisKind {
 		return XAxisKind{Variant: t}
 	}
 	return absoluteTime()
+}
+
+// setXKind sets the kind of x. An axis that plots time has no unit.
+func setXKind(x *XAxis, kind XAxisKind) {
+	x.Kind = kind
+	if _, ok := kind.Variant.(TimeXAxisKind); ok {
+		x.Units = ""
+	}
 }
 
 // xDataType returns the data type of the x1 channel of lp, or nil when lp has no x1
@@ -101,7 +109,7 @@ func (w Writer) synced(
 	if reflect.DeepEqual(kind, x.Kind) {
 		return lp, false, nil
 	}
-	x.Kind = kind
+	setXKind(x, kind)
 	if resetBounds {
 		x.Bounds = nil
 		x.ManualBounds = ManualBounds{}

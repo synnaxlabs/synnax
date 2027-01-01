@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -179,8 +179,8 @@ func (p SetChannelsPayload) Handle(state LinePlot) (LinePlot, error) {
 }
 
 // Handle sets the x1 channel and kind. A change of either resets the x1 bounds to auto,
-// as they mean nothing for another channel or kind. The Core writer checks that the
-// kind matches the channel.
+// as they mean nothing for another channel or kind. A time axis has no unit. The Core
+// writer checks that the kind matches the channel.
 func (p SetXChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 	x := &state.Axes.X1
 	if !reflect.DeepEqual(state.Channels.X1, p.Channel) ||
@@ -189,7 +189,7 @@ func (p SetXChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 		x.ManualBounds = ManualBounds{}
 	}
 	state.Channels.X1 = p.Channel
-	x.Kind = p.Kind
+	setXKind(x, p.Kind)
 	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
