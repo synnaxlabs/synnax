@@ -165,7 +165,7 @@ func (f *factory) Name() string { return string(rack.IntegrationRTSP) }
 
 // InitialTasks implements driver.Factory.
 func (f *factory) InitialTasks() []task.Task {
-	return []task.Task{{Name: "RTSP Scanner", Type: scanTaskType}}
+	return []task.Task{{Name: "RTSP Scanner", Type: ScanTaskType}}
 }
 
 // autoStarter is a task that the factory starts when its config asks for it.
@@ -186,7 +186,7 @@ func (f *factory) ConfigureTask(
 		err        error
 	)
 	switch t.Type {
-	case scanTaskType:
+	case ScanTaskType:
 		configured, autoStart, err = f.configureScan(t)
 	case readTaskType:
 		configured, autoStart, err = f.configureRead(ctx, t)
