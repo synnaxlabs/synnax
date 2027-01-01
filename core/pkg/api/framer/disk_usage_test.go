@@ -257,7 +257,7 @@ var _ = Describe("DiskUsage", func() {
 			writeTogether(
 				ctx,
 				[]channel.Channel{text, other},
-				telem.NewSeriesV("a", "bb", "a longer text", "d"),
+				telem.NewSeriesV("one", "two", "six", "ten"),
 				ints,
 			)
 			usage := MustSucceed(apiSvc.DiskUsage(
