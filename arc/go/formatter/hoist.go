@@ -33,9 +33,11 @@ type LineMove struct {
 // DeclarationHoists returns the moves that put each late declaration of a sequence or
 // stage body above its first step. The comments directly above an item and after it on
 // its last line move with it. Unparsable content yields none, and so does a body whose
-// items share a line with another item or a brace. A variable of a sequence that copies
-// a stage or sequence is a step and stays. imported reports that for a qualified name,
-// and with a nil imported the moves of a sequence stop at such a name.
+// items share a line with another item or a brace. A variable with a body in braces is
+// a
+// step and stays, and so is a variable of a sequence that copies a stage or sequence.
+// imported reports that for a qualified name, and with a nil imported the moves of a
+// sequence stop at such a name.
 func DeclarationHoists(
 	content string,
 	imported func(parser.Name) bool,
