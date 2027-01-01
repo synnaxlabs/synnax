@@ -348,20 +348,17 @@ const Targets = ({
       path: plainPath(target.key).message,
     };
   };
-  /** @returns added on a new command channel in the folder of that of copied. */
+  /** @returns added on a new command channel in the folder of copied. */
   const inFolderOf = (
     added: SparkplugWriteTarget,
-    copied?: WriteTarget,
+    copied?: ReturnType<typeof channelOf>,
   ): SparkplugWriteTarget => {
-    const { name } = inheritFolder(
-      { channel: 0, name: "" },
-      copied?.type === "sparkplug" ? channelOf(copied.command) : undefined,
-    );
+    const { name } = inheritFolder({ channel: 0, name: "" }, copied);
     return { ...added, command: createCommand(name) };
   };
   const duplicate = (target: WriteTarget): WriteTarget => {
     const copy = { ...target, key: id.create() };
-    return copy.type === "plain" ? copy : inFolderOf(copy, target);
+    return copy.type === "plain" ? copy : inFolderOf(copy, channelOf(copy.command));
   };
   const targetMove = (key: string): ICD.Move => {
     const path = deep.variant(root.config.targets[key], "type", "sparkplug").command;
@@ -373,29 +370,47 @@ const Targets = ({
       },
     };
   };
-  const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
-    path: root.config.targets,
-    messageOf,
-    TargetItem,
-    targetPane: (target, onAddField) => ({
-      path: root.config.targets[target.key],
-      title: <EntryLabel path={root.config.targets[target.key]} />,
-      details: (
-        <TargetPane
-          key={target.key}
-          path={root.config.targets[target.key]}
-          created={created}
-          onAddField={onAddField}
-        />
-      ),
-    }),
-    duplicate,
-    targetMove,
-    selected,
-    onSelect,
-    expanded,
-    onExpand,
-  });
+  const { tree, handleSelect, contextMenu, renderItem, pane, current } =
+    ICD.Write.useTree({
+      path: root.config.targets,
+      messageOf,
+      TargetItem,
+      targetPane: (target, onAddField) => ({
+        path: root.config.targets[target.key],
+        title: <EntryLabel path={root.config.targets[target.key]} />,
+        details: (
+          <TargetPane
+            key={target.key}
+            path={root.config.targets[target.key]}
+            created={created}
+            onAddField={onAddField}
+          />
+        ),
+      }),
+      duplicate,
+      targetMove,
+      selected,
+      onSelect,
+      expanded,
+      onExpand,
+    });
+  /** @returns the channel of the selected field or tag, or else of the last tag. */
+  const channelToCopy = (): ReturnType<typeof channelOf> | undefined => {
+    const all = list.value();
+    const target = all.find(({ key }) => key === current?.target);
+    if (current?.kind === "field" && target?.type === "plain") {
+      const { bindings, disabledBindings } = target.message;
+      const binding = [...bindings, ...disabledBindings].find(
+        ({ field }) => field === current.field.key,
+      );
+      if (binding?.type === "channel") return binding;
+    }
+    const tag = Task.channelToCopy(
+      all.filter((t) => t.type === "sparkplug"),
+      current?.target,
+    );
+    return tag == null ? undefined : channelOf(tag.command);
+  };
 
   const add = async () => {
     if (client == null) throw new DisconnectedError();
@@ -440,7 +455,7 @@ const Targets = ({
         const message = await ICD.Write.reuse({ client, formats, fit, fields });
         writes.set(d, { icd: fit.icd, message });
       }
-    const copied = Task.channelToCopy(list.value(), selected[0]);
+    const copied = channelToCopy();
     const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
       if (!isDraft(a)) return inFolderOf(a, copied);
       const write = writes.get(a);

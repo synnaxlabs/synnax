@@ -4365,6 +4365,24 @@ describe("Kafka read form", () => {
       });
     });
 
+    it("should read an added field in the folder of the last field of its record", async () => {
+      const { readOven } = await createOvenICD();
+      const oven = readOven();
+      oven.messages[0].bindings[0].name = "oven.temperature";
+      const { draft, dev } = await renderRead({ records: [oven] });
+      await screen.findByRole("treeitem", { name: /^temperature/ });
+      const dialog = await openAddData(dev, { data: sampleOf(PRESSURE_SHAPE) });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record /pressure" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      await waitFor(async () =>
+        expect(
+          (await retrieveRecords(draft.key))[0].messages[0].bindings,
+        ).toMatchObject([{ name: "oven.temperature" }, { name: "oven." }]),
+      );
+    });
+
     it("should mark only the fields that the topic of the dialog reads as in the task", async () => {
       const { dev } = await renderRead({
         fields: [createField("temperature", "float")],

@@ -502,6 +502,26 @@ describe("ICD.Entries", () => {
     expect(screen.queryByText(/its values are not saved/)).toBeNull();
   });
 
+  it("should rename the channel of a field in its details", async () => {
+    const held = await client.channels.create({
+      name: uniqueName("held"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const entry = await createEntry(client, TEMPERATURE);
+    entry.messages[0].bindings[0].channel = held.key;
+    await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    const input = await screen.findByDisplayValue(held.name);
+    const name = uniqueName("renamed");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.blur(input);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(held.key)).name).toBe(name),
+    );
+  });
+
   it("should keep the channel of a field that is switched off and on again", async () => {
     const { key: held } = await client.channels.create({
       name: uniqueName("temperature"),

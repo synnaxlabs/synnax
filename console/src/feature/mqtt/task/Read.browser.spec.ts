@@ -2565,6 +2565,22 @@ describe("MQTT read form", () => {
     );
   });
 
+  it("should read the fields that a topic gains in the folder of its last field", async () => {
+    const kiln = await createEntry({
+      topic: "plant/kiln",
+      fields: [createField("pressure", "float")],
+    });
+    kiln.messages[0].bindings[0].name = "kiln.pressure";
+    const { dev, draft } = await renderRead({ entries: [kiln] });
+    await screen.findByRole("treeitem", { name: /^pressure/ });
+    await addFields(dev.rack, "plant/kiln", "flow");
+    await waitFor(async () =>
+      expect(
+        plainOf((await retrieveEntries(draft.key))[0]).messages[0].bindings,
+      ).toMatchObject([{ name: "kiln.pressure" }, { name: "kiln." }]),
+    );
+  });
+
   it("should link a new enumeration, named after the ICD of its entry, from a field with labels that its topic gains", async () => {
     const kiln = await createEntry({
       topic: "plant/kiln",
@@ -5147,6 +5163,49 @@ describe("MQTT read form", () => {
       expect(entry).not.toHaveProperty("dataType");
     });
 
+    const addTagByName = async (): Promise<void> => {
+      const dialog = await openAddData();
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+    };
+
+    it("should add a tag in the folder of the last one when a topic is selected", async () => {
+      const { draft } = await renderRead({
+        entries: [
+          createTagEntry("flow", { name: "tank.flow" }),
+          await createEntry({ fields: [createField("pressure", "float")] }),
+        ],
+      });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }),
+      );
+      await addTagByName();
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { name: "tank.flow" },
+          { type: "plain" },
+          { type: "sparkplug", name: "tank." },
+        ]),
+      );
+    });
+
+    it("should add a tag in the folder of the selected field of a topic", async () => {
+      const topic = await createEntry({ fields: [createField("pressure", "float")] });
+      topic.messages[0].bindings[0].name = "kiln.pressure";
+      const { draft } = await renderRead({
+        entries: [topic, createTagEntry("flow", { name: "tank.flow" })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+      await addTagByName();
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { type: "plain" },
+          { name: "tank.flow" },
+          { type: "sparkplug", name: "kiln." },
+        ]),
+      );
+    });
+
     it("should add a tag in the folder of the selected one", async () => {
       const { draft } = await renderRead({
         entries: [
@@ -5155,9 +5214,7 @@ describe("MQTT read form", () => {
         ],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /flow/ }));
-      const dialog = await openAddData();
-      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
-      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+      await addTagByName();
       await waitFor(async () =>
         expect(
           (await retrieveEntries(draft.key)).map((e) => sparkplugOf(e).name),

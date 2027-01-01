@@ -950,7 +950,8 @@ const Entries: FC<EntriesProps> = ({
   const handleError = Status.useErrorHandler();
   const discover = useDiscoverModal();
   const formats = ICD.useFormats();
-  const addEntries = Task.useAddChannels(root.config.entries);
+  const { push } = PForm.useFieldListUtils(root.config.entries);
+  const inheritFolder = Task.useInheritFolder();
   const entries = PForm.useFieldValue(root.config.entries);
   const treeRef = useRef<HTMLDivElement>(null);
   const tagMove = (key: string): ICD.Move => {
@@ -989,6 +990,22 @@ const Entries: FC<EntriesProps> = ({
     onExpand,
     treeRef,
   });
+  /** @returns the channel of the selected field or tag, or else of the last tag. */
+  const channelToCopy = (): Pick<icd.ReadBinding, "channel" | "name"> | undefined => {
+    const all = ctx.get(root.config.entries).value;
+    const entry = all.find(({ key }) => key === current?.source);
+    if (current?.kind === "field" && entry?.type === "plain") {
+      const { bindings, disabledBindings } = entry.messages[current.read];
+      const binding = [...bindings, ...disabledBindings].find(
+        ({ field }) => field === current.field.key,
+      );
+      if (binding != null) return binding;
+    }
+    return Task.channelToCopy(
+      all.filter((e) => e.type === "sparkplug"),
+      current?.source,
+    );
+  };
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
   const addDisabledReason = (additions: Addition[]): string | undefined =>
@@ -1047,7 +1064,12 @@ const Entries: FC<EntriesProps> = ({
             entries: plain,
             drafts,
           });
-    addEntries([...added, ...tags], current?.source);
+    const copied = channelToCopy();
+    const named = tags.map((tag) => {
+      const { channel, name } = tag;
+      return { ...tag, name: inheritFolder({ channel, name }, copied).name };
+    });
+    push([...added, ...named]);
     // A held message that the add starts to read stays in its ICD when the read goes.
     const reused = new Set(
       drafts.flatMap(({ target }) => target?.fit?.message.key ?? []),

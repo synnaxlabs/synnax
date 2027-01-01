@@ -785,6 +785,43 @@ describe("MQTT Write form", () => {
       await awaitCommands(command, { type: "create", name: "tank." });
     });
 
+    it("should be that of the last tag for one added with a topic selected", async () => {
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { draft } = await renderWrite([
+        createTagTarget("s1", "setpoint", { command }),
+        await createPlainTarget("t1", "plant/valve/set"),
+      ]);
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
+      );
+      await addTag();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[2]).toMatchObject({
+          command: { type: "create", name: "tank." },
+        }),
+      );
+    });
+
+    it("should be that of the selected field of a topic for an added one", async () => {
+      const setpoint = createField("valve", "float");
+      const { target } = await createFormatTarget([setpoint]);
+      target.message.bindings = [
+        { type: "channel", field: setpoint.key, channel: 0, name: "kiln.valve" },
+      ];
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { draft } = await renderWrite([
+        target,
+        createTagTarget("s1", "setpoint", { command }),
+      ]);
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^valve/ }));
+      await addTag();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[2]).toMatchObject({
+          command: { type: "create", name: "kiln." },
+        }),
+      );
+    });
+
     it("should be that of the last tag for an added one", async () => {
       const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
       const { awaitCommands } = await renderCommand(command);
