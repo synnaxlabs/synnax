@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -467,34 +467,42 @@ Slave struct {
             is the serial number of the slave. 0 when the slave reports none. At most
             2^53 - 1, so that TypeScript reads it exactly.
         """
+        @go imex      omit
         @validate max 9007199254740991
     }
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
+        @go imex   omit
     }
     product_code       uint32              {
         @doc value "is the product code of the slave."
+        @go imex   omit
     }
     revision           uint32              {
         @doc value "is the revision number of the slave."
+        @go imex   omit
     }
     master             ethercat_master.Key {
         @doc value "is the master on whose bus the slave sits."
     }
     pdos               PDOs = {} {
         @doc value "are the PDO entries that the scan found on the slave."
+        @go imex   omit
     }
     op_modes           OpMode[] = [] {
         @doc value "are the synchronization modes that the slave lists in its SII."
+        @go imex   omit
     }
     switched_at        telem.TimeStamp?    {
         @doc value """
             is when the Driver last switched the slave to Synnax only. Absent when it
             never has.
         """
+        @go imex   omit
     }
     settings           Settings?           {
         @doc value "are the settings that the catalog describes, read at the last scan."
+        @go imex   omit
     }
     identifier         string = "" {
         @doc value   """
@@ -528,6 +536,7 @@ Slave struct {
 
     @doc value     "is an EtherCAT slave: one module on the bus of a master."
     @go entry      "ethercat_slave"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ethercat_slave"

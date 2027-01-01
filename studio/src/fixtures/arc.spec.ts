@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { testCoreAddress } from "@synnaxlabs/client/testutil";
+import { createTestClient, testCoreAddress } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { expect, it } from "vitest";
 
-import { connect, runArc } from "@/fixtures";
+import { runArc } from "@/fixtures";
 import { send } from "@/fixtures/testutil";
 
 it("should run an Arc program on the Core", async () => {
-  const client = connect(testCoreAddress());
+  const client = createTestClient();
   const [input, output] = await client.channels.create([
     { name: `in_${id.create()}`, dataType: "float32" },
     { name: `out_${id.create()}`, dataType: "float32" },
@@ -32,6 +32,5 @@ it("should run an Arc program on the Core", async () => {
   } finally {
     streamer.close();
     await arc.stop();
-    await client.close();
   }
 });

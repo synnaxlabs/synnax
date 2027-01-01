@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { testCoreAddress } from "@synnaxlabs/client/testutil";
+import { createTestClient, testCoreAddress } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { expect, it } from "vitest";
 
-import { connect, echoValve } from "@/fixtures";
+import { echoValve } from "@/fixtures";
 import { send } from "@/fixtures/testutil";
 
 it("should mirror each command of the valve onto its state", async () => {
-  const client = connect(testCoreAddress());
+  const client = createTestClient();
   const valve = await echoValve({ name: id.create(), ...testCoreAddress() });
   const streamer = await client.openStreamer([valve.state]);
   try {
@@ -26,6 +26,5 @@ it("should mirror each command of the valve onto its state", async () => {
   } finally {
     streamer.close();
     await valve.stop();
-    await client.close();
   }
 });
