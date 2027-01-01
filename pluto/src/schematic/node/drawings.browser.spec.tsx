@@ -193,7 +193,7 @@ const namesIn = (svg: Element): Names => {
     const { fill } = getComputedStyle(probe);
     if (!names.has(fill)) names.set(fill, name);
   };
-  TOKENS.forEach((token) => add(token, `var(--pluto-${token})`));
+  for (const token of TOKENS) add(token, `var(--pluto-${token})`);
   add("medium", color.cssString(theme.legible(COLOR, LIGHT)));
   add("medium as stored", color.cssString(COLOR));
   add("ink", color.cssString(INK));
@@ -304,10 +304,9 @@ const coarseText = ({ geometry, paint }: Shape): string =>
 
 const changes = (from: Shape[], to: Shape[], write = text): Changes => {
   const changed: Changes = {};
-  to.forEach((shape, i) => {
+  for (const [i, shape] of to.entries())
     if (shape.geometry !== from[i]?.geometry) changed[i] = write(shape);
     else if (shape.paint !== from[i].paint) changed[i] = shape.paint;
-  });
   for (let i = to.length; i < from.length; i++) changed[i] = "gone";
   return changed;
 };
@@ -322,17 +321,17 @@ const recordOf = (looks: Map<string, Drawn>): Recorded => {
     looks: {},
     places: {},
   };
-  looks.forEach(({ frame, shapes }, look) => {
-    if (look === PLAIN) return;
+  for (const [look, { frame, shapes }] of looks) {
+    if (look === PLAIN) continue;
     if (look in PLACES) {
       recorded.places[look] = frameText(frame);
       const changed = changes(plain.shapes, shapes, coarseText);
       if (Object.keys(changed).length > 0) recorded.looks[look] = changed;
-      return;
+      continue;
     }
     const from = look === COLORED ? plain : colored;
     recorded.looks[look] = changes(from.shapes, shapes);
-  });
+  }
   return recorded;
 };
 
@@ -364,11 +363,11 @@ const draw = async (cases: Case[]): Promise<Record<string, Recorded>> => {
     { timeout: 5000 },
   );
   const symbols = new Map<string, Map<string, Drawn>>();
-  nodes.forEach((node) => {
+  for (const node of nodes) {
     const { name, look } = cases[Number(node.getAttribute("data-id"))];
     if (!symbols.has(name)) symbols.set(name, new Map());
     symbols.get(name)?.set(look, drawnOf(node));
-  });
+  }
   await unmount();
   return Object.fromEntries([...symbols].map(([name, l]) => [name, recordOf(l)]));
 };

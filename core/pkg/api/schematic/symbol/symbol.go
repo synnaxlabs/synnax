@@ -15,7 +15,6 @@ package symbol
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
@@ -152,32 +151,17 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Symbols); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Symbols,
+			s.internal.Uses,
+			func(sym *symbol.Symbol, uses []resource.ID) { sym.Uses = uses },
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each symbol, leaving out the schematics that the subject
-// cannot retrieve. A symbol with no readable uses gets empty uses, so the response
-// tells it apart from a symbol whose uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	symbols []symbol.Symbol,
-) error {
-	for i := range symbols {
-		uses, err := s.internal.Uses(ctx, snap, symbols[i].Key)
-		if err != nil {
-			return err
-		}
-		symbols[i].Uses = lo.Filter(
-			uses,
-			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
-		)
-	}
-	return nil
 }
 
 // RetrieveBuiltinsResponse holds the built-in symbols and line kinds.

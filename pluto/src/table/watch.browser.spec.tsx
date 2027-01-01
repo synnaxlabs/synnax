@@ -243,6 +243,38 @@ describe("Table watch", () => {
       });
     });
 
+    it("should count each sample that names no entry as unknown", async () => {
+      const [nan, number, silent] = await Promise.all([
+        createChannel(),
+        createChannel(DataType.UINT8),
+        createChannel(),
+      ]);
+      const [named, empty] = await Promise.all([
+        createEnumeration(client, [createEntry("Open", 1)]),
+        createEnumeration(client, []),
+      ]);
+      const s = await setup(
+        place,
+        {
+          nan: readout(nan, { enumeration: named.key }),
+          noEntries: readout(number, { enumeration: empty.key }),
+          open: readout(number, { enumeration: named.key }),
+          silent: readout(silent, { enumeration: empty.key }),
+        },
+        { values: { [nan]: 1, [number]: 1 } },
+      );
+      await s.send(nan, NaN);
+      await s.expectProblems({
+        "Unknown value": ["nan", "noEntries"],
+        "No data yet": ["silent"],
+      });
+      await s.send(nan, 1);
+      await s.expectProblems({
+        "Unknown value": ["noEntries"],
+        "No data yet": ["silent"],
+      });
+    });
+
     it("should use the stale timeout of each cell, until new data", async () => {
       const ch = await createChannel();
       const s = await setup(

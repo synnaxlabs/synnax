@@ -3944,6 +3944,7 @@ dependencies = [
  "tokio-rustls",
  "webkit2gtk",
  "webkit2gtk-sys",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

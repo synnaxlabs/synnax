@@ -193,10 +193,10 @@ TEST(ChannelFactoryTest, PassesTheNamedTypesOfTheConfig) {
         .data_types = {{1, x::telem::UINT8_T}},
     };
     const auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
-    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
+    ASSERT_EQ(server->last_config().data_types, (Types{{1, x::telem::UINT8_T}}));
     data_type = x::telem::FLOAT64_T;
     const auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
-    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
+    ASSERT_EQ(server->last_config().data_types, (Types{{1, x::telem::UINT8_T}}));
 }
 
 /// @brief it should give each channel of a segment the type that the writer names,
@@ -444,7 +444,7 @@ TEST(WriterTest, InjectsGroupIntoWriterConfig) {
         r.factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
     );
     ASSERT_EVENTUALLY_EQ(r.mock_factory->writer_opens.load(), 1);
-    ASSERT_EQ(r.mock_factory->config.subject.group, 77);
+    ASSERT_EQ(r.mock_factory->last_config().subject.group, 77);
 }
 
 TEST(WriterTest, DoesNotOverrideExistingGroup) {
@@ -457,7 +457,7 @@ TEST(WriterTest, DoesNotOverrideExistingGroup) {
         nullptr
     ));
     ASSERT_EVENTUALLY_EQ(r.mock_factory->writer_opens.load(), 1);
-    ASSERT_EQ(r.mock_factory->config.subject.group, 99);
+    ASSERT_EQ(r.mock_factory->last_config().subject.group, 99);
 }
 
 TEST(WriterTest, DoesNotInjectGroupWhenZero) {
@@ -466,7 +466,7 @@ TEST(WriterTest, DoesNotInjectGroupWhenZero) {
         r.factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
     );
     ASSERT_EVENTUALLY_EQ(r.mock_factory->writer_opens.load(), 1);
-    ASSERT_EQ(r.mock_factory->config.subject.group, 0);
+    ASSERT_EQ(r.mock_factory->last_config().subject.group, 0);
 }
 
 /// @brief it should refuse a writer that names no task, since the mirror files each
@@ -859,7 +859,7 @@ TEST(WriterTest, ReopensWithTheAuthoritiesInEffect) {
     ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
     ASSERT_EQ(mock_factory->writer_opens.load(), 2);
     ASSERT_EQ(
-        mock_factory->config.authorities,
+        mock_factory->last_config().authorities,
         std::vector<x::control::Authority>{200}
     );
     ASSERT_NIL(writer->close());

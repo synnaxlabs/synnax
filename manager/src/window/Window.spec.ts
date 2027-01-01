@@ -391,10 +391,10 @@ describe("Window", () => {
       const { change } = renderWindow(left);
       expect(screen.getByText("Use 15 to 256 characters")).toBeTruthy();
       const field = screen.getByLabelText("New password");
-      ["a".repeat(14), "a".repeat(257)].forEach((value) => {
+      for (const value of ["a".repeat(14), "a".repeat(257)]) {
         fireEvent.change(field, { target: { value } });
         fireEvent.click(button(/^Finish setup/));
-      });
+      }
       expect(change).not.toHaveBeenCalled();
     });
 

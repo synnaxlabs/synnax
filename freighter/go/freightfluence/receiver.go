@@ -33,6 +33,13 @@ func (r *Receiver[M]) Flow(ctx signal.Context, opts ...confluence.Option) {
 	ctx.Go(r.receive, fo.Signal...)
 }
 
+// Run sends each message of the stream to its output until the stream ends or ctx ends.
+// It closes the output on return. A closed stream returns context.Canceled.
+func (r *Receiver[M]) Run(ctx context.Context) error {
+	defer r.Out.Close()
+	return r.receive(ctx)
+}
+
 func (r *Receiver[M]) receive(ctx context.Context) error {
 	return receiveEach(ctx, r.Receiver, func(msg M) error {
 		return signal.SendUnderContext(ctx, r.Out.Inlet(), msg)
@@ -50,6 +57,14 @@ func (r *TransformReceiver[I, M]) Flow(ctx signal.Context, opts ...confluence.Op
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(r.Out)
 	ctx.Go(r.receive, o.Signal...)
+}
+
+// Run transforms each message of the stream and sends the result to its output until
+// the stream ends, the transform fails, or ctx ends. It closes the output on return. A
+// closed stream returns context.Canceled.
+func (r *TransformReceiver[I, M]) Run(ctx context.Context) error {
+	defer r.Out.Close()
+	return r.receive(ctx)
 }
 
 func (r *TransformReceiver[I, M]) receive(ctx context.Context) error {

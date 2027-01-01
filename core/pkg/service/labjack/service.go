@@ -196,9 +196,9 @@ func (s *Service) openTasks(
 	return nil
 }
 
-func (s *Service) readServiceConfig(
-	cfg ServiceConfig,
-) config.ServiceConfig[ReadConfig, *ReadConfig] {
+// readLadder returns the ladder of the read configs, which defers the fit of each
+// config that it decodes.
+func readLadder() imex.Ladder[ReadConfig] {
 	ladder := versions.ReadConfigLadder
 	ladder.Decode = func(
 		ctx context.Context,
@@ -209,6 +209,12 @@ func (s *Service) readServiceConfig(
 		ctx = v4.WithFitDeferred(ctx)
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
+	return ladder
+}
+
+func (s *Service) readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:         cfg.DB,
 		References: readConfigReferences(),
@@ -223,7 +229,7 @@ func (s *Service) readServiceConfig(
 		Type:            "labjack_read",
 		Rates:           readRates,
 		LegacyVersion:   legacy.LastVersion,
-		Ladder:          ladder,
+		Ladder:          readLadder(),
 		Legacy:          &legacy.Read,
 		Migrations: []gorp.Migration{
 			v3.ReadMigration,
