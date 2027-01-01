@@ -38,6 +38,7 @@ import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import {
   click,
@@ -94,8 +95,8 @@ interface Options {
   fill?: color.Color;
   borderRadius?: number;
   client?: Synnax | null;
-  /** core serves the samples in place of values. */
-  core?: SyntheticCore;
+  /** factory serves the samples in place of values. */
+  factory?: telem.Factory;
 }
 
 const setup = async (
@@ -109,7 +110,7 @@ const setup = async (
     fill,
     borderRadius,
     client = null,
-    core,
+    factory,
   }: Options = {},
 ) => {
   const onClick = vi.fn();
@@ -119,7 +120,7 @@ const setup = async (
     return () => (copied = undefined);
   };
   const control = createControl();
-  const { factory, sources, sinks } = TelemTest.createChannels(values);
+  const { factory: channels, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
   let number: () => string | undefined = () => undefined;
   let checked: () => boolean = () => false;
@@ -151,7 +152,7 @@ const setup = async (
       ...stateIndicator.REGISTRY,
       ...control.registry,
     },
-    telemFactories: [core == null ? factory : telemTest.createRemoteFactory(core)],
+    telemFactories: [factory ?? channels],
     renderContext: canvasTest.record(),
   });
   const element = (config: Partial<Control> & Pick<Control, "variant">) => (
@@ -542,7 +543,8 @@ describe("Cell.Setpoint", () => {
     const now = TimeStamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [{ key: commandChannel }] = core.data;
-    const s = await setup({ ...SETPOINT, commandChannel }, { core });
+    const factory = telemTest.createRemoteFactory(core);
+    const s = await setup({ ...SETPOINT, commandChannel }, { factory });
     await expect.poll(() => core.streams(commandChannel)).toBe(true);
     await act(async () => core.advance(TimeSpan.SECOND));
     const [command] = core.readLatest([commandChannel], 1).get(commandChannel).series;
@@ -875,7 +877,7 @@ describe("Cell.Select", () => {
   });
 
   it("should send and show an option in its own unit for a channel in another", async () => {
-    const { core, channel } = TelemTest.createBarCore(50);
+    const [stateChannel, commandChannel] = await createChannels(2, "bar");
     const { key } = await createEnumeration(client, [
       createEntry("Low", 20),
       createEntry("High", 50),
@@ -883,12 +885,12 @@ describe("Cell.Select", () => {
     const s = await setup(
       {
         variant: "select",
-        stateChannel: channel,
-        commandChannel: channel,
+        stateChannel,
+        commandChannel,
         enumeration: key,
         units: "psi",
       },
-      { client, core },
+      { client, factory: TelemTest.createBarFactory(50) },
     );
     const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
     await expect.poll(() => textOf("control-state")).toBe("High");

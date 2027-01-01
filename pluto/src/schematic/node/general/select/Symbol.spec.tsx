@@ -190,9 +190,9 @@ describe("Select.Symbol with a live state", () => {
   it.each(["commandChannel", "stateChannel"] as const)(
     "should show the option of its own unit for a %s in another one",
     async (field) => {
-      const { core, channel } = TelemTest.createBarCore(50);
-      const { findByText } = await renderPressure(telemTest.createRemoteFactory(core), {
-        [field]: channel,
+      const { key } = await newVirtualChannel(client);
+      const { findByText } = await renderPressure(TelemTest.createBarFactory(50), {
+        [field]: key,
         units: "psi",
       });
       expect(await findByText("High")).toBeTruthy();

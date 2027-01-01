@@ -31,8 +31,8 @@ const CHANNEL_POINTS_TYPE = telem.channelPoints({
   aggregation: "average",
 }).type;
 
-/** @returns a core with a float32 channel in bar whose samples hold psi, converted. */
-export const createBarCore = (psi: number) => {
+/** @returns a factory that reads psi, recorded in bar as float32, on each channel. */
+export const createBarFactory = (psi: number): telem.Factory => {
   const now = TimeStamp.now();
   const start = now.sub(TimeSpan.SECOND);
   const core = new SyntheticCore({ rate: Rate.hz(10), start, now });
@@ -41,7 +41,12 @@ export const createBarCore = (psi: number) => {
   const [newest] = core.readLatest([channel], 1).get(channel).series;
   const bar = unit.Conversion.between("psi", "bar")?.value(psi) ?? NaN;
   core.rewrite(channel, TimeRange.MAX, bar - Number(newest.at(-1)));
-  return { core, channel };
+  const remote = telemTest.createRemoteFactory(core);
+  return {
+    type: remote.type,
+    create: ({ props, ...spec }, options) =>
+      remote.create({ ...spec, props: { ...props, channel } }, options),
+  };
 };
 
 // A reader of a channel hears of the sample that the channel already has soon after it
