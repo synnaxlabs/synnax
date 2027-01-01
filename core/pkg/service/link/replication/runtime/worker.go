@@ -640,8 +640,7 @@ func (w *worker) follow(ctx context.Context, there *there, to *target) bool {
 }
 
 // isCurrent reports whether to has what the policies cover now. It reads them only
-// while
-// a change waits for follow.
+// while a change waits for follow.
 func (w *worker) isCurrent(ctx context.Context, to target) bool {
 	if !w.changed.Load() {
 		return true
