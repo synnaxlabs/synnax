@@ -732,7 +732,7 @@ describe("Arc queries", () => {
 
     it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
       const { ch, arc: a } = await createReader("bar");
-      const query: Channel.EditParams = {
+      const query = {
         key: ch.key,
         unitLabels: [{ key: channel.UNLABELED_UNIT, unit: "bar" }],
       };
@@ -741,7 +741,7 @@ describe("Arc queries", () => {
           changes: Arc.useResultAffectedPrograms(q),
           invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query },
+        { wrapper, initialProps: query as Channel.EditParams | null },
       );
       await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
       rerender(null);
