@@ -58,7 +58,7 @@ func createBenchLabels(
 		return layer.Label.NewWriter(tx).
 			CreateMany(ctx, &[]label.Label{l.source, l.changed, l.deleted})
 	}); err != nil {
-		return l, err
+		return benchLabels{}, err
 	}
 	for action, granted := range map[access.Action]label.Label{
 		access.ActionRetrieve: l.source,
@@ -70,7 +70,7 @@ func createBenchLabels(
 			ctx, db, layer.RBAC, layer.User, u.Key,
 			[]access.Action{action}, granted.ResourceID(),
 		); err != nil {
-			return l, err
+			return benchLabels{}, err
 		}
 	}
 	return l, nil
@@ -159,9 +159,9 @@ func benchWrite(
 	ctx := testutil.SubjectCtx(b.Context(), u.ResourceID())
 	req := rehearsedReads{readsRequest{sources: []resource.ID{source}}}
 	b.ReportAllocs()
-	for b.Loop() {
+	benchCalls(b, func() {
 		if _, err := handler(ctx, req); err != nil {
 			b.Fatal(err)
 		}
-	}
+	})
 }
