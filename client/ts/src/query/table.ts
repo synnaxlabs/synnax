@@ -756,8 +756,6 @@ export class Table<
   ): destructor.Destructor {
     const arr = array.toArray(values);
     const rollback = this.setMany(arr, origin);
-    // A repeat of the value is a write too, so a trim keeps the entry.
-    arr.forEach(({ key }) => this.touch(key));
     this.batch(() => arr.forEach(({ key }) => this.stampWrite(key)));
     return rollback;
   }

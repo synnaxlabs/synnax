@@ -311,9 +311,10 @@ export class Cache implements References {
 
   /**
    * Trims the table after a write that grows it past the cap, and tells the subscribers
-   * of {@link onRecordChange}. A write to one table never trims another, which could
-   * drop what a fetch just wrote there, before its list holds it. Nothing drops while
-   * the change stream is down, so a view reopened offline still shows what it showed.
+   * of {@link onRecordChange}. A write to one table never trims another: a trim leaves
+   * the version of its table, so only the write tells an unmaintained answer that it
+   * may lack an entry. Nothing drops while the change stream is down, so a view
+   * reopened offline still shows what it showed.
    * @returns a function that trims the table now.
    */
   private register<Key extends record.Key, Value extends state.State>(
@@ -329,7 +330,9 @@ export class Cache implements References {
       table.subscribeBatch((events) => {
         if (table.size > cap && !scheduled) {
           scheduled = true;
-          queueMicrotask(trim);
+          // On the next task, when the list that fetched the records holds them. WebKit
+          // can land several replies in one task.
+          setTimeout(trim, 0);
         }
         for (const event of events)
           if (isChange(event)) this.recordObserver.notify(event.key);

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { Series } from "@synnaxlabs/x";
+import { scheduler, Series } from "@synnaxlabs/x";
 import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
@@ -377,7 +377,11 @@ describe("Uses", () => {
     type ListRequest = { prefix: string; includeUses: boolean };
 
     // Lists records by the prefix of their keys, over a cache that holds 10 records.
-    const createLists = async (stored: Rec[]) => {
+    // Each reply waits for reply.
+    const createLists = async (
+      stored: Rec[],
+      reply: (prefix: string) => Promise<void> = async () => {},
+    ) => {
       const cache = new query.Cache({
         openStreamer: async () => new PushStreamer(),
         recordCap: 10,
@@ -391,8 +395,10 @@ describe("Uses", () => {
         key: z.string(),
         request: () => ({ prefix: "", includeUses: true }),
         type: "recs",
-        retrieve: async ({ prefix }) =>
-          stored.filter(({ key }) => key.startsWith(prefix)),
+        retrieve: async ({ prefix }) => {
+          await reply(prefix);
+          return stored.filter(({ key }) => key.startsWith(prefix));
+        },
       });
       const lists = cache.lists<ListRequest, Rec, string, Rec, string, never>({
         name: "recs",
@@ -404,9 +410,11 @@ describe("Uses", () => {
         compare: (a, b) => a.localeCompare(b),
         triggers: [uses.trigger],
       });
+      const other = cache.createTable<string, Rec>({ name: "others" });
       await cache.ensureStreaming();
       return {
         table,
+        other,
         uses,
         list: (prefix: string) => lists.list({ prefix, includeUses: true }),
       };
@@ -423,6 +431,8 @@ describe("Uses", () => {
       const { table, uses, list } = await createLists(stored);
       await uses.fetch({ prefix: "a", includeUses: true });
       await uses.fetch({ prefix: "b", includeUses: true });
+      // Each trim runs on the next task.
+      await scheduler.nextTask();
       const added: Rec = { key: "ab", uses: [] };
       stored.push(added);
       const watched = list("a");
@@ -438,18 +448,43 @@ describe("Uses", () => {
     });
 
     it.each([
-      ["watched", true],
-      ["unwatched", false],
-    ])(
-      "should return the uses of a reply past the cap to a %s list",
-      async (_, watch) => {
-        const stored = recs("a", 30);
-        const { list } = await createLists(stored);
-        const all = list("a");
-        if (watch) all.onChange(() => {});
-        expect((await all.retrieve()).records).toEqual(stored);
-        if (watch) expect(all.getCached()?.records).toEqual(stored);
-      },
-    );
+      ["a watched list", true],
+      ["an unwatched list", false],
+    ])("should return the uses of a reply past the cap to %s", async (_, watch) => {
+      const stored = recs("a", 30);
+      const { list } = await createLists(stored);
+      const all = list("a");
+      if (watch) all.onChange(() => {});
+      expect((await all.retrieve()).records).toEqual(stored);
+      if (watch) expect(all.getCached()?.records).toEqual(stored);
+    });
+
+    it("should keep the uses of a past read when another table passes the cap", async () => {
+      const { other, list } = await createLists(recs("a", 12));
+      const read = list("a");
+      await read.retrieve();
+      await scheduler.nextTask();
+      other.set(recs("b", 11));
+      await scheduler.nextTask();
+      read.onChange(() => {});
+      expect(read.getCached()?.records).toEqual(recs("a", 12));
+    });
+
+    it("should keep the uses of each reply that lands in one task", async () => {
+      const prefixes = ["a", "b", "c", "d", "e", "f"];
+      // Each reply lands a microtask after the one before it, as WebKit delivers them.
+      const { list } = await createLists(
+        prefixes.flatMap((prefix) => recs(prefix, 15)),
+        async (prefix) => {
+          for (let i = 0; i < prefixes.indexOf(prefix); i++) await Promise.resolve();
+        },
+      );
+      const lists = prefixes.map(list);
+      lists.forEach((l) => l.onChange(() => {}));
+      await Promise.all(lists.map(async (l) => await l.retrieve()));
+      expect(lists.map((l) => l.getCached()?.records)).toEqual(
+        prefixes.map((prefix) => recs(prefix, 15)),
+      );
+    });
   });
 });
