@@ -7,76 +7,114 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type arc, channel } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { channel } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Text } from "@synnaxlabs/lyra/text";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Arc, Channel } from "@synnaxlabs/pluto";
 import { unit } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { ConfirmEdit } from "@/feature/channel/overview/ConfirmEdit";
 import type { PartProps } from "@/feature/channel/overview/Header";
-import { Arc as PlatformArc } from "@/platform/arc";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
-const FAILED_NOTE =
-  " Synnax could not find the automations and calculations that change.";
 
+type ChoiceKey = "new" | "all";
+
+/** One way to save a unit that the user typed. */
 interface Choice {
+  key: ChoiceKey;
   label: string;
+  /** What the choice does to the samples. */
+  note: string;
+  confirm: string;
   edit: Pick<Channel.EditParams, "unit" | "unitLabels">;
 }
 
-interface Proposal {
-  note: string;
-  /** The ways to save the unit. The last one is the usual one. */
-  choices: Choice[];
-}
+/** Whether a sample of the channel is, or was, in a unit. */
+const hadUnit = ({ units = {} }: channel.Channel): boolean =>
+  Object.values(units).some((text) => text !== "");
 
-/** @returns what a new unit of the channel changes, and the ways to save it. */
-const propose = (ch: channel.Channel, next: string): Proposal => {
-  const { unit: now, units = {}, virtual } = ch;
-  const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
-  if (next === "")
-    return {
-      note: `This removes a wrong unit. Samples in ${now} will have no unit, and their numbers stay the same.`,
-      choices: [{ label: "Remove unit", edit: { unitLabels } }],
-    };
-  if (now !== "")
-    return {
-      note: `This corrects a wrong unit. Samples in ${now} become ${next}, and their numbers stay the same.`,
-      choices: [{ label: "Correct unit", edit: { unitLabels } }],
-    };
-  if (virtual)
-    return {
-      note: "The numbers stay the same.",
-      choices: [{ label: "Set unit", edit: { unitLabels } }],
-    };
-  const hadUnit = Object.values(units).some((text) => text !== "");
-  const stored = hadUnit ? "stored samples with no unit" : "stored samples";
-  return {
-    note: `The numbers stay the same. Are the ${stored} in ${next} too?`,
-    choices: [
-      { label: "Only new samples", edit: { unit: next } },
-      { label: "Stored samples too", edit: { unitLabels } },
-    ],
-  };
+/**
+ * @returns the query for the programs that an edit changes. Null for the first unit of
+ * the channel, since the programs from before it go on as they are.
+ */
+const queryOf = (
+  ch: channel.Channel,
+  edit: Choice["edit"],
+): Arc.AffectedProgramsQuery | null =>
+  hadUnit(ch) ? { channel: { key: ch.key, ...edit } } : null;
+
+/** What happens to the stored samples in now, once new samples are in next. */
+const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
+  const refused = unit.find(next) != null && unit.Conversion.between(now, next) == null;
+  const samples = virtual ? "" : `Stored samples stay in ${now}. `;
+  return refused
+    ? `${samples}Synnax cannot convert ${next} to ${now}.`
+    : `${samples}Automations, calculations, and screens keep their numbers.`;
 };
 
 /**
- * @returns the query for the programs that a corrected unit changes, or null for a
- * first unit. Programs from before it go on as they are.
+ * @returns the ways to save a new unit of the channel: for its new samples only, and
+ * for the samples that it has too.
  */
-const changesQuery = (
-  ch: channel.Channel,
-  [{ edit }]: Choice[],
-): arc.UnitChangesParams | null =>
-  ch.unit === "" || edit.unitLabels == null
-    ? null
-    : { channel: ch.key, labels: edit.unitLabels };
+const propose = (ch: channel.Channel, next: string): Choice[] => {
+  const { unit: now, units = {}, virtual } = ch;
+  const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
+  const labels = {
+    new: next === "" ? "New samples have no unit" : `New samples are in ${next}`,
+    all: next === "" ? "It never had a unit" : `It was always ${next}`,
+  };
+  if (now === "") {
+    const all: Choice = {
+      key: "all",
+      label: labels.all,
+      note: "The numbers stay the same.",
+      confirm: "Set unit",
+      edit: { unitLabels },
+    };
+    if (virtual) return [all];
+    const stored = hadUnit(ch) ? "stored samples with no unit" : "stored samples";
+    return [
+      {
+        ...all,
+        key: "new",
+        label: labels.new,
+        note: `The ${stored} stay as they are.`,
+        edit: { unit: next },
+      },
+      { ...all, note: `The ${stored} are in ${next} too. The numbers stay the same.` },
+    ];
+  }
+  const remove = next === "" ? "Remove unit" : null;
+  return [
+    {
+      key: "new",
+      label: labels.new,
+      note: keepNote(ch, now, next),
+      confirm: remove ?? "Change unit",
+      edit: { unit: next },
+    },
+    {
+      key: "all",
+      label: labels.all,
+      note: `This corrects a wrong unit. Samples in ${now} ${next === "" ? "will have no unit" : `become ${next}`}, and their numbers stay the same.`,
+      confirm: remove ?? "Correct unit",
+      edit: { unitLabels },
+    },
+  ];
+};
+
+/** The usual choice: a first unit is for every sample, and a later one for new ones. */
+const usualChoice = ({ unit: now }: channel.Channel): ChoiceKey =>
+  now === "" ? "all" : "new";
+
+const PROGRAMS_TITLES: Record<ChoiceKey, string> = {
+  new: "These automations and calculations need attention:",
+  all: "These automations and calculations change:",
+};
 
 /** @returns the full name of a unit, so that MA is not taken for mA. */
 const spell = ({ symbol, name }: unit.Unit): string =>
@@ -91,54 +129,49 @@ interface ChangeProps {
   onCancel: () => void;
 }
 
-/** What a typed unit changes, and the buttons that save it. */
+/** What a typed unit changes, and the button that saves it. */
 const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactElement => {
-  const { note, choices } = propose(ch, next);
+  const [picked, setPicked] = useState(() => usualChoice(ch));
+  const choices = propose(ch, next);
+  const { note, confirm, edit } =
+    choices.find(({ key }) => key === picked) ?? choices[0];
   const known = unit.find(next);
-  const query = changesQuery(ch, choices);
-  const { data, variant } = Arc.useResultUnitChanges(query);
-  const { effects = [], hidden = 0 } = data ?? {};
   return (
     <>
-      <Text.Text level="small" color={9} className={CSS.BE("channel-overview", "note")}>
-        {known != null && spell(known)}
-        {note}
-        {known == null && next !== "" && UNKNOWN_NOTE}
-        {variant === "error" && FAILED_NOTE}
-        {(effects.length > 0 || hidden > 0) &&
-          " These automations and calculations change:"}
-      </Text.Text>
-      {(effects.length > 0 || hidden > 0) && (
-        <Flex.Box y gap="medium" className={CSS.BE("channel-overview", "effects")}>
-          <PlatformArc.UnitEffects effects={effects} />
-          {hidden > 0 && (
-            <Text.Text level="small" color={9}>
-              {hidden}
-              {effects.length > 0 && " more"} that you cannot open
-            </Text.Text>
-          )}
-        </Flex.Box>
+      {choices.length > 1 && (
+        <Select.Buttons<ChoiceKey>
+          value={picked}
+          onChange={setPicked}
+          aria-label="Samples in the unit"
+          className={CSS.BE("channel-overview", "choices")}
+        >
+          {choices.map(({ key, label }) => (
+            <Select.Item<ChoiceKey> key={key} itemKey={key}>
+              {label}
+            </Select.Item>
+          ))}
+        </Select.Buttons>
       )}
-      <Flex.Box x gap="small" className={CSS.BE("channel-overview", "confirm")}>
-        <Button.Button variant="outlined" onClick={onCancel}>
-          Cancel
-        </Button.Button>
-        {choices.map(({ label, edit }, i) => (
-          <Button.Button
-            key={label}
-            variant={i === choices.length - 1 ? "filled" : "outlined"}
-            disabled={saving || variant === "loading"}
-            onClick={() => onSave(edit)}
-          >
-            {label}
-          </Button.Button>
-        ))}
-      </Flex.Box>
+      <ConfirmEdit
+        note={
+          <>
+            {known != null && spell(known)}
+            {note}
+            {known == null && next !== "" && UNKNOWN_NOTE}
+          </>
+        }
+        title={PROGRAMS_TITLES[picked]}
+        query={queryOf(ch, edit)}
+        label={confirm}
+        saving={saving}
+        onConfirm={() => onSave(edit)}
+        onCancel={onCancel}
+      />
     </>
   );
 };
 
-/** The unit of the numbers in the channel, which a person sets or corrects. */
+/** The unit of the channel, which a person sets, changes, or corrects. */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
   // A failed change keeps the text, so the user can try again. Text typed while the
@@ -149,20 +182,25 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
       setDraft((prev) => (prev === saved ? null : prev));
     },
   });
-  const invalidateChanges = Arc.useInvalidateUnitChanges();
+  const invalidateChanges = Arc.useInvalidateAffectedPrograms();
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);
     if (typed === ch.unit) return setDraft(null);
     // The programs can be others than when the user last typed this unit.
-    const query = changesQuery(ch, propose(ch, typed).choices);
-    if (query != null) invalidateChanges(query);
+    for (const { edit } of propose(ch, typed)) {
+      const query = queryOf(ch, edit);
+      if (query != null) invalidateChanges(query);
+    }
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.
   const next = draft === ch.unit ? null : draft;
   return (
-    <RecordPage.Field name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}>
+    <RecordPage.Field
+      name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}
+      draft={next != null}
+    >
       <div className={CSS.BE("record-page", "field-value")}>
         <Input.Text
           value={next ?? ch.unit}
@@ -176,6 +214,7 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
         />
         {next != null && (
           <Change
+            key={next}
             ch={ch}
             next={next}
             saving={variant === "loading"}

@@ -214,8 +214,8 @@ func validateNoVersionTag(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateImex errors on malformed @go imex declarations: the marker is per-type and
-// takes no argument, `body`, or `hand`. The Go imex plugin rejects a marked type whose
-// version chain leaves it unversioned.
+// takes no argument, `body`, `hand`, or `prepare`. The Go imex plugin rejects a marked
+// type whose version chain leaves it unversioned.
 func validateImex(c *analysisCtx, types []resolution.Type) {
 	if dom, ok := c.fileDomains["go"]; ok {
 		if _, has := dom.Expressions.Find("imex"); has {
@@ -233,11 +233,14 @@ func validateImex(c *analysisCtx, types []resolution.Type) {
 		}
 		expr, ok := dom.Expressions.Find("imex")
 		if !ok || len(expr.Values) == 0 || len(expr.Values) == 1 &&
-			slices.Contains([]string{"body", "hand"}, expr.Values[0].IdentValue) {
+			slices.Contains(
+				[]string{"body", "hand", "prepare"}, expr.Values[0].IdentValue,
+			) {
 			continue
 		}
 		c.report(diagnostics.Errorf(nil,
-			"%s has a malformed @go imex; the marker takes no argument, body, or hand",
+			"%s has a malformed @go imex; the marker takes no argument, body, hand, "+
+				"or prepare",
 			t.QualifiedName,
 		))
 	}
