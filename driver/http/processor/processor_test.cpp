@@ -1755,6 +1755,42 @@ TEST(DigestTest, RedirectToAnotherOrigin) {
     EXPECT_THAT(other->received_requests(), IsEmpty());
 }
 
+/// @brief it should take the sample time from the request with the login, not from the
+/// challenge before it.
+TEST(DigestTest, SampleTimeExcludesChallenge) {
+    const auto challenge_delay = 200 * x::telem::MILLISECOND;
+    const auto answer_delay = 400 * x::telem::MILLISECOND;
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            {
+                .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                         "WWW-Authenticate: Digest realm=\"d\", nonce=\"n\", "
+                         "algorithm=SHA-256, qop=\"auth\"\r\n"
+                         "Content-Length: 0\r\nConnection: close\r\n\r\n",
+                .delay = challenge_delay,
+            },
+            {
+                .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+                .delay = answer_delay,
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r");
+    req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+
+    Processor proc;
+    const auto before = x::telem::Timestamp::now();
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+    EXPECT_EQ(server.requests(), 2);
+    // The sample is half of answer_delay from each end of the request with the login.
+    // A quarter leaves room for the clock of curl.
+    EXPECT_GE(resp.sample_time, before + challenge_delay + answer_delay / 4);
+    EXPECT_LE(resp.sample_time, resp.time_range.end - answer_delay / 4);
+}
+
 /// @brief it should count the timeout of a request from its first try.
 TEST(DigestTest, TimeoutCoversBothTries) {
     auto route = run_route(Method::GET);

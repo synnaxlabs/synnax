@@ -456,6 +456,9 @@ bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
         );
     }
     t.start = now;
+    t.stopwatch.reset();
+    t.sent_after = x::telem::TimeSpan::ZERO();
+    t.answered_after = x::telem::TimeSpan::ZERO();
     t.logged_in = true;
     t.response_body.clear();
     curl_easy_setopt(t.handle, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
