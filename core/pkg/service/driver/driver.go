@@ -975,6 +975,14 @@ func (d *Driver) deploy(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if d.cfg.Slots != nil {
+		if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+			t.ChannelSlots, err = d.cfg.Slots(ctx, snap, t)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
 	for _, f := range d.cfg.Factories {
 		newTask, err := f.ConfigureTask(ctx, t, cmdKey)
 		if errors.Is(err, ErrTaskNotHandled) {

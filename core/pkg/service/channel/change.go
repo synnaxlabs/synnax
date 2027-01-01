@@ -32,8 +32,7 @@ func (c Change) Moves() bool {
 }
 
 // Corrects returns whether c changes what a unit of the stored samples is called. It
-// can
-// give the new samples another unit too.
+// can give the new samples another unit too.
 func (c Change) Corrects() bool {
 	if c.Prev.Unit == c.Next.Unit {
 		return !maps.Equal(c.Prev.Units, c.Next.Units)

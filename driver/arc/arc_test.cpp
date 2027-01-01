@@ -6771,7 +6771,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    const synnax::framer::Units opened{{a.key, {.key = 0, .text = "psi"}}};
+    const synnax::framer::Units opened{{a.key, {.text = "psi", .first_text = "psi"}}};
     ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
     ASSERT_EVENTUALLY_GE(
         this->mock_writer->writer_opens.load(std::memory_order_acquire),
@@ -6785,7 +6785,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     wait_out_open_reload();
     this->set_expression(calc, a.name + " + " + b.name);
-    const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
+    const synnax::framer::Units added{{b.key, {.text = "kPa", .first_text = "kPa"}}};
     ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
 }
 
@@ -6807,7 +6807,7 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
     );
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    const synnax::framer::Units opened{{in.key, {.key = 0, .text = "Pa"}}};
+    const synnax::framer::Units opened{{in.key, {.text = "Pa", .first_text = "Pa"}}};
     ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
@@ -6841,7 +6841,7 @@ TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
     const auto write = [&](const synnax::channel::Channel &ch, const float value) {
         this->bus->publish(
             x::telem::Frame(ch.key, x::telem::Series(value)),
-            bypass::Origin(ch.key, {}, {{ch.key, common::written_unit_of(ch)}})
+            bypass::Origin(ch.key, {}, {{ch.key, common::unit_of(ch)}})
         );
     };
     const auto pa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));

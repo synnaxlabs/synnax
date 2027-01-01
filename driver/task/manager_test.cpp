@@ -31,6 +31,7 @@
 #include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/labjack/device/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
@@ -121,6 +122,32 @@ public:
         x::breaker::Breaker &
     ) override {
         if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<MockEchoTask>(ctx, task, true), true};
+    }
+};
+
+/// @brief builds LabJack read tasks and keeps the unit of each of their slots.
+class UnitTaskFactory final : public Factory {
+public:
+    std::mutex mu;
+    /// @brief the units of the slots of each task, by the key of the task.
+    std::unordered_map<synnax::task::Key, std::vector<std::string>> units;
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != "labjack_read") return {nullptr, false};
+        std::vector<std::string> found;
+        if (task.channel_slots.has_value())
+            for (const auto &slot: *task.channel_slots)
+                found.push_back(slot.unit);
+        {
+            std::lock_guard lock(this->mu);
+            this->units[task.key] = std::move(found);
+        }
         return {std::make_unique<MockEchoTask>(ctx, task, true), true};
     }
 };
@@ -354,6 +381,8 @@ public:
     std::vector<std::shared_ptr<TrackingTaskState>> task_states;
     /// @brief hashes holds the config hash of the revision each task was built from.
     std::vector<std::string> hashes;
+    /// @brief has_slots tells for each built task whether it came with its slots.
+    std::vector<bool> has_slots;
     std::mutex mu;
     std::atomic<bool> stuck{false};
     std::atomic<bool> released;
@@ -378,6 +407,7 @@ public:
         auto built = std::make_unique<TrackingTask>(ctx, task, state);
         this->task_states.push_back(state);
         this->hashes.push_back(task.config_hash);
+        this->has_slots.push_back(task.channel_slots.has_value());
         if (this->races > 0) {
             this->races--;
             this->race(ctx, task);
@@ -1041,6 +1071,51 @@ TEST_F(TaskManagerTest, DeployOnStart) {
     ASSERT_FALSE(task.config_hash.empty());
     ASSERT_EQ(s.details.config_hash, task.config_hash);
     ASSERT_EQ(s.details.rack, rack.key);
+}
+
+/// @brief it should give a task the unit of each of its slots, whether the Driver knew
+/// the task when it started or not.
+TEST_F(TaskManagerTest, DeployWithTheUnitsOfTheSlots) {
+    synnax::labjack::device::Device device{
+        .rack = rack.key,
+        .name = make_unique_channel_name("t7"),
+        .serial = 470012345,
+        .connection = synnax::labjack::device::CONNECTION_USB,
+        .model = synnax::labjack::device::MODEL_T_7,
+    };
+    ASSERT_NIL(client->labjack.devices.create(device));
+    const auto create = [&](synnax::task::Task &task) {
+        const auto ch = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("inlet"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+        ASSERT_NO_FATAL_FAILURE(create_task(
+            task,
+            rack,
+            "read",
+            "labjack_read",
+            {{"device", device.key.to_string()},
+             {"channels",
+              {{{"key", "a"},
+                {"type", "analog"},
+                {"port", "AIN0"},
+                {"range", 10},
+                {"channel", ch.key}}}}}
+        ));
+    };
+    std::array<synnax::task::Task, 2> tasks;
+    ASSERT_NO_FATAL_FAILURE(create(tasks[0]));
+    auto *f = start_manager_with<UnitTaskFactory>();
+    ASSERT_NO_FATAL_FAILURE(create(tasks[1]));
+    for (const auto &task: tasks) {
+        send_start(client, task);
+        WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+            return s.details.running;
+        });
+        std::lock_guard lock(f->mu);
+        EXPECT_EQ(f->units[task.key], std::vector<std::string>{"V"});
+    }
 }
 
 /// @brief it should answer a start with a loading status before the task starts, so
@@ -3094,6 +3169,8 @@ TEST_F(TaskManagerTest, ConfiguresAgainWhenHashMovesDuringConfigure) {
     std::lock_guard lock(f->mu);
     EXPECT_EQ(f->hashes[0], task.config_hash);
     EXPECT_EQ(f->hashes[1], stored.config_hash);
+    // The slots tell a task the units of its channels.
+    EXPECT_EQ(f->has_slots, std::vector({true, true}));
     EXPECT_TRUE(f->task_states[0]->stopped.load());
     EXPECT_EQ(f->task_states[0]->exec_count.load(), 0);
 }

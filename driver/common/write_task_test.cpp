@@ -837,10 +837,12 @@ struct BusTest {
 
     /// @param failures how many writes fail with a temporary hardware error.
     /// @param wait the wait after each failure.
+    /// @param slots the channels of the task with the units that the task states.
     explicit BusTest(
         const size_t failures,
         const x::telem::TimeSpan wait,
-        const int max_retries = x::breaker::RETRY_INFINITELY
+        const int max_retries = x::breaker::RETRY_INFINITELY,
+        std::vector<synnax::task::ChannelSlot> slots = {}
     ):
         errors(
             std::make_shared<std::vector<x::errors::Error>>(
@@ -860,7 +862,10 @@ struct BusTest {
         );
         this->sink = s.get();
         this->task = std::make_unique<WriteTask>(
-            synnax::task::Task{.key = x::uuid::create()},
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .channel_slots = std::move(slots),
+            },
             this->ctx,
             x::breaker::Config{
                 .name = "test",
@@ -906,6 +911,38 @@ struct BusTest {
         );
     }
 };
+}
+
+/// @brief it should convert a command to the unit that the task states for its channel,
+/// and send no command whose unit does not convert.
+TEST(TestCommonWriteTask, TakesCommandsInTheStatedUnit) {
+    BusTest t(
+        0,
+        x::telem::MILLISECOND,
+        x::breaker::RETRY_INFINITELY,
+        {{.channel = 4, .unit = "kPa"}}
+    );
+    t.start();
+    const auto send = [&](const double value, const synnax::channel::Unit &unit) {
+        x::telem::Frame fr(1, x::telem::Series(1.0));
+        fr.emplace(4, x::telem::Series(value));
+        t.bus->publish(fr, bypass::Origin(9, {}, {{4, unit}}));
+    };
+    send(2000, {.key = 5, .text = "Pa"});
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    EXPECT_EQ(t.writes->at(0).at<uint8_t>(4, 0), 2);
+    send(3, {.key = 6, .text = "V"});
+    t.wait_for("Skipped invalid command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The unit of the last command on valve does not convert to kPa."
+    );
+    // The output that shares the frame still takes its command.
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 2);
+    EXPECT_FALSE(t.writes->at(1).contains(4));
+    EXPECT_TRUE(t.writes->at(1).contains(1));
+    send(4, {.key = 7, .text = "kPa"});
+    t.wait_for("Task running");
 }
 
 /// @brief it should send the hardware only the newest command after an outage, not

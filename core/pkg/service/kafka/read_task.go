@@ -514,6 +514,7 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	if t.cfg.DataSavingDisabled {
 		cfg.Mode = framer.WriterModeStreamOnly
 	}
+	cfg.Units, cfg.UnitKeys = task.UnitsOf(t.task, cfg.Keys)
 	w, err := t.factoryCfg.Framer.OpenWriter(ctx, cfg)
 	if err != nil {
 		return nil, err

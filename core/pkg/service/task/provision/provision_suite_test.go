@@ -90,7 +90,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: configs,
 	}))
 	svc = MustSucceed(provision.NewService(provision.ServiceConfig{
-		Task: tasks, Channel: channels, Configs: configs,
+		Task: tasks, Channel: channels, Scale: scales, Configs: configs,
 	}))
 })
 

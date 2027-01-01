@@ -228,20 +228,26 @@ TEST(SegmentHeaderTest, NamesTheTypesOfTheWriter) {
 /// @brief it should give each channel the unit that the writer names, or the one that
 /// the channel has when the writer names none.
 TEST(SegmentHeaderTest, NamesTheUnitsOfTheWriter) {
-    std::vector<synnax::channel::Channel> channels(2);
+    std::vector<synnax::channel::Channel> channels(3);
     channels[0].key = 1;
     channels[0].unit_key = 4;
     channels[1].key = 2;
     channels[1].unit_key = 5;
+    channels[2].key = 3;
+    channels[2].unit_key = 6;
     const auto header = segment_header(
         {},
         channels,
         {},
         {},
         {},
-        {{2, {.key = 3, .text = "psi"}}}
+        {
+            {2, {.key = 3, .text = "psi"}},
+            {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+        }
     );
-    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3}));
+    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3, x::unit::NAMED_KEY}));
+    ASSERT_EQ(header.unit_texts, (std::map<std::uint32_t, std::string>{{3, "bar"}}));
 }
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it

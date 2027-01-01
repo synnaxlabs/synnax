@@ -155,6 +155,7 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
         pb.add_data_types(header.data_types[i].name());
     }
     pb.mutable_unit_keys()->Add(header.unit_keys.begin(), header.unit_keys.end());
+    pb.mutable_unit_texts()->insert(header.unit_texts.begin(), header.unit_texts.end());
     auto *subject = pb.mutable_subject();
     subject->set_name(header.subject.name);
     subject->set_group(header.subject.group);
@@ -185,6 +186,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
         if (unit_err) return {{}, x::errors::Error(CORRUPT, unit_err.data())};
         header.unit_keys.push_back(unit);
     }
+    header.unit_texts = {pb.unit_texts().begin(), pb.unit_texts().end()};
     for (const auto &group: pb.time_groups())
         header.time_groups.emplace_back(group.keys().begin(), group.keys().end());
     auto [cluster, err] = parse_uuid(pb.cluster(), "cluster");
@@ -830,6 +832,7 @@ Header subset(const Header &header, const std::function<bool(std::uint32_t)> &go
     out.data_types.clear();
     out.unit_keys.clear();
     out.time_groups.clear();
+    std::erase_if(out.unit_texts, [&](const auto &text) { return gone(text.first); });
     std::set<std::uint32_t> kept;
     for (std::size_t i = 0; i < header.channels.size(); i++) {
         if (gone(header.channels[i])) continue;

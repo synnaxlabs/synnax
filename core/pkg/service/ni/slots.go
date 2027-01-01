@@ -65,8 +65,10 @@ type entry struct {
 	port      string
 	dataType  telem.DataType
 	dataTypes []telem.DataType
-	// scaled is whether an input has a scale.
-	scaled bool
+	// scale is the scale of the port, or nil when it has none.
+	scale *scale.Key
+	// unit is the unit at the port, or empty for a plain number.
+	unit string
 	// counts is whether an input sends whole numbers, although dataType is a float.
 	counts bool
 }
@@ -84,7 +86,7 @@ func (d slotDevices) slot(
 	s := config.EntrySlot(e.key, e.index, field, config.NameField(field))
 	s.Channel, s.Name, s.Disabled = ch, name, e.disabled
 	s.DataType, s.Accepts, s.Converts = e.dataType, e.dataTypes, true
-	s.Entry = e.address
+	s.Entry, s.Scale, s.Unit = e.address, e.scale, e.unit
 	if err := config.CheckChosen(e.device, "device"); err != nil {
 		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.index))
 		return s, nil
@@ -118,11 +120,11 @@ func (d slotDevices) input(
 	if err != nil {
 		return nil, err
 	}
-	if e.counts && !e.scaled {
+	if e.counts && e.scale == nil {
 		// The Driver sends whole numbers.
 		s.Exclusive = true
 	} else {
-		s = s.Input(e.scaled)
+		s = s.Input()
 	}
 	if raw == nil {
 		return []config.Slot{s}, nil
@@ -146,6 +148,7 @@ func (d slotDevices) output(
 		return nil, err
 	}
 	cmd.Exclusive, st.Exclusive = true, true
+	cmd.Command = true
 	// The Driver skips a command that it cannot convert, and casts a state to the type
 	// of its channel.
 	cmd.Misfit, st.Misfit = config.MisfitKeep, config.MisfitKeep
@@ -172,7 +175,8 @@ func (s *Service) analogReadSlots(
 			port:      "ai_temp",
 			dataType:  telem.Float32T,
 			dataTypes: config.AnalogTypes(),
-			scaled:    aiField[*scale.Key](ch, "Scale") != nil,
+			scale:     aiField[*scale.Key](ch, "Scale"),
+			unit:      portUnit(ch.Variant),
 		}
 		if address := analogReadAddress(ch); address != "" {
 			e.address = address
@@ -215,7 +219,8 @@ func (s *Service) counterReadSlots(
 			port:      fmt.Sprintf("ctr_%d", base.Port),
 			dataType:  telem.Float64T,
 			dataTypes: config.AnalogTypes(),
-			scaled:    base.Scale != nil,
+			scale:     base.Scale,
+			unit:      portUnit(ch.Variant),
 			counts:    counts,
 		}, base.Channel, base.Name, base.Raw)
 		if err != nil {
@@ -280,6 +285,8 @@ func (s *Service) analogWriteSlots(
 			port:      fmt.Sprintf("ao_%d", base.Port),
 			dataType:  dataType,
 			dataTypes: config.AnalogTypes(),
+			scale:     commanded.Scale,
+			unit:      portUnit(ch.Variant),
 		},
 			commanded.CmdChannel, commanded.StateChannel,
 			commanded.CmdChannelName, commanded.StateChannelName,

@@ -84,13 +84,14 @@ func (s *Service) readSlots(
 		var (
 			raw     *scale.RawReadings
 			scaled  *scale.Key
+			port    string
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, analogUnit
 		case ThermocoupleReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, temperatureUnit(v.Units)
 		case DigitalReadChannel:
 			digital = true
 		}
@@ -98,7 +99,8 @@ func (s *Service) readSlots(
 		slot := config.EntrySlot(base.Key, i, "channel", "name")
 		slot.Channel, slot.Entry = base.Channel, base.Port
 		slot.Disabled = base.Disabled
-		slot = named(typed(slot, digital), base.Name, dev, "").Input(scaled != nil)
+		slot.Scale, slot.Unit = scaled, port
+		slot = named(typed(slot, digital), base.Name, dev, "").Input()
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -133,6 +135,8 @@ func (s *Service) writeSlots(
 			s.Misfit = config.MisfitKeep
 			if digital {
 				s.Accepts = config.SwitchTypes()
+			} else {
+				s.Scale, s.Unit = analog.Scale, analogUnit
 			}
 			if analog.Scale != nil {
 				s.DataType = telem.Float64T
@@ -141,6 +145,7 @@ func (s *Service) writeSlots(
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel, command.Exclusive = base.CmdChannel, true
+		command.Command = true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

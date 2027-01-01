@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
@@ -97,6 +97,21 @@ ChannelSlot struct {
     }
     accepts   telem.DataType[] {
         @doc value "holds the data types that a channel of the slot may have."
+    }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
+        """
     }
 
     @doc value "is a place in the config of a task that holds the key of a channel."

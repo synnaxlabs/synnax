@@ -60,6 +60,16 @@ TEST(UnitReaderTest, ConvertsIntoTheUnitOfTheReader) {
     EXPECT_FLOAT_EQ(series.at<float>(1), 725.18869F);
 }
 
+/// @brief it should convert between two units that only a text names.
+TEST(UnitReaderTest, ConvertsUnitsWithNoKey) {
+    const auto out = read(
+        frame_of(5, {2}),
+        {{5, {.key = x::unit::NAMED_KEY, .text = "kPa"}}},
+        {{5, {.key = x::unit::NAMED_KEY, .text = "Pa"}}}
+    );
+    EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 2000);
+}
+
 /// @brief it should convert for one reader and leave the samples of another one, since
 /// both hold the buffer that the writer wrote.
 TEST(UnitReaderTest, LeavesTheSamplesOfOtherReaders) {

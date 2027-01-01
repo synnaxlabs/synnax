@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -85,6 +86,14 @@ type Slot struct {
 	Disabled bool
 	// Entry is what an error calls the entry that has the slot, such as its port.
 	Entry string
+	// Scale is the key of the scale between the port of the entry and the channel, or
+	// nil when the entry has none.
+	Scale *scale.Key
+	// Unit is the unit at the port of the entry, or of its field, and empty when it is
+	// not known. A channel behind a Scale is in the scaled unit of that scale.
+	Unit string
+	// Command is whether the task sends the samples of the channel out.
+	Command bool
 	// Exclusive is whether the Driver refuses a task in which the same field of another
 	// enabled entry holds the same channel. The deploy then refuses it too. A command
 	// and a state may share a channel.
@@ -160,11 +169,11 @@ func EntrySlot(key string, i int, field, nameField string) Slot {
 	}
 }
 
-// Input returns s for an entry that reads, which shares its channel with no other. A
-// scale makes its numbers a float64, and an input of decimals accepts only a float.
-func (s Slot) Input(scaled bool) Slot {
+// Input returns s for an entry that reads, which shares its channel with no other. Its
+// Scale makes its numbers a float64, and an input of decimals accepts only a float.
+func (s Slot) Input() Slot {
 	s.Exclusive = true
-	if scaled && IsNumber(s.DataType) {
+	if s.Scale != nil && IsNumber(s.DataType) {
 		s.DataType = telem.Float64T
 	}
 	if slices.Contains(FloatTypes(), s.DataType) {
@@ -185,6 +194,8 @@ func (s Slot) Raw(held channel.Key) Slot {
 		Channel:   held,
 		Entry:     "the raw reading of " + s.Entry,
 		Disabled:  s.Disabled,
+		Scale:     s.Scale,
+		Unit:      s.Unit,
 		Exclusive: true,
 		RawOf:     true,
 	}

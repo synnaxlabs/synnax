@@ -650,6 +650,31 @@ describe("Task", async () => {
         );
       });
 
+      it.each([
+        { samples: "keep the unit of", correctUnits: undefined, units: ["psi", "V"] },
+        { samples: "correct the unit of", correctUnits: true, units: ["V"] },
+      ])("should $samples the stored samples", async ({ correctUnits, units }) => {
+        const dev = await createDevice();
+        const pressure = await client.channels.create({
+          name: `pressure_${id.create()}`,
+          dataType: "float64",
+          virtual: true,
+        });
+        await client.channels.dispatch(pressure.key, channel.setUnit({ unit: "psi" }));
+        const t = await testRack.createTask({
+          name: `task-provision-unit ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0", { channel: pressure.key })],
+          },
+        });
+        await client.tasks.provision(t.key, [], { correctUnits });
+        const moved = await createTestClient().channels.retrieve(pressure.key);
+        expect(moved.unit).toBe("V");
+        expect(Object.values(moved.units ?? {}).sort()).toEqual(units.sort());
+      });
+
       it("should send a start to a task that a deploy refuses", async () => {
         const text = await client.channels.create({
           name: `text_${id.create()}`,

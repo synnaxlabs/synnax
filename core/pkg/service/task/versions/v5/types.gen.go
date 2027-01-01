@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strconv"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -101,6 +101,14 @@ type ChannelSlot struct {
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// Accepts holds the data types that a channel of the slot may have.
 	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
+	// Channel is the channel in the slot. Absent when it holds none.
+	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	// Unit is the unit that the task gives the samples of the channel in, or takes them
+	// in. Empty when the task does not know it.
+	Unit string `json:"unit" msgpack:"unit"`
+	// UnitKey is the key of unit on the channel, or of the unit that the channel has
+	// now when unit is empty. Absent when the channel never had the unit, or has none.
+	UnitKey *channel.UnitKey `json:"unit_key,omitzero" msgpack:"unit_key,omitempty"`
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific

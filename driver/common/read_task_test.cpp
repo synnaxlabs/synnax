@@ -1125,6 +1125,51 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
     EXPECT_EQ(writes.at(2).at<std::int16_t>(1, 0), 1);
 }
 
+/// @brief it should write each channel in the unit that the task states for it, also
+/// when the channel does not have that unit yet, and the others in the unit they have.
+TEST(TestCommonReadTask, WritesInTheStatedUnits) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    const auto input = [](const synnax::channel::Key key) {
+        return Input{
+            .ch = {
+                .key = key,
+                .data_type = x::telem::FLOAT64_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
+        };
+    };
+    ReadTask read_task(
+        synnax::task::Task{
+            .key = x::uuid::create(),
+            .channel_slots =
+                std::vector<synnax::task::ChannelSlot>{
+                    {.channel = 1, .unit = "bar"},
+                    {.channel = 2},
+                },
+        },
+        create_context(),
+        x::breaker::default_config("units"),
+        std::make_unique<ReadingSource>(
+            std::vector{input(1), input(2)},
+            std::vector<std::pair<double, x::errors::Error>>{{0.5, x::errors::NIL}}
+        ),
+        factory
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    ASSERT_TRUE(read_task.stop("stop_cmd", true));
+    EXPECT_EQ(
+        factory->last_config().units,
+        (synnax::framer::Units{
+            {1, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            {2, {.key = 3, .text = "psi"}},
+        })
+    );
+}
+
 /// @brief it should save a reading before the scale and the tare, in the time group of
 /// the channel, for a frame with a temporary read error too.
 TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {

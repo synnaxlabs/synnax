@@ -161,8 +161,10 @@ func NewWriteTask(cfgs ...WriteTaskConfig) (*WriteTask, error) {
 type stream struct {
 	requests  confluence.Inlet[framer.StreamerRequest]
 	responses confluence.Outlet[framer.StreamerResponse]
-	sCtx      signal.Context
-	cancel    context.CancelFunc
+	// units converts each command to the unit that the task states for its channel.
+	units  *framer.UnitReader
+	sCtx   signal.Context
+	cancel context.CancelFunc
 }
 
 // close stops the streamer and returns its error.
@@ -192,9 +194,19 @@ func (t *WriteTask) open(ctx context.Context) (func(context.Context) error, erro
 // openStream returns once the relay streams the channels, so the task misses no
 // command written after it reports that it started.
 func (t *WriteTask) openStream(ctx context.Context) (stream, error) {
-	streamer, err := t.cfg.Framer.NewStreamer(
-		ctx, framer.StreamerConfig{Keys: t.cfg.Channels, SendOpenAck: true},
-	)
+	texts, unitKeys := task.UnitsOf(t.cfg.Task, t.cfg.Channels)
+	units, err := t.cfg.Framer.NewUnitReader(ctx, framer.UnitSelection{
+		Texts: texts,
+		Keys:  unitKeys,
+	}, t.cfg.Channels)
+	if err != nil {
+		return stream{}, err
+	}
+	streamer, err := t.cfg.Framer.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        t.cfg.Channels,
+		Units:       framer.UnitSelection{Stored: true},
+		SendOpenAck: true,
+	})
 	if err != nil {
 		return stream{}, err
 	}
@@ -207,7 +219,13 @@ func (t *WriteTask) openStream(ctx context.Context) (stream, error) {
 	sCtx, cancel := signal.Isolated(
 		signal.WithInstrumentation(t.cfg.Instrumentation),
 	)
-	s := stream{requests: requests, responses: responses, sCtx: sCtx, cancel: cancel}
+	s := stream{
+		requests:  requests,
+		responses: responses,
+		units:     units,
+		sCtx:      sCtx,
+		cancel:    cancel,
+	}
 	streamer.Flow(
 		sCtx, confluence.CloseOutputInletsOnExit(), confluence.RecoverWithErrOnPanic(),
 	)
@@ -265,11 +283,20 @@ func (t *WriteTask) run(
 			if res.Frame.Empty() {
 				continue
 			}
-			wErr := w.Write(ctx, res.Frame)
-			if wErr != nil && !errors.IsAny(wErr, ErrTemporary, ErrDegraded) {
-				return wErr
+			fr, mixed, err := s.units.ConvertStrict(ctx, res.Frame)
+			if err != nil {
+				return err
 			}
-			writeErr = wErr
+			for _, m := range mixed {
+				skips.Read()
+				skips.Skip(time.Now(), m.Error())
+			}
+			if !fr.Empty() {
+				writeErr = w.Write(ctx, fr)
+			}
+			if writeErr != nil && !errors.IsAny(writeErr, ErrTemporary, ErrDegraded) {
+				return writeErr
+			}
 			t.reportHealth(ctx, healthErr, writeErr, skips, skipsChanged)
 		case healthErr = <-health:
 			if healthErr != nil && !errors.Is(healthErr, ErrTemporary) {
