@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -377,6 +377,119 @@ func Convert(
 		}
 	}
 	return convertFloat(telem.CastNumeric[float64](value), from, targetType)
+}
+
+// Coerce returns value, the configured value of a param of type t, as the Go value that
+// a literal of t parses to. A number is in the unit of t, and a channel takes its key.
+// Coerce returns an error when t cannot hold value exactly. As in the C++ runtime, a
+// bool takes a number, and a 64-bit integer takes its digits, which is how JSON holds
+// one. A float that is not finite becomes its text, as in types.EncodeFloat. A value of
+// a type with no such literal, such as a series, stays as it is.
+func Coerce(value any, t types.Type) (any, error) {
+	if t.Kind == types.KindChan {
+		t = types.U32()
+	}
+	var (
+		parsed ParsedValue
+		err    error
+		ok     bool
+		v      = reflect.Indirect(reflect.ValueOf(value))
+	)
+	switch {
+	case t.IsInteger():
+		parsed, ok, err = coerceInteger(v, t)
+	case t.IsFloat():
+		parsed, ok, err = coerceFloat(v, t)
+	case t.Kind == types.KindBool:
+		parsed.Value, ok = coerceBool(v)
+	case t.Kind == types.KindString:
+		parsed.Value, ok = v.String(), v.Kind() == reflect.String
+	default:
+		return value, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, codes.TypeMismatch.Errorf("cannot use %#v as %s", value, t)
+	}
+	return parsed.Value, nil
+}
+
+// coerceInteger is Coerce for an integer type. It returns false when v is no number.
+func coerceInteger(v reflect.Value, t types.Type) (ParsedValue, bool, error) {
+	if v.Kind() == reflect.String && t.Is64Bit() {
+		if i, err := strconv.ParseInt(v.String(), 10, 64); err == nil {
+			v = reflect.ValueOf(i)
+		} else if u, err := strconv.ParseUint(v.String(), 10, 64); err == nil {
+			v = reflect.ValueOf(u)
+		}
+	}
+	switch {
+	case v.CanInt():
+		parsed, err := parseIntegerLiteral(v.Int(), t)
+		return parsed, true, err
+	case v.CanUint():
+		u := v.Uint()
+		if u <= math.MaxInt64 {
+			parsed, err := parseIntegerLiteral(int64(u), t)
+			return parsed, true, err
+		}
+		if t.Kind == types.KindU64 {
+			return ParsedValue{Value: u, Type: t}, true, nil
+		}
+		return ParsedValue{}, true, codes.ConstantOverflow.Errorf(
+			"value %d out of range for %s", u, t,
+		)
+	case v.CanFloat():
+		f := v.Float()
+		if f == math.Trunc(f) && f >= math.MinInt64 && f < math.MaxInt64 {
+			parsed, err := parseIntegerLiteral(int64(f), t)
+			return parsed, true, err
+		}
+		parsed, err := parseFloatLiteral(f, t)
+		return parsed, true, err
+	default:
+		return ParsedValue{}, false, nil
+	}
+}
+
+// coerceFloat is Coerce for a float type. It returns false when v is no number.
+func coerceFloat(v reflect.Value, t types.Type) (ParsedValue, bool, error) {
+	var f float64
+	switch {
+	case v.CanInt():
+		f = float64(v.Int())
+	case v.CanUint():
+		f = float64(v.Uint())
+	case v.CanFloat():
+		f = v.Float()
+	case v.Kind() == reflect.String:
+		decoded := reflect.ValueOf(types.DecodeValue(v.String(), types.F64()))
+		if !decoded.CanFloat() {
+			return ParsedValue{}, false, nil
+		}
+		f = decoded.Float()
+	default:
+		return ParsedValue{}, false, nil
+	}
+	if !xmath.Finite(f) {
+		return ParsedValue{Value: types.EncodeFloat(f), Type: t}, true, nil
+	}
+	parsed, err := parseFloatLiteral(f, t)
+	return parsed, true, err
+}
+
+// coerceBool is Coerce for a bool. It returns false when v is no bool and no number.
+func coerceBool(v reflect.Value) (value, ok bool) {
+	switch {
+	case v.Kind() == reflect.Bool:
+		return v.Bool(), true
+	case v.CanInt(), v.CanUint(), v.CanFloat():
+		return !v.IsZero(), true
+	default:
+		return false, false
+	}
 }
 
 // asInt64 returns value as an int64 when it is an integer that fits.
