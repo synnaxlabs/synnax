@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace synnax::resource {
 
 constexpr const char *TYPE_ARC = "arc";
@@ -67,4 +69,6 @@ constexpr const char *TYPE_GIT_REMOTE = "git_remote";
 constexpr const char *TYPE_RETENTION_RULE = "retention_rule";
 constexpr const char *TYPE_TEXT_STYLE = "text_style";
 constexpr const char *TYPE_ARC_FOLDER = "arc_folder";
+
+using Name = std::string;
 }

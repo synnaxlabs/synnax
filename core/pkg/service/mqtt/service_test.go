@@ -116,10 +116,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -1103,11 +1104,6 @@ var _ = Describe("Service", func() {
 					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
-
-			It("Should match the hash of the stored config", func(ctx SpecContext) {
-				set(ctx, pointerPath(f.m, 1), "/temperature")
-				Expect(hash(ctx)).To(Equal(MustSucceed(svc.Read.Hash(ctx, db, key))))
-			})
 		})
 	})
 

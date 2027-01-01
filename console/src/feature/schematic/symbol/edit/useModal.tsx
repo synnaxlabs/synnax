@@ -252,7 +252,7 @@ const Editor = ({
     const spec = form.get(path.data).value;
     // A fill motion that cannot draw stops the save and selects its part, whose
     // inspector shows why.
-    const [part] = Spec.levelIssues(spec).keys();
+    const [part] = Schematic.Node.Custom.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
     if (

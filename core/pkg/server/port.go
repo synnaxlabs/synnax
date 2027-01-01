@@ -71,7 +71,7 @@ func listen(
 	taken bool,
 ) (bound net.Listener, kept []net.Listener, err error) {
 	if taken {
-		return nil, nil, l.portInUse(nil)
+		return nil, nil, l.portInUse(ctx, nil)
 	}
 	if err = l.checkIPv6Loopback(ctx, bind); err != nil {
 		return nil, nil, err
@@ -90,7 +90,7 @@ func listen(
 	if !isPortInUse(err) {
 		return nil, nil, err
 	}
-	return nil, nil, l.portInUse(err)
+	return nil, nil, l.portInUse(ctx, err)
 }
 
 // keep binds each of addresses with bind. It returns an error, and the sockets that it
@@ -121,8 +121,8 @@ func closeAll(listeners []net.Listener) (err error) {
 
 // portInUse returns the *PortInUseError of a port that l cannot use because of cause.
 // It returns cause when the system keeps the port for itself, so no program holds it.
-func (l Listener) portInUse(cause error) error {
-	program, found, err := portHolder(*l.Address.Port)
+func (l Listener) portInUse(ctx context.Context, cause error) error {
+	program, found, err := portHolder(ctx, *l.Address.Port)
 	if !found && canBeReserved(cause) {
 		return errors.Combine(cause, err)
 	}
@@ -150,7 +150,7 @@ func (l Listener) checkIPv6Loopback(
 		return lis.Close()
 	}
 	var inUse *PortInUseError
-	if isPortInUse(err) && errors.As(l.portInUse(err), &inUse) {
+	if isPortInUse(err) && errors.As(l.portInUse(ctx, err), &inUse) {
 		return inUse
 	}
 	return nil
@@ -286,8 +286,11 @@ func (l Listener) CheckPort(ctx context.Context) error {
 
 // portHolder returns the name of the program that listens on port, and whether there is
 // one.
-func portHolder(port uint16) (name string, found bool, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), holderTimeout)
+func portHolder(
+	ctx context.Context,
+	port uint16,
+) (name string, found bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, holderTimeout)
 	defer cancel()
 	conns, err := psnet.ConnectionsWithContext(ctx, "tcp")
 	if err != nil {

@@ -98,8 +98,8 @@ void expect_scanner_accepts(
 
     auto cmd = test_command(t, cfg);
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
     scanner.check({server});
     server.connection = testutil::to_server(cfg);
     const auto scanned = scanner.check({server});
@@ -507,9 +507,9 @@ TEST(RTU, ScannerTestsConnection) {
     auto cmd = test_command(t, rtu(slave, 1));
 
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Connected to device");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Connected to device");
 }
 
 /// @brief it should accept new line settings for a serial port that only the scanner
@@ -558,9 +558,9 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
 
     auto cmd = test_command(t, cfg);
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS)
-        << ctx->statuses[0].description;
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS)
+        << ctx->snapshot()[0].description;
 }
 
 /// @brief it should fail a connection test at new line settings for a serial port that
@@ -579,11 +579,11 @@ TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
 
     auto cmd = test_command(t, cfg);
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to connect to device");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to connect to device");
     EXPECT_EQ(
-        ctx->statuses[0].description,
+        ctx->snapshot()[0].description,
         "serial port " + slave.serial_port() +
             " is open at 19200 8E1, but this device uses 9600 8E1"
     );
