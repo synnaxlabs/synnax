@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,15 +39,22 @@ describe("Handle.GroupedPath", () => {
     const outer = await createGroup("Cooling bay", project.resourceID(key));
     const inner = await createGroup("Top shelf", group.resourceID(outer.key));
     await renderPath({ handle: "temps", group: inner.key });
-    const path = "cooling_bay.top_shelf.temps";
-    expect(await screen.findByRole("button", { name: path })).toBeTruthy();
+    await screen.findByRole("button", { name: "cooling_bay.top_shelf.temps" });
     await client.groups.rename(outer.key, "Warm bay");
-    expect(screen.getByRole("button", { name: path })).toBeTruthy();
+    await screen.findByRole("button", { name: "warm_bay.top_shelf.temps" });
   });
 
   it("should show nothing when a folder above it cannot be read", async () => {
     await renderPath({ handle: "temps", group: uuid.create() });
     await expect.poll(() => screen.queryByRole("button"), { timeout: 1000 }).toBeNull();
+  });
+
+  it("should start its text on the line of the text above it", async () => {
+    await renderPath({ handle: "pump" });
+    const button = await screen.findByRole("button", { name: "pump" });
+    expect(computed(button, "margin-left")).toBe(
+      `-${computed(button, "padding-left")}`,
+    );
   });
 
   it("should show its icon only on hover", async () => {

@@ -172,11 +172,13 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         }
       >
         {ch != null && (
-          <div className={CSS.B("channel-pane")}>
+          <>
             <PlatformChannel.Path channel={ch} />
-            {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
-            <Facts channel={ch} />
-          </div>
+            <div className={CSS.B("channel-pane")}>
+              {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
+              <Facts channel={ch} />
+            </div>
+          </>
         )}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />

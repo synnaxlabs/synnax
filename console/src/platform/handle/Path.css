@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -9,12 +9,14 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The icon follows the text, so the text starts on the line of the name above it. */
+/* The icon follows the text, and the margin takes back the padding of the button, so the
+   text starts on the line of the name above it. */
 .console-handle-path {
     flex-direction: row-reverse;
     justify-content: flex-end;
     width: fit-content;
-    max-width: 100%;
+    max-width: calc(100% + 1.5rem);
+    margin-left: -1.5rem;
 
     & > svg {
         flex-shrink: 0;
