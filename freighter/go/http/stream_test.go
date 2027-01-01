@@ -92,7 +92,7 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
 				req := MustSucceed(http.NewRequest(
-					http.MethodGet, "http://"+addr.String()+"/", nil,
+					http.MethodGet, "http://"+addr.String()+"/", http.NoBody,
 				))
 				req.Close = true
 				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))

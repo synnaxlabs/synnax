@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -64,7 +65,7 @@ const copyStatus = async (
 ): Promise<Status.NotificationSpec> => {
   const statuses = await copyStatuses(button, beforeClick);
   expect(statuses).toHaveLength(1);
-  return statuses[0];
+  return mustAt(statuses, 0);
 };
 
 describe("Copy", () => {

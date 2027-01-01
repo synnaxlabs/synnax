@@ -17,8 +17,9 @@ import { createActivation, createLicense, createOrganization } from "@/testutil"
 
 const MINUTE = 60 * 1000;
 
+const store = useMemory();
+
 describe("event.listForLicense", () => {
-  const store = useMemory();
   let lic: schema.License;
   let other: schema.License;
   beforeEach(async () => {
@@ -67,7 +68,6 @@ describe("event.listForLicense", () => {
 });
 
 describe("event.list", () => {
-  const store = useMemory();
   let acme: schema.Organization;
   let globex: schema.Organization;
   let lic: schema.License;

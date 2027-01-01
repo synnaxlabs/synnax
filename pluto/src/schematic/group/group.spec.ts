@@ -375,11 +375,10 @@ describe("group", () => {
   describe("pinNodes", () => {
     it("should make each pinned node neither draggable nor selectable", () => {
       const pinned = Group.pinNodes(forestNodes, new Set(["l1", "side"]));
-      pinned.forEach((n, i) => {
+      for (const [i, n] of pinned.entries())
         if (n.key === "l1" || n.key === "side")
           expect(n).toEqual({ ...forestNodes[i], draggable: false, selectable: false });
         else expect(n).toBe(forestNodes[i]);
-      });
     });
 
     it("should return the input when nothing is pinned", () => {
