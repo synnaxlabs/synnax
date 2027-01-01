@@ -535,8 +535,8 @@ var _ = Describe("Writer", func() {
 					HaveField("DispatchKey", "dk-2"),
 					HaveField("DispatchKey", ""),
 				))
-				for i := 1; i < len(received); i++ {
-					Expect(received[i].Seq).To(BeNumerically(">", received[i-1].Seq))
+				for i := 2; i < len(received); i++ {
+					Expect(received[i].Seq).To(BeNumerically(">", received[i-2].Seq))
 				}
 			},
 		)

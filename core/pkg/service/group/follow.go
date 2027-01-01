@@ -12,8 +12,6 @@ package group
 import (
 	"context"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -21,39 +19,8 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
-// followedHandle returns the handle that a rename from prev to next gives a record with
-// the handle h, or an empty one when h stays. A handle follows the name for as long as
-// it is one that prev gives, in any case, or that handle with a number, as a create
-// gives it when another record has the handle. The handle of a record with no name
-// always follows. word is the handle of a name that gives none, or empty.
-func followedHandle(h handle.Handle, prev, next, word string) handle.Handle {
-	if h == "" || next == prev ||
-		(prev != "" && !comesFrom(h, handle.From(prev, word))) {
-		return ""
-	}
-	to := handle.From(next, "")
-	if comesFrom(h, to) {
-		return ""
-	}
-	return to
-}
-
-// comesFrom reports whether h is made, or made with a number after it, in any case.
-func comesFrom(h, made handle.Handle) bool {
-	h, made = handle.Fold(h), handle.Fold(made)
-	if h == made {
-		return true
-	}
-	i := strings.LastIndexByte(h, '_')
-	if i < 0 {
-		return false
-	}
-	n, err := strconv.Atoi(h[i+1:])
-	return err == nil && n > 1 && h == handle.Numbered(made, n)
-}
-
 // Follow gives next, the changed form of the stored entry prev, the handle that its new
-// name gives, as followedHandle does, and returns it. When another entry has that one,
+// name gives, as handle.Followed does, and returns it. When another entry has that one,
 // as seen by snap, next takes the first number that is free, as Take does. Follow
 // returns an empty handle when the change sets a handle, or when the handle does not
 // follow. It returns an error wrapping validate.ErrValidation when the change clears
@@ -72,7 +39,7 @@ func (t HandledTable[K, E]) Follow(
 	if !ok || to.Name != from.Name {
 		return "", nil
 	}
-	h := followedHandle(from.Name, t.NameOf(prev), t.NameOf(next), string(t.Type))
+	h := handle.Followed(from.Name, t.NameOf(prev), t.NameOf(next), string(t.Type))
 	if h == "" {
 		return "", nil
 	}
@@ -127,8 +94,8 @@ func followGroup(
 // setPayload is the payload of the set action of a record type.
 type setPayload interface {
 	~struct {
-		Path   []string      `json:"path" msgpack:"path"`
-		Value  any           `json:"value" msgpack:"value"`
+		Path   []string      `json:"path" msgpack:"path"`   //nolint:tagalign // the generated tags
+		Value  any           `json:"value" msgpack:"value"` //nolint:tagalign // the generated tags
 		Guards []patch.Guard `json:"guards" msgpack:"guards"`
 	}
 }

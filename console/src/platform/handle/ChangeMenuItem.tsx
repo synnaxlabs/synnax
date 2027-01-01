@@ -17,8 +17,6 @@ import type { ReactElement } from "react";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
-const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_folder"];
-
 export interface ChangeMenuItemProps {
   id: resource.ID;
   /**
@@ -37,12 +35,11 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();
   const plan = Impact.useDialog();
-  const users = ARC_TYPES.includes(id.type) ? "Arc imports" : "scripts";
   // Arc and calculations read channels alone, and only their handles have a plan.
   const description =
     changeOf != null
       ? "Arc programs and calculations follow. Files and scripts that name the old handle stop working."
-      : `Files and ${users} name it by this handle. The old one stops working.`;
+      : "Files and scripts name it by this handle. The old one stops working.";
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;

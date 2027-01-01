@@ -210,39 +210,51 @@ func (w Writer) place(ctx context.Context, prev, next placement) (placement, err
 }
 
 // placeEntry returns where an edit that turns the entry prev into next leaves it
-// (Writer.place), and checks its name and handle there. A change of the project alone,
-// below the root, needs no check: the whole folder changed project.
-func (w Writer) placeEntry(ctx context.Context, prev, next entry) (placement, error) {
+// (Writer.place) and its handle there, and checks its name and handle. The handle
+// follows a new name, as handle.Followed says, and takes the first number that is free
+// there. set reports whether the edit sets the handle, which then stays as it is set. A
+// change of the project alone, below the root, needs no check: the whole folder changed
+// project.
+func (w Writer) placeEntry(
+	ctx context.Context,
+	prev, next entry,
+	set bool,
+) (placement, handle.Handle, error) {
 	from, to := prev.placement(), next.placement()
 	at, err := w.place(ctx, from, to)
 	if err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	if err := validate.PathedError(
 		handle.CheckChange(prev.handle, next.handle), "handle",
 	); err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	moved := at.folder != from.folder ||
 		at.folder == w.root && !sameProject(at.project, from.project)
 	renamed := next.name != prev.name
 	changed := next.handle != prev.handle
 	if !moved && !renamed && !changed {
-		return at, nil
+		return at, next.handle, nil
 	}
 	near, err := w.neighbors(ctx, at, next.id)
 	if err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	if moved || renamed {
 		if err := near.checkName(next.name); err != nil {
-			return placement{}, err
+			return placement{}, "", err
 		}
 	}
-	if moved || changed {
-		return at, near.checkHandle(next.handle)
+	if !set && handle.Followed(
+		prev.handle, prev.name, next.name, string(next.id.Type),
+	) != "" {
+		return at, near.freeHandle(next), nil
 	}
-	return at, nil
+	if moved || changed {
+		return at, next.handle, near.checkHandle(next.handle)
+	}
+	return at, next.handle, nil
 }
 
 // placement returns the place of e. A folder of zero stands for none.
@@ -384,6 +396,18 @@ func (n neighbors) freeHandle(e entry) string {
 			return h
 		}
 		h = handle.Numbered(base, i)
+	}
+}
+
+// freeCase returns h, or the first of h_2, h_3, and so on that no entry of n has in any
+// case.
+func (n neighbors) freeCase(h string) string {
+	free := h
+	for i := 2; ; i++ {
+		if _, held := n.holder(free); !held {
+			return free
+		}
+		free = handle.Numbered(h, i)
 	}
 }
 

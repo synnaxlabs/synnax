@@ -347,10 +347,19 @@ var _ = Describe("Folder edits", Ordered, func() {
 				rec := record()
 				Expect(dispatch(ctx, g, setName(name))).To(Succeed())
 				Expect(retrieve(ctx, g).Name).To(Equal(name))
-				Expect(rec.Snapshot()).To(ConsistOf(SatisfyAll(
+				Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
 					HaveField("Key", g.Key),
 					HaveField("DispatchKey", "dk"),
 					HaveField("Actions", []group.Action{setName(name)}),
+				), SatisfyAll(
+					HaveField("Key", g.Key),
+					HaveField("DispatchKey", ""),
+					HaveField("Actions", []group.Action{
+						group.NewSetAction(group.SetPayload{
+							Path:  []string{"handle"},
+							Value: retrieve(ctx, g).Handle,
+						}),
+					}),
 				)))
 			},
 		)

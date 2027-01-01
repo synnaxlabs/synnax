@@ -105,7 +105,9 @@ class Client:
         ).folders[0]
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames the folder with key. Its handle, which import paths use, stays."""
+        """Renames the folder with key. Its handle follows until a person sets one, and
+        the imports of the modules below it follow its handle.
+        """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         self._client.send(
             "/arc/folder/dispatch",
