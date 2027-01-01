@@ -293,6 +293,10 @@ If a policy now copies less detail, such as averages in place of all samples, th
 deletes the full samples on Central that Engine still has, and puts the averages there.
 You can get them back only while Engine has them.
 
+If you deleted the link and made it again, Engine no longer knows which copies got only
+each Nth sample. A change from each Nth sample to all samples can then leave gaps in the
+old data, also after this call.
+
 To stop the copy, delete the policy. Central keeps what it has, and can get samples for
 about one more second:
 
