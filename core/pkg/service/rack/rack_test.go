@@ -1443,6 +1443,72 @@ var _ = Describe("Rack", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should write the outage of a rack when a delete of another races the check",
+			func(ctx SpecContext) {
+				var (
+					raceDB   = DeferClose(gorp.Wrap(memkv.New()))
+					start    = telem.Now()
+					armed    atomic.Bool
+					reads    atomic.Int32
+					onSecond func()
+				)
+				StartRun(raceDB.Run)
+				s := DeferClose(openStack(ctx, raceDB, rack.ServiceConfig{
+					HealthCheckInterval: 10 * telem.Millisecond,
+					// Racks are silent in one health check only. Its first read of the
+					// time finds them, and its second comes before the write.
+					Now: func() telem.TimeStamp {
+						if !armed.Load() {
+							return start
+						}
+						switch reads.Add(1) {
+						case 1:
+							return start.Add(telem.Hour)
+						case 2:
+							onSecond()
+							return start.Add(telem.Hour)
+						default:
+							return start
+						}
+					},
+				}))
+				deleted, kept := rack.Rack{Name: "deleted"}, rack.Rack{Name: "kept"}
+				Expect(raceDB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := s.rack.NewWriter(tx)
+					if err := w.Create(ctx, &deleted); err != nil {
+						return err
+					}
+					return w.Create(ctx, &kept)
+				})).To(Succeed())
+				done := make(chan error, 1)
+				onSecond = func() {
+					GinkgoHelper()
+					defer GinkgoRecover()
+					// The commit returns only once the monitor handles it, which can
+					// wait for this check.
+					go func() {
+						done <- raceDB.WithTx(ctx, func(tx gorp.Tx) error {
+							return s.rack.NewWriter(tx).Delete(ctx, nil, deleted.Key)
+						})
+					}()
+					Eventually(func() (bool, error) {
+						return s.rack.NewRetrieve().
+							Where(rack.MatchKeys(deleted.Key)).
+							Exists(ctx, raceDB)
+					}).Should(BeFalse())
+				}
+				armed.Store(true)
+				Eventually(done).Should(Receive(BeNil()))
+				Eventually(func(g Gomega) {
+					st := MustSucceed(
+						retrieveStatusTx(ctx, s.status, raceDB, kept.Key),
+					)
+					g.Expect(st.Message).To(Equal("Driver not running"))
+				}).Should(Succeed())
+			},
+		)
+
 		DescribeTable(
 			"Should count a rack status as a heartbeat only when the Driver is running",
 			func(ctx SpecContext, variant status.Variant, running bool) {
