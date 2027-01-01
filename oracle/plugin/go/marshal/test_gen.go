@@ -12,7 +12,6 @@ package marshal
 import (
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,7 +183,7 @@ func renderTestCodecFile(
 // importsName reports whether an import in imports binds name.
 func importsName(imports map[string]string, name string) bool {
 	for path, alias := range imports {
-		if alias == name || (alias == "" && filepath.Base(path) == name) {
+		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
 			return true
 		}
 	}
@@ -1563,7 +1562,7 @@ func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 			alias = naming.DeriveVersionedAlias(goPath, b.packageName)
 		}
 	}
-	actualPkg := filepath.Base(importPath)
+	actualPkg := naming.AssumedImportName(importPath)
 	if alias == actualPkg {
 		if _, ok := b.imports[importPath]; !ok {
 			b.imports[importPath] = ""
@@ -1590,7 +1589,7 @@ func (b *testValueBuilder) aliasCollides(importPath, alias string) bool {
 			continue
 		}
 		if existing == "" {
-			existing = filepath.Base(path)
+			existing = naming.AssumedImportName(path)
 		}
 		if existing == alias {
 			return true

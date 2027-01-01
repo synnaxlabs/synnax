@@ -73,6 +73,32 @@ var _ = Describe("Manager", func() {
 				},
 			}))
 		})
+
+		It("should return an external import that an internal alias shadows", func() {
+			mgr.AddExternal("github.com/synnaxlabs/x/telem")
+			mgr.AddInternal("telem", "core/pkg/telem")
+			Expect(mgr.Conflicts()).To(Equal(map[string][]string{
+				"telem": {"core/pkg/telem", "github.com/synnaxlabs/x/telem"},
+			}))
+		})
+
+		It(
+			"should not read the major version of an external import as its name",
+			func() {
+				mgr.AddExternal("github.com/vmihailenco/msgpack/v5")
+				mgr.AddInternal("v5", "core/pkg/user/versions/v5")
+				Expect(mgr.Conflicts()).To(BeNil())
+				Expect(mgr.NonStdImports()).To(HaveLen(2))
+			},
+		)
+
+		It("should return nil when an external and an internal import share a path",
+			func() {
+				mgr.AddExternal("github.com/synnaxlabs/x/telem")
+				mgr.AddInternal("telem", "github.com/synnaxlabs/x/telem")
+				Expect(mgr.Conflicts()).To(BeNil())
+			},
+		)
 	})
 
 	Describe("StdImports", func() {

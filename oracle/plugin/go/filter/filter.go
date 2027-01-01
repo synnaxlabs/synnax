@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -562,6 +562,11 @@ func generateRequestFile(
 	}
 	data.Orders = orders
 	addRequestImports(data, req.RepoRoot)
+	if conflicts := data.Conflicts(); len(conflicts) > 0 {
+		return nil, errors.Newf(
+			"filter %s: import alias conflicts: %v", where.QualifiedName, conflicts,
+		)
+	}
 	return plugin.Render(requestTemplate, data)
 }
 
