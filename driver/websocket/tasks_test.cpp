@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,14 +92,21 @@ class Feed {
     Received received;
 
 public:
+    /// @brief connections counts the upgrade requests to /feed. Each one counts before
+    /// the server answers it, so a client that connected is in the count.
     std::atomic<int> connections = 0;
     testutil::Server server;
 
     Feed() {
+        this->server.http().set_pre_request_handler(
+            [this](const httplib::Request &req, httplib::Response &) {
+                if (req.path == "/feed") this->connections++;
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
+        );
         this->server.http().WebSocket(
             "/feed",
             [this](const httplib::Request &, httplib::ws::WebSocket &ws) {
-                this->connections++;
                 {
                     std::lock_guard lock(this->mu);
                     this->peer = &ws;

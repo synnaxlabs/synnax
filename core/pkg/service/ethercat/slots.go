@@ -106,8 +106,8 @@ func (e slotEntry) checkReady() error {
 }
 
 // slot returns the slot of the channel key held in field of e. A deploy calls its
-// channel name, or when name is empty, what defaultName returns for the slave. The slot
-// is unnamed when the slave then has no identifier.
+// channel name, or else what defaultName returns for the slave. The slot has no default
+// name when the slave has no identifier.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -129,9 +129,6 @@ func (r slotSlaves) slot(
 		return config.Slot{}, err
 	}
 	s.Entry += " of " + sl.Name
-	if name != "" {
-		return s, nil
-	}
 	if sl.Identifier == "" {
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "configure slave %q first", sl.Name),
@@ -139,7 +136,7 @@ func (r slotSlaves) slot(
 		)
 		return s, nil
 	}
-	s.Name = defaultName(sl)
+	s.Default = defaultName(sl)
 	return s, nil
 }
 

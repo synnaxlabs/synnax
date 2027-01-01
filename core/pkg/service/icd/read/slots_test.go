@@ -56,7 +56,7 @@ var _ = Describe("Resolver.Slots", func() {
 		}}))
 	}
 	names := func(slots []config.Slot) []string {
-		return lo.Map(slots, func(s config.Slot, _ int) string { return s.Name })
+		return lo.Map(slots, func(s config.Slot, _ int) string { return s.Default })
 	}
 
 	It("Should give the name, the type, and both paths of each field", func(
@@ -78,6 +78,29 @@ var _ = Describe("Resolver.Slots", func() {
 		}))
 		Expect(slots[1].Channel).To(Equal(nameKey))
 		Expect(slots[1].Accepts).To(Equal([]telem.DataType{telem.StringT}))
+	})
+
+	It("Should give the stored name and the default name of a channel", func(
+		ctx SpecContext,
+	) {
+		typed, folder := bind(temp, 0), bind(state, 0)
+		typed.Name, folder.Name = "engine.fuel.level", "engine.fuel."
+		slots := slotsOf(ctx, []icd.Message{status}, readOf(status, typed, folder))
+		Expect(slots).To(HaveExactElements(
+			SatisfyAll(
+				HaveField(
+					"Name",
+					"engine.fuel.level",
+				),
+				HaveField("Default", "dev_temp"),
+			),
+			SatisfyAll(
+				HaveField("Name", "engine.fuel."), HaveField("Default", "dev_state"),
+			),
+		))
+		Expect(slots[0].NamePosition).To(Equal([]string{
+			"reads", "0", "messages", "0", "bindings", "0", "name",
+		}))
 	})
 
 	It("Should set each key beside the ones before it, and keep the config", func(

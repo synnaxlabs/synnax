@@ -16,13 +16,12 @@ import (
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
-	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
-// telemNode returns the v14 node of a stored button, input, select, setpoint, or gauge,
-// or false for another node. It drops the options of a select, which InternStates links
-// as an enumeration.
+// telemNode returns the v14 node of a stored button, input, select, setpoint, gauge, or
+// scale, or false for another node. It drops the options of a select, which
+// InternStates links as an enumeration.
 func telemNode(
 	ctx context.Context,
 	old v13.NodeConfig,
@@ -38,6 +37,8 @@ func telemNode(
 		node, err = migrateSetpoint(ctx, v)
 	case v13.GaugeNodeConfig:
 		node, err = migrateGauge(ctx, v)
+	case v13.ScaleNodeConfig:
+		node, err = migrateScale(ctx, v)
 	default:
 		return nil, false, nil
 	}
@@ -132,32 +133,6 @@ func migrateSetpoint(
 	}, nil
 }
 
-func migrateGauge(
-	ctx context.Context,
-	v v13.GaugeNodeConfig,
-) (NodeConfigVariant, error) {
-	labeled, err := MigrateLabeledConfig(ctx, v.LabeledConfig)
-	if err != nil {
-		return nil, err
-	}
-	numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
-		ctx, v.NumericTelemConfig,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return GaugeNodeConfig{
-		LabeledConfig:      labeled,
-		NumericTelemConfig: numeric,
-		StalenessTimeout:   vis.MigrateStalenessTimeout(v.StalenessTimeout),
-		StrokeColor:        fixed(v.StrokeColor),
-		Bounds:             spatial.Endpoints(v.Bounds),
-		BarWidth:           v.BarWidth,
-		Units:              v.Units,
-		Level:              v.Level,
-	}, nil
-}
-
 func migrateControl(
 	ctx context.Context,
 	oldLabeled v13.LabeledConfig,
@@ -185,5 +160,14 @@ func migrateSettable(
 		FillColor:        fixed(fill),
 		StalenessTimeout: vis.MigrateStalenessTimeout(stalenessTimeout),
 		StateChannel:     state,
+	}
+}
+
+func migrateNumeric(old v13.NumericTelemConfig) vis.NumericTelemConfig {
+	return vis.NumericTelemConfig{
+		Channel:        old.Channel,
+		RollingAverage: old.RollingAverage,
+		Precision:      old.Precision,
+		Notation:       old.Notation,
 	}
 }

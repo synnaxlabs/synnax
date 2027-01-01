@@ -1266,48 +1266,63 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return gnc.GaugeSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&gnc.GaugeSymbolConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&gnc.GaugeSymbolConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
 		})
-	case "stroke_color":
-		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.StrokeColor == nil {
-			return patch.OptionalValue(&gnc.GaugeSymbolConfig.StrokeColor, c)
+	case "bounds":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.Bounds = def.GaugeSymbolConfig.GaugeConfig.Bounds
+			})
 		}
-		next := *gnc.GaugeSymbolConfig.StrokeColor
+		return gnc.GaugeSymbolConfig.GaugeConfig.Bounds.Patch(c)
+	case "units":
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.Units, c.Next())
+	case "redline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Redline, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.Redline = def.GaugeSymbolConfig.GaugeConfig.Redline
+			})
+		}
+		return gnc.GaugeSymbolConfig.GaugeConfig.Redline.Patch(c)
+	case "target_channel":
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+	case "bar_color":
+		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.GaugeConfig.BarColor == nil {
+			return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarColor, c)
+		}
+		next := *gnc.GaugeSymbolConfig.GaugeConfig.BarColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		gnc.GaugeSymbolConfig.StrokeColor = &next
+		gnc.GaugeSymbolConfig.GaugeConfig.BarColor = &next
 		return nil
-	case "bounds":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.GaugeSymbolConfig.Bounds, c, func(def *GaugeNodeConfig) {
-				gnc.GaugeSymbolConfig.Bounds = def.GaugeSymbolConfig.Bounds
-			})
-		}
-		return gnc.GaugeSymbolConfig.Bounds.Patch(c)
 	case "bar_width":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.BarWidth = def.GaugeSymbolConfig.BarWidth
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarWidth, c.Next())
+	case "limits_width":
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "shape":
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.Shape, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.Shape = def.GaugeSymbolConfig.Shape
 		})
-	case "units":
-		return patch.Value(&gnc.GaugeSymbolConfig.Units, c.Next())
-	case "level":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.Level, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.Level = def.GaugeSymbolConfig.Level
+	case "size":
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.Size, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.Size = def.GaugeSymbolConfig.Size
 		})
+	case "scale_visible":
+		return patch.Value(&gnc.GaugeSymbolConfig.ScaleVisible, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1594,105 +1609,82 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Label, c, func(def *ScaleNodeConfig) {
-				snc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Label, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.LabeledConfig.Label = def.ScaleSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return snc.LabeledConfig.Label.Patch(c)
-	case "orientation":
-		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
-			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
-		})
+		return snc.ScaleSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "places":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
-				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.LabeledConfig.Places = def.ScaleSymbolConfig.LabeledConfig.Places
 			})
 		}
-		return snc.LabeledConfig.Places.Patch(c)
+		return snc.ScaleSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&snc.ScaleIndicatorConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage = def.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&snc.ScaleIndicatorConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.NumericTelemConfig.Notation = def.ScaleIndicatorConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout = def.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c, func(def *ScaleNodeConfig) {
-				snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Bounds, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.Bounds = def.ScaleSymbolConfig.GaugeConfig.Bounds
 			})
 		}
-		return snc.ScaleIndicatorConfig.Bounds.Patch(c)
-	case "level_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.LevelColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.LevelColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.LevelColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.LevelColor = &next
-		return nil
-	case "axis_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.AxisColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.AxisColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.AxisColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.AxisColor = &next
-		return nil
-	case "text_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.TextColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.TextColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.TextColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.TextColor = &next
-		return nil
+		return snc.ScaleSymbolConfig.GaugeConfig.Bounds.Patch(c)
 	case "units":
-		return patch.Value(&snc.ScaleIndicatorConfig.Units, c.Next())
-	case "level_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.LevelHidden, c.Next())
-	case "caret_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.CaretHidden, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.Units, c.Next())
+	case "redline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Redline, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.Redline = def.ScaleSymbolConfig.GaugeConfig.Redline
+			})
+		}
+		return snc.ScaleSymbolConfig.GaugeConfig.Redline.Patch(c)
+	case "target_channel":
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+	case "bar_color":
+		if c = c.Next(); c.Done() || snc.ScaleSymbolConfig.GaugeConfig.BarColor == nil {
+			return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarColor, c)
+		}
+		next := *snc.ScaleSymbolConfig.GaugeConfig.BarColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		snc.ScaleSymbolConfig.GaugeConfig.BarColor = &next
+		return nil
+	case "bar_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarWidth, c.Next())
+	case "limits_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "orientation":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.LabeledConfig.Orientation = def.ScaleSymbolConfig.LabeledConfig.Orientation
+		})
+	case "size":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.Size, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.Size = def.ScaleSymbolConfig.Size
+		})
+	case "length":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.Length, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.Length = def.ScaleSymbolConfig.Length
+		})
 	case "scale_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.ScaleHidden, c.Next())
-	case "side":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Side, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Side = def.ScaleIndicatorConfig.Side
-		})
-	case "caret_side":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.CaretSide, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.CaretSide = def.ScaleIndicatorConfig.CaretSide
-		})
-	case "text_style":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.ScaleIndicatorConfig.TextStyle, c, func(def *ScaleNodeConfig) {
-				snc.ScaleIndicatorConfig.TextStyle = def.ScaleIndicatorConfig.TextStyle
-			})
-		}
-		return snc.ScaleIndicatorConfig.TextStyle.Patch(c)
-	case "dimensions":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.Dimensions, c, func(def *ScaleNodeConfig) {
-				snc.Dimensions = def.Dimensions
-			})
-		}
-		return snc.Dimensions.Patch(c)
+		return patch.Value(&snc.ScaleSymbolConfig.ScaleHidden, c.Next())
+	case "value_hidden":
+		return patch.Value(&snc.ScaleSymbolConfig.ValueHidden, c.Next())
 	default:
 		return c.UnknownField()
 	}
