@@ -4921,6 +4921,20 @@ describe("actions.Controller", () => {
         expect(changes).toHaveBeenCalledOnce();
       });
 
+      it("changes the doc in a task of its own", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k");
+        const pause = vi.spyOn(scheduler.Slicer.prototype, "pause");
+        onTestFinished(() => pause.mockRestore());
+        let last: unknown;
+        docs.subscribe(() => {
+          last = pause.mock.results.at(-1)?.value;
+        }, "k");
+        await receive(1, many(1));
+        // A pause that gives the thread back returns a promise.
+        expect(last).toBeInstanceOf(Promise);
+      });
+
       it("reduces a few actions at a time, in order", async () => {
         const reduce = vi.fn(reducer);
         const { docs, receive } = setup({ reduce });
