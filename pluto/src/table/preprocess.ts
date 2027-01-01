@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 // The hooks of the merge package read the queries, which use this file.
 import { mergesOf, needOf } from "@/table/merge/merge";
@@ -34,10 +35,10 @@ export const preprocess = (
 ): table.Action[] => {
   const stepped = steppedIn(actions);
   if (stepped.size === 0) return actions;
-  const { next } = table.reduceAll(current, actions);
-  const { columns } = next;
-  const merges = mergesOf(next);
-  const needs = next.rows.flatMap(({ cells }) =>
+  const edited = after(current, actions);
+  const { rows, columns } = edited;
+  const merges = mergesOf(edited);
+  const needs = rows.flatMap(({ cells }) =>
     cells.flatMap(({ key, config }, x) =>
       stepped.has(key)
         ? [needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) })]
