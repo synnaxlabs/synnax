@@ -26,7 +26,7 @@ import type {
   SearchLayout,
   UseSearch,
 } from "@/platform/tree/search";
-import type { Store } from "@/platform/tree/store";
+import { Store } from "@/platform/tree/store";
 import type { Resource } from "@/platform/tree/types";
 
 export const LIMIT = 100;
@@ -49,7 +49,7 @@ const foldersFirst = (
   names?: Map<string, string>,
 ): Tree.Node<string>[] => {
   const isFolder = ({ key }: Tree.Node<string>): boolean =>
-    resolveItem(resource.parseID(key).type).folder;
+    resolveItem(Store.parseKey(key).type).folder;
   const sorted =
     names == null
       ? nodes
@@ -84,20 +84,19 @@ const buildResults = ({
   byName,
 }: BuildResultsParams): Built => {
   const names = new Map(resources.map(({ key, name }) => [key, name]));
-  const ids = matches.map(({ id }) => id);
-  const matched = new Set(resource.idToString(ids));
+  const matched = new Set(matches.map(({ key }) => key));
   const nodes: Tree.Node<string>[] = [];
   const above = new Map<string, resource.ID[]>();
   const ancestors = new Map<string, Set<string>>();
   const groups = new Map<string, string>();
   const fixed = new Set<string>();
   const expanded = new Set<string>();
-  const toNode = (id: resource.ID): Tree.Node<string> => ({
-    key: resource.idToString(id),
+  const toNode = ({ key, id }: Resource): Tree.Node<string> => ({
+    key,
     children: resolveItem(id.type).hasChildren ? [] : undefined,
   });
-  for (const id of ids) {
-    const key = resource.idToString(id);
+  for (const match of matches) {
+    const { key } = match;
     const idPaths = paths[key] ?? [];
     // The tree shows only what sits under its root.
     if (idPaths.length === 0) continue;
@@ -107,7 +106,7 @@ const buildResults = ({
     if (layout === "flat") {
       const group = parent == null ? undefined : names.get(resource.idToString(parent));
       if (group != null) groups.set(key, group);
-      nodes.push(toNode(id));
+      nodes.push(toNode(match));
       continue;
     }
     for (const path of idPaths) {
@@ -124,7 +123,7 @@ const buildResults = ({
         node.children ??= [];
         level = node.children;
       }
-      if (!level.some((n) => n.key === key)) level.push(toNode(id));
+      if (!level.some((n) => n.key === key)) level.push(toNode(match));
     }
   }
   return {

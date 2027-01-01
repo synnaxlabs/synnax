@@ -12,7 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
-import { type deep, primitive } from "@synnaxlabs/x";
+import { type DataType, type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
@@ -31,7 +31,7 @@ export interface NewOrExistingSelectProps extends Pick<
   value: channel.Key;
   onChange: (channel: channel.Key) => void;
   /** The data types of the channels to list. Lists none while it is absent. */
-  accepts?: telem.DataType[];
+  accepts?: DataType[];
 }
 
 /** Selects a channel that exists, or a new one from the item pinned at the bottom. */

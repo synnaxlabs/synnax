@@ -20,23 +20,26 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
-import { errors, telem, type verbs } from "@synnaxlabs/x";
+import { DataType, errors, type verbs } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import { Channel as PlatformChannel } from "@/platform/channel";
-import { type ChangeSourceParams, useChangeSource } from "@/platform/device/ChangeSource";
-import type { NewEntry, PortUse } from "@/platform/device/portUse";
+import { Channel } from "@/platform/channel";
+import {
+  type ChangeSourceParams,
+  useChangeSource,
+} from "@/platform/device/ChangeSource";
+import type { PortUse } from "@/platform/device/portUse";
 import { type SourceLine, sourceLinesOf } from "@/platform/device/sourceLines";
 import { Modals } from "@/platform/modals";
 import { Task as PlatformTask } from "@/platform/task";
+import { Session } from "@/session";
 
 /** The key of a channel that does not exist yet. */
 const NEW: channel.Key = 0;
 
 // The Core refuses a type that the entry cannot hold.
-const ACCEPTS = telem.DataType.ALL.filter((t) => t.isNumeric);
+const ACCEPTS = DataType.ALL.filter((t) => t.isNumeric);
 
 export interface UsePortParams {
   device: resource.ID;
@@ -65,9 +68,9 @@ const retrieveFolder = async (
   projectKey: project.Key | null,
 ): Promise<string> => {
   if (key == null) return "";
-  await PlatformChannel.retrieveChain(client, key);
-  const path = PlatformChannel.folderPath(client, key, projectKey ?? undefined);
-  return path == null ? "" : `${path}${PlatformChannel.SEPARATOR}`;
+  await Channel.retrieveChain(client, key);
+  const path = Channel.folderPath(client, key, projectKey ?? undefined);
+  return path == null ? "" : `${path}${Channel.SEPARATOR}`;
 };
 
 const { useResult: useStored } = Flux.createRetrieve<
@@ -81,18 +84,19 @@ const { useResult: useStored } = Flux.createRetrieve<
   },
 });
 
-/** Returns the name and the folder of the channel that a new entry copies. */
-const useExample = (tsk?: task.Task, copied?: NewEntry["copied"]): Example | null => {
-  const [field] = copied == null ? [] : PlatformTask.nameFieldsOf(copied);
+/** Returns the name and the folder of the first channel of an entry. */
+const useExample = (
+  projectKey: project.Key | null,
+  entry?: PlatformTask.NamedEntry,
+): Example | null => {
+  const field = entry == null ? undefined : PlatformTask.nameFieldsOf(entry).at(0);
   const key =
-    copied == null || field == null ? NEW : PlatformTask.channelIn(copied, field);
+    entry == null || field == null ? NEW : PlatformTask.channelIn(entry, field);
   const { data } = useStored(
-    key === NEW ? null : { channel: key, project: tsk?.project ?? null },
+    key === NEW ? null : { channel: key, project: projectKey },
   );
-  if (copied == null || field == null) return null;
-  return key === NEW
-    ? PlatformChannel.splitPath(copied[field.name] ?? "")
-    : (data ?? null);
+  if (entry == null || field == null) return null;
+  return key === NEW ? Channel.splitPath(entry[field.name] ?? "") : (data ?? null);
 };
 
 const VERBS: verbs.Verbs = {
@@ -105,6 +109,8 @@ interface SaveParams extends Pick<UsePortParams, "device" | "port"> {
   use: PortUse;
   /** The task that gets the entry. A new one when absent. */
   task?: task.Key;
+  /** The project of a new task. */
+  project?: project.Key;
   /** The channel of the entry, or 0 for a new one with the name. */
   channel: channel.Key;
   name: string;
@@ -143,11 +149,17 @@ const addToNewTask = async (client: Synnax, params: SaveParams): Promise<task.Ta
   const { use } = params;
   const initial = await use.createTask(client);
   const added = use.createEntry(initial.config);
-  if (added == null) throw new Error(`no entry fits a new task of type ${use.taskType}`);
-  const config = { ...(initial.config as object), channels: [fill(added.entry, params)] };
-  const draft = await client.tasks.create({ ...initial, config }, undefined, {
-    renameIfTaken: true,
-  });
+  if (added == null)
+    throw new Error(`no entry fits a new task of type ${use.taskType}`);
+  const config = {
+    ...(initial.config as object),
+    channels: [fill(added.entry, params)],
+  };
+  const draft = await client.tasks.create(
+    { ...initial, project: params.project, config },
+    undefined,
+    { renameIfTaken: true },
+  );
   try {
     return await client.tasks.provision(draft.key);
   } catch (e) {
@@ -207,17 +219,36 @@ const UsePort = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const confirmDeploy = PlatformTask.useConfirmDeploy();
-  const use = uses.find(({ label }) => label === useLabel) ?? uses[0];
+  const kind = uses.find(({ label }) => label === useLabel) ?? uses[0];
+  const openProject = Session.Project.useSelectOptionalSelected();
   const { data: tasks } = Task.useResultMultiple({ where: { devices: [device] } });
-  const fitting = (tasks ?? []).filter(({ type }) => type === use.taskType);
-  const target = fitting.find(({ key }) => key === taskPick) ?? fitting.at(0);
-  const added = target == null ? null : use.createEntry(target.config);
-  const example = useExample(target, added?.copied);
-  const folders = PlatformChannel.useFolders(true, target?.project ?? undefined);
-  const name = typed ?? example?.folder ?? "";
-  const isNamed = PlatformChannel.splitPath(name).name !== "";
-  const isOutput = added != null && PlatformTask.nameFieldsOf(added.entry).length > 1;
-  const created = PlatformChannel.newFolder(folders, name);
+  const { data: peers = [] } = Task.useResultMultiple({
+    where: { type: { eq: kind.taskType } },
+  });
+  // A task of another project does not show in the open one.
+  const isShown = ({ project }: task.Task): boolean =>
+    project == null || project === openProject;
+  const movable = new Set(
+    peers.filter(isShown).flatMap(({ config }) => kind.channelsOf(config)),
+  );
+  const fitting = (tasks ?? [])
+    .filter((tsk) => tsk.type === kind.taskType && isShown(tsk))
+    .flatMap((tsk) => {
+      const added = kind.createEntry(tsk.config);
+      return added == null ? [] : [{ task: tsk, added }];
+    })
+    // The task with the most channels is the one that most new channels join.
+    .toSorted((a, b) => b.added.channels.length - a.added.channels.length);
+  const { task: target, added } =
+    fitting.find((fit) => fit.task.key === taskPick) ?? fitting.at(0) ?? {};
+  const home = (target == null ? openProject : target.project) ?? null;
+  const copied = useExample(home, added?.copied);
+  const last = useExample(home, added?.channels.at(-1));
+  const folders = Channel.useFolders(true, home ?? undefined);
+  const name = typed ?? (copied ?? last)?.folder ?? "";
+  const isNamed = Channel.splitPath(name).name !== "";
+  const isOutput = kind.output;
+  const created = Channel.newFolder(folders, name);
 
   const { update: save, variant } = useSave({
     afterSuccess: ({ data: { task: saved, deployed, deployError } }) => {
@@ -247,8 +278,9 @@ const UsePort = ({
     save({
       device,
       port,
-      use,
+      use: kind,
       task: target?.key,
+      project: openProject,
       channel: picked,
       name,
       deploy,
@@ -256,11 +288,22 @@ const UsePort = ({
     });
 
   const lineOf = (ch: channel.Channel): SourceLine | undefined => {
-    const lines = sourceLinesOf([ch]).filter((line) => line.device.type === device.type);
+    const lines = sourceLinesOf([ch]).filter(
+      (line) => line.device.type === device.type && line.output === isOutput,
+    );
     return lines.length === 1 ? lines[0] : undefined;
   };
-  const isLoose = ({ uses: all = [] }: channel.Channel): boolean =>
-    !isOutput && all.every(({ direction }) => direction !== "write");
+  // A channel that the task can use, with no source, and not a command that a task sends
+  // to a device.
+  const isLoose = ({ project, uses: all = [] }: channel.Channel): boolean =>
+    !isOutput &&
+    (project == null || project === home) &&
+    all.every(
+      ({ direction, points }) =>
+        direction !== "write" && points.every((point) => point.device == null),
+    );
+  const canPick = (ch: channel.Channel): boolean =>
+    ch.key === picked || isLoose(ch) || (movable.has(ch.key) && lineOf(ch) != null);
   const handlePick = (next: channel.Key): void =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
@@ -278,19 +321,26 @@ const UsePort = ({
     }, "Failed to pick channel");
 
   const settings =
-    example == null || example.name === "" ? "" : `, with the settings of ${example.name}`;
+    copied == null || copied.name === "" ? "" : `, with the settings of ${copied.name}`;
+  // The tree and the task name a port by its address, and the device by its terminal.
+  const portName = port === kind.address ? port : `${port} (${kind.address})`;
   return (
     <Modals.ConfirmLayout
       title="Device.Use port"
       icon={<Icon.Port />}
-      message={`Use ${port} on ${deviceName}`}
+      message={`Use ${portName} on ${deviceName}`}
       description={
         target == null
           ? "Creates a task for the channel."
           : `The channel joins ${target.name}${settings}.`
       }
       confirm={{
-        label: picked === NEW ? "Create channel" : "Use channel",
+        label:
+          picked !== NEW
+            ? "Use channel"
+            : isOutput
+              ? "Create channels"
+              : "Create channel",
         variant: busy ? "loading" : "success",
         disabled: !isReady,
       }}
@@ -304,7 +354,7 @@ const UsePort = ({
       onCancel={() => close()}
     >
       {uses.length > 1 && (
-        <Select.Buttons value={use.label} onChange={setUseLabel} aria-label="Type">
+        <Select.Buttons value={kind.label} onChange={setUseLabel} aria-label="Type">
           {uses.map(({ label }) => (
             <Select.Item key={label} itemKey={label}>
               {label}
@@ -317,7 +367,7 @@ const UsePort = ({
           value={picked}
           onChange={handlePick}
           accepts={ACCEPTS}
-          filter={(ch) => ch.key === picked || lineOf(ch) != null || isLoose(ch)}
+          filter={canPick}
           full="x"
         />
       </Input.Item>
@@ -332,7 +382,7 @@ const UsePort = ({
                 : undefined
           }
         >
-          <PlatformChannel.PathInput
+          <Channel.PathInput
             autoFocus
             value={name}
             onChange={setTyped}
@@ -343,12 +393,8 @@ const UsePort = ({
       )}
       {fitting.length > 1 && target != null && (
         <Input.Item label="Task">
-          <Select.Simple
-            resourceName="task"
-            value={target.key}
-            onChange={setTaskPick}
-          >
-            {fitting.map(({ key, name: taskName }) => (
+          <Select.Simple resourceName="task" value={target.key} onChange={setTaskPick}>
+            {fitting.map(({ task: { key, name: taskName } }) => (
               <Select.Item key={key} itemKey={key}>
                 {taskName}
               </Select.Item>
