@@ -34,6 +34,7 @@ import {
   type RoundLook,
   STRAIGHT,
   type StraightLook,
+  TARGET_GAP,
 } from "@/vis/gauge/aether/look";
 import { Round } from "@/vis/gauge/aether/round";
 import { Straight } from "@/vis/gauge/aether/straight";
@@ -119,8 +120,6 @@ const ARROW_GROWTH = 4;
 const MIN_ARROW = 8;
 const MAX_ARROW = 17.5;
 const ARROW_GAP = 2;
-// The gap between the track and the target, in px.
-const TARGET_GAP = 2;
 // The half width of the triangle at the target, as a part of its height.
 const TARGET_SLOPE = 0.6;
 const TARGET_LINE_WIDTH = 2.5;

@@ -11,7 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { type bounds, color, type dimensions, type direction, xy } from "@synnaxlabs/x";
 
 import type { draw2d } from "@/vis/draw2d";
-import { STRAIGHT, type StraightLook } from "@/vis/gauge/aether/look";
+import { STRAIGHT, type StraightLook, TARGET_GAP } from "@/vis/gauge/aether/look";
 import {
   type Lane,
   type Lanes,
@@ -29,8 +29,6 @@ const VALUE_GAP = 10;
 const END_ROOM = 8;
 // The gap between the value and its unit, in px.
 const UNIT_GAP = 4;
-// The gap between the outer edge of the bar and the target, in px.
-const TARGET_GAP = 2;
 
 export interface StraightProps extends Omit<LanesOptions, "look"> {
   /** The top left of the scale. */

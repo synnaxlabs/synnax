@@ -17,9 +17,9 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { Form } from "@/schematic/node/common/form";
+import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/gauge/Gauge";
-import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
+import type { ColorFallbacks, FormProps as NodeFormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Value } from "@/vis/value";
 
@@ -66,7 +66,7 @@ const SizeField = (): ReactElement => {
     if (deep.equal(get(path.label.textStyle).value, last))
       set(path.label.textStyle, nameStyleOf(next));
   };
-  return <Form.SizeField onChange={handleChange} />;
+  return <NodeForm.SizeField onChange={handleChange} />;
 };
 
 // Each track has its own width, so a width shows only while its track does.
@@ -77,13 +77,13 @@ const WidthFields = (): ReactElement => {
   const colored = c != null && color.opacity(c) > 0;
   return (
     <>
-      <Form.AutoWidthField
+      <NodeForm.AutoWidthField
         path={path.barWidth}
         label="Bar width"
         visible={colored || !banded}
         inputProps={WIDTH_INPUT_PROPS}
       />
-      <Form.AutoWidthField
+      <NodeForm.AutoWidthField
         path={path.limitsWidth}
         label="Redline width"
         visible={banded}
@@ -107,18 +107,18 @@ const TargetField = (): ReactElement => {
   );
 };
 
-export interface GaugeFormProps extends FormProps {
+export interface FormProps extends NodeFormProps {
   /** The fields of the shape and of what shows, which go before the colors. */
   children: ReactNode;
 }
 
-/** GaugeForm edits what a gauge and a scale share. */
-export const GaugeForm = ({
+/** Form edits what a gauge and a scale share. */
+export const Form = ({
   places,
   tab,
   onTabChange,
   children,
-}: GaugeFormProps): ReactElement => (
+}: FormProps): ReactElement => (
   <Properties.Tabs
     tabs={["telemetry", "style", "label", "redline"]}
     tab={tab}
@@ -131,7 +131,7 @@ export const GaugeForm = ({
           {children}
         </Base.Section>
         <Base.Section title="Appearance">
-          <Form.ColorField
+          <NodeForm.ColorField
             path={path.barColor}
             label="Color"
             fallback={colorFallbacks.barColor}
@@ -141,13 +141,13 @@ export const GaugeForm = ({
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <Form.LabelSections places={places} />
+      <NodeForm.LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>
         <Value.TelemForm>
           <Base.Section title="Range">
-            <Form.RangeField path={path.bounds} unordered />
+            <NodeForm.RangeField path={path.bounds} unordered />
           </Base.Section>
           <Base.Section title="Target">
             <TargetField />

@@ -20,7 +20,7 @@ import { Gauge as VisGauge } from "@/vis/gauge";
 const path = deep.path<schematic.ScaleNodeConfig>();
 
 export const ScaleForm = (props: FormProps): ReactElement => (
-  <Gauge.GaugeForm {...props}>
+  <Gauge.Form {...props}>
     <Base.NumericField
       path={path.length}
       label="Length"
@@ -38,5 +38,5 @@ export const ScaleForm = (props: FormProps): ReactElement => (
       padHelpText={false}
       visible={VisGauge.takesNumbers(Base.useFieldValue(path.size))}
     />
-  </Gauge.GaugeForm>
+  </Gauge.Form>
 );

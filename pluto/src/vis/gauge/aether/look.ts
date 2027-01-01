@@ -11,6 +11,9 @@ import type { schematic } from "@synnaxlabs/client";
 
 type Size = schematic.ComponentSize;
 
+/** The gap between the outer edge of the track and the target, in px. */
+export const TARGET_GAP = 2;
+
 /** The lengths that the ring and the straight bar of one size share, in px. */
 interface SharedLook {
   /** The text size of the unit. */

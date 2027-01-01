@@ -40,7 +40,7 @@ const ShapeField = (): ReactElement => (
 );
 
 export const GaugeForm = (props: FormProps): ReactElement => (
-  <Gauge.GaugeForm {...props}>
+  <Gauge.Form {...props}>
     <ShapeField />
     <Form.SwitchField
       path={path.scaleVisible}
@@ -48,5 +48,5 @@ export const GaugeForm = (props: FormProps): ReactElement => (
       padHelpText={false}
       visible={VisGauge.takesNumbers(Form.useFieldValue(path.size))}
     />
-  </Gauge.GaugeForm>
+  </Gauge.Form>
 );

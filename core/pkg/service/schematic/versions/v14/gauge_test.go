@@ -211,8 +211,7 @@ var _ = Describe("Gauges and scales", func() {
 
 		// The bar of each old node below starts at (500, 500). In a v14 node of medium
 		// size it starts at (48, 30) when it stands and at (16, 40) when it lies, and
-		// at
-		// (48, 8) and (16, 10) with no number.
+		// at (48, 8) and (16, 10) with no number.
 		DescribeTable("Should move its node so its bar stays where it was", func(
 			ctx SpecContext,
 			facing, side spatial.OuterLocation,

@@ -7,16 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/node/common/primitive/primitive.css";
-
 import type { schematic } from "@synnaxlabs/client";
 import { primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
@@ -99,7 +97,7 @@ export const Gauge = ({ track, numbered, grid, ...rest }: GaugeProps): ReactElem
       ]}
       unset={primitive.isZero(channel)}
     >
-      <div style={{ width, height }} className={CSS.B("symbol-primitive")} />
+      <Primitive.Div style={{ width, height }} />
     </Shell.Shell>
   );
 };
