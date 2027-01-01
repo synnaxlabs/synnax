@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,6 +184,23 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Revision).To(Equal(uint32(4)))
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
+
+	DescribeTable(
+		"Should name a master after a network name that breaks the rule of names",
+		func(ctx SpecContext, networkName, name, kept string) {
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0", "network_name": networkName,
+			})
+			svc := open(ctx)
+			ms := masters(ctx, svc)
+			Expect(ms).To(HaveLen(1))
+			Expect(ms[0].Name).To(Equal(name))
+			Expect(ms[0].NetworkName).To(Equal(kept))
+			Expect(slaveOf(ctx, svc, d).Master).To(Equal(ms[0].Key))
+		},
+		Entry("spaces at the ends", " Ethernet 2 ", "Ethernet 2", " Ethernet 2 "),
+		Entry("only spaces", "  ", "eth0", ""),
+	)
 
 	setGroups := func(ctx SpecContext, devs ...device.Device) []group.Key {
 		GinkgoHelper()

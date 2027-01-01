@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import project as project_, rack as rack_, status as status_
+from synnax import project as project_, rack as rack_, resource, status as status_
 from synnax.resource import ID
 from x import filter, handle as handle_
 from x.filter import shorthand
@@ -211,7 +211,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -262,7 +262,7 @@ class Bus(BaseModel):
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     adapter: Adapter
     bitrate: int = Field(default=500000, gt=0, le=4294967295)
     fd: FD | None = None

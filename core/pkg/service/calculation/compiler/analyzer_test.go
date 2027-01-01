@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -278,12 +278,12 @@ var _ = Describe("Analyze", func() {
 		Entry(
 			"for a parse error at the end of the text",
 			"return 1 +",
-			"1:10 error [E1000]: syntax error: mismatched input '}'",
+			"1:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 		Entry(
 			"for a parse error at the end of a second line",
 			"x := 1\nreturn x +",
-			"2:10 error [E1000]: syntax error: mismatched input '}'",
+			"2:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 	)
 

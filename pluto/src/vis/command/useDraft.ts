@@ -9,17 +9,31 @@
 
 import { useState } from "react";
 
+import type { command } from "@/vis/command/aether";
+
 /** Draft is the state of a field that edits a value and sends it to a target. */
 export interface Draft<V> {
   /** value is the value the field shows, or null when none is known. */
   value: V | null;
-  /** dirty is true while the field shows a value the target does not report. */
+  /**
+   * dirty is true while an edit waits to be sent, or the field shows a value the target
+   * does not report.
+   */
   dirty: boolean;
   /**
    * staged is true while an edit waits to be sent, also an edit that repeats the value
    * the field showed without it. A new report drops a repeat, or an edit it matches.
    */
   staged: boolean;
+  /** typing is true while a person types text that is not a value yet. */
+  typing: boolean;
+  /**
+   * asked is what the target was asked for last. Null while an edit waits, and while
+   * nobody knows it.
+   */
+  asked: command.Asked<V> | null;
+  /** setTyping marks the start and the end of typed text that is not a value yet. */
+  setTyping: (typing: boolean) => void;
   /**
    * edit stages a value for the field to show. Null discards the edit.
    */
@@ -42,6 +56,23 @@ interface Sent<V> {
   target: V | null;
 }
 
+const noop = (): void => {};
+
+/**
+ * @returns the draft of a field in a preview, which takes no edit.
+ * @param dirty - Whether the field shows its Set button.
+ */
+export const previewDraft = <V>(value: V | null, dirty: boolean = false): Draft<V> => ({
+  value,
+  dirty,
+  staged: false,
+  typing: false,
+  asked: null,
+  setTyping: noop,
+  edit: noop,
+  send: noop,
+});
+
 /**
  * useDraft tracks a field that edits and sends a value to a target, such as a command
  * channel. Without an edit or a pending send, the field follows the target.
@@ -51,6 +82,8 @@ interface Sent<V> {
 export const useDraft = <V>(target: V | null): Draft<V> => {
   const [edited, setEdited] = useState<Edited<V> | null>(null);
   const [sent, setSent] = useState<Sent<V> | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [sends, setSends] = useState(0);
   // Any new report settles a send, since the target can hold a value other than the
   // one sent, such as a rounded number. A set during render, behind a guard, makes
   // React retry before it commits.
@@ -66,13 +99,23 @@ export const useDraft = <V>(target: V | null): Draft<V> => {
   if (dropped) setEdited(null);
   const staged = edited != null && !dropped;
   const value = staged ? edited.value : base;
+  const waits = staged || typing;
   return {
     value,
-    dirty: value !== target,
+    dirty: waits || value !== target,
     staged,
-    edit: (next) => setEdited(next == null ? null : { value: next, base }),
+    typing,
+    asked: waits || value == null ? null : { value, sends },
+    setTyping,
+    edit: (next) => {
+      setTyping(false);
+      setEdited(next == null ? null : { value: next, base });
+    },
     send: () => {
-      if (value != null) setSent({ value, target });
+      if (value != null) {
+        setSent({ value, target });
+        setSends((n) => n + 1);
+      }
       setEdited(null);
     },
   };

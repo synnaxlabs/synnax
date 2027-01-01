@@ -143,20 +143,27 @@ schematic, so another Console that opens the same schematic writes at 1.
 A **Setpoint**, **Text input**, or **Select** symbol writes a value when you click
 **Set**.
 
-1. Type a number or text, or select an option. The **Set** button turns blue to show an
-   edit that you did not send.
+1. Type a number or text, or select an option. The **Set** button shows while you have
+   an edit that you did not send.
 2. Click **Set**. The schematic writes the value to the command channel. The button
-   stays blue until the command channel reports the new value.
+   stays until the command channel reports the new value.
 
-If the symbol has a color, the button uses that color, not blue. The field shows the
-last value on the command channel, from you or from a different writer. If a write
-fails, the field keeps your value and **Set** stays blue.
+If a setpoint has a **Step**, click the button on a side of the field to change the
+number by that step, then click **Set**. The step buttons wait while the field holds a
+number that you typed and did not send.
+
+The field shows the last value on the command channel, from you or from a different
+writer. If a write fails, the field keeps your value and **Set** stays.
 
 To see the value that the device reports, set a
-[state channel](/reference/visualize/schematics#show-the-device-state-on-a-setpoint) on
+[state channel](/reference/visualize/schematics#show-the-device-state-on-a-control) on
 the symbol. The reported value shows under the field. A select shows the name of the
-option that matches the value. When no new sample arrives within the staleness
-**Timeout** of the symbol, the symbol shows the stale indicator.
+option that matches the value. A check follows the value while it is what you asked for:
+the same text or option, or a number within 5% of the change that you asked for. When no
+new sample arrives within the staleness **Timeout** of the symbol, the symbol shows the
+stale indicator.
+
+To send the last value again, type it or select it again, then click **Set**.
 
 <Divider.Divider x />
 
@@ -219,8 +226,6 @@ commands, and show who has control as symbols do. These parts differ:
   only at exactly `0`. With any other value, no data, or no state channel, its knob
   rests in the middle, and a click opens a menu of **Off** and **On**.
 - The state of a setpoint or a select shows beside the field, not under it.
-- **Set** shows only after you type a value or select an option. To send the last value
-  again, type it or select it again.
 
 <Divider.Divider x />
 

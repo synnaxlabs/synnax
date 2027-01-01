@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -365,16 +365,19 @@ describe("problems of a table", () => {
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
-      const s = await setup({
-        mode: {
-          variant: "select",
-          commandChannel: command.key,
-          stateChannel: state.key,
-          enumeration,
+      const s = await setup(
+        {
+          mode: {
+            variant: "select",
+            commandChannel: command.key,
+            stateChannel: state.key,
+            enumeration,
+          },
+          name: { variant: "text", value: "Mode" },
+          lost: { variant: "readout", channel: lost.key },
         },
-        name: { variant: "text", value: "Mode" },
-        lost: { variant: "readout", channel: lost.key },
-      });
+        { size: Cell.MIN_WIDTHS.select },
+      );
       await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);

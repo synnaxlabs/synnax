@@ -25,6 +25,7 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -122,6 +123,7 @@ const setup = async ({
       ...setpoint.REGISTRY,
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
+      ...stateIndicator.REGISTRY,
     },
     telemFactories: [factory],
     controlled: true,

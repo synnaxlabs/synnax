@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { color, deep, uuid, type xy } from "@synnaxlabs/x";
+import { color, deep, uuid, xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -623,7 +623,7 @@ describe("schematic queries", () => {
       });
       const at = (key: string) => result.current.nodes.find((n) => n.key === key);
       await waitFor(() => expect(at("j")).toBeUndefined());
-      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
+      expect(at("g")?.position).toEqual({ x: 100, y: 100 });
     });
 
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
@@ -1091,7 +1091,7 @@ describe("schematic queries", () => {
         expect(parents).toEqual([groupKey, groupKey]);
         const groupNode = result.current.nodes.find((n) => n.key === groupKey);
         expect(groupNode?.zIndex).toEqual(-1);
-        expect(groupNode?.position).toEqual({ x: -20, y: -40 });
+        expect(groupNode?.position).toEqual(xy.ZERO);
       });
     });
 

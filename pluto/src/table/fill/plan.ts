@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type table } from "@synnaxlabs/client";
-import { type direction, unique, type xy } from "@synnaxlabs/x";
+import { direction, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { after } from "@/table/after";
@@ -181,7 +181,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const block = blockOf(layoutOf(t), selected);
   if (block == null || count === 0) return null;
   const { start, end } = block;
-  const across = dir === "y" ? "x" : "y";
+  const across = direction.swap(dir);
   const length = end[dir] - start[dir] + 1;
   const at = (lane: number, along: number): xy.XY =>
     dir === "y" ? { x: lane, y: along } : { x: along, y: lane };

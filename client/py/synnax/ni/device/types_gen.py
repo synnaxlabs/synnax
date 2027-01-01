@@ -20,6 +20,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.ni import chassis as chassis_
@@ -352,7 +353,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class Hardware(BaseModel):
@@ -481,7 +482,7 @@ class Device(BaseModel):
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
     alias: str = ""

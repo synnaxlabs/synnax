@@ -172,8 +172,11 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			}
 		}
 		Expect(locked).To(Equal(set.New("locked")))
-		Expect(nodeConfig(sch, "locked").Variant).
-			To(Equal(versions.GroupBoxNodeConfig{}))
+		var box versions.GroupBoxNodeConfig
+		box.SetDefaults()
+		box.Label.Hidden = true
+		box.Padding = &versions.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20}
+		Expect(nodeConfig(sch, "locked").Variant).To(Equal(box))
 	})
 
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {

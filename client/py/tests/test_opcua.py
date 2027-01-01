@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -364,7 +364,6 @@ class TestOPCReadTask:
 
     def test_nan_fill_enabled_round_trip(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -372,22 +371,17 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(
             name="test-task", device=opc_server, nan_fill_enabled=True
         )
-        created = task_targets.create(task, "test-task")
-        retrieved = client.tasks.retrieve(key=created.key)
-        assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
+        task_targets.assert_round_trip(task, "test-task")
 
     def test_time_round_trip(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should keep the time node through a create and retrieve."""
         time = sy.opcua.TimeNode(node_id="NS=2;I=7", node_name="Clock")
         task = sy.opcua.ReadTask(name="test-task", device=opc_server, time=time)
-        created = task_targets.create(task, "test-task")
-        retrieved = client.tasks.retrieve(key=created.key)
-        assert sy.opcua.ReadTask(retrieved).config.time == time
+        task_targets.assert_round_trip(task, "test-task")
 
     def test_no_time_by_default(self) -> None:
         """Should time the reads by the Driver clock when no time node is given."""

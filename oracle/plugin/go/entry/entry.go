@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@
 package entry
 
 import (
-	"bytes"
 	"go/format"
 	"maps"
 	"path"
@@ -154,11 +153,11 @@ func (p *Plugin) versionFile(
 		return plugin.File{}, nil
 	}
 	data.Imports = slices.Sorted(maps.Keys(data.imports))
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
+	raw, err := plugin.Render(fileTemplate, data)
+	if err != nil {
 		return plugin.File{}, err
 	}
-	content, err := format.Source(buf.Bytes())
+	content, err := format.Source(raw)
 	if err != nil {
 		return plugin.File{}, errors.Wrapf(err, "format entry methods for %s", vkPath)
 	}

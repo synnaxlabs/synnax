@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -239,7 +239,8 @@ export const Section = ({
   });
   const handleCreate = (term: string): void => {
     const mainName = main == null ? "" : clientChannel.displayName(main);
-    const name = term.trim() || mainName || planned || "Untitled";
+    const source = term || mainName || planned || "";
+    const name = strings.trimSpace(source) || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
   const isMismatched = current != null && !Scale.fits(current, unit);

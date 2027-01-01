@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -225,11 +225,15 @@ func (p *Plugin) generateOutput(
 ) ([]byte, error) {
 	structs := o.structs[outputPath]
 	unions := o.unions[outputPath]
+	distinct := o.distinct[outputPath]
 	var namespace, filePath string
-	if len(structs) > 0 {
+	switch {
+	case len(structs) > 0:
 		namespace, filePath = structs[0].Namespace, structs[0].FilePath
-	} else if len(unions) > 0 {
+	case len(unions) > 0:
 		namespace, filePath = unions[0].Namespace, unions[0].FilePath
+	case len(distinct) > 0:
+		namespace, filePath = distinct[0].Namespace, distinct[0].FilePath
 	}
 	enums := enum.CollectReferenced(structs, req.Resolutions)
 	// Standalone pb enums must translate even when no sibling pb struct references
@@ -244,6 +248,7 @@ func (p *Plugin) generateOutput(
 		outputPath,
 		structs,
 		unions,
+		distinct,
 		enums,
 		namespace,
 		filePath,
@@ -274,6 +279,7 @@ func (p *Plugin) generateProto(
 	outputPath string,
 	structs []resolution.Type,
 	unions []resolution.Type,
+	distinct []resolution.Type,
 	enums []resolution.Type,
 	namespace string,
 	filePath string,
@@ -301,7 +307,7 @@ func (p *Plugin) generateProto(
 	data.AddInternal(data.jsonInclude(outputPath))
 	data.AddInternal("x/cpp/errors/errors.h")
 	data.AddInternal("x/cpp/pb/pb.h")
-	addProtoIncludes(data, append(slices.Clone(structs), unions...))
+	addProtoIncludes(data, slices.Concat(structs, unions, distinct))
 	p.addStructTranslators(data, structs)
 	p.addUnionTranslators(data, unions)
 	if slices.ContainsFunc(data.Translators, func(t translatorData) bool {

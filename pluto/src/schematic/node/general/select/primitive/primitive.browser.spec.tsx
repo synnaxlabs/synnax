@@ -9,15 +9,26 @@
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { fireEvent } from "@testing-library/react";
+import type { ComponentProps, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Primitive } from "@/schematic/node/general/select/primitive";
+import { Command } from "@/vis/command";
 
 const OPTIONS = [
   { key: "a", name: "A", value: 7 },
   { key: "b", name: "B", value: 8 },
   { key: "c", name: "C", value: 9 },
 ];
+
+interface SelectProps extends Omit<ComponentProps<typeof Primitive.Select>, "draft"> {
+  /** The key of the option that the command channel reports. */
+  value: string;
+}
+
+const Select = ({ value, ...rest }: SelectProps): ReactElement => (
+  <Primitive.Select {...rest} draft={Command.useDraft<string>(value)} />
+);
 
 describe("select symbol draft", () => {
   const isDirty = (container: HTMLElement): boolean =>
@@ -29,7 +40,7 @@ describe("select symbol draft", () => {
   // busy machine can hold for the whole spec timeout.
   const sendB = async (onSend: (value: number) => void) => {
     const r = await renderThemed(
-      <Primitive.Select value="a" options={OPTIONS} onSend={onSend} />,
+      <Select value="a" options={OPTIONS} onSend={onSend} />,
     );
     fireEvent.click(r.getByText("A", { exact: true }).element());
     const b = r.getByText("B", { exact: true });
@@ -45,14 +56,14 @@ describe("select symbol draft", () => {
     expect(onSend).toHaveBeenCalledExactlyOnceWith(8);
     await expect.element(getByText("A", { exact: true })).not.toBeInTheDocument();
     expect(isDirty(container)).toBe(true);
-    await rerender(<Primitive.Select value="b" options={OPTIONS} onSend={onSend} />);
+    await rerender(<Select value="b" options={OPTIONS} onSend={onSend} />);
     expect(isDirty(container)).toBe(false);
   });
 
   it("should keep the edit through a new target when the option did not go out", async () => {
     const onSend = vi.fn(() => false);
     const { container, getByText, rerender } = await sendB(onSend);
-    await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
+    await rerender(<Select value="c" options={OPTIONS} onSend={onSend} />);
     await expect.element(getByText("B", { exact: true })).toBeInTheDocument();
     expect(isDirty(container)).toBe(true);
   });
@@ -60,7 +71,7 @@ describe("select symbol draft", () => {
   it("should follow the target once it reports another option", async () => {
     const onSend = vi.fn();
     const { container, getByText, rerender } = await sendB(onSend);
-    await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
+    await rerender(<Select value="c" options={OPTIONS} onSend={onSend} />);
     await expect.element(getByText("C", { exact: true })).toBeInTheDocument();
     expect(isDirty(container)).toBe(false);
   });
@@ -69,7 +80,11 @@ describe("select symbol draft", () => {
 describe("select symbol corners", () => {
   it("should be square where the field meets Set, and round elsewhere", async () => {
     const { getByRole } = await renderThemed(
-      <Primitive.Select value="a" options={OPTIONS} onSend={vi.fn()} />,
+      <Primitive.Select
+        draft={Command.previewDraft("a", true)}
+        options={OPTIONS}
+        onSend={vi.fn()}
+      />,
     );
     const cornersOf = (name: string): string[] => {
       const button = getByRole("button", { name }).element();

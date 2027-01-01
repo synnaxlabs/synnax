@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -76,7 +77,7 @@ var _ = Describe("Bare channel paths", func() {
 
 	It("Should read and write bare paths in a flow", func(ctx SpecContext) {
 		inter, diagnostics := analyze(ctx, "stand.sensors.pt_01 -> stand.valve_cmd")
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
@@ -86,7 +87,7 @@ var _ = Describe("Bare channel paths", func() {
 			ctx,
 			"stand.sensors.pt_01 * 2.0 -> stand.valve_cmd",
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
@@ -100,7 +101,7 @@ func f() {
 }
 stand.trig -> f()
 `)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 		MustSucceed(compiler.Compile(ctx, inter))
@@ -111,7 +112,7 @@ stand.trig -> f()
 			ctx,
 			"authority (stand.valve_cmd 200)\nstand.sensors.pt_01 -> stand.valve_cmd",
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{20: 200}))
 	})
 
@@ -194,7 +195,7 @@ stand.trig -> f()
 			stand.trig == 1 => stand
 			stand.sensors.pt_01 -> stand.valve_cmd
 		`)
-			Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(reads(inter, 10)).To(BeTrue())
 			Expect(reads(inter, 30)).To(BeTrue())
 			Expect(writes(inter, 10)).To(BeTrue())
@@ -209,7 +210,7 @@ stand.trig -> f()
 			ctx,
 			"import math as m\n\nstand.sensors.pt_01 * m.inf -> stand.valve_cmd",
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 	})
 
 	Describe("A root that hides channel names", func() {
