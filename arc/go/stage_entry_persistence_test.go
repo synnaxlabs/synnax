@@ -192,8 +192,7 @@ sequence main() {
 			Expect(seenCount(out)).To(Equal(100))
 			expectAbortAt(out, entry, entry+22*telem.MillisecondTS)
 		},
-		Entry("with a sample counter fed per sample",
-			`sensor -> low_for_50() => shutdown`),
+		Entry("with a sample counter", `sensor -> low_for_50() => shutdown`),
 		Entry("with stable.for fed per sample",
 			`sensor -> is_low() -> stable.for(duration=10ms) => shutdown`),
 	)

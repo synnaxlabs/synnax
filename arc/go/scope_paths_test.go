@@ -502,8 +502,7 @@ export sequence fill() {
 }
 export x := fill()
 `},
-				symbols,
-				digests...,
+				symbols, digests...,
 			)
 			Expect(scopesOf(ctx, copies, writes)).To(Equal(expected))
 		},
