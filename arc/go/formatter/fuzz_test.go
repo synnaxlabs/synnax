@@ -19,10 +19,9 @@ import (
 )
 
 // contentOf returns the names, literals, and comments of source in sorted order,
-// because
-// the formatter can move a declaration and its comments. The formatter writes each line
-// end as \n, also in a string. The comments have no white space, because the formatter
-// can change their indent.
+// because the formatter can move a declaration and its comments. The formatter writes
+// each line end as \n, also in a string. The comments have no white space, because the
+// formatter can change their indent.
 func contentOf(source string) []string {
 	var content []string
 	for _, token := range parser.NewLexer(source, parser.Config{}).GetAllTokens() {
