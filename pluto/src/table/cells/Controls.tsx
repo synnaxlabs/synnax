@@ -536,7 +536,7 @@ const NumberState = (props: NumberStateProps): ReactElement => {
 export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
-  const { commandChannel, level, onClickDelay, step } = props;
+  const { commandChannel, stateChannel, level, onClickDelay, step } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
   // The field, its last command, the command it sends, and the number that the device
   // reports are all in this unit.
@@ -548,9 +548,11 @@ export const Setpoint = (
   const draft = Command.useDraft(value);
   const widths = SETPOINT_WIDTHS[level];
   const width = box.width(props.box);
-  const hasSteps = step != null && width >= widths.number + stepsWidth(props);
+  const hasState = showsState(props, widths.state);
+  // Steps never take the room of the state, so a new step cannot hide it.
+  const taken = primitive.isNonZero(stateChannel) ? widths.state : widths.number;
+  const hasSteps = step != null && width >= taken + stepsWidth(props);
   const steps = hasSteps ? stepsWidth(props) : 0;
-  const hasState = showsState(props, setpointWidth(props));
   // Without its units, a converted number reads as one in the unit of the channel.
   const hasUnits = conversion != null || width - steps >= widths.units;
   return (

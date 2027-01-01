@@ -161,6 +161,8 @@ describe("unit", () => {
       ["°F", 9, "°C", 5],
       ["°C", 5, "K", 5],
       ["ft", 0.1, "in", 1.2],
+      ["psi", 5, "bar", 0.345],
+      ["psi", 1, "bar", 0.069],
     ])(
       "should give a difference of %s %d in %s by the ratio alone",
       (from, v, to, w) => {
@@ -168,11 +170,14 @@ describe("unit", () => {
       },
     );
 
-    it("should give a difference back after a pass through another unit", () => {
-      const conversion = unit.Conversion.between("psi", "bar");
-      const passed = conversion?.invert().difference(conversion.difference(50));
-      expect(passed).toBe(50);
-    });
+    it.each([0.1, 1, 2.5, 5, 12.5, 15, 29, 50, 250])(
+      "should give a difference of %d back after a pass through another unit",
+      (value) => {
+        const conversion = unit.Conversion.between("psi", "bar");
+        const passed = conversion?.invert().difference(conversion.difference(value));
+        expect(passed).toBe(value);
+      },
+    );
 
     it.each([
       [4.2, "bar", "psi"],
