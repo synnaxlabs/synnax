@@ -202,12 +202,12 @@ describe("DigitalRead devices", () => {
 });
 
 describe("DigitalRead ports", () => {
-  it("should add a channel on a free line from the port map", async () => {
+  it("should add a channel on a free line from the port map, in the same folder", async () => {
     const dev = await createNIDevice(client, {
       hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
-      createConfig([createChannel(0, 0)], dev.key),
+      createConfig([createChannel(0, 0, { name: "valves.vent" })], dev.key),
     );
     const grid = await screen.findByRole("group", { name: "port1 lines" });
     fireEvent.click(within(grid).getByRole("button", { name: "port1/line2" }));
@@ -216,9 +216,11 @@ describe("DigitalRead ports", () => {
         key: draft.key,
         schemas: NI.Task.DIGITAL_READ_SCHEMAS,
       });
-      expect(saved.config.channels.map(({ port, line }) => [port, line])).toEqual([
-        [0, 0],
-        [1, 2],
+      expect(
+        saved.config.channels.map(({ port, line, name }) => [port, line, name]),
+      ).toEqual([
+        [0, 0, "valves.vent"],
+        [1, 2, "valves."],
       ]);
     });
   });
