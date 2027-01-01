@@ -190,7 +190,8 @@ constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
 
 /// @brief an HTTP response.
 struct Response {
-    /// @brief HTTP status code.
+    /// @brief HTTP status code of the answer to the last request, or 0 when that
+    /// request got no answer.
     int status_code;
     /// @brief response body.
     std::string body;
