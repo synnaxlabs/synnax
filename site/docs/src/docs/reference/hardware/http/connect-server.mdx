@@ -189,8 +189,10 @@ Under **Security**, select how the Driver logs in to the server in **Authenticat
   or SHA-512/256, each also in its `-sess` form. Each request takes two round trips to
   the server.
 
-A server with **Digest** must ask for the login. If it runs a write with no login, the
-write task reports an error. Set **Authentication** to **None** for that server.
+Some endpoints of a server with **Digest** can need no login. Reads, health checks, and
+[idempotent](/reference/hardware/icds/reference#http-idempotent) writes work there. Any
+other write fails with an error, although the device ran it. Move such an endpoint to a
+server with **Authentication** set to **None**.
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no
