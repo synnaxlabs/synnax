@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -601,8 +602,7 @@ var _ = Describe("Read back", func() {
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to))
 		here.arrive(ctx, other, keys, 1, 2)
-		here.apply(ctx, policies{Link: to})
-		here.loseStatus(ctx, to)
+		here.stopCopies(ctx, replication.Destination{Link: to})
 		here.lose(ctx, keys)
 		here.store(ctx, keys, 5)
 		here.readBack(ctx, to, all)
@@ -648,8 +648,7 @@ var _ = Describe("Read back", func() {
 		to := here.linkTo(ctx, far, "Far")
 		here.apply(ctx, wholeCore(to))
 		here.settle(ctx, keys, old)
-		here.apply(ctx, policies{Link: to})
-		here.loseStatus(ctx, to)
+		here.stopCopies(ctx, replication.Destination{Link: to})
 		Expect(w.Close()).To(Succeed())
 		here.lose(ctx, keys)
 		setRate(375_000)
@@ -719,8 +718,7 @@ var _ = Describe("Read back", func() {
 			GinkgoHelper()
 			keys, cfg := copied(ctx)
 			if !hasPolicy {
-				here.apply(ctx, policies{Link: cfg.Link})
-				here.loseStatus(ctx, cfg.Link)
+				here.stopCopies(ctx, replication.Destination{Link: cfg.Link})
 			}
 			here.lose(ctx, keys)
 			w := MustOpen(here.openWriter(ctx, keys))
