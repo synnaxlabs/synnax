@@ -952,11 +952,11 @@ var _ = Describe("Read back", func() {
 			here.readBack(ctx, cfg.Link, all)
 			says(ctx, cfg.Link, waits)
 			var once sync.Once
-			// CopyAgain waits for this listener after it stored the empty memory.
+			// CopyAgain waits for this listener after it stored the memory.
 			DeferCleanup(here.DB.Observe().OnChange(
 				func(context.Context, gorp.Commit) {
 					defer GinkgoRecover()
-					if len(MustSucceed(here.memoryOf(ctx, other)).Positions) == 0 {
+					if len(MustSucceed(here.memoryOf(ctx, other)).Lost) > 0 {
 						once.Do(func() { remove(ctx, keys, 2) })
 					}
 				},

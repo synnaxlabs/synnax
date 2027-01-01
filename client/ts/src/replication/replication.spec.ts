@@ -13,7 +13,13 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
-import { AccessDeniedError, LinkDownError, NotFoundError, PathError } from "@/index";
+import {
+  AccessDeniedError,
+  LinkDownError,
+  NotFoundError,
+  PathError,
+  ValidationError,
+} from "@/index";
 import type { link } from "@/link";
 import { replication } from "@/replication";
 import type { resource } from "@/resource";
@@ -183,6 +189,14 @@ describe("replication", () => {
       await expect(client.replication.preview(rule)).rejects.toMatchObject(refusal);
       await expect(client.replication.rules.create(rule)).rejects.toMatchObject(
         refusal,
+      );
+    });
+
+    it("should refuse a rule that forgets its target", async () => {
+      const rule = { link: await createLink() } as replication.CreateInput;
+      await expect(client.replication.preview(rule)).rejects.toThrow(ValidationError);
+      await expect(client.replication.rules.create(rule)).rejects.toThrow(
+        ValidationError,
       );
     });
   });

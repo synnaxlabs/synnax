@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/breaker"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/query"
@@ -217,7 +218,7 @@ func (b *bench) held(ctx context.Context, key ranger.Key) (r ranger.Range) {
 	Eventually(func() (err error) {
 		r, err = find(ctx, b.there, key)
 		return err
-	}).WithTimeout(arrival).Should(Succeed())
+	}).WithTimeout(arrival).Should(Succeed(), b.describe(ctx, key))
 	return r
 }
 
@@ -249,6 +250,28 @@ func (b *bench) memory(ctx context.Context) (*ranges.Memory, error) {
 	return stored.Get(ctx, b.there.ClusterKey)
 }
 
+// describe returns what describes, for a check that fails, the link, the progress, and
+// each of keys on the other Core.
+func (b *bench) describe(ctx context.Context, keys ...ranger.Key) func() string {
+	return func() string {
+		var text strings.Builder
+		var stat link.Status
+		err := b.here.Status.NewRetrieve[link.StatusDetails]().
+			Where(status.MatchOwners[link.StatusDetails](link.ResourceID(b.link))).
+			Entry(&stat).
+			Exec(ctx, b.here.DB)
+		fmt.Fprintf(&text, "Link: %+v, %v\n", stat, err)
+		fmt.Fprintf(&text, "State: %+v\n", b.state())
+		m, err := b.memory(ctx)
+		fmt.Fprintf(&text, "Memory: %+v, %v\n", m, err)
+		for _, key := range keys {
+			held, err := find(ctx, b.there, key)
+			fmt.Fprintf(&text, "Range %s there: %+v, %v\n", key, held, err)
+		}
+		return text.String()
+	}
+}
+
 // state returns how far the ranges are.
 func (b *bench) state() ranges.State { return b.registry.State(b.there.ClusterKey) }
 
@@ -260,7 +283,7 @@ func (b *bench) settled(ctx context.Context) {
 		HaveField("Walked", HaveValue(Equal(uuid.Max()))),
 		HaveField("Added", BeEmpty()),
 		HaveField("Changed", BeEmpty()),
-	))
+	), b.describe(ctx))
 }
 
 // forgotten waits until the Core stores no progress.
@@ -738,11 +761,13 @@ var _ = Describe("Ranges", func() {
 			deleteRange(ctx, b.there, added.Key)
 			b.proxy.SetRoundTrip(0)
 			b.settled(ctx)
-			Expect(MustSucceed(b.memory(ctx)).Sent).To(BeEmpty())
+			keys := []ranger.Key{parent.Key, child.Key, added.Key}
+			Expect(MustSucceed(b.memory(ctx)).Sent).
+				To(BeEmpty(), b.describe(ctx, keys...))
 			// The other Core deletes the child with its parent.
-			for _, key := range []ranger.Key{parent.Key, child.Key, added.Key} {
-				Expect(find(ctx, b.there, key)).
-					Error().To(MatchError(query.ErrNotFound))
+			for _, key := range keys {
+				Expect(find(ctx, b.there, key)).Error().
+					To(MatchError(query.ErrNotFound), b.describe(ctx, keys...))
 			}
 		})
 		It("Should not bring back a deleted parent that ended before the start", func(

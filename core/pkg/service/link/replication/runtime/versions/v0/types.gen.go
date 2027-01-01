@@ -77,8 +77,9 @@ type Memory struct {
 	// Deleted are the channels on this Core whose copy was deleted on the other Core.
 	// This Core does not copy them again.
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
-	// Lost are the channels on this Core that the other Core lost when it was rebuilt
-	// from a backup, and whose copy is not made again yet.
+	// Lost are the channels on this Core whose copy must be made again: the other Core
+	// lost it when it was rebuilt from a backup, or a person asked to copy everything
+	// again.
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`

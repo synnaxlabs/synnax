@@ -1301,6 +1301,86 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 2, 5)
 		})
 
+		DescribeTable("Should bring back what went there and not what went here",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01", "p_02")
+				here.store(ctx, keys, 1, 2, 3, 4)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1, 2, 3, 4)
+				here.settle(ctx, keys, 4)
+				here.cut(line)
+				remove := func(c testutil.Core, key channel.Key, at telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(c.Framer.DeleteTimeRange(
+						ctx, channel.Keys{key}, (at * telem.SecondTS).SpanRange(1),
+					)).To(Succeed())
+				}
+				remove(other, MustSucceed(here.copyOf(ctx, other, keys[0])).Key(), 3)
+				deleteChannel(
+					ctx,
+					other,
+					MustSucceed(here.copyOf(ctx, other, keys[1])).Key(),
+				)
+				remove(here.Core, keys[0], 1)
+				remove(here.Core, keys[1], 1)
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				remove(here.Core, keys[0], 2)
+				remove(here.Core, keys[1], 2)
+				if reopens {
+					here.reopen(ctx)
+				}
+				here.restore(line)
+				here.arrive(ctx, other, keys, 3, 4)
+			},
+			Entry("while the link is down", false),
+			Entry("after the Core started again with the link down", true),
+		)
+
+		DescribeTable("Should put averages in place of the samples there",
+			func(ctx SpecContext, cuts, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+				here.settle(ctx, keys, 9)
+				here.apply(
+					ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)),
+				)
+				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+					WithTimeout(20 * time.Second).
+					Should(HaveField("Reduced", true))
+				if cuts {
+					here.cut(line)
+				}
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				if reopens {
+					here.reopen(ctx)
+				}
+				if cuts {
+					here.restore(line)
+				}
+				here.arrive(ctx, other, keys, 2, 6)
+			},
+			Entry("with the link up", false, false),
+			Entry("while the link is down", true, false),
+			Entry("after the Core started again with the link down", true, true),
+		)
+
+		It(
+			"Should leave a link that can be asked for a read-back while it is down",
+			func(
+				ctx SpecContext,
+			) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1)
+				here.cut(line)
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				Expect(here.runtime.ReadBack(ctx, line, nil)).To(Succeed())
+			},
+		)
+
 		It("Should refuse a link to a Core that another link copies to", func(
 			ctx SpecContext,
 		) {
@@ -1335,10 +1415,14 @@ var _ = Describe("Copy", func() {
 			Expect(here.memories(ctx)).ToNot(BeZero())
 			saved := make(chan struct{})
 			var once sync.Once
-			// CopyAgain waits for this listener after it deleted the records.
+			// CopyAgain waits for this listener after it stored the memory.
 			DeferCleanup(here.DB.Observe().OnChange(
 				func(context.Context, gorp.Commit) {
-					if here.memories(ctx) != 0 {
+					defer GinkgoRecover()
+					isLost := func() bool {
+						return len(MustSucceed(here.memoryOf(ctx, other)).Lost) > 0
+					}
+					if !isLost() {
 						return
 					}
 					once.Do(func() {
@@ -1348,7 +1432,7 @@ var _ = Describe("Copy", func() {
 						}()
 						// The commit of the save waits too, but its record is stored.
 						for range 100 {
-							if here.memories(ctx) != 0 {
+							if !isLost() {
 								return
 							}
 							time.Sleep(10 * time.Millisecond)
@@ -1358,7 +1442,13 @@ var _ = Describe("Copy", func() {
 			))
 			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
 			Eventually(saved).WithTimeout(10 * time.Second).Should(BeClosed())
-			Expect(here.memories(ctx)).To(BeZero())
+			Expect(here.memoryOf(ctx, other)).To(SatisfyAll(
+				HaveField("Link", line),
+				HaveField("Lost", Equal([]channel.Key(keys))),
+				HaveField("Positions", Equal(
+					[]runtime.Position{{Channels: keys}},
+				)),
+			))
 		})
 
 		It("Should let the other links go on while the other Core does not answer",
