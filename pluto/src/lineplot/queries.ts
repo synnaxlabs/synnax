@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -292,7 +292,14 @@ const useRawLine = createSelector<RawLine, LineParams & SeriesParams>(
   (a, b) => a.line === b.line && a.auto === b.auto,
 );
 
-const useLineBase = (params: LineParams): require.Require<DerivedLine, "label"> => {
+// SingleLine is a DerivedLine that always has a label.
+interface SingleLine extends require.Require<DerivedLine, "label"> {
+  // unnamed reports whether nothing names the line: its channel is deleted, and it has
+  // no stored label.
+  unnamed: boolean;
+}
+
+const useLineBase = (params: LineParams): SingleLine => {
   const series = Color.useSeries();
   const raw = useRawLine({ ...params, series: seriesKeys(series) });
   const [resolved] = useResolvedColors([raw.line.color], [raw.auto], series);
@@ -301,11 +308,13 @@ const useLineBase = (params: LineParams): require.Require<DerivedLine, "label"> 
     yChannel > 0 ? { key: yChannel } : null,
   );
   const deleted = Channel.useDeleted(yChannel);
+  const isDefaultLabel = raw.line.label == null;
   return {
     ...raw.line,
     ...resolved,
     label: raw.line.label ?? (deleted ? Channel.DELETED_TEXT : (chanName ?? "")),
-    isDefaultLabel: raw.line.label == null,
+    isDefaultLabel,
+    unnamed: isDefaultLabel && deleted,
   };
 };
 

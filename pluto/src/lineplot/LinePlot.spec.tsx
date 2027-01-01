@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -628,9 +628,16 @@ describe("LinePlot", () => {
 
     // renderTraces renders a plot of RANGES with one stored line for each label, and
     // returns its key and a function that renders the plot again with more props.
+    interface TraceOptions {
+      relative?: boolean;
+      /** The stored label of each line. An undefined one shows its channel name. */
+      labels?: (string | undefined)[];
+      xChannel?: boolean;
+    }
+
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
-      { relative = true, labels = ["pressure"], xChannel = false } = {},
+      { relative = true, labels = ["pressure"], xChannel = false }: TraceOptions = {},
     ): Promise<{
       key: string;
       x?: channel.Key;
@@ -1077,6 +1084,26 @@ describe("LinePlot", () => {
         });
         expect(clocks()).toEqual([]);
       });
+
+      it.each([
+        ["absolute", false, ["line", "line1"]],
+        ["relative", true, ["line/r1", "line1/r1"]],
+      ])(
+        "should name the line of a deleted channel by its label or its axis in %s time",
+        async (_, relative, keys) => {
+          const labels = [undefined, "flow"];
+          const { y, problems } = await renderTraces({}, { relative, labels });
+          await client.channels.delete(y);
+          await screen.findAllByText("Deleted channel");
+          keys.forEach((key) => lose(key, { y: "deleted" }));
+          await waitFor(() =>
+            expect(problems.causes[0]?.parts.map(({ name }) => name)).toEqual([
+              "Y1",
+              "flow",
+            ]),
+          );
+        },
+      );
 
       it("should name the x channel when that one stopped", async () => {
         const { x, y, problems } = await renderTraces(

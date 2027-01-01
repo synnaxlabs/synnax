@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,8 @@ export interface LineProps extends Base.UseProps {
   yChannel?: channel.Key;
   /** Entries with one problem group count as one line that lost data. */
   problemGroup?: string;
+  /** What the list of problems calls the line. Defaults to its label. */
+  problemName?: string;
 }
 
 export const Line = ({
@@ -43,6 +45,7 @@ export const Line = ({
   xChannel,
   yChannel,
   problemGroup,
+  problemName = label,
   ...rest
 }: LineProps): null => {
   const cKey = useUniqueKey(aetherKey);
@@ -60,7 +63,7 @@ export const Line = ({
   ];
   const missing = Problem.useMissing(lostBy("missing"));
   Problem.useReport(cKey, {
-    name: label,
+    name: problemName,
     stale: lostBy("stale"),
     missing,
     unmatched: [],

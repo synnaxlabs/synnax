@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,6 @@ import { Line as BaseLine, type LineProps as BaseLineProps } from "@/lineplot/Li
 import { Measure } from "@/lineplot/measure";
 import type { measure } from "@/lineplot/measure/aether";
 import {
-  type DerivedLine,
   useAxisRuleKeys,
   useDispatch,
   useLegend,
@@ -391,7 +390,7 @@ const Line = ({
 };
 
 interface TraceProps {
-  line: DerivedLine;
+  line: ReturnType<typeof useLine>;
   xChannel: channel.Key | undefined;
   units: BaseLineProps["units"];
   window: Window;
@@ -425,7 +424,7 @@ const Trace = ({
   opacity,
   raised = false,
 }: TraceProps): ReactElement => {
-  const { key, aggregation, detail, ...rest } = line;
+  const { key, aggregation, detail, unnamed, ...rest } = line;
   // JSX takes the rest object, so the compiler counts reads from it as changing later.
   const { yChannel, strokeWidth } = line;
   const telemetry = createTelemetry(window, xChannel, yChannel, aggregation);
@@ -439,6 +438,7 @@ const Trace = ({
       xChannel={xChannel}
       units={units}
       problemGroup={key}
+      problemName={unnamed ? axisLabel(line.yAxis) : undefined}
       visible={visible}
       legend={legend}
       groupsPerColumn={GROUPS_PER_COLUMN[detail]}

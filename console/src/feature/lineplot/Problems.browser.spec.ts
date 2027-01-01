@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,11 +63,17 @@ const Tab = (): ReactElement =>
 
 interface Options {
   legendHidden?: boolean;
+  /** Whether the Core deleted the channel of the line. */
+  deleted?: boolean;
   as?: Synnax;
 }
 
-/** Renders a plot of one line whose channel stopped. */
-const setup = async ({ legendHidden = false, as }: Options = {}): Promise<void> => {
+/** Renders a plot of one line whose channel stopped or was deleted. */
+const setup = async ({
+  legendHidden = false,
+  deleted = false,
+  as,
+}: Options = {}): Promise<void> => {
   const { key: data } = await client.channels.create({
     name: uniqueName("pressure"),
     dataType: DataType.FLOAT32,
@@ -79,12 +85,13 @@ const setup = async ({ legendHidden = false, as }: Options = {}): Promise<void> 
       ranges: [LAST_MINUTE],
       legend: { hidden: legendHidden },
     },
-    additionalRegistry: createStubRegistry({ loss: "stale" }),
+    additionalRegistry: createStubRegistry({ loss: deleted ? "deleted" : "stale" }),
     preloadedState: (key) => createPreloadedState(key),
     visible: true,
     connectionStatus: CONNECTED,
     as,
   });
+  if (deleted) await client.channels.delete(data);
 };
 
 const findCount = async (): Promise<HTMLElement> =>
@@ -127,6 +134,17 @@ describe("LinePlot problems", () => {
     await findCount();
     await userEvent.hover(getBySelector(document.body, ".pluto-legend-entry"));
     await expect.poll(reasons, TIMEOUT).toBe(1);
+  });
+
+  it("should name the axis of a deleted channel, and say once that it is deleted", async () => {
+    await setup({ deleted: true });
+    await userEvent.click(await findCount());
+    const line = await screen.findByRole(
+      "button",
+      { name: /Deleted channel/ },
+      TIMEOUT,
+    );
+    await expect.poll(() => line.textContent).toBe("Deleted channelY11");
   });
 
   it("should keep the count while its list is open", async () => {
