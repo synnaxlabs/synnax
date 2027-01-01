@@ -9,7 +9,7 @@
 
 import { enumeration } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -75,8 +75,7 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
 
 export const createFormSchema = enumeration.enumerationZ
   .pick({ key: true, name: true, entries: true })
-  .partial({ key: true })
-  .extend({ name: z.string().trim().min(1, "Name is required") });
+  .partial({ key: true });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -86,8 +85,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: { name: "", entries: [] },
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    const values = value();
-    reset(await client.enumerations.create({ ...values, name: values.name.trim() }));
+    reset(await client.enumerations.create(value()));
   },
 });
 

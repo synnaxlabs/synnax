@@ -129,10 +129,10 @@ await client.channels.dispatch(tankPressure.key, [
 </Client.Tabs>
 
 Two actions change the [unit](/reference/channels/reference#properties) of a channel,
-and neither changes a number. `set_unit` gives a channel with no unit one for its new
-samples. `label_unit` corrects a unit of samples that the channel has, by its key in
-`units`. This example gives the stored samples of a channel their first unit. New
-samples take it too, because they have the same key.
+and neither changes a number. `set_unit` sets the unit of its new samples, and the
+stored ones stay in their own. `label_unit` corrects a unit of samples that the channel
+has, by its key in `units`. This example gives the stored samples of a channel their
+first unit. New samples take it too, because they have the same key.
 
 <Client.Tabs exclude={["console"]}>
 

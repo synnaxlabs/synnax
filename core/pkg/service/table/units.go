@@ -32,7 +32,43 @@ func (s *Service) AdoptUnits(
 	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	keys := slices.Collect(maps.Keys(labels))
+	return s.editUnits(ctx, tx, slices.Collect(maps.Keys(labels)), keep, func(
+		texts []vis.UnitText,
+	) ([]patch.Set, error) {
+		return vis.AdoptUnits(ctx, tx, texts, labels, s.cfg.Units)
+	})
+}
+
+// KeepUnits gives each cell that shows the channel with key the unit that move leaves
+// where it names none, so no number, limit, or command changes, as vis.KeepUnits says.
+// Like AdoptUnits, it checks nothing else.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
+) error {
+	if move.Old == move.New {
+		return nil
+	}
+	return s.editUnits(ctx, tx, []channel.Key{key}, keep, func(
+		texts []vis.UnitText,
+	) ([]patch.Set, error) {
+		moves := map[channel.Key]channel.UnitMove{key: move}
+		return vis.KeepUnits(ctx, tx, texts, moves, s.cfg.Units)
+	})
+}
+
+// editUnits applies the sets that edit returns for the units of each table that uses a
+// channel of keys, except for one that keep accepts.
+func (s *Service) editUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys []channel.Key,
+	keep func(holder gorp.Target) bool,
+	edit func([]vis.UnitText) ([]patch.Set, error),
+) error {
 	var using []Table
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Or(
@@ -47,7 +83,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeTable), t.Key)) {
 			continue
 		}
-		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(t), labels, s.cfg.Units)
+		sets, err := edit(unitTexts(t))
 		if err != nil {
 			return err
 		}
@@ -69,18 +105,38 @@ func (s *Service) AdoptUnits(
 	return nil
 }
 
-// adoptAllUnits gives t, from a file whose typed units are only text, the units of its
-// channels, as vis.AdoptAllUnits does.
-func (s *Service) adoptAllUnits(
+// prepareExport names the unit of each number of t, as vis.ExportUnits does.
+func (s *Service) prepareExport(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t *Table,
 ) error {
-	sets, err := vis.AdoptAllUnits(ctx, snap, unitTexts(*t), s.cfg.Units)
+	sets, err := vis.ExportUnits(ctx, snap, unitTexts(*t), s.cfg.Units)
 	if err != nil {
 		return err
 	}
+	return setUnits(t, sets)
+}
+
+// prepareImport gives each number of t, from a file, its unit, as vis.ImportUnits
+// does. converts is false for a file whose typed units are only text.
+func (s *Service) prepareImport(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t *Table,
+	converts bool,
+) error {
+	sets, err := vis.ImportUnits(ctx, snap, unitTexts(*t), converts, s.cfg.Units)
+	if err != nil {
+		return err
+	}
+	return setUnits(t, sets)
+}
+
+// setUnits applies sets, which hold units, to t.
+func setUnits(t *Table, sets []patch.Set) error {
 	for _, set := range sets {
+		var err error
 		if *t, err = apply(*t, set); err != nil {
 			return err
 		}
@@ -88,8 +144,9 @@ func (s *Service) adoptAllUnits(
 	return nil
 }
 
-// unitTexts returns the unit of each cell of t that shows one. The other channels of a
-// sparkline take no part, because the cell shows no number of theirs.
+// unitTexts returns the place for the unit of each cell of t that shows a number. The
+// other channels of a sparkline take no part, because the cell shows no number of
+// theirs.
 func unitTexts(t Table) []vis.UnitText {
 	var texts []vis.UnitText
 	for _, r := range t.Rows {
@@ -107,7 +164,7 @@ func unitTexts(t Table) []vis.UnitText {
 				kind, text = SetpointCellConfigType, cfg.Units
 				channels = []channel.Key{cfg.CommandChannel, cfg.StateChannel}
 			}
-			if text == "" {
+			if channels == nil {
 				continue
 			}
 			at := []string{"rows", r.Key, "cells", c.Key, "config"}
