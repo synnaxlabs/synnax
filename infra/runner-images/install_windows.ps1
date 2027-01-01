@@ -105,6 +105,10 @@ Install-Program $python '/quiet', 'InstallAllUsers=1', 'TargetDir=C:\Python', `
 $bazeliskUrl = "$GitHub/bazelbuild/bazelisk/releases/download/v$BazeliskVersion"
 $bazelisk = Get-Download "$bazeliskUrl/bazelisk-windows-amd64.exe" $BazeliskSha256
 Copy-Item $bazelisk (Join-Path $Tools 'bazel.exe')
+# nvme-scratch.ps1 links this folder to the fast disk, and CleanBuildCaches.ps1 cleans
+# it. Without the setting, Bazel fills the system disk.
+Set-Content 'C:\ProgramData\bazel.bazelrc' -Encoding ASCII `
+    -Value 'startup --output_base=C:/_bazel'
 
 $zstdUrl = "$GitHub/facebook/zstd/releases/download/v$ZstdVersion"
 $zstd = Get-Download "$zstdUrl/zstd-v$ZstdVersion-win64.zip" $ZstdSha256

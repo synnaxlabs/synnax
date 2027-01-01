@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { panel } from "@/panel";
@@ -38,10 +39,13 @@ describe("Panel Client", () => {
   describe("retrieve", () => {
     it("should combine a project filter with a where", async () => {
       const scope = await createPanelProject(client);
-      const [kept] = await client.panels.create([
-        { name: `panel-${id.create()}`, project: scope },
-        { name: `panel-${id.create()}`, project: scope },
-      ]);
+      const kept = mustAt(
+        await client.panels.create([
+          { name: `panel-${id.create()}`, project: scope },
+          { name: `panel-${id.create()}`, project: scope },
+        ]),
+        0,
+      );
       const outsider = await createPanel();
       const retrieved = await client.panels.retrieve({
         where: { projects: [scope], key: { in: [kept.key, outsider.key] } },
@@ -51,10 +55,13 @@ describe("Panel Client", () => {
 
     it("should combine a project filter with a flat filter", async () => {
       const scope = await createPanelProject(client);
-      const [kept] = await client.panels.create([
-        { name: `panel-${id.create()}`, project: scope },
-        { name: `panel-${id.create()}`, project: scope },
-      ]);
+      const kept = mustAt(
+        await client.panels.create([
+          { name: `panel-${id.create()}`, project: scope },
+          { name: `panel-${id.create()}`, project: scope },
+        ]),
+        0,
+      );
       const outsider = await createPanel();
       const retrieved = await client.panels.retrieve({
         projects: [scope],
@@ -95,7 +102,7 @@ describe("Panel Client", () => {
         { name: `panel-${id.create()}`, project: scope, owner: mine },
         { name: `panel-${id.create()}`, project: scope, owner: theirs },
       ]);
-      const expected = [created[0].key, created[1].key].sort();
+      const expected = [mustAt(created, 0).key, mustAt(created, 1).key].sort();
       const cached = expectLive(list.getCached()).records.map((p) => p.key);
       expect(cached.sort()).toEqual(expected);
       const retrieved = await client.panels.retrieve({ where });
@@ -174,7 +181,7 @@ describe("Panel Client", () => {
       await expect.poll(() => gates).toHaveLength(1);
       const good = held.panels.rename(pan.key, "good");
       const refused = held.panels.rename(pan.key, "");
-      gates[0].resolve();
+      mustAt(gates, 0).resolve();
       await first;
       await expect.poll(() => gates).toHaveLength(2);
       let atSettle: string | undefined;
@@ -182,12 +189,12 @@ describe("Panel Client", () => {
         atSettle = expectLive(held.panels.watch(pan.key).getCached()).name;
       });
       // The Core refuses the batch, and each rename then goes out alone.
-      gates[1].resolve();
+      mustAt(gates, 1).resolve();
       await expect.poll(() => gates).toHaveLength(3);
-      gates[2].resolve();
+      mustAt(gates, 2).resolve();
       await good;
       await expect.poll(() => gates).toHaveLength(4);
-      gates[3].resolve();
+      mustAt(gates, 3).resolve();
       await expect(refused).rejects.toThrow("name: required");
       await settled;
       expect(atSettle).toEqual("good");

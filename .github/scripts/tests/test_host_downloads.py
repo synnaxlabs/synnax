@@ -24,6 +24,7 @@ CONTROL = ROOT / "infra" / "runner-fleet" / "control_provision.sh"
 AGENT = ROOT / "scripts" / "runners" / "agent_install.sh"
 WINDOWS_AGENT = ROOT / "scripts" / "runners" / "agent_install.ps1"
 CORE = ROOT / "scripts" / "runners" / "core.ps1"
+SCRATCH = ROOT / "scripts" / "runners" / "nvme-scratch.ps1"
 IMAGE = ROOT / "infra" / "runner-images" / "install_windows.ps1"
 IMAGE_TEST = ROOT / "infra" / "runner-images" / "test_windows.ps1"
 ZSTD = ROOT / ".github" / "actions" / "setup-zstd" / "action.yaml"
@@ -232,6 +233,14 @@ class TestRunnerImage:
         folder = re.search(r"^\$Tools = '(.*)'$", IMAGE.read_text(), re.MULTILINE)
         assert folder is not None
         assert folder[1].rpartition("\\")[2].lower() != "tools"
+
+    def test_should_put_bazel_in_the_folder_on_the_fast_disk(self) -> None:
+        base = re.search(
+            r"'startup --output_base=(.*)'$", IMAGE.read_text(), re.MULTILINE
+        )
+        assert base is not None
+        link = base[1].replace("/", "\\")
+        assert f"@('{link}', 'D:" in SCRATCH.read_text()
 
     @pytest.mark.parametrize("script", [IMAGE, IMAGE_TEST])
     def test_should_have_no_image_builder_variable(self, script: Path) -> None:

@@ -29,7 +29,7 @@ export const useDestructors = (): UseDestructorsReturn => {
   const ref = useRef<destructor.Destructor[]>([]);
   const value = {
     cleanup: () => {
-      ref.current.forEach((destructor) => destructor());
+      for (const destructor of ref.current) destructor();
       ref.current = [];
     },
     set: (
