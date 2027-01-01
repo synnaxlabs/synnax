@@ -28,7 +28,7 @@ Scale struct {
             names the scale in files, links, and scripts. It is unique in its project.
         """
     }
-    name          string           {
+    name          resource.Name    {
         @doc value           "is the name of the scale."
         @validate min_length 1
     }

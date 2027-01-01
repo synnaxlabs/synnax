@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -407,7 +407,7 @@ var _ = Describe("TS Filter Plugin", func() {
 			ExpectContent(resp, "where.gen.ts").ToContain(
 				"spans: filter.listInputZ(spanZ).exactOptional(),",
 				"overlaps: filter.listInputZ(spanZ).exactOptional(),",
-			)
+			).ToNotContain("spansZ")
 		})
 
 		It("Should read a typed line as its type, or a list from a value", func() {

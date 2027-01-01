@@ -28,9 +28,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
@@ -193,6 +196,81 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			HaveField("Name", "Tank (1)"),
 		))
 	})
+
+	DescribeTable("Should give the corrected name of a record to its status",
+		func(
+			ctx SpecContext,
+			namespace string,
+			store func(ctx SpecContext, db *gorp.DB, name string) resource.ID,
+		) {
+			n := testutil.NewNode(ctx)
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+			owner := store(ctx, n.DB, "Stand 3 ")
+			Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(
+				ctx,
+				&status.Status[any]{
+					Key:     "stored",
+					Owner:   &owner,
+					Name:    "Stand 3 ",
+					Variant: status.VariantSuccess,
+					Message: "Connected",
+					Time:    telem.Now(),
+				},
+			)).To(Succeed())
+			forgetApplied(ctx, n.DB, namespace, "v63_trim_names")
+			l := MustOpenContext(layer.Open(ctx, n))
+			var got status.Status[any]
+			Expect(l.Status.NewRetrieve[any]().
+				Where(status.MatchOwners[any](owner)).
+				Entry(&got).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(got.Name).To(Equal("Stand 3"))
+		},
+		Entry("a rack", "Rack", func(
+			ctx SpecContext, db *gorp.DB, name string,
+		) resource.ID {
+			r := rack.Rack{Key: 0x0001_0100, Name: name}
+			Expect(gorp.WrapWriter[rack.Key, *rack.Rack](db).Set(ctx, &r)).To(Succeed())
+			return r.ResourceID()
+		}),
+		Entry("a task", "Task", func(
+			ctx SpecContext, db *gorp.DB, name string,
+		) resource.ID {
+			t := task.Task{Key: uuid.New(), Name: name, Type: pagerduty.AlertTaskType}
+			Expect(gorp.WrapWriter[task.Key, *task.Task](db).Set(ctx, &t)).To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, *pagerduty.TaskConfig](db).
+				Set(ctx, &pagerduty.TaskConfig{Key: t.Key})).To(Succeed())
+			return t.ResourceID()
+		}),
+		Entry("an NI chassis", "ni_chassis", func(
+			ctx SpecContext, db *gorp.DB, name string,
+		) resource.ID {
+			c := chassis.Chassis{
+				Key:          uuid.New(),
+				Rack:         1,
+				Name:         name,
+				ResourceName: "{A}",
+				Model:        "cDAQ",
+			}
+			Expect(gorp.WrapWriter[chassis.Key, *chassis.Chassis](db).Set(ctx, &c)).
+				To(Succeed())
+			return c.ResourceID()
+		}),
+		Entry("an NI device", "ni_device", func(
+			ctx SpecContext, db *gorp.DB, name string,
+		) resource.ID {
+			d := nidevice.Device{
+				Key:          uuid.New(),
+				Rack:         1,
+				Name:         name,
+				ResourceName: "{B}",
+				Model:        "9205",
+			}
+			Expect(gorp.WrapWriter[nidevice.Key, *nidevice.Device](db).Set(ctx, &d)).
+				To(Succeed())
+			return d.ResourceID()
+		}),
+	)
 
 	It("Should number an Arc whose trimmed name is taken in its folder", func(
 		ctx SpecContext,

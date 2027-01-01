@@ -2237,7 +2237,7 @@ func (p *Plugin) wrapArray(
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
-			method := arrayDefaultMethod(*field.Default)
+			method := arrayDefaultMethod(field.Type, *field.Default, table)
 			if method == "prefault" {
 				fd.ZodSchemaType = fmt.Sprintf("z.ZodPrefault<%s>", arraySchema)
 			}
@@ -3718,7 +3718,7 @@ func (p *Plugin) applyDefault(
 		)
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
 		literal := p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride)
-		return literalDefault(zodType, defaultVal, literal)
+		return literalDefault(zodType, defaultVal, literal, typeRef, table)
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
@@ -3730,9 +3730,11 @@ func literalDefault(
 	zodType string,
 	defaultVal resolution.ExpressionValue,
 	literal string,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
 ) (string, bool) {
 	if defaultVal.Kind == resolution.ValueKindArray {
-		method := arrayDefaultMethod(defaultVal)
+		method := arrayDefaultMethod(typeRef, defaultVal, table)
 		return fmt.Sprintf("%s.%s(%s)", zodType, method, literal), method == "prefault"
 	}
 	// .prefault re-parses the literal, so a partial value a caller supplies is merged
@@ -3840,15 +3842,15 @@ func (p *Plugin) identDefault(
 	if uv, ok := validation.ResolveUnionVariant(ident, typeRef, table); ok {
 		// .prefault re-parses the discriminator literal, so the variant's own field
 		// defaults fill in rather than being demanded of the caller.
-		zodType = fmt.Sprintf(
-			"%s.prefault({ %s: %q })",
-			zodType,
-			FieldName(uv.Union.Discriminator),
-			uv.Variant.Name,
-		)
+		zodType = fmt.Sprintf("%s.prefault(%s)", zodType, unionVariantToTS(uv))
 		isPrefault = true
 	}
 	return zodType, isPrefault
+}
+
+// unionVariantToTS renders uv as an object literal that sets only the discriminator.
+func unionVariantToTS(uv validation.UnionVariant) string {
+	return fmt.Sprintf("{ %s: %q }", FieldName(uv.Union.Discriminator), uv.Variant.Name)
 }
 
 // tsTelemNumericDefault returns the .default(...) argument for a numeric default
@@ -3905,6 +3907,13 @@ func (p *Plugin) tsDefaultLiteral(
 		if ev, ok := validation.ResolveEnumVariant(val.IdentValue, typeRef, table); ok {
 			return p.enumVariantToTS(ev, data)
 		}
+		if uv, ok := validation.ResolveUnionVariant(
+			val.IdentValue,
+			typeRef,
+			table,
+		); ok {
+			return unionVariantToTS(uv)
+		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
 		elem := arrayElementType(typeRef, table)
@@ -3923,33 +3932,58 @@ func (p *Plugin) tsDefaultLiteral(
 	}
 }
 
-// arrayDefaultMethod returns the zod method that applies the array default v. An object
-// element takes the defaults of its fields only when .prefault parses the literal.
-func arrayDefaultMethod(v resolution.ExpressionValue) string {
-	if hasObjectElement(v) {
+// arrayDefaultMethod returns the zod method that applies the array default v of the
+// type typeRef. An object element takes the defaults of its fields only when .prefault
+// parses the literal.
+func arrayDefaultMethod(
+	typeRef resolution.TypeRef,
+	v resolution.ExpressionValue,
+	table *resolution.Table,
+) string {
+	if hasObjectElement(typeRef, v, table) {
 		return "prefault"
 	}
 	return "default"
 }
 
-// hasObjectElement reports whether the array literal v holds an object literal, in
-// itself or in a nested array literal.
-func hasObjectElement(v resolution.ExpressionValue) bool {
+// hasObjectElement reports whether the array literal v of typeRef holds an object
+// literal or a union variant, in itself or in a nested array literal.
+func hasObjectElement(
+	typeRef resolution.TypeRef,
+	v resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	elem := arrayElementType(typeRef, table)
 	return slices.ContainsFunc(v.Elements, func(e resolution.ExpressionValue) bool {
-		return e.Kind == resolution.ValueKindStruct ||
-			(e.Kind == resolution.ValueKindArray && hasObjectElement(e))
+		switch e.Kind {
+		case resolution.ValueKindStruct:
+			return true
+		case resolution.ValueKindArray:
+			return hasObjectElement(elem, e, table)
+		case resolution.ValueKindIdent:
+			_, ok := validation.ResolveUnionVariant(e.IdentValue, elem, table)
+			return ok
+		case resolution.ValueKindString,
+			resolution.ValueKindInt,
+			resolution.ValueKindFloat,
+			resolution.ValueKindBool:
+			fallthrough
+		default:
+			return false
+		}
 	})
 }
 
 // tsStructLiteral renders a struct default as a TypeScript object literal, resolving
-// each field's value against its declared type in the struct named by typeRef.
+// each field's value against its declared type in the struct or the union variant that
+// val sets.
 func (p *Plugin) tsStructLiteral(
 	typeRef resolution.TypeRef,
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	fieldsByName := structFieldsByName(typeRef, table)
+	fieldsByName := literalFieldsByName(typeRef, val, table)
 	parts := make([]string, 0, len(val.Fields))
 	for _, fv := range val.Fields {
 		field := fieldsByName[fv.Name]
@@ -3983,11 +4017,13 @@ func arrayElementType(
 	return typeRef
 }
 
-// structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
-// empty map when typeRef does not resolve to a struct.
-func structFieldsByName(
+// literalFieldsByName maps the fields that the object literal val of typeRef can set,
+// by unqualified name, with the type arguments of typeRef bound. The literal of a union
+// has the fields of the variant that its discriminator names. The map is empty when
+// typeRef resolves to neither a struct nor a union.
+func literalFieldsByName(
 	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
@@ -3999,7 +4035,18 @@ func structFieldsByName(
 		resolution.TypeParams(resolved.Form),
 		structRef.TypeArgs,
 	)
-	for _, f := range resolution.UnifiedFields(resolved, table) {
+	fields := resolution.UnifiedFields(resolved, table)
+	if form, ok := resolved.Form.(resolution.UnionForm); ok {
+		for _, fv := range val.Fields {
+			if fv.Name != form.Discriminator {
+				continue
+			}
+			if variant, ok := form.Variant(fv.Value.StringValue); ok {
+				fields = resolution.UnifiedVariantFields(resolved, variant, table)
+			}
+		}
+	}
+	for _, f := range fields {
 		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}

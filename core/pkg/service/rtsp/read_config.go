@@ -62,13 +62,15 @@ func (s *Service) readSlots(
 		)
 	}
 	return []config.Slot{{
-		Name:     channel.EscapeName(cam.Name) + "_video",
-		NotReady: notReady,
-		DataType: telem.VideoT,
-		Accepts:  []telem.DataType{telem.VideoT},
-		Path:     []string{"channel"},
-		Position: []string{"channel"},
-		Channel:  c.Channel,
+		Name:         c.ChannelName,
+		Default:      channel.EscapeName(cam.Name) + "_video",
+		NotReady:     notReady,
+		DataType:     telem.VideoT,
+		Accepts:      []telem.DataType{telem.VideoT},
+		Path:         []string{"channel"},
+		Position:     []string{"channel"},
+		NamePosition: []string{"channel_name"},
+		Channel:      c.Channel,
 	}}, nil
 }
 

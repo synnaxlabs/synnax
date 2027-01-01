@@ -11,6 +11,7 @@ import "schemas/synnax/group"
 import "schemas/synnax/http_auth"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
@@ -69,16 +70,14 @@ Server struct {
         @ref on_delete     restrict
         @validate required
     }
-    name             string            {
-        @doc value         "is a human-readable name for the server."
+    name             resource.Name     {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     transport        tls.Transport = tls {
         @doc value """

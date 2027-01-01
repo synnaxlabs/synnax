@@ -74,6 +74,10 @@ type ReadConfig struct {
 	Path string `json:"path" msgpack:"path"`
 	// Channel is the channel that holds the frames of the stream.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// ChannelName is the path of the channel that a deploy creates, such as
+	// pad.camera_1: its folders, then its name. Empty, or a path that ends in a dot,
+	// gives the channel its default name.
+	ChannelName string `json:"channel_name" msgpack:"channel_name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -20,6 +20,7 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -147,7 +148,7 @@ struct Cursor {
     /// @brief key is the key of the bus at the position.
     Key key;
     /// @brief name is the name of the bus at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -357,7 +358,7 @@ struct Bus {
     /// @brief rack is the key of the rack whose Driver opens the bus.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the bus.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief adapter is the CAN adapter that the Driver opens to reach the bus.
     Adapter adapter;
     /// @brief bitrate is the nominal bitrate of the bus, in bits/s.
