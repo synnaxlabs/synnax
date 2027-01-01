@@ -16,8 +16,10 @@ import (
 )
 
 // Sentence returns s, such as the message of an error, with an upper case first letter
-// and one period at its end. A name, a path, or an address at the start, such as
-// key_or_name or can0, keeps its case. It returns empty text as it is.
+// and a period at its end, unless it ends with a mark such as a question mark. A name,
+// a
+// path, or an address at the start, such as key_or_name or can0, keeps its case. It
+// returns empty text as it is.
 func Sentence(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
 	if n == 0 {
@@ -27,7 +29,12 @@ func Sentence(s string) string {
 	if !startsWithName(s) {
 		start = string(unicode.ToUpper(r))
 	}
-	return start + strings.TrimSuffix(s[n:], ".") + "."
+	text := start + s[n:]
+	if strings.HasSuffix(text, ".") || strings.HasSuffix(text, "?") ||
+		strings.HasSuffix(text, "!") {
+		return text
+	}
+	return text + "."
 }
 
 // Sentences returns s, such as the message of joined errors, with a Sentence on each of
