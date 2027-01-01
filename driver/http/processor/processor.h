@@ -41,6 +41,9 @@ inline const x::errors::Error TIMED_OUT_ERROR = errors::UNREACHABLE_ERROR.sub(
     std::to_string(static_cast<int>(CURLE_OPERATION_TIMEDOUT))
 );
 
+/// @brief a request that its connect timeout ended.
+inline const x::errors::Error CONNECT_TIMED_OUT_ERROR = TIMED_OUT_ERROR.sub("connect");
+
 /// @brief background event loop that drives all HTTP I/O through a single persistent
 /// curl multi handle. Task threads submit Request objects and block on futures; the
 /// event loop thread owns all curl handles internally.

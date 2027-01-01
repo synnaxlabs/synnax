@@ -174,6 +174,9 @@ struct HangupConfig {
     std::string cert_path;
     /// @brief path to the TLS private key.
     std::string key_path;
+    /// @brief the number of TLS handshakes that the server answers. It holds each later
+    /// connection open with no answer until the client ends it. Absent sets no limit.
+    std::optional<std::size_t> handshakes;
     /// @brief when true, each connection starts with a CONNECT request, as if the
     /// server were its own HTTP proxy. The server answers it and does not count it.
     bool tunnel = false;

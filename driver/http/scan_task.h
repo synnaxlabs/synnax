@@ -84,13 +84,11 @@ sample_request(const device::ConnectionConfig &conn, ReadRequest &req);
 /// that limit.
 /// @param request the request as it was sent, with its timeout capped.
 /// @param timeout the timeout of the server, before the cap.
-/// @param resp the response to request.
 /// @param err the error of request.
 /// @returns err for each other error, such as a connect timeout that ended first.
 [[nodiscard]] x::errors::Error name_cap(
     const Request &request,
     x::telem::TimeSpan timeout,
-    const Response &resp,
     const x::errors::Error &err
 );
 

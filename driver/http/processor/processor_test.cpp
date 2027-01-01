@@ -273,6 +273,47 @@ TEST(ProcessorTest, RequestTimeoutEndsConnect) {
     EXPECT_FALSE(resp.sent);
 }
 
+/// @brief it should name the connect timeout when it ends a later connection of a
+/// request, which a resend or a redirect opens after the first bytes are sent.
+TEST(ProcessorTest, ConnectTimeoutEndsLaterConnection) {
+    const testutil::RawResponse redirect{
+        .bytes = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /moved\r\n"
+                 "Content-Length: 0\r\nConnection: close\r\n\r\n",
+    };
+    for (const auto method: {Method::GET, Method::POST})
+        for (const auto &second: {testutil::RawResponse{}, redirect}) {
+            SCOPED_TRACE(
+                std::string(to_string(method)) +
+                (second.bytes.empty() ? "" : " redirect")
+            );
+            testutil::HangupServer server(
+                testutil::Hangup::CLOSE,
+                {
+                    .answers = {testutil::OK_ANSWER, second},
+                    .cert_path = CERT_PATH,
+                    .key_path = KEY_PATH,
+                    .handshakes = 1,
+                }
+            );
+            ASSERT_NIL(server.start());
+            auto req = make_request(server.base_url(), "/r", method);
+            req.tls.verification_disabled = true;
+            req.timeout = 60 * x::telem::SECOND;
+            req.connect_timeout = x::telem::SECOND;
+
+            Processor proc;
+            ASSERT_NIL_P(proc.execute(req));
+            const auto [resp, err] = proc.execute(req);
+            EXPECT_TRUE(resp.sent);
+            EXPECT_EQ(server.requests(), 2);
+            ASSERT_OCCURRED_AS(err, CONNECT_TIMED_OUT_ERROR);
+            EXPECT_EQ(
+                err.data(),
+                "no connection to the server within " + req.connect_timeout.to_string()
+            );
+        }
+}
+
 /// @brief it should fail a sent request that gets an empty reply as temporary, not as
 /// unreachable.
 TEST(ProcessorTest, EmptyReplyIsTemporary) {

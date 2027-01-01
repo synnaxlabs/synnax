@@ -313,7 +313,7 @@ void Scanner::test_connection(
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Connected to server",
     };
-    set_reply(health, server, resp, name_cap(request, timeout, resp, exec_err));
+    set_reply(health, server, resp, name_cap(request, timeout, exec_err));
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
         fail(health.message, health.description);
         return;
@@ -342,11 +342,10 @@ sample_request(const device::ConnectionConfig &conn, ReadRequest &req) {
 x::errors::Error name_cap(
     const Request &request,
     const x::telem::TimeSpan timeout,
-    const Response &resp,
     const x::errors::Error &err
 ) {
-    const bool connect_ended = !resp.sent && request.connect_timeout < request.timeout;
-    if (timeout <= request.timeout || connect_ended || !err.matches(TIMED_OUT_ERROR))
+    if (timeout <= request.timeout || !err.matches(TIMED_OUT_ERROR) ||
+        err.matches(CONNECT_TIMED_OUT_ERROR))
         return err;
     return x::errors::Error(
         err,
@@ -420,7 +419,7 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
     if (err) {
         fail(
             "Failed to connect to server",
-            name_cap(request, conn.timeout, resp, err).data()
+            name_cap(request, conn.timeout, err).data()
         );
         return;
     }

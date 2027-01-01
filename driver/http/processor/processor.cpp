@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -225,12 +226,14 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
         );
     else if (t.refused_repeat)
         err = parse_curl_error(CURLE_GOT_NOTHING, tls);
+    // Only the connect timeout can end a request before its timeout. A resend or a
+    // redirect can open another connection after the first bytes are sent.
     else if (
-        result_code == CURLE_OPERATION_TIMEDOUT && request_size == 0 &&
-        t.timeout > t.connect_timeout
+        result_code == CURLE_OPERATION_TIMEDOUT &&
+        t.stopwatch.elapsed().milliseconds() < std::floor(t.timeout.milliseconds())
     )
         err = x::errors::Error(
-            TIMED_OUT_ERROR,
+            CONNECT_TIMED_OUT_ERROR,
             "no connection to the server within " + t.connect_timeout.to_string()
         );
     else if (result_code != CURLE_OK)

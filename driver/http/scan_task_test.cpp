@@ -1046,26 +1046,21 @@ TEST(HTTPScanTask, NamesCapOfTest) {
     const auto minute = 60 * x::telem::SECOND;
     Request request;
     request.timeout = SAMPLE_MAX_TIMEOUT;
-    request.connect_timeout = 30 * x::telem::SECOND;
-    Response resp;
-    const auto capped = name_cap(request, minute, resp, timed_out);
+    const auto capped = name_cap(request, minute, timed_out);
     ASSERT_OCCURRED_AS(capped, errors::UNREACHABLE_ERROR);
     EXPECT_NE(
         capped.data().find("within " + SAMPLE_MAX_TIMEOUT.to_string()),
         std::string::npos
     ) << capped.data();
-
-    const auto refused = x::errors::Error(errors::UNREACHABLE_ERROR, "refused");
-    EXPECT_EQ(name_cap(request, minute, resp, refused).data(), refused.data());
     EXPECT_EQ(
-        name_cap(request, SAMPLE_MAX_TIMEOUT, resp, timed_out).data(),
+        name_cap(request, SAMPLE_MAX_TIMEOUT, timed_out).data(),
         timed_out.data()
     );
 
-    request.connect_timeout = 5 * x::telem::SECOND;
-    EXPECT_EQ(name_cap(request, minute, resp, timed_out).data(), timed_out.data());
-    resp.sent = true;
-    EXPECT_NE(name_cap(request, minute, resp, timed_out).data(), timed_out.data());
+    for (const auto &type: {errors::UNREACHABLE_ERROR, CONNECT_TIMED_OUT_ERROR}) {
+        const auto other = x::errors::Error(type, "no connection");
+        EXPECT_EQ(name_cap(request, minute, other).data(), other.data());
+    }
 }
 
 /// @brief it should encode the body of a sample once, with the Content-Type of its
