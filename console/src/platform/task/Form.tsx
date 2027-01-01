@@ -78,8 +78,8 @@ NestedContext.displayName = "Task.NestedContext";
  * task, so the Core holds what the task names. An edit that stays unsent stops the
  * deploy.
  * @param settled - Resolves once the cache holds what the sent edits changed. Pass it
- * when they change the config hash of the task, which a deploy pins its start to. A save
- * does not wait for it, as the change stream can be slow.
+ * when they change the config hash of the task, which a deploy pins its start to. A
+ * save does not wait for it, as the change stream can be slow.
  */
 export const useFlushFirst = (flush: Flush, settled?: () => Promise<void>): void => {
   const forms = useContext(NestedContext);
@@ -341,7 +341,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const flushNested = async () =>
       await Promise.all([...nested].map((form) => form.flush()));
     const settleNested = async () =>
-      await Promise.all([...nested].map((form) => form.settled?.()));
+      await Promise.all([...nested].map(async (form) => await form.settled?.()));
     const { form, flush } = useForm({
       query: { key: taskKey },
       beforeSend: flushNested,
