@@ -244,7 +244,8 @@ export const Browser = <N extends BrowserNode>({
           description: result.warning,
         });
       store.setItem(result.nodes);
-      result.children?.forEach((nodes) => store.setItem(nodes));
+      if (result.children != null)
+        for (const nodes of result.children.values()) store.setItem(nodes);
       const additions = createTreeNodes(result.nodes, result.children);
       if (parent == null) {
         loadedRef.current = new Set(result.children?.keys());
