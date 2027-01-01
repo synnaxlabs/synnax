@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -473,7 +473,7 @@ func loadOnce(cfg Config) func(
 		if !ok {
 			var err error
 			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err == nil {
-				parts, err = convertParts(ctx, cfg.Units, key, parts)
+				parts, err = convertParts(ctx, cfg, inputs[i], parts)
 			}
 			if err != nil {
 				parts = nil
@@ -500,28 +500,41 @@ func loadOnce(cfg Config) func(
 	}
 }
 
-// convertParts returns parts, stored samples of the channel with key whose stamps rise,
-// in the unit of r, and only those after the last one that does not convert to it.
+// convertParts returns parts, stored samples of ch whose stamps rise, in the unit and
+// then the data type that the calculation reads ch in. It returns only those after the
+// last one that does not convert. Of a part that holds such a sample, it keeps the last
+// sample at most.
 func convertParts(
 	ctx context.Context,
-	r *framer.UnitReader,
-	key channel.Key,
+	cfg Config,
+	ch channel.Channel,
 	parts []stljoin.Part,
 ) ([]stljoin.Part, error) {
-	if r == nil {
-		return parts, nil
-	}
+	dt := channel.TypeOf(ch, cfg.Module.Calculation.Units)
 	kept := make([]stljoin.Part, 0, len(parts))
 	for _, p := range parts {
-		fr, mixed, err := r.ConvertStrict(ctx, frame.NewUnary(key, p.Data))
+		if cfg.Units != nil {
+			fr, mixed, err := cfg.Units.ConvertStrict(
+				ctx, frame.NewUnary(ch.Key(), p.Data),
+			)
+			if err != nil {
+				return nil, err
+			}
+			if len(mixed) > 0 {
+				kept = kept[:0]
+				continue
+			}
+			p.Data = fr.RawSeriesAt(0)
+		}
+		data, err := telem.Convert(p.Data, dt)
 		if err != nil {
-			return nil, err
-		}
-		if len(mixed) > 0 {
 			kept = kept[:0]
-			continue
+			p = stljoin.Part{Data: p.Data.Last(), Time: p.Time.Last()}
+			if data, err = telem.Convert(p.Data, dt); err != nil {
+				continue
+			}
 		}
-		kept = append(kept, stljoin.Part{Data: fr.RawSeriesAt(0), Time: p.Time})
+		kept = append(kept, stljoin.Part{Data: data, Time: p.Time})
 	}
 	return kept, nil
 }

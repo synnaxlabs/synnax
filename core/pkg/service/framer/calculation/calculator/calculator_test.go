@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -42,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -63,6 +65,7 @@ func saveReport(context.Context, channel.Key, string, calculator.Status) bool {
 var _ = Describe("Calculator", Ordered, func() {
 	var (
 		db         *gorp.DB
+		framerSvc  *framer.Service
 		channelSvc *channel.Service
 		creator    calctestutil.Creator
 	)
@@ -106,7 +109,7 @@ var _ = Describe("Calculator", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
-		db = node.DB
+		db, framerSvc = node.DB, node.Framer
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,
 		}))
@@ -1094,6 +1097,132 @@ var _ = Describe("Calculator", Ordered, func() {
 		},
 			Entry("3 s after it", telem.TimeStamp(5), float32(205)),
 			Entry("1 day after it", telem.TimeStamp(86_402), float32(86_602)),
+		)
+
+		// Each case stores parts one after the other, one sample per second from 1 s,
+		// each in its own data type. Then it changes the channel to dt and unit.
+		DescribeTable(
+			"Should give a stored sample in the unit, then the data type, of "+
+				"its input",
+			func(
+				ctx SpecContext,
+				parts []telem.Series,
+				dt telem.DataType,
+				unit string,
+				want ...float32,
+			) {
+				clocks, next = newClocks(1), [2]uint32{}
+				bases = []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				createInputs(ctx, clocks, &bases)
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: parts[0].DataType,
+				}
+				if unit != "" {
+					ch.Units = map[channel.UnitKey]string{0: "bar"}
+				}
+				change := func(change func(w channel.Writer) error) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return change(channelSvc.NewWriter(tx))
+					})).To(Succeed())
+				}
+				change(func(w channel.Writer) error { return w.Create(ctx, &ch) })
+				retype := func(dt telem.DataType) {
+					GinkgoHelper()
+					change(func(w channel.Writer) error {
+						return w.ChangeDataType(ctx, ch.Key(), dt)
+					})
+				}
+				second := telem.TimeStamp(1)
+				for _, part := range parts {
+					retype(part.DataType)
+					w := MustSucceed(framerSvc.OpenWriter(ctx, writer.Config{
+						Keys:           channel.Keys{ch.Key()},
+						Start:          second * telem.SecondTS,
+						ControlSubject: control.Subject{Name: "calculator_test"},
+					}))
+					stamps := seconds(second, second+telem.TimeStamp(part.Len())-1)
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+						[]telem.Series{telem.NewSeriesSecondsTSV(stamps...), part},
+					))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					second += telem.TimeStamp(part.Len())
+				}
+				retype(dt)
+				if unit != "" {
+					change(func(w channel.Writer) error {
+						_, err := w.Apply(ctx, ch.Key(), channel.NewSetUnitAction(
+							channel.SetUnitPayload{Unit: unit},
+						))
+						return err
+					})
+				}
+				units := MustSucceed(
+					framerSvc.NewUnitReader(
+						ctx,
+						framer.UnitSelection{},
+						channel.Keys{ch.Key()},
+					),
+				)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Expression: fmt.Sprintf(
+						"return %s * 0 + f32(%s)", bases[0].Name, ch.Name,
+					),
+					Primary: new(bases[0].Key()),
+				}, calculator.Config{
+					Units: units,
+					Load: func(
+						ctx context.Context,
+						ch channel.Channel,
+						at, before telem.TimeStamp,
+						count int64,
+					) ([]stljoin.Part, error) {
+						return calculation.SamplesFrom(
+							ctx,
+							framerSvc,
+							ch,
+							at,
+							before,
+							count,
+						)
+					},
+				})
+				of, _ := MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(3, seconds(1, 3), nil)),
+					frame.Frame{},
+				))
+				got := make([]float32, 0, len(want))
+				for _, s := range of.Get(calc.Key()).Series {
+					got = append(got, s.Unmarshal[float32]()...)
+				}
+				Expect(got).To(HaveExactElements(want))
+			},
+			Entry("after both change",
+				[]telem.Series{telem.NewSeriesV(4.1, 4.2)}, telem.Int16T, "kPa",
+				float32(410), float32(420), float32(420),
+			),
+			Entry("after its data type changes",
+				[]telem.Series{telem.NewSeriesV[float32](1, 2), telem.NewSeriesV(4.5)},
+				telem.Float64T, "", float32(1), float32(2), float32(4.5),
+			),
+			Entry("but none from before text that no number holds",
+				[]telem.Series{telem.NewSeriesV("a", "b"), telem.NewSeriesV[int64](4)},
+				telem.Int64T, "", float32(4),
+			),
+			Entry("but only the last one of a part with one out of range",
+				[]telem.Series{telem.NewSeriesV[int64](1, 300, 5)}, telem.Uint8T, "",
+				float32(5),
+			),
+			Entry("but none when the last one is out of range",
+				[]telem.Series{telem.NewSeriesV[int64](1, 300)}, telem.Uint8T, "",
+			),
 		)
 	})
 
