@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -751,6 +751,55 @@ describe("queries", () => {
       expect(await save(result)).toBe(true);
       expect((await storedOf(createdKeyOf(result))).primary).toBeUndefined();
       expect(result.current.form.value().primary).toEqual(other.key);
+    });
+
+    it("should create with a primary input that the expression reads despite a mark", async () => {
+      const source = await newVirtualChannel(client);
+      const result = openNew({ expression: `return ${source.name}` });
+      act(() => {
+        result.current.form.set(cpath.primary, source.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(createdKeyOf(result))).primary).toEqual(source.key);
+    });
+
+    it("should keep a stored primary input that the expression reads despite a mark", async () => {
+      const { first, calc, result } = await openSum();
+      const expression = `return ${first.name} + 1`;
+      act(() => {
+        result.current.form.set(cpath.expression, expression);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect(await storedOf(calc.key)).toMatchObject({
+        expression,
+        primary: first.key,
+      });
+    });
+
+    it("should save a new primary input that the expression reads despite a mark", async () => {
+      const { second, calc, result } = await openSum();
+      act(() => {
+        result.current.form.set(cpath.primary, second.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(calc.key)).primary).toEqual(second.key);
+    });
+
+    it("should remove the stored primary input when the Core refuses a marked one", async () => {
+      const { first, second, calc, result } = await openSum();
+      const expression = `return ${first.name} + 1`;
+      act(() => {
+        result.current.form.set(cpath.expression, expression);
+        result.current.form.set(cpath.primary, second.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      const stored = await storedOf(calc.key);
+      expect(stored.expression).toEqual(expression);
+      expect(stored.primary).toBeUndefined();
     });
 
     it("should refuse to create a calculation with a primary input it does not read", async () => {
