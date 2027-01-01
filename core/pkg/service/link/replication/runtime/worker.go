@@ -33,7 +33,7 @@ import (
 
 const (
 	// reportInterval is how often a worker looks for a problem of its engine.
-	reportInterval = time.Second
+	reportInterval = 5 * time.Second
 	// problemAge is how long a problem shows after it was last seen, so that a line
 	// that is slow again and again gives one warning.
 	problemAge = 30 * telem.Second
@@ -722,7 +722,7 @@ func (w *worker) report(
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
 	defer looks.Stop()
-	follows := time.NewTicker(w.cfg.FollowInterval.Duration())
+	follows := time.NewTicker(5 * time.Second)
 	defer follows.Stop()
 	retries := time.NewTicker(refusalRetries * w.cfg.FollowInterval.Duration())
 	defer retries.Stop()
