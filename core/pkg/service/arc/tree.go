@@ -209,7 +209,10 @@ func (s *Service) writeTree(
 	if err != nil {
 		return resource.ID{}, err
 	}
-	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
+	if err = w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack); err != nil {
+		return resource.ID{}, err
+	}
+	return ResourceID(b.Key), nil
 }
 
 // createOfFile creates a, the Arc of a file that holds units, in the directory in, and
