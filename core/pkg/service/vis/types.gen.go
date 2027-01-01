@@ -47,7 +47,8 @@ const (
 // StalenessConfig is when a value that a visualization reads counts as stale.
 type StalenessConfig = versions.StalenessConfig
 
-// ButtonConfig is a button that writes to a channel.
+// ButtonConfig is a button that writes to a channel, and can show the state that the
+// device reports.
 type ButtonConfig = versions.ButtonConfig
 
 // SetpointConfig is a number that a person sets.

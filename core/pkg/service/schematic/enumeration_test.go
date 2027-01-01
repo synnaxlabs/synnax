@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,6 +49,8 @@ var _ = Describe("Enumeration references", func() {
 		keys := make([]*enumeration.Key, 0, len(s.Nodes))
 		for _, n := range s.Nodes {
 			switch cfg := n.Config.Variant.(type) {
+			case schematic.ButtonNodeConfig:
+				keys = append(keys, cfg.Enumeration)
 			case schematic.SelectNodeConfig:
 				keys = append(keys, cfg.Enumeration)
 			case schematic.ReadoutNodeConfig:
@@ -68,6 +70,7 @@ var _ = Describe("Enumeration references", func() {
 				node("indicator", schematic.ReadoutNodeConfig{
 					Enumeration: &used.Key,
 				}),
+				node("button", schematic.ButtonNodeConfig{Enumeration: &used.Key}),
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -83,7 +86,7 @@ var _ = Describe("Enumeration references", func() {
 		})
 	})
 
-	It("Should list a schematic whose select or indicator uses the enumeration", func(
+	It("Should list a schematic whose nodes use the enumeration", func(
 		ctx SpecContext,
 	) {
 		Expect(enumSvc.Uses(ctx, db, used.Key)).To(ConsistOf(
@@ -113,19 +116,37 @@ var _ = Describe("Enumeration references", func() {
 		},
 	)
 
-	It("Should refuse the delete of an enumeration that a select uses", func(
-		ctx SpecContext,
-	) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return enumSvc.NewWriter(tx).Delete(ctx, used.Key)
-		})).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("enumeration", used.Key),
-			Holder:    gorp.NewTarget("schematic", diagram.Key),
-			Reference: "nodes.config.enumeration",
-		}))
-	})
+	DescribeTable(
+		"Should list and hold an enumeration that one node uses",
+		func(ctx SpecContext, config func(*enumeration.Key) schematic.NodeConfigVariant) {
+			s := schematic.Schematic{
+				Name:    "one node",
+				Project: &proj.Key,
+				Nodes:   []schematic.Node{node("only", config(&other.Key))},
+			}
+			createSchematic(ctx, &s)
+			Expect(enumSvc.Uses(ctx, db, other.Key)).
+				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return enumSvc.NewWriter(tx).Delete(ctx, other.Key)
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("enumeration", other.Key),
+				Holder:    gorp.NewTarget("schematic", s.Key),
+				Reference: "nodes.config.enumeration",
+			}))
+		},
+		Entry("a button", func(k *enumeration.Key) schematic.NodeConfigVariant {
+			return schematic.ButtonNodeConfig{Enumeration: k}
+		}),
+		Entry("a select", func(k *enumeration.Key) schematic.NodeConfigVariant {
+			return schematic.SelectNodeConfig{Enumeration: k}
+		}),
+		Entry("an indicator", func(k *enumeration.Key) schematic.NodeConfigVariant {
+			return schematic.ReadoutNodeConfig{Enumeration: k}
+		}),
+	)
 
-	It("Should move each select and indicator to the replacing enumeration", func(
+	It("Should move each node to the replacing enumeration", func(
 		ctx SpecContext,
 	) {
 		rec := &Recorder[schematic.Key, schematic.Action]{}
@@ -138,7 +159,7 @@ var _ = Describe("Enumeration references", func() {
 			Where(schematic.MatchKeys(diagram.Key)).
 			Entry(&res).
 			Exec(ctx, db)).To(Succeed())
-		want := []*enumeration.Key{&other.Key, &other.Key}
+		want := []*enumeration.Key{&other.Key, &other.Key, &other.Key}
 		Expect(enumerationsOf(res)).To(Equal(want))
 		seen := rec.Snapshot()
 		Expect(seen).To(HaveLen(1))
@@ -160,6 +181,7 @@ var _ = Describe("Enumeration references", func() {
 						"indicator",
 						schematic.ReadoutNodeConfig{Enumeration: &key},
 					),
+					node("button", schematic.ButtonNodeConfig{Enumeration: &key}),
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -180,12 +202,12 @@ var _ = Describe("Enumeration references", func() {
 				return enumSvc.NewWriter(tx).Delete(ctx, gone.Key)
 			})).To(Succeed())
 			res := importSchematic(ctx, env)
-			Expect(enumerationsOf(res)).To(Equal([]*enumeration.Key{nil, nil}))
+			Expect(enumerationsOf(res)).To(Equal([]*enumeration.Key{nil, nil, nil}))
 		})
 
 		It("Should keep an enumeration that the Core has", func(ctx SpecContext) {
 			res := importSchematic(ctx, exportNaming(ctx, other.Key))
-			want := []*enumeration.Key{&other.Key, &other.Key}
+			want := []*enumeration.Key{&other.Key, &other.Key, &other.Key}
 			Expect(enumerationsOf(res)).To(Equal(want))
 		})
 	})

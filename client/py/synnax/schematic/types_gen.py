@@ -650,7 +650,8 @@ class InputSymbolConfig(LabeledConfig, vis.SettableConfig):
         dimensions: Is the rendered size of the input in pixels. Zero sizes it to its
             content.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False
@@ -669,7 +670,8 @@ class SelectSymbolConfig(LabeledConfig, vis.SelectConfig):
         disabled: Is true when the control takes no input.
         size: Is the rendered size preset of the select.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False
@@ -687,7 +689,8 @@ class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
         dimensions: Is the rendered size of the setpoint in pixels. Zero sizes it to its
             content.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False

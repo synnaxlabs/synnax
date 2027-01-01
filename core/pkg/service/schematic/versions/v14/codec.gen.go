@@ -46,7 +46,15 @@ func (bsc ButtonSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Int64(int64(bsc.StalenessTimeout))
+	w.Uint32(uint32(bsc.StateChannel))
 	w.String(string(bsc.Mode))
+	if bsc.Enumeration != nil {
+		w.Bool(true)
+		w.Write((*bsc.Enumeration)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.String(string(bsc.Size))
 	if err := bsc.Control.EncodeOrc(w); err != nil {
 		return err
@@ -98,11 +106,38 @@ func (bsc *ButtonSymbolConfig) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		bsc.StalenessTimeout = telem.TimeSpan(rawV)
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		bsc.StateChannel = channel.Key(rawV)
+	}
+	{
 		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
 		bsc.Mode = vis.ButtonMode(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv enumeration.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bsc.Enumeration = &hv
+		}
 	}
 	{
 		rawV, err := r.String()
@@ -3375,6 +3410,12 @@ func (ssc SetpointSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	w.Int64(int64(ssc.StalenessTimeout))
 	w.Uint32(uint32(ssc.StateChannel))
 	w.String(ssc.Units)
+	if ssc.Step != nil {
+		w.Bool(true)
+		w.Float64(float64(*ssc.Step))
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(ssc.Disabled)
 	w.String(string(ssc.Size))
 	if err := ssc.Dimensions.EncodeOrc(w); err != nil {
@@ -3446,6 +3487,19 @@ func (ssc *SetpointSymbolConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if ssc.Units, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			ssc.Step = &hv
+		}
 	}
 	if ssc.Disabled, err = r.Bool(); err != nil {
 		return err

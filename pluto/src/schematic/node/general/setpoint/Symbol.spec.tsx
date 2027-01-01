@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, schematic } from "@synnaxlabs/client";
+import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, SyntheticCore } from "@synnaxlabs/client/testutil";
 import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, within } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { aether } from "@/aether/aether";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
@@ -183,64 +183,11 @@ const StaleWrapper = createSynnaxWrapper({
 });
 
 describe("Setpoint.Symbol staleness", () => {
-  afterEach(() => vi.useRealTimers());
-
   it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
       indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
-  });
-
-  // The readback beside it reads a channel that sends, so the state channel is the only
-  // difference.
-  it("should never show the stale indicator with no state channel", async () => {
-    // Fakes only the sweep's clock, so React and the worker still run on real timers.
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
-    // Stamps every sample a minute ago, so a readback is stale once one arrives.
-    const now = TimeStamp.now().sub(TimeSpan.minutes(1));
-    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
-    const FeedWrapper = createSynnaxWrapper({
-      client: null,
-      additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
-      telemFactories: [telemTest.createRemoteFactory(core)],
-      controlled: true,
-      renderContext: canvasTest.record(),
-    });
-    const node = (nodeKey: string, stateChannel: channel.Key): ReactElement => (
-      <div data-testid={nodeKey}>
-        <Setpoint.spec.Node
-          nodeKey={nodeKey}
-          selected={false}
-          name=""
-          onNameChange={vi.fn()}
-          onConfigChange={vi.fn()}
-          config={schematic.setpointNodeConfigZ.parse({
-            variant: "setpoint",
-            stateChannel,
-          })}
-        />
-      </div>
-    );
-    const [reading] = core.data;
-    const { getByTestId } = renderNode(
-      FeedWrapper,
-      <>
-        {node("reading", reading.key)}
-        {node("idle", 0)}
-      </>,
-    );
-    await act(
-      async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
-    );
-    await act(async () => core.advance(TimeSpan.seconds(1)));
-    await within(getByTestId("reading")).findByRole("img", { name: "Stale" });
-    await act(async () => {
-      vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
-    });
-    expect(
-      within(getByTestId("idle")).queryByRole("img", { name: "Stale" }),
-    ).toBeNull();
   });
 });

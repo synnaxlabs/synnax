@@ -15,6 +15,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Button } from "@/schematic/node/general/button";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -384,7 +385,9 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+      <CreatePromptStub>
+        <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+      </CreatePromptStub>
     </SynnaxWrapper>
   );
 };

@@ -1159,23 +1159,31 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return bnc.ButtonSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "command_channel":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
 	case "on_click_delay":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor == nil {
-			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor, c)
+		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor
+		next := *bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor = &next
+		bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StateChannel, c.Next())
 	case "mode":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.Mode, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.ButtonConfig.Mode = def.ButtonSymbolConfig.ButtonConfig.Mode
 		})
+	case "enumeration":
+		return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.Enumeration, c.Next())
 	case "size":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
@@ -1733,6 +1741,8 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StateChannel, c.Next())
 	case "units":
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.Units, c.Next())
+	case "step":
+		return patch.OptionalValue(&snc.SetpointSymbolConfig.SetpointConfig.Step, c.Next())
 	case "disabled":
 		return patch.Value(&snc.SetpointSymbolConfig.Disabled, c.Next())
 	case "size":

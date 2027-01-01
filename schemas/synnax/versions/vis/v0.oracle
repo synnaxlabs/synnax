@@ -175,12 +175,21 @@ SettableConfig struct extends CommandConfig, StalenessConfig {
     @go marshal
 }
 
-ButtonConfig struct extends CommandConfig {
-    mode ButtonMode = ButtonModeFire {
+ButtonConfig struct extends SettableConfig {
+    mode        ButtonMode = ButtonModeFire {
         @doc value "is the actuation behavior of the button."
     }
+    enumeration enumeration.Key? {
+        @doc value """
+            is the enumeration whose entries color the state that the device reports.
+            Absent reads 0 as off and any other value as on.
+        """
+    }
 
-    @doc value  "is a button that writes to a channel."
+    @doc value  """
+        is a button that writes to a channel, and can show the state that the device
+        reports.
+    """
     @go marshal
 }
 
@@ -196,6 +205,14 @@ SelectConfig struct extends SettableConfig {
 SetpointConfig struct extends SettableConfig {
     units string = "" {
         @doc value "is the unit suffix shown after the value."
+    }
+    step  float64? {
+        @doc value       """
+            is how much one press of a step button changes the value, in the units of
+            the setpoint. Absent shows no step buttons.
+        """
+        @validate finite
+        @validate gt     0
     }
 
     @doc value  "is a number that a person sets."
