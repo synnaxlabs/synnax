@@ -27,6 +27,7 @@
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/handle/types.gen.h"
@@ -84,7 +85,7 @@ inline Bus Bus::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .adapter = parse_adapter(parser.child("adapter")),
         .bitrate = parser.field<std::uint32_t>("bitrate", 500000),
         .fd = parser.field<std::optional<FD>>("fd"),
@@ -102,6 +103,8 @@ inline Bus Bus::parse(x::json::Parser parser) {
         parser.field_err("bitrate", "must be greater than 0");
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
         parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
@@ -148,7 +151,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

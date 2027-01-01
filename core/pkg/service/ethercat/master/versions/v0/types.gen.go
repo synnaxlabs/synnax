@@ -18,6 +18,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -25,7 +26,9 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$")
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$")
 
 // Key uniquely identifies an EtherCAT master.
 type Key = uuid.UUID
@@ -51,7 +54,7 @@ type Master struct {
 	// Rack is the key of the rack the master runs on.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the master.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Interface is the network interface the master drives, such as eth0 or igh:0.
 	Interface string `json:"interface" msgpack:"interface"`
 	// NetworkName is the name of the network that the user knows, such as Ethernet 2.
@@ -74,9 +77,12 @@ func (m Master) Validate() error {
 	v.MaxLength("handle", m.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(m.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", m.Name)
+	if m.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(m.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.NotEmptyString("interface", m.Interface)
 	if m.Interface != "" {
-		v.Ternary("interface", !validatePattern1.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+		v.Ternary("interface", !validatePattern2.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
 	}
 	return v.Error()
 }

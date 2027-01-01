@@ -85,7 +85,7 @@ const cursorZSchema = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
   /** name is the name of the server at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -123,7 +123,7 @@ const serverZSchema = z.object({
   /** rack is the key of the rack whose Driver connects to the server. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the server. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * transport is how the Driver connects to the server: over TLS with wss://, or in
    * plain text with ws://.
