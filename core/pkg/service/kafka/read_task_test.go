@@ -737,7 +737,7 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, r.task)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to stop task"))
-			Expect(stat.Description).To(ContainSubstring("task panicked: logger broke"))
+			Expect(stat.Description).To(ContainSubstring("Task panicked: logger broke"))
 		})
 
 		It("Should scale the records that it streams and the ones it stores later",
