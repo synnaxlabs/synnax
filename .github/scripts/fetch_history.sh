@@ -17,14 +17,21 @@
 # stream can stay slow for the whole job. With a ref and a folder, the script also reads
 # the diff of the folder against the merge base with the ref, because Git never retries
 # the fetch of old blobs that a command starts. A failed fetch or read runs again, up to
-# three attempts in total. Each request carries the token in GH_TOKEN.
+# three attempts in total. Each request carries the token in GH_TOKEN, because GitHub can
+# refuse one without a token with a 403.
 # Usage: fetch_history.sh [ref folder]
 
 set -euo pipefail
 
 : "${GH_TOKEN:?}"
 
-GIT_AUTH="$(dirname "$0")/git_auth.sh"
+# Git asks a credential helper only after a 401, which a public repository never returns,
+# so the token goes in a header. Other processes can read arguments, so the environment
+# holds it.
+basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader
+export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
 
 fetch() {
     # A fetch that stops after its transfer leaves a complete repository, and Git refuses
@@ -32,15 +39,14 @@ fetch() {
     if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
         set -- --unshallow
     fi
-    "$GIT_AUTH" timeout -k 10 120 \
-        git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
+    timeout -k 10 120 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
         --quiet --no-tags --no-recurse-submodules --filter=blob:none "$@" origin \
         '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
 }
 
 read_diff() {
-    "$GIT_AUTH" timeout -k 10 120 git -C "$2" diff --relative \
-        "$(git merge-base "$1" HEAD)" > /dev/null
+    timeout -k 10 120 git -C "$2" diff --relative "$(git merge-base "$1" HEAD)" \
+        > /dev/null
 }
 
 retry() {

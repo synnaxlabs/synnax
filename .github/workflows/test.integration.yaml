@@ -151,9 +151,7 @@ jobs:
           PLATFORMS:
             ${{ inputs.ubuntu && inputs.windows && 'all' || inputs.windows && 'windows'
             || 'linux' }}
-        run: |
-          .github/scripts/git_auth.sh \
-            .github/scripts/check_artifact_cache.sh "${PLATFORMS}"
+        run: .github/scripts/check_artifact_cache.sh "${PLATFORMS}"
 
       - name: Validate test coverage
         if: ${{ steps.set-outputs.outputs.FLAGS == '' }}

@@ -60,7 +60,6 @@ jobs:
         id: affected
         env:
           EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ matrix.package }}
           VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
           VERCEL_PROJECT_ID: ${{ matrix.project }}
@@ -80,8 +79,7 @@ jobs:
             exit 0
           fi
           git cat-file -e "$base^{commit}" 2>/dev/null ||
-            .github/scripts/git_auth.sh git fetch --quiet --no-tags --depth=500 \
-              origin main
+            git fetch --quiet --no-tags --depth=500 origin main
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "affected=true" >> "$GITHUB_OUTPUT"
             exit 0

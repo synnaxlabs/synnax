@@ -57,6 +57,9 @@ SLEEP = """#!/usr/bin/env bash
 echo "sleep $1" >> "$LOG"
 """
 
+# Long enough that base64 wraps its output on Linux.
+TOKEN = "ghs_" + "a" * 200
+
 LIMIT = "timeout -k 10 120"
 
 FETCH = (
@@ -86,7 +89,7 @@ def fetch(
         env=stub_env(
             bin_dir,
             LOG=str(log),
-            GH_TOKEN="job-token",
+            GH_TOKEN=TOKEN,
             HEADERS=str(tmp_path / "headers"),
             FAILS=str(fails_file),
             FAILING=failing,
@@ -146,7 +149,7 @@ class TestFetchHistory:
     def test_should_send_the_token_with_each_request(self, tmp_path: Path) -> None:
         result, _ = fetch(tmp_path, 1, "origin/main", "core")
         assert result.returncode == 0
-        basic = b64encode(b"x-access-token:job-token").decode()
+        basic = b64encode(f"x-access-token:{TOKEN}".encode()).decode()
         header = f"http.https://github.com/.extraHeader=AUTHORIZATION: basic {basic}"
         assert read_lines(tmp_path / "headers") == [header] * 3
 
@@ -178,7 +181,7 @@ class TestFetchHistory:
         subprocess.run(
             [str(SCRIPT), "origin/main", "core"],
             cwd=tmp_path / "work",
-            env=stub_env(bin_dir, GH_TOKEN="job-token", LOG=str(tmp_path / "log")),
+            env=stub_env(bin_dir, GH_TOKEN=TOKEN, LOG=str(tmp_path / "log")),
             check=True,
         )
         shutil.rmtree(upstream)

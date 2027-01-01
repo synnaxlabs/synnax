@@ -85,21 +85,14 @@ jobs:
         run: go build -o ../oracle-bin .
 
       # The exit code names the gate that failed: 10 format, 11 analyze, 12 generated,
-      # 13 orphans, 14 cache. Oracle reads the schemas of the last release, whose blobs the
-      # history fetch left out, so Git fetches them here.
+      # 13 orphans, 14 cache.
       - name: Run Oracle check
         id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/git_auth.sh ./oracle-bin check --diff
+        run: ./oracle-bin check --diff
 
       - name: Generate JSON report
         if: failure() && steps.check.conclusion == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          .github/scripts/git_auth.sh ./oracle-bin check --format=json \
-            > oracle-check.json || true
+        run: ./oracle-bin check --format=json > oracle-check.json || true
 
       - name: Archive JSON report
         if: failure() && steps.check.conclusion == 'failure'

@@ -296,8 +296,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          filters=$(.github/scripts/git_auth.sh \
-            uv run --locked --no-dev --project .github/scripts \
+          filters=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
             <<< "$FILTERS")
           echo "$filters"
@@ -308,13 +307,11 @@ jobs:
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
-          GH_TOKEN: ${{ github.token }}
           REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
           jobs='[]'
           if [[ "$REUSE" != true ]]; then
-            jobs=$(.github/scripts/git_auth.sh \
-              uv run --locked --no-dev --project .github/scripts \
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
               python .github/scripts/changed_jobs.py "$BASE")
           fi
           echo "$jobs"
@@ -324,10 +321,8 @@ jobs:
         id: spec
         env:
           BASE: ${{ steps.base.outputs.sha }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          spec_only=$(.github/scripts/git_auth.sh \
-            uv run --locked --no-dev --project .github/scripts \
+          spec_only=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/spec_only.py "$BASE")
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
@@ -343,8 +338,7 @@ jobs:
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
           PARENT: ${{ steps.base.outputs.sha }}
         run: |
-          moved=$(.github/scripts/git_auth.sh \
-            uv run --locked --no-dev --project .github/scripts \
+          moved=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
           echo "$moved"
           echo "$moved" >> "$GITHUB_OUTPUT"
@@ -1175,9 +1169,8 @@ jobs:
         id: modules
         env:
           BASE: ${{ needs.changes.outputs.base }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/git_auth.sh git fetch --no-tags --depth=1 origin "$BASE"
+          git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
           shopt -s nullglob
           pending_files=(.github/exports-go/*.json)
