@@ -10,7 +10,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { run } from "@/cli/common";
+import { parsePositive, run } from "@/cli/common";
 import { loadTimeline, runCapture, runRender } from "@/cli/pipeline";
 import type { Timeline } from "@/timeline";
 
@@ -39,12 +39,6 @@ const usage = `usage: pnpm produce --script <path> --out <dir> [options]
   --skip-capture    reuse <out>/timeline.json and frames from a prior run
   --capture-only    stop after capture (no render)
   --rehearse        play the script without recording, to check that it works`;
-
-const parseDim = (flag: string, value: string): number => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) throw new Error(`invalid ${flag}: ${value}`);
-  return n;
-};
 
 const main = async (): Promise<void> => {
   const { values } = parseArgs({
@@ -95,10 +89,12 @@ const main = async (): Promise<void> => {
       rehearsal: values.rehearse,
       core: values.core === "external" ? "external" : "ephemeral",
       coreBin: values["core-bin"],
-      ...(values.port != null && { port: parseDim("--port", values.port) }),
-      ...(values.width != null && { width: parseDim("--width", values.width) }),
-      ...(values.height != null && { height: parseDim("--height", values.height) }),
-      ...(values.dsf != null && { dsf: parseDim("--dsf", values.dsf) }),
+      ...(values.port != null && { port: parsePositive("--port", values.port) }),
+      ...(values.width != null && { width: parsePositive("--width", values.width) }),
+      ...(values.height != null && {
+        height: parsePositive("--height", values.height),
+      }),
+      ...(values.dsf != null && { dsf: parsePositive("--dsf", values.dsf) }),
     });
     if (values.rehearse) {
       console.log("played to the end");

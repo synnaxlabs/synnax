@@ -62,9 +62,10 @@ opens, so a faster capture does not make the video longer.
 
 The studio manages the core itself. Each capture spawns a fresh in-memory one
 (`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the
-Console at it through the override, and stops it when the capture ends. Fixtures pick
-the port up automatically. Every capture therefore sees an empty cluster and never
-contends with the shared dev core on 9090.
+Console at it through the override, and stops it when the capture ends. A batch records
+both themes at once, so each job takes two ports from there up: 9095 and 9096 for one
+job. Fixtures pick the port up automatically. Every capture therefore sees an empty
+cluster and never contends with the shared dev core on 9090.
 
 That isolation is the point: a long-lived shared core pollutes shots. Stale driver racks
 surface warning notifications, integration test runs leave ranges that render as

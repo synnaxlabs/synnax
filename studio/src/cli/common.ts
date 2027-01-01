@@ -83,6 +83,13 @@ export const select = async (pattern?: string, exact = false): Promise<Manifest>
   return entries;
 };
 
+/** parsePositive reads the value of a numeric flag, throwing unless it is positive. */
+export const parsePositive = (flag: string, value: string): number => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`invalid ${flag}: ${value}`);
+  return n;
+};
+
 /** run executes a CLI entry point, reporting a failure on stderr. */
 export const run = (main: () => Promise<void>): void => {
   main().catch((err: unknown) => {

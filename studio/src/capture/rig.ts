@@ -595,8 +595,7 @@ export class CaptureSession {
    */
   async tick(): Promise<void> {
     await this.step();
-    const { live, rehearsal } = this.opts;
-    const atLeast = live && this.recording && !rehearsal ? LIVE_FRAME_MS : this.tickMs;
+    const atLeast = this.opts.live && this.recording ? LIVE_FRAME_MS : this.tickMs;
     const left = this.tickedAt + atLeast - performance.now();
     if (left > 0) await sleep.sleep(TimeSpan.milliseconds(left));
     this.tickedAt = performance.now();

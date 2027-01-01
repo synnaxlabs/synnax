@@ -29,7 +29,8 @@ const PAGE = `<!doctype html><body><script>
 
 const WORKER = "setTimeout(() => requestAnimationFrame(() => {}), 200);";
 
-describe("CaptureSession", () => {
+// Each spec starts a browser, which takes seconds on a busy computer.
+describe("CaptureSession", { timeout: 30_000 }, () => {
   let dir: string;
   let server: Server;
   let url: string;
@@ -72,8 +73,11 @@ describe("CaptureSession", () => {
     expect(existsSync(path.join(dir, "timeline.json"))).toBe(false);
   });
 
-  it("should give each live frame a fixed share of real time", async () => {
-    const session = await launch({ live: true });
+  it.each([
+    { name: "recording", rehearsal: false },
+    { name: "rehearsal", rehearsal: true },
+  ])("should give each live frame of a $name a fixed share of real time", async (c) => {
+    const session = await launch({ live: true, rehearsal: c.rehearsal });
     session.startRecording();
     await session.tick();
     const start = performance.now();

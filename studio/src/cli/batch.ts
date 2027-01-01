@@ -10,13 +10,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import {
   OUT_ROOT,
+  parsePositive,
   readStamp,
   ROOT,
   run,
@@ -133,22 +134,27 @@ const produceVideo = async (
   opts: Options,
 ): Promise<void> => {
   const p = paths(entry);
-  await mkdir(path.dirname(p.video("light")), { recursive: true });
+  const rendered = (theme: Theme): string =>
+    path.join(p.captureDir(theme), "video.mp4");
   await eachTheme(entry, port, async (theme, port) => {
     const captureDir = p.captureDir(theme);
     await capture({ ...opts, entry, theme, port, outDir: captureDir });
-    const outputLocation = p.video(theme);
     await runRender({
       timeline: await loadTimeline(captureDir),
       captureDir,
-      outputLocation,
+      outputLocation: rendered(theme),
       target: entry.target,
       draft: opts.draft,
     });
-    console.log(`${entry.id} [${theme}] wrote ${path.relative(ROOT, outputLocation)}`);
     if (!opts.keepFrames)
       await rm(path.join(captureDir, "frames"), { recursive: true, force: true });
   });
+  // Upload takes the pair as it is, so a failed theme must leave the old pair whole.
+  await mkdir(path.dirname(p.video("light")), { recursive: true });
+  for (const theme of THEMES) {
+    await rename(rendered(theme), p.video(theme));
+    console.log(`${entry.id} [${theme}] wrote ${path.relative(ROOT, p.video(theme))}`);
+  }
 };
 
 const produceStills = async (
@@ -240,8 +246,8 @@ const main = async (): Promise<void> => {
     coreBin: values["core-bin"],
   };
   const slots = {
-    jobs: Math.max(1, Number(values.jobs ?? 1)),
-    port: values.port != null ? Number(values.port) : STUDIO_PORT,
+    jobs: parsePositive("--jobs", values.jobs ?? "1"),
+    port: values.port != null ? parsePositive("--port", values.port) : STUDIO_PORT,
   };
   const finish = (summary: string, failed: string[]): void => {
     const failures = failed.length > 0 ? `:\n  ${failed.join("\n  ")}` : "";
