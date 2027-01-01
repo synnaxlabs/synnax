@@ -18,8 +18,11 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 )
 
-// contentOf returns the names, literals, and comments of source in sorted order, each
-// without its white space. The formatter can move a declaration and its comments.
+// contentOf returns the names, literals, and comments of source in sorted order,
+// because
+// the formatter can move a declaration and its comments. The formatter writes each line
+// end as \n, also in a string. The comments have no white space, because the formatter
+// can change their indent.
 func contentOf(source string) []string {
 	var content []string
 	for _, token := range parser.NewLexer(source, parser.Config{}).GetAllTokens() {
@@ -28,9 +31,13 @@ func contentOf(source string) []string {
 			parser.ArcLexerCHANNEL_PATH,
 			parser.ArcLexerINTEGER_LITERAL,
 			parser.ArcLexerFLOAT_LITERAL,
+			parser.ArcLexerTRUE,
+			parser.ArcLexerFALSE,
 			parser.ArcLexerSTR_LITERAL,
-			parser.ArcLexerSTR_LITERAL_MULTI,
-			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerSTR_LITERAL_MULTI:
+			text := strings.ReplaceAll(token.GetText(), "\r\n", "\n")
+			content = append(content, text)
+		case parser.ArcLexerSINGLE_LINE_COMMENT,
 			parser.ArcLexerMULTI_LINE_COMMENT:
 			content = append(content, strings.Join(strings.Fields(token.GetText()), ""))
 		}
@@ -49,13 +56,13 @@ func FuzzFormat(f *testing.F) {
 		"func add(x f64,y f64=1.5)f64{return x+y}",
 		"func f(){c chan f64}(a i64,b str){\n\n\n\n\nn$=0\nn+=1\na=n}",
 		"func f(){\nfor i,v:=[1,2]{\nif v>1{break}else{continue}\n}\n}",
-		"struct Point {\nx f64 // one\nlonger f64 psi // two\n}\n" +
+		"struct Point {\nx f64, // one\nlonger f64 psi // two\n}\n" +
 			"p:=Point{x=1,longer=2psi}",
 		"sensor->avg(window=5s)->{high:alarm,low:next}",
 		"start=>main()\nsequence main(){\nstage a{\n1->v\n\n// limit\n" +
 			"x:=5\nx>5=>next\n}\n}",
 		"/* block\n comment */ f\"{x:.2f} {y}\"->log",
-		"\"\"\"one\n  two\"\"\"->log\r\n-y^2 ->out",
+		"`one\r\n  two`->log\r\n-y^2 ->out",
 	} {
 		f.Add(source, 0, strings.Count(source, "\n"))
 	}
