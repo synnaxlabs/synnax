@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,8 +69,11 @@ describe("accessibility of the dialogs", () => {
     );
     render(<Search.Search />);
     fireEvent.click(screen.getByRole("button", { name: /Search/ }));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "xyz" } });
-    await screen.findByText("No results");
+    // "No results" also shows before the search answers.
+    await act(async () =>
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "xyz" } }),
+    );
+    expect(screen.getByText("No results")).toBeDefined();
     expect(await check()).toEqual([]);
   });
 });
