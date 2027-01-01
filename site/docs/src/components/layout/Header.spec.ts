@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,16 +16,19 @@ import { describe, expect, it } from "vitest";
 
 import Header from "@/components/layout/Header.astro";
 import { createContainer } from "@/testutil/container";
+import { trainOf } from "@/util/olderRoutes";
 import { resolve, ROOT, type Version } from "@/util/version";
 
-const render = async (version: Version | null = null): Promise<Element[]> => {
+const renderHtml = async (version: Version | null): Promise<string> => {
   const container = await createContainer();
-  const html = await container.renderToString(Header, {
+  return await container.renderToString(Header, {
     props: { version },
     request: new Request("https://docs.synnaxlabs.com/reference/"),
   });
-  return elements(fromHtml(html, { fragment: true }));
 };
+
+const render = async (version: Version | null = null): Promise<Element[]> =>
+  elements(fromHtml(await renderHtml(version), { fragment: true }));
 
 const hrefs = (nodes: Element[], name: string): unknown[] =>
   nodes
@@ -87,6 +90,12 @@ describe("Header", () => {
       text(classed(await render(version), "version-menu__trigger")[0]);
     expect(await trigger(resolve("0.60", ["0.61", "0.60"], "0.60.1"))).toBe("v0.60.1");
     expect(await trigger(resolve("next", ["0.61", "0.60"], null))).toBe("Next");
+  });
+
+  // The build of a newer version reads the train from this markup.
+  it("should name its train in a form that other builds can read", async () => {
+    const version = resolve("0.60", ["0.61", "0.60"], "0.60.1");
+    expect(trainOf(await renderHtml(version))).toBe("0.60");
   });
 
   it("should send the pages no version owns to the root", async () => {
