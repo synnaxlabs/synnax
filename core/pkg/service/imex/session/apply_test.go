@@ -213,7 +213,7 @@ var _ = Describe("Applier", func() {
 	edit := func(files map[string]string, at, from, to string) {
 		GinkgoHelper()
 		Expect(files[at]).To(ContainSubstring(from))
-		files[at] = strings.ReplaceAll(files[at], from, to)
+		files[at] = strings.Replace(files[at], from, to, 1)
 	}
 	line := func(res session.UnitResult, at string) impact.UnitLine {
 		GinkgoHelper()
@@ -1637,6 +1637,7 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, file, "feed.pt_1 *", "feed.pt_01 *")
 			edit(unit.Files, file, "feed.pt_1 + feed.pt_2", "feed.pt_01 + feed.pt_20")
 			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 
 			By("Refusing the file that still names the old path in its units")
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(MatchError(
@@ -1775,6 +1776,7 @@ var _ = Describe("Applier", func() {
 			)
 			delete(unit.Files, file)
 			at := standFolder + "/channels/results/channels.json"
+			edit(unit.Files, at, "feed.pt_1", "supply.pt_1")
 			edit(unit.Files, at, "feed.pt_1", "supply.pt_1")
 			edit(unit.Files, at, `"triple"`, `"pt_1_triple"`)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
