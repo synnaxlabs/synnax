@@ -851,10 +851,7 @@ func (p *Plugin) processStruct(
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
 	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
-		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
-			parent, _, ok := resolution.Dealias(ref, table)
-			return ok && refined(parent, table)
-		})
+		refinedParent(form, table)
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -881,11 +878,15 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 	if !ok {
 		return false
 	}
-	return refines(t, table, false) != "" ||
-		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
-			parent, _, ok := resolution.Dealias(ref, table)
-			return ok && refined(parent, table)
-		})
+	return refines(t, table, false) != "" || refinedParent(form, table)
+}
+
+// refinedParent reports whether the schema of a parent of form holds a refinement.
+func refinedParent(form resolution.StructForm, table *resolution.Table) bool {
+	return lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
+		parent, _, ok := resolution.Dealias(ref, table)
+		return ok && refined(parent, table)
+	})
 }
 
 // atMosts returns the lte rules on the fields of t, inherited fields included unless t
