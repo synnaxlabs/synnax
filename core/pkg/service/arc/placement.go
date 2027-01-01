@@ -26,11 +26,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Move moves the Arcs and folders with ids from folder from to folder to, and
-// into the project of to unless to is the root. Each import of a module that moves
-// takes the new path, in the text of every Arc that sees the module before and after
-// the whole
-// move. An entry not in from is a validation error.
+// Move moves the Arcs and folders with ids from folder from to folder to, and into the
+// project of to unless to is the root. Each import of a module that moves takes the new
+// path, in the text of every Arc that sees the module before and after the whole move.
+// An entry not in from is a validation error.
 func (w Writer) Move(
 	ctx context.Context,
 	from, to folder.Key,
