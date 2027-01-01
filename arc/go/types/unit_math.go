@@ -153,12 +153,14 @@ func PowerUnit(base *Unit, exponent float64) *Unit {
 }
 
 // combine returns the unit of a times b raised to power. Two units that convert meet in
-// their common unit first.
+// their common unit first. They do not when only b is per turn or per ratio, because
+// mA over mA/% is in %.
 func combine(a, b *Unit, power float64) *Unit {
 	if b == nil || a == nil && power > 0 {
 		return lo.CoalesceOrEmpty(a, b)
 	}
-	if a != nil && !UnitsIncompatible(a, b) {
+	if a != nil && !UnitsIncompatible(a, b) &&
+		(!isPer(multiply(nil, b, 1)) || isPer(multiply(nil, a, 1))) {
 		a = CommonUnit(a, b)
 		b = a
 	}
@@ -266,6 +268,15 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
+// isPer reports whether factors has an angle or a ratio below the line, such as mm/rev
+// and mA/%.
+func isPer(factors []factor) bool {
+	return lo.SomeBy(factors, func(f factor) bool {
+		d := kindDimensions[f.unit.Kind]
+		return f.power < 0 && (d == DimAngle || d == DimNone)
+	})
+}
+
 // newUnit returns the unit of factors, or nil for a number with no unit.
 func newUnit(factors []factor) *Unit {
 	factors = lo.Filter(factors, func(f factor, _ int) bool { return f.power != 0 })
@@ -287,7 +298,7 @@ func newUnit(factors []factor) *Unit {
 		if d.IsZero() && math.Abs(size-1) < sizeTolerance {
 			return nil
 		}
-		if shared, ok = quantityOf(d, size); !ok {
+		if shared, ok = quantityOf(d, size); !ok || isPer(factors) {
 			return sizedUnit(name, d, size)
 		}
 	}
