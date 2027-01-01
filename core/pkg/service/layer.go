@@ -790,6 +790,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
+		Internal:        metrics.Keeps,
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
@@ -1572,6 +1573,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Some of these services open before the registry, so none registers itself.
 	for _, ie := range []imex.ImportExporter{
+		l.Channel,
+		l.Calculation,
 		l.Label,
 		l.Color,
 		l.Enumeration,

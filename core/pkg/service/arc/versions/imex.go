@@ -19,6 +19,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
@@ -81,7 +82,7 @@ func DecodeImExEnvelope(
 
 // DecodeUnits returns the units that the file env names. A file from an older version
 // names none.
-func DecodeUnits(env imex.Envelope) ([]v5.FileUnit, error) {
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
 	if env.Version <= legacy.LastVersion {
 		return nil, nil
 	}

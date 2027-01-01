@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -269,7 +269,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			env := envelope(
 				`[{"channel": 7, "unit": "psi"}, {"channel": 8, "unit": ""}]`,
 			)
-			Expect(versions.DecodeUnits(env)).To(Equal([]v5.FileUnit{
+			Expect(versions.DecodeUnits(env)).To(Equal([]channel.FileUnit{
 				{Channel: 7, Unit: "psi"}, {Channel: 8},
 			}))
 			a := MustSucceed(versions.DecodeImExEnvelope(ctx, env))

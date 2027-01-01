@@ -21,6 +21,7 @@ import (
 )
 
 var _ = Describe("Tree", func() {
+	colors := imex.Format{List: "colors"}
 	frozen := func(name, color string) imex.Envelope {
 		GinkgoHelper()
 		env := imex.Envelope{Version: testVersion, Type: "color", Name: name}
@@ -66,6 +67,20 @@ var _ = Describe("Tree", func() {
 			Expect(imex.Pack("colors", nil)).Error().
 				To(MatchError(ContainSubstring("at least one record")))
 		})
+
+		It("Should refuse records at two versions", func() {
+			newer := imex.Envelope{
+				Version: testVersion + 1,
+				Type:    "color",
+				Name:    "Open",
+			}
+			Expect(newer.Encode(linked{Name: "Open"})).To(Succeed())
+			Expect(imex.Pack("colors", []imex.Envelope{
+				frozen("Trip", "red"), MustSucceed(newer.Freeze()),
+			})).Error().To(MatchError(
+				"a list file holds one version, but its records have 1 and 2",
+			))
+		})
 	})
 
 	Describe("Unpack", func() {
@@ -74,20 +89,20 @@ var _ = Describe("Tree", func() {
 			packed := read(text(MustSucceed(
 				imex.Pack("colors", []imex.Envelope{first, second}),
 			)))
-			Expect(packed.Unpack("colors")).To(Equal(
+			Expect(packed.Unpack(colors)).To(Equal(
 				[]string{text(first), text(second)},
 			))
 		})
 
 		It("Should return an empty list for a list with no entry", func() {
 			packed := read(`{"version":1,"type":"color","colors":[]}`)
-			Expect(packed.Unpack("colors")).To(BeEmpty())
+			Expect(packed.Unpack(colors)).To(BeEmpty())
 		})
 
 		DescribeTable("Should refuse a file",
 			func(list, message string) {
 				packed := read(`{"version":1,"type":"color"` + list + `}`)
-				Expect(packed.Unpack("colors")).Error().To(SatisfyAll(
+				Expect(packed.Unpack(colors)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))

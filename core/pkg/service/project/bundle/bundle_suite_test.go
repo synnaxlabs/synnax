@@ -140,6 +140,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
 	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	Expect(imexSvc.RegisterImportExporter(channelSvc)).To(Succeed())
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
