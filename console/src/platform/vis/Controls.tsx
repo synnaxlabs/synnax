@@ -22,7 +22,7 @@ export interface ControlsProps extends Flex.BoxProps {}
  * at any depth inside Controls; its siblings still fade. */
 export const CONTROLS_PINNED_CLASS = CSS.BM("controls", "pinned");
 
-/** The view toolbar of a visualization. Its buttons wrap in a pane too narrow for them. */
+/** The view toolbar of a visualization. Its buttons wrap in a narrow pane. */
 export const Controls = ({ className, ...rest }: ControlsProps): ReactElement => (
   <Flex.Box
     role="toolbar"
