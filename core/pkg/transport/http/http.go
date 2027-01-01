@@ -80,6 +80,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -253,6 +254,31 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/impact/import/apply",
 			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
+		ImpactTreeExport: unary[
+			apiimpact.TreeExportRequest,
+			imex.ExportedFiles,
+		](
+			router,
+			"/api/v1/impact/tree/export",
+		),
+		ImpactTreeSchema: unary[struct{}, apiimpact.TreeSchemaResponse](
+			router,
+			"/api/v1/impact/tree/schema",
+		),
+		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
+			router,
+			"/api/v1/impact/unit/find",
+		),
+		ImpactUnitPlan: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/plan",
+			http.WithRequestDecoders(zip.Codec),
+		),
+		ImpactUnitApply: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/apply",
+			http.WithRequestDecoders(zip.Codec),
 		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
