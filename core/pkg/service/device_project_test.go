@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -205,7 +205,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		}}
 		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
 		apiKey.Variant = secret.StoredSecret{
-			Base: secret.Base{Name: "Fridge API key"},
+			Name: "Fridge API key",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
