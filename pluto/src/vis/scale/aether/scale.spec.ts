@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,10 +23,12 @@ const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 const BOX = box.construct({ x: 0, y: 0 }, { width: 60, height: 200 });
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
-const HORIZONTAL = box.construct({ x: 0, y: 0 }, { width: 200, height: 60 });
+// A vessel of any shape, such as a tank, clips the fill to its outline, so the liquid
+// keeps the shape of the vessel at the top and bottom of its travel.
+const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
 
-// The room beside the bar for the ticks and their labels.
-const GUTTER = 26;
+// The space between the box and the spine.
+const GAP = 10;
 
 const ACCENT = color.construct("#00ff00");
 
@@ -48,6 +50,7 @@ const setup = (
         type: scale.Scale.TYPE,
         state: scale.Scale.z.parse({
           box: BOX,
+          outline: OUTLINE,
           telem: telemTest.numberSourceSpec(source),
           ...state,
         }),
@@ -127,11 +130,6 @@ const segments = (recorder: canvasTest.Recorder): Segment[] => {
   return out;
 };
 
-const spans = (segs: Segment[]): boolean =>
-  segs.some(
-    ({ from, to }) => from.x === to.x && Math.abs(to.y - from.y) === box.height(BOX),
-  );
-
 const ZOOM = 2;
 // The context transform a diagram zoom of ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
@@ -209,14 +207,18 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("spine", () => {
-    it("should draw a spine along the bar when the fill is off", () => {
-      const { recorder } = setup({ showFill: false, showCaret: false });
-      expect(spans(segments(recorder))).toBe(true);
-    });
-
-    it("should leave the spine to the outline when the fill is on", () => {
-      const { recorder } = setup({ showCaret: false });
-      expect(spans(segments(recorder))).toBe(false);
+    it.each([
+      ["right", box.right(BOX) + GAP],
+      ["left", box.left(BOX) - GAP],
+      ["top", box.left(BOX) - GAP],
+      ["bottom", box.right(BOX) + GAP],
+    ])("should stand beyond the vessel for a scale on its %s", (side, x) => {
+      const { recorder } = setup({ showCaret: false, side });
+      const [spine] = segments(recorder);
+      expect(spine).toEqual({
+        from: { x, y: box.top(BOX) },
+        to: { x, y: box.bottom(BOX) },
+      });
     });
   });
 
@@ -273,16 +275,15 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("outline", () => {
-    // A symbol with a container of any shape (a tank) clips the fill to its outline, so
-    // the liquid keeps the container's shape at the top and bottom of its travel.
-    const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
-
     const clips = (recorder: canvasTest.Recorder): unknown[][] =>
       recorder.lower2d.calls.filter((c) => c.op === "clipPath").map((c) => c.args);
 
-    it("should clip the fill to the outline from the top left of the bar", () => {
-      const { recorder } = setup({ outline: OUTLINE, externalScale: true });
-      expect(clips(recorder)).toEqual([[OUTLINE, box.topLeft(BOX)]]);
+    it("should clip the fill and its surface from the top left of the box", () => {
+      const { recorder } = setup();
+      expect(clips(recorder)).toEqual([
+        [OUTLINE, box.topLeft(BOX)],
+        [OUTLINE, box.topLeft(BOX)],
+      ]);
       // The fill is a plain rectangle up to the level, so its surface stays flat.
       expect(fillRegions(recorder)).toEqual([[0, 100, 60, 100]]);
     });
@@ -296,12 +297,7 @@ describe("scale/aether/Scale", () => {
       (value, top, height) => {
         const origin = { x: -1, y: -1 };
         const { recorder } = setup(
-          {
-            outline: OUTLINE,
-            externalScale: true,
-            showSurface: true,
-            extent: { origin, box: box.construct(-12, -12, 84, 224) },
-          },
+          { extent: { origin, box: box.construct(-12, -12, 84, 224) } },
           value,
         );
         expect(clips(recorder)).toEqual([
@@ -311,25 +307,6 @@ describe("scale/aether/Scale", () => {
         expect(fillRegions(recorder)).toEqual([[-12, top, 84, height]]);
       },
     );
-
-    it("should clip the surface to the outline", () => {
-      const { recorder } = setup({
-        outline: OUTLINE,
-        externalScale: true,
-        showSurface: true,
-      });
-      expect(clips(recorder)).toEqual([
-        [OUTLINE, box.topLeft(BOX)],
-        [OUTLINE, box.topLeft(BOX)],
-      ]);
-      expect(recorder.lower2d.calls.filter((c) => c.op === "scissor")).toEqual([]);
-    });
-
-    it("should round the fill by the border radius without an outline", () => {
-      const { recorder } = setup({ borderRadius: 4 });
-      expect(clips(recorder)).toEqual([]);
-      expect(fillRegions(recorder)[0][4]).toEqual(4);
-    });
   });
 
   describe("surface", () => {
@@ -340,30 +317,16 @@ describe("scale/aether/Scale", () => {
         .filter((c) => c.op === "moveTo" || c.op === "lineTo")
         .map((c) => c.args as number[]);
     };
-    // An external scale takes no gutter, so the bar is the whole box.
-    const bar = BOX;
 
     it.each([
-      ["an empty", 0, box.bottom(bar)],
-      ["a half", 50, box.center(bar).y],
-      ["a full", 100, box.top(bar)],
+      ["an empty", 0, box.bottom(BOX)],
+      ["a half", 50, box.center(BOX).y],
+      ["a full", 100, box.top(BOX)],
     ])("should draw the surface of %s tank at its level", (_, value, y) => {
-      const { recorder } = setup({ showSurface: true, externalScale: true }, value);
+      const { recorder } = setup({}, value);
       expect(surface(recorder)).toEqual([
-        [box.left(bar), y],
-        [box.right(bar), y],
-      ]);
-    });
-
-    it("should draw the surface of a horizontal bar across it at its level", () => {
-      const { recorder } = setup(
-        { showSurface: true, externalScale: true, direction: "x", box: HORIZONTAL },
-        50,
-      );
-      const { x } = box.center(HORIZONTAL);
-      expect(surface(recorder)).toEqual([
-        [x, box.top(HORIZONTAL)],
-        [x, box.bottom(HORIZONTAL)],
+        [box.left(BOX), y],
+        [box.right(BOX), y],
       ]);
     });
 
@@ -371,18 +334,12 @@ describe("scale/aether/Scale", () => {
       ["before the source has a value", {}, NaN],
       ["when the bounds have no span", { bounds: { lower: 50, upper: 50 } }, 50],
     ])("should draw no surface %s", (_, state, value) => {
-      const { recorder } = setup(
-        { showSurface: true, externalScale: true, ...state },
-        value,
-      );
+      const { recorder } = setup(state, value);
       expect(surface(recorder)).toEqual([]);
     });
 
     it("should draw no surface once the channel is deleted", () => {
-      const { recorder, source, draw } = setup(
-        { showSurface: true, externalScale: true },
-        50,
-      );
+      const { recorder, source, draw } = setup();
       expect(surface(recorder)).not.toEqual([]);
       recorder.clear();
       source.status = telem.DELETED_STATUS;
@@ -391,35 +348,29 @@ describe("scale/aether/Scale", () => {
       expect(surface(recorder)).toEqual([]);
     });
 
-    it("should draw no surface unless asked", () => {
-      const { recorder } = setup({ externalScale: true });
-      expect(surface(recorder)).toEqual([]);
-    });
-
     it("should draw the surface lighter than a dark fill", () => {
       const fill = color.construct("#1a3a8a");
-      const { recorder } = setup({ showSurface: true, color: fill });
+      const { recorder } = setup({ color: fill });
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 2);
     });
 
     it("should draw the surface darker than a light fill", () => {
       const fill = color.construct("#e8f0ff");
-      const { recorder } = setup({ showSurface: true, color: fill });
+      const { recorder } = setup({ color: fill });
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] - 0.2, 2);
     });
 
     it("should draw no visible surface while the fill is transparent", () => {
       // With no color and no series colors loaded, the fill is transparent.
-      const { recorder } = setup({ showSurface: true }, 50, []);
+      const { recorder } = setup({}, 50, []);
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.opacity(stroke)).toEqual(0);
     });
 
     it("should draw the surface in its own color when one is set", () => {
       const { recorder } = setup({
-        showSurface: true,
         color: color.construct("#1a3a8a"),
         surfaceColor: ACCENT,
       });
@@ -431,7 +382,7 @@ describe("scale/aether/Scale", () => {
     it("should draw the surface lighter than a saturated fill by the full step", () => {
       // Clipping red's lighter tone into sRGB would raise it by only 0.09.
       const fill = color.construct("#ff0000");
-      const { recorder } = setup({ showSurface: true, color: fill });
+      const { recorder } = setup({ color: fill });
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 1);
     });
@@ -439,14 +390,9 @@ describe("scale/aether/Scale", () => {
 
   describe("background", () => {
     const BACKGROUND = color.construct("#336699");
-    const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
 
-    it("should paint the whole bar in the background color under the level", () => {
-      const { recorder } = setup({
-        externalScale: true,
-        backgroundColor: BACKGROUND,
-        color: ACCENT,
-      });
+    it("should paint the whole vessel in the background color under the level", () => {
+      const { recorder } = setup({ backgroundColor: BACKGROUND, color: ACCENT });
       expect(canvasStyles(recorder, "lower2d", "fillStyle")).toEqual([
         color.hex(BACKGROUND),
         color.hex(ACCENT),
@@ -458,30 +404,12 @@ describe("scale/aether/Scale", () => {
     });
 
     it("should paint the background before the source has a value", () => {
-      const { recorder } = setup(
-        { externalScale: true, backgroundColor: BACKGROUND },
-        NaN,
-      );
+      const { recorder } = setup({ backgroundColor: BACKGROUND }, NaN);
       expect(fillRegions(recorder)[0].slice(0, 4)).toEqual([0, 0, 60, 200]);
     });
 
-    it("should paint the background in the clip of the outline", () => {
-      const { recorder } = setup({
-        externalScale: true,
-        outline: OUTLINE,
-        backgroundColor: BACKGROUND,
-      });
-      expect(
-        recorder.lower2d.calls.filter((c) => c.op === "clipPath").map((c) => c.args),
-      ).toEqual([[OUTLINE, box.topLeft(BOX)]]);
-      expect(fillRegions(recorder)).toEqual([
-        [0, 0, 60, 200],
-        [0, 100, 60, 100],
-      ]);
-    });
-
     it("should paint no background unless asked", () => {
-      const { recorder } = setup({ externalScale: true });
+      const { recorder } = setup();
       expect(fillRegions(recorder).map((r) => r.slice(0, 4))).toEqual([
         [0, 100, 60, 100],
       ]);
@@ -499,7 +427,7 @@ describe("scale/aether/Scale", () => {
       );
     });
 
-    it("should stroke the ticks and the outline with the axis color", () => {
+    it("should stroke the ticks with the axis color", () => {
       const { recorder } = setup({ showCaret: false, axisColor: ACCENT });
       expect(styles(recorder, "strokeStyle")).toContain(color.hex(ACCENT));
     });
@@ -518,72 +446,8 @@ describe("scale/aether/Scale", () => {
     });
   });
 
-  describe("direction", () => {
-    it("should fill a vertical bar from its bottom edge", () => {
-      const { recorder } = setup({ showCaret: false, showScale: false, color: ACCENT });
-      expect(fillRegions(recorder)[0].slice(0, 4)).toEqual([0, 100, 60, 100]);
-    });
-
-    it("should fill a horizontal bar from its left edge", () => {
-      const { recorder } = setup({
-        box: HORIZONTAL,
-        direction: "x",
-        showCaret: false,
-        showScale: false,
-        color: ACCENT,
-      });
-      expect(fillRegions(recorder)[0].slice(0, 4)).toEqual([0, 0, 100, 60]);
-    });
-
-    it("should move a scale side running along the bar onto the other axis", () => {
-      const { recorder } = setup({
-        box: HORIZONTAL,
-        direction: "x",
-        side: "right",
-        showCaret: false,
-        showFill: false,
-      });
-      const edge = box.height(HORIZONTAL) - GUTTER;
-      expect(
-        segments(recorder).some(({ from, to }) => from.x === to.x && from.y === edge),
-      ).toBe(true);
-    });
-  });
-
-  describe("gutter", () => {
-    it("should give the bar the whole box when the scale is outside it", () => {
-      const { recorder } = setup({
-        externalScale: true,
-        showCaret: false,
-        color: ACCENT,
-      });
-      const [, , width] = fillRegions(recorder)[0] as number[];
-      expect(width).toEqual(box.width(BOX));
-    });
-
-    it("should shrink the bar by the gutter beside it", () => {
-      const { recorder } = setup({ showCaret: false, color: ACCENT });
-      const [x, , width] = fillRegions(recorder)[0] as number[];
-      expect(x).toEqual(0);
-      expect(width).toEqual(box.width(BOX) - GUTTER);
-    });
-
-    it("should hold the bar clear of a scale on the left", () => {
-      const { recorder } = setup({ side: "left", showCaret: false, color: ACCENT });
-      const [x, , width] = fillRegions(recorder)[0] as number[];
-      expect(x).toEqual(GUTTER);
-      expect(width).toEqual(box.width(BOX) - GUTTER);
-    });
-
-    it("should give the bar the whole box when the scale is hidden", () => {
-      const { recorder } = setup({ showScale: false, showCaret: false, color: ACCENT });
-      const [, , width] = fillRegions(recorder)[0] as number[];
-      expect(width).toEqual(box.width(BOX));
-    });
-  });
-
   describe("readout", () => {
-    it("should place the readout beyond the bar when its side crosses it", () => {
+    it("should place the readout beyond the vessel on its left or right", () => {
       const { recorder } = setup({
         showFill: false,
         showScale: false,
@@ -592,7 +456,7 @@ describe("scale/aether/Scale", () => {
       expect(regions(recorder)[0][0]).toBeGreaterThanOrEqual(box.width(BOX));
     });
 
-    it("should place the readout inside the bar when its side runs along it", () => {
+    it("should place the readout inside the vessel above or below the value", () => {
       const { recorder } = setup({
         showFill: false,
         showScale: false,
@@ -624,8 +488,8 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("layout", () => {
-    // The track strokes its outline on the bar's edge, so half the line falls outside.
-    it("should hold the half of the track's outline that falls outside the bar", () => {
+    // A stroke is centered on its path, so half of it falls outside.
+    it("should hold half a line beyond the vessel", () => {
       const { component } = setup({ showCaret: false });
       const { box: b } = component.layout({
         region: REGION,
@@ -647,17 +511,11 @@ describe("scale/aether/Scale", () => {
       expectZoomedThenRestored(recorder.lower2d.calls);
     });
 
-    it("should draw the track, ticks, and value through the viewport scale, then restore", () => {
+    it("should draw the ticks and the value through the viewport scale, then restore", () => {
       const { h, recorder, draw } = setup();
       h.setState((p) => ({ ...p, zoom: ZOOM }));
       recorder.clear();
       draw();
-      expect(regions(recorder)).toContainEqual([
-        0,
-        0,
-        box.width(BOX) - GUTTER,
-        box.height(BOX),
-      ]);
       expect(tickOf(recorder, "100")).toEqual(0);
       expect(texts(recorder)).toContain("50.00");
       expectZoomedThenRestored(recorder.upper2d.calls);

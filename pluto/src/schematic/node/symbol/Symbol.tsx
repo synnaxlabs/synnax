@@ -403,7 +403,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     commands: targets,
     stalenessTimeout,
   });
-  const lastSent = Command.useLastSent({
+  const commands = Command.useNewest({
     reported: commanded,
     lost: taken,
     channels: Bind.channels(states),
@@ -414,7 +414,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     key === askedState;
   const source = states.find(isAsked)?.source;
   const wait = useWait({
-    sent: lastSent.sent,
+    sent: commands.sent,
     own: resolved.spec?.states.find(isAsked),
     bound: bound.spec?.states.find(isAsked),
     reports: source?.type === "channel" && source.key != null,
@@ -428,7 +428,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     if (target.type === "channel") {
       const key = Bind.targetKey(target);
       set(key, v);
-      lastSent.record(key, v);
+      commands.record(key, v);
       setAskedState(command.state);
     } else
       onConfigChange({
@@ -438,7 +438,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       });
   };
   const newest = (target: Bind.Target): number | null =>
-    target.type === "channel" ? lastSent.get(Bind.targetKey(target)) : null;
+    target.type === "channel" ? commands.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {

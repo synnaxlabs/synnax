@@ -259,3 +259,94 @@ describe("command.Wait", () => {
     expect(s.phases).toEqual(["waiting", "idle"]);
   });
 });
+
+describe("command.LeafWait", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  interface State {
+    sent?: command.Sent<number>;
+    wait: command.WaitPhase;
+  }
+
+  // setup returns a leaf that holds a wait, as the host and the device change it.
+  const setup = (reading: command.Reading<number> = { value: 0 }) => {
+    const leaf = {
+      state: { sent: NOTHING, wait: "idle" } as State,
+      setState: vi.fn((next: (prev: State) => State) => {
+        leaf.state = next(leaf.state);
+      }),
+    };
+    let current = reading;
+    const wait = new command.LeafWait(leaf, () => current);
+    wait.update();
+    const setState = (next: Partial<State>): void => {
+      leaf.state = { ...leaf.state, ...next };
+      wait.update();
+    };
+    return {
+      leaf,
+      wait,
+      setState,
+      send: (value: number) => setState({ sent: { value, sends: 1, waits: true } }),
+      report: (next: command.Reading<number>) => {
+        current = next;
+        wait.update();
+      },
+    };
+  };
+
+  it("should set each phase on the leaf once", () => {
+    const s = setup();
+    s.send(100);
+    expect(s.leaf.state.wait).toBe("idle");
+    vi.advanceTimersByTime(200);
+    expect(s.leaf.state.wait).toBe("waiting");
+    s.report({ value: 50 });
+    s.report({ value: 100 });
+    expect(s.leaf.state.wait).toBe("idle");
+    expect(s.leaf.setState).toHaveBeenCalledTimes(2);
+  });
+
+  it("should put its phase back over an old one from main", () => {
+    const s = setup();
+    s.send(100);
+    vi.advanceTimersByTime(200);
+    s.setState({ wait: "idle" });
+    expect(s.leaf.state.wait).toBe("waiting");
+  });
+
+  it("should end when the leaf has nothing more that was sent", () => {
+    const s = setup();
+    s.send(100);
+    vi.advanceTimersByTime(200);
+    s.setState({ sent: undefined });
+    expect(s.leaf.state.wait).toBe("idle");
+  });
+
+  it("should agree on a number that shows the same", () => {
+    const s = setup({ value: 0, precision: 0 });
+    s.send(0.6);
+    vi.advanceTimersByTime(200);
+    s.report({ value: 0.51, precision: 0 });
+    expect(s.leaf.state.wait).toBe("idle");
+  });
+
+  it("should not wait on a number in another kind of unit", () => {
+    const s = setup({ value: 0, mismatched: true });
+    s.send(100);
+    vi.advanceTimersByTime(10_000);
+    expect(s.leaf.setState).not.toHaveBeenCalled();
+  });
+
+  it("should leave no timer after it stops", () => {
+    const s = setup();
+    s.send(100);
+    s.wait.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

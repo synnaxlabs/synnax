@@ -66,7 +66,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     channels: [commandChannel, stateChannel],
   });
   const reports = primitive.isNonZero(stateChannel);
-  const hasStrip = reports && options.some((o) => o.color != null);
+  const hasStrip = reports && Options.hasColors(options);
   Keepout.useRefit(nodeKey, hasStrip);
   const wait = Command.useWait({
     sent: draft.sent,
@@ -98,12 +98,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
             <BasePrimitive.Readout
               size={size}
               value={readback == null ? "-" : Options.optionName(readback)}
-              agrees={
-                readback != null &&
-                !stale &&
-                draft.asked != null &&
-                command.agree(draft.asked.value, readback.key)
-              }
+              agrees={command.showsCheck(draft.asked?.value, readback?.key, stale)}
             />
           )
         }

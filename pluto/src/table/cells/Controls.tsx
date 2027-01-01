@@ -389,13 +389,13 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
   const channel = commandChannel.toString();
-  const lastSent = Command.useLastSent({
+  const commands = Command.useNewest({
     reported: { [channel]: value },
     lost,
     channels: [commandChannel, stateChannel],
   });
   const wait = Command.useWait({
-    sent: lastSent.sent,
+    sent: commands.sent,
     reports: primitive.isNonZero(stateChannel),
     reported: state?.value ?? null,
   });
@@ -403,10 +403,10 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   const [asking, setAsking] = useState(false);
   const ask = guard(() => setAsking(true));
   const sendAndRecord = (v: number): void => {
-    if (send(v)) lastSent.record(channel, v);
+    if (send(v)) commands.record(channel, v);
   };
   const handleChange = (): void => {
-    const newest = lastSent.get(channel);
+    const newest = commands.get(channel);
     const pending = state != null && newest != null && newest !== state.value;
     if (state == null || pending) ask();
     else sendAndRecord(state === ON ? OFF.value : ON.value);
@@ -671,8 +671,7 @@ const OptionState = ({
   const { cellKey, box: b, fill } = props;
   const t = Theming.use();
   const muted = theme.mutedTextOn(t, fill);
-  const agrees =
-    asked != null && entry != null && !stale && command.agree(asked, entry.key);
+  const agrees = command.showsCheck(asked, entry?.key, stale);
   useShownText(cellKey, entry == null ? undefined : Options.optionName(entry));
   return (
     <State box={b} className={CSS.BEM("table", "control-state", "named")}>
@@ -740,8 +739,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
     reports: primitive.isNonZero(stateChannel),
     reported: entry?.key ?? null,
   });
-  const hasBar =
-    primitive.isNonZero(stateChannel) && options.some((o) => o.color != null);
+  const hasBar = primitive.isNonZero(stateChannel) && Options.hasColors(options);
   const hasState = showsState(props, MIN_WIDTHS.select);
   return (
     <Frame

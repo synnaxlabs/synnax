@@ -14,11 +14,10 @@ import { agree, type AgreeOptions, approaches } from "@/vis/command/aether/agree
 
 // A device that responds sooner shows no light, which would only flash.
 const SHOWN_AFTER = TimeSpan.milliseconds(200);
-// How long after the send the light stops, also with no response.
-const LIMIT = TimeSpan.seconds(5);
+/** How long a control waits for an answer to what a person sent. */
+export const TIMEOUT = TimeSpan.seconds(5);
 
-/** waitPhaseZ is what a control shows of the value that a person sent from it. */
-export const waitPhaseZ = z.enum(["idle", "waiting", "unapplied"]);
+const waitPhaseZ = z.enum(["idle", "waiting", "unapplied"]);
 
 /**
  * What a control shows of the value that a person sent from it. It is waiting while the
@@ -36,9 +35,20 @@ export interface Sent<V> {
   waits: boolean;
 }
 
-/** @returns the schema of a {@link Sent} that holds a value of the given schema. */
-export const sentZ = <V extends z.ZodType>(value: V) =>
-  z.object({ value: value.nullable(), sends: z.number(), waits: z.boolean() });
+/**
+ * @returns the state that a leaf adds to wait for what a person sent, a value of the
+ * given schema.
+ */
+export const waitStateZ = <V extends z.ZodType>(value: V) =>
+  z.object({
+    // sent is the value that a person sent last from the control that the leaf belongs
+    // to. Absent, the leaf waits for nothing.
+    sent: z
+      .object({ value: value.nullable(), sends: z.number(), waits: z.boolean() })
+      .optional(),
+    // wait is what the control shows of sent. LeafWait sets it.
+    wait: waitPhaseZ.default("idle"),
+  });
 
 interface Open<V> {
   value: V;
@@ -110,14 +120,14 @@ export class Wait<V extends number | string> {
     this.open = { value, from: reported, base: reported, reported };
     // A light that shows goes on, so a second send never makes it blink.
     if (this._phase === "waiting") {
-      this.timeout = setTimeout(() => this.expire(), LIMIT.milliseconds);
+      this.timeout = setTimeout(() => this.expire(), TIMEOUT.milliseconds);
       return;
     }
     this.show("idle");
     this.timeout = setTimeout(() => {
       this.timeout = setTimeout(
         () => this.expire(),
-        LIMIT.sub(SHOWN_AFTER).milliseconds,
+        TIMEOUT.sub(SHOWN_AFTER).milliseconds,
       );
       this.show("waiting");
     }, SHOWN_AFTER.milliseconds);
@@ -136,5 +146,70 @@ export class Wait<V extends number | string> {
     if (phase === this._phase) return;
     this._phase = phase;
     this.onChange();
+  }
+}
+
+interface WaitState<V> {
+  sent?: Sent<V>;
+  wait: WaitPhase;
+}
+
+interface Leaf<S> {
+  readonly state: S;
+  setState: (next: (prev: S) => S) => void;
+}
+
+/** What the device of a leaf reports. */
+export interface Reading<V> {
+  /** value is null while the device reports nothing. */
+  value: V | null;
+  /** Whether value is in another kind of unit than the one that was sent. */
+  mismatched?: boolean;
+  /** How many decimals a number shows with. */
+  precision?: number;
+}
+
+/**
+ * LeafWait follows the value that a person sent from the control of a leaf, and sets
+ * the wait of the leaf to what the control shows of it.
+ */
+export class LeafWait<
+  V extends number | string,
+  S extends WaitState<V> = WaitState<V>,
+> {
+  private readonly sent: () => Sent<V> | undefined;
+  private readonly read: () => Reading<V>;
+  private readonly report: () => void;
+  private wait?: Wait<V>;
+
+  /** @param read - Returns what the device reports now. */
+  constructor(leaf: Leaf<S>, read: () => Reading<V>) {
+    this.sent = () => leaf.state.sent;
+    this.read = read;
+    this.report = () => {
+      const wait = this.wait?.phase ?? "idle";
+      if (wait !== leaf.state.wait) leaf.setState((s) => ({ ...s, wait }));
+    };
+  }
+
+  /** Call it in each afterUpdate of the leaf, and for each sample of the device. */
+  update(): void {
+    const sent = this.sent();
+    if (sent == null) {
+      this.wait?.stop();
+      return;
+    }
+    this.wait ??= new Wait(this.report);
+    const { value, mismatched, precision } = this.read();
+    // A number in another kind of unit says nothing of the one that was sent.
+    const waits = sent.waits && mismatched !== true;
+    this.wait.update({ ...sent, waits }, value, { precision });
+    // An update from main can carry the phase from before the last change.
+    this.report();
+  }
+
+  /** Ends the wait, for a leaf that is deleted. */
+  stop(): void {
+    this.wait?.stop();
   }
 }
