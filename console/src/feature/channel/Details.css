@@ -21,7 +21,7 @@
     overflow: hidden;
     height: 3rem;
     min-width: 0;
-    max-width: 24rem;
+    max-width: 26rem;
 
     /* As tall as the box, so the second line starts below it. */
     &::before {
@@ -33,6 +33,7 @@
     > * {
         flex: 1 1 12rem;
         max-width: max-content;
+        margin-left: 2rem;
     }
 }
 

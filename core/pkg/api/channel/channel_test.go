@@ -931,7 +931,16 @@ var _ = Describe("Service", func() {
 			req := apichannel.CountWithinRequest{
 				Within: []group.Key{closed.Key, open.Key},
 			}
-			Expect(countWithin(AuthedCtx(ctx, author), req)).
+			all := CreateUser(ctx, db, layer)
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				all,
+				resource.ID{Type: resource.TypeGroup},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			Expect(countWithin(AuthedCtx(ctx, all), req)).
 				To(Equal(apichannel.CountWithinResponse{Counts: []uint32{1, 2}}))
 			u := CreateUser(ctx, db, layer)
 			GrantRetrieve(
