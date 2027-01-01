@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"

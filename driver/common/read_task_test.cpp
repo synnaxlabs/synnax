@@ -221,20 +221,25 @@ const Warning SECOND_WARNING{.message = "Bad read", .description = "second warni
 
 /// @brief a read task that runs a scripted source.
 struct ScriptedRead {
+    std::shared_ptr<task::MockContext> ctx = create_context();
     ScriptedSource *source;
     std::unique_ptr<ReadTask> task;
 
-    explicit ScriptedRead(std::vector<ReadResult> script) {
+    explicit ScriptedRead(
+        std::vector<ReadResult> script,
+        const x::telem::TimeSpan status_window = x::telem::SECOND
+    ) {
         auto scripted = std::make_unique<ScriptedSource>(std::move(script));
         this->source = scripted.get();
         auto breaker_config = x::breaker::default_config("cat");
         breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
-            create_context(),
+            this->ctx,
             breaker_config,
             std::move(scripted),
-            std::make_shared<pipeline::testutil::WriterFactory>()
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            status_window
         );
     }
 
@@ -1443,6 +1448,47 @@ TEST(TestCommonReadTask, testWarningLogsOnceEachRun) {
     EXPECT_EQ(sink.count(FIRST_WARNING.description), 1);
     read.run(3);
     EXPECT_EQ(sink.count(FIRST_WARNING.description), 2);
+}
+
+/// @brief it should show the note of a read in the status with no warning, and log
+/// none.
+TEST(TestCommonReadTask, testShowsNoteOfRead) {
+    WarningSink sink;
+    const ScriptedRead read({{.note = "No value yet"}});
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "No value yet");
+    EXPECT_EQ(read.ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(sink.count("No value yet"), 0);
+}
+
+/// @brief it should never show the note of an earlier read when a warning clears.
+TEST(TestCommonReadTask, testClearsWarningWithNewNote) {
+    // With no status window, each change of the status goes out at once.
+    const ScriptedRead read(
+        {{.note = "old"}, {.error = errors::TEMPORARY_HARDWARE_ERROR}, {.note = "new"}},
+        x::telem::TimeSpan(0)
+    );
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "new");
+    const auto statuses = read.ctx->snapshot();
+    const auto warned = std::ranges::find(
+        statuses,
+        std::string("Failed to read data"),
+        &synnax::task::Status::message
+    );
+    EXPECT_EQ(
+        std::ranges::find(
+            warned,
+            statuses.end(),
+            std::string("old"),
+            &synnax::task::Status::description
+        ),
+        statuses.end()
+    );
 }
 
 /// @brief it should parse valid base read task configuration.

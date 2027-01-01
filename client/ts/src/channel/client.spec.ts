@@ -637,7 +637,7 @@ describe("channel.Client", () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(reads).toHaveLength(3);
         await cache.reset();
-        later.forEach((c) => c.abort());
+        for (const c of later) c.abort();
         expect(await Promise.all(results)).toEqual(later.map((c) => c.signal.reason));
         if (first === "failed") {
           const error = new Error("first read failed");
@@ -647,7 +647,7 @@ describe("channel.Client", () => {
           controller.abort();
           expect(await oldest).toBe(controller.signal.reason);
         }
-        reads.forEach((read) => read.resolve([]));
+        for (const read of reads) read.resolve([]);
         await vi.advanceTimersByTimeAsync(200);
         if (first === "waiting") {
           expect(reads).toHaveLength(4);
