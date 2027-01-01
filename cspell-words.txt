@@ -522,6 +522,7 @@ nolint
 nolintnextline
 nologo
 nonamedreturns
+nonoptional
 nonroot
 noownercopy
 norecursedirs

@@ -95,12 +95,12 @@ export const measureLayout = (ctx: MeasureContext, font: string): Layout => {
   // reach past its advance.
   const glyphs = new Map<string, Glyph>();
   const chars = unique.unique(Array.from(CHARACTERS));
-  chars.forEach((char, index) => {
+  for (const [index, char] of chars.entries()) {
     const m = ctx.measureText(char);
     const origin = Math.ceil(m.actualBoundingBoxLeft) + INK_MARGIN;
     const width = origin + Math.ceil(m.actualBoundingBoxRight) + INK_MARGIN;
     glyphs.set(char, { index, advance: m.width, origin, width });
-  });
+  }
   const cols = Math.ceil(Math.sqrt(chars.length));
   return {
     glyphs,
@@ -149,11 +149,11 @@ export class Atlas {
     ctx.textAlign = "left";
     ctx.fillStyle = color.hex(textColor);
     ctx.clearRect(0, 0, this.atlas.width, this.atlas.height);
-    layout.glyphs.forEach(({ index, origin }, char) => {
+    for (const [char, { index, origin }] of layout.glyphs) {
       const col = index % cols;
       const row = Math.floor(index / cols);
       ctx.fillText(char, col * cellWidth + origin, row * cellHeight + baselineOffset);
-    });
+    }
   }
 
   fillText(

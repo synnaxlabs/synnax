@@ -408,10 +408,14 @@ export class Scale
     const { live, ticks } = this.internal;
     const parts: Array<box.Box | xy.XY> = [bar];
     if (this.state.extent != null) parts.push(this.state.extent.box);
-    ticks?.forEach(({ line: [start, end], label }) => {
-      parts.push(start, end);
-      if (label != null) parts.push(draw2d.textBox(live.renderCtx.text, label));
-    });
+    if (ticks != null)
+      for (const {
+        line: [start, end],
+        label,
+      } of ticks) {
+        parts.push(start, end);
+        if (label != null) parts.push(draw2d.textBox(live.renderCtx.text, label));
+      }
     return box.bound(parts);
   }
 
@@ -423,7 +427,7 @@ export class Scale
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
       if (readout.region != null) parts.push(readout.region);
-      readout.texts.forEach((t) => parts.push(draw2d.textBox(live.renderCtx.text, t)));
+      for (const t of readout.texts) parts.push(draw2d.textBox(live.renderCtx.text, t));
     }
     // Each stroke is centered on its path, so half of it falls outside the parts.
     const b = box.bound(parts);
@@ -614,7 +618,7 @@ export class Scale
     const [point, ...base] = this.caretPoints(tip);
     canvas.beginPath();
     canvas.moveTo(point.x, point.y);
-    base.forEach(({ x, y }) => canvas.lineTo(x, y));
+    for (const { x, y } of base) canvas.lineTo(x, y);
     canvas.closePath();
     canvas.fillStyle = color.hex(this.caretColor);
     canvas.fill();
@@ -628,7 +632,7 @@ export class Scale
       strokeWidth: LINE_WIDTH,
       radius: 2,
     });
-    texts.forEach((t) => canvas.text(t));
+    for (const t of texts) canvas.text(t);
   }
 
   /**
@@ -686,10 +690,9 @@ export class Scale
         ],
         label: null,
       });
-    minorTicks.forEach(({ position }) =>
-      marks.push({ line: tick(position, MINOR_TICK_LENGTH), label: null }),
-    );
-    ticks.forEach(({ position, label }) =>
+    for (const { position } of minorTicks)
+      marks.push({ line: tick(position, MINOR_TICK_LENGTH), label: null });
+    for (const { position, label } of ticks)
       marks.push({
         line: tick(position, TICK_LENGTH),
         label: {
@@ -704,14 +707,16 @@ export class Scale
           justify: vertical ? (dir > 0 ? "left" : "right") : "center",
           useAtlas: true,
         },
-      }),
-    );
+      });
     return marks;
   }
 
   private renderTicks(canvas: draw2d.Canvas, ticks: Mark[]): void {
     const { axisColor } = this.internal;
-    ticks.forEach(({ line: [start, end], label }) => {
+    for (const {
+      line: [start, end],
+      label,
+    } of ticks) {
       canvas.line({
         stroke: axisColor,
         lineWidth: LINE_WIDTH,
@@ -720,7 +725,7 @@ export class Scale
         end,
       });
       if (label != null) canvas.text(label);
-    });
+    }
   }
 
   afterDraw(): void {
