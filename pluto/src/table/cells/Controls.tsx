@@ -331,7 +331,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
       wait={wait}
       bar={
         primitive.isNonZero(stateChannel) ? (
-          <StateFill value={state.color} stale={stale} />
+          <StateFill value={state.color} />
         ) : undefined
       }
       problems={
@@ -753,7 +753,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
           <OptionState {...props} reported={reported} asked={draft.asked?.value} />
         )
       }
-      bar={hasBar ? <StateFill value={entry?.color} stale={stale} /> : undefined}
+      bar={hasBar ? <StateFill value={entry?.color} /> : undefined}
       problems={
         (hasState || hasBar) && (
           <Problems

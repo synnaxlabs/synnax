@@ -1,0 +1,76 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+)
+
+var _ imex.ImportExporter = (*Service)(nil)
+
+// Type implements imex.ImportExporter.
+func (*Service) Type() resource.Type { return resource.TypeOPCUAServer }
+
+// Match reports false: OPC UA servers have no Console-era file shape to recognize.
+func (*Service) Match(map[string]any) bool { return false }
+
+// RequiresLinks reports false: the file holds no channel link.
+func (*Service) RequiresLinks() bool { return false }
+
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:       resource.TypeOPCUAServer,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
+	}
+}
+
+// Decode decodes env into an OPC UA server that its Write stores over opts.Record, or
+// makes with a new key on opts.Rack. An unknown envelope version is a path-scoped
+// validation error.
+func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
+	srv, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		opts imex.ImportOptions,
+	) (resource.ID, error) {
+		if err := opts.CheckTree(resource.TypeOPCUAServer); err != nil {
+			return resource.ID{}, err
+		}
+		srv.Group = opts.Group
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if opts.Record != nil {
+			if err := w.replace(ctx, *opts.Record, &srv); err != nil {
+				return resource.ID{}, err
+			}
+			return srv.ResourceID(), nil
+		}
+		var err error
+		if srv.Rack, srv.Project, err = hardware.OwnersOf(opts); err != nil {
+			return resource.ID{}, err
+		}
+		if err := w.Create(ctx, &srv); err != nil {
+			return resource.ID{}, err
+		}
+		return srv.ResourceID(), nil
+	}, nil
+}
