@@ -1618,6 +1618,7 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(rb.Name)
 	w.Bool(rb.InvalidSkipped)
 	return nil
 }
@@ -1677,6 +1678,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 			}
 			rb.Raw = &hv
 		}
+	}
+	if rb.Name, err = r.String(); err != nil {
+		return err
 	}
 	if rb.InvalidSkipped, err = r.Bool(); err != nil {
 		return err
@@ -2117,6 +2121,7 @@ func (wb WriteBinding) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		w.String(v.Name)
 	case ValueWriteBinding:
 		w.String("value")
 		if err := v.WriteBaseBinding.EncodeOrc(w); err != nil {
@@ -2166,6 +2171,9 @@ func (wb *WriteBinding) DecodeOrc(r *orc.Reader) error {
 				}
 				v.DataType = &hv
 			}
+		}
+		if v.Name, err = r.String(); err != nil {
+			return err
 		}
 		wb.Variant = v
 	case "value":

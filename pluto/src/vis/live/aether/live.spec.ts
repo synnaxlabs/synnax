@@ -54,7 +54,20 @@ const PARTS: Array<[string, Part]> = [
       samples: ["", "IDLE", "ARMED"],
     },
   ],
-  ["a gauge", { type: gauge.Gauge.TYPE, registry: gauge.REGISTRY, samples: NUMBERS }],
+  [
+    "a gauge",
+    {
+      type: gauge.Gauge.TYPE,
+      registry: gauge.REGISTRY,
+      samples: NUMBERS,
+      state: {
+        track: { variant: "round", shape: "two_thirds" },
+        size: "medium",
+        scale: REDLINE,
+        position: box.topLeft(BOX),
+      },
+    },
+  ],
   ["a scale", { type: scale.Scale.TYPE, registry: scale.REGISTRY, samples: NUMBERS }],
   [
     "a band strip",

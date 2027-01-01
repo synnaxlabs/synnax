@@ -620,7 +620,8 @@ var _ = Describe("Codec", func() {
 				DataType:       new(telem.DataType("test_3")),
 				Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Raw:            new(scale.RawReadings{Channel: channel.Key(7)}),
-				InvalidSkipped: true,
+				Name:           "test_7",
+				InvalidSkipped: false,
 			}),
 			Entry("zero values", v1.ReadBinding{
 				Field:          uuid.Nil(),
@@ -628,6 +629,7 @@ var _ = Describe("Codec", func() {
 				DataType:       nil,
 				Scale:          nil,
 				Raw:            nil,
+				Name:           "",
 				InvalidSkipped: false,
 			}),
 		)
@@ -653,16 +655,18 @@ var _ = Describe("Codec", func() {
 						DataType:       new(telem.DataType("test_6")),
 						Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 						Raw:            new(scale.RawReadings{Channel: channel.Key(10)}),
-						InvalidSkipped: false,
+						Name:           "test_10",
+						InvalidSkipped: true,
 					},
 				},
 				DisabledBindings: []v1.ReadBinding{
 					{
-						Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-						Channel:        channel.Key(14),
-						DataType:       new(telem.DataType("test_14")),
-						Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-						Raw:            new(scale.RawReadings{Channel: channel.Key(18)}),
+						Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+						Channel:        channel.Key(15),
+						DataType:       new(telem.DataType("test_15")),
+						Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+						Raw:            new(scale.RawReadings{Channel: channel.Key(19)}),
+						Name:           "test_19",
 						InvalidSkipped: false,
 					},
 				},
@@ -835,6 +839,7 @@ var _ = Describe("Codec", func() {
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 				Channel:          channel.Key(2),
 				DataType:         new(telem.DataType("test_2")),
+				Name:             "test_3",
 			}}),
 			Entry("value variant", v1.WriteBinding{Variant: v1.ValueWriteBinding{
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
@@ -860,13 +865,15 @@ var _ = Describe("Codec", func() {
 						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 						Channel:          channel.Key(4),
 						DataType:         new(telem.DataType("test_4")),
+						Name:             "test_5",
 					}},
 				},
 				DisabledBindings: []v1.WriteBinding{
 					{Variant: v1.ChannelWriteBinding{
 						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-						Channel:          channel.Key(7),
-						DataType:         new(telem.DataType("test_7")),
+						Channel:          channel.Key(8),
+						DataType:         new(telem.DataType("test_8")),
+						Name:             "test_9",
 					}},
 				},
 			}),
@@ -1271,7 +1278,8 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 		DataType:       new(telem.DataType("test_3")),
 		Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Raw:            new(scale.RawReadings{Channel: channel.Key(7)}),
-		InvalidSkipped: true,
+		Name:           "test_7",
+		InvalidSkipped: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1299,16 +1307,18 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 				DataType:       new(telem.DataType("test_6")),
 				Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 				Raw:            new(scale.RawReadings{Channel: channel.Key(10)}),
-				InvalidSkipped: false,
+				Name:           "test_10",
+				InvalidSkipped: true,
 			},
 		},
 		DisabledBindings: []v1.ReadBinding{
 			{
-				Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-				Channel:        channel.Key(14),
-				DataType:       new(telem.DataType("test_14")),
-				Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-				Raw:            new(scale.RawReadings{Channel: channel.Key(18)}),
+				Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				Channel:        channel.Key(15),
+				DataType:       new(telem.DataType("test_15")),
+				Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Raw:            new(scale.RawReadings{Channel: channel.Key(19)}),
+				Name:           "test_19",
 				InvalidSkipped: false,
 			},
 		},
@@ -1474,6 +1484,7 @@ func BenchmarkEncodeDecodeWriteBinding(b *testing.B) {
 		WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 		Channel:          channel.Key(2),
 		DataType:         new(telem.DataType("test_2")),
+		Name:             "test_3",
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1498,13 +1509,15 @@ func BenchmarkEncodeDecodeWriteMessage(b *testing.B) {
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 				Channel:          channel.Key(4),
 				DataType:         new(telem.DataType("test_4")),
+				Name:             "test_5",
 			}},
 		},
 		DisabledBindings: []v1.WriteBinding{
 			{Variant: v1.ChannelWriteBinding{
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-				Channel:          channel.Key(7),
-				DataType:         new(telem.DataType("test_7")),
+				Channel:          channel.Key(8),
+				DataType:         new(telem.DataType("test_8")),
+				Name:             "test_9",
 			}},
 		},
 	}
@@ -2528,7 +2541,8 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			DataType:       new(telem.DataType("test_3")),
 			Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Raw:            new(scale.RawReadings{Channel: channel.Key(7)}),
-			InvalidSkipped: true,
+			Name:           "test_7",
+			InvalidSkipped: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2543,6 +2557,7 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			DataType:       nil,
 			Scale:          nil,
 			Raw:            nil,
+			Name:           "",
 			InvalidSkipped: false,
 		}
 		w := orc.NewWriter(0)
@@ -2585,16 +2600,18 @@ func FuzzDecodeReadMessage(f *testing.F) {
 					DataType:       new(telem.DataType("test_6")),
 					Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 					Raw:            new(scale.RawReadings{Channel: channel.Key(10)}),
-					InvalidSkipped: false,
+					Name:           "test_10",
+					InvalidSkipped: true,
 				},
 			},
 			DisabledBindings: []v1.ReadBinding{
 				{
-					Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-					Channel:        channel.Key(14),
-					DataType:       new(telem.DataType("test_14")),
-					Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-					Raw:            new(scale.RawReadings{Channel: channel.Key(18)}),
+					Field:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					Channel:        channel.Key(15),
+					DataType:       new(telem.DataType("test_15")),
+					Scale:          new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+					Raw:            new(scale.RawReadings{Channel: channel.Key(19)}),
+					Name:           "test_19",
 					InvalidSkipped: false,
 				},
 			},
@@ -3004,6 +3021,7 @@ func FuzzDecodeWriteBinding(f *testing.F) {
 			WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 			Channel:          channel.Key(2),
 			DataType:         new(telem.DataType("test_2")),
+			Name:             "test_3",
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3053,13 +3071,15 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 					Channel:          channel.Key(4),
 					DataType:         new(telem.DataType("test_4")),
+					Name:             "test_5",
 				}},
 			},
 			DisabledBindings: []v1.WriteBinding{
 				{Variant: v1.ChannelWriteBinding{
 					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-					Channel:          channel.Key(7),
-					DataType:         new(telem.DataType("test_7")),
+					Channel:          channel.Key(8),
+					DataType:         new(telem.DataType("test_8")),
+					Name:             "test_9",
 				}},
 			},
 		}

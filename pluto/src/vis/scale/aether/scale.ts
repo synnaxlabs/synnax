@@ -120,26 +120,14 @@ interface Layout extends render.BoxedLayout {
 
 const GUTTER = 26;
 
-/**
- * Pixels reserved alongside the bar for the ticks and their labels. A symbol sizing
- * itself around a scale takes this on top of the bar it wants.
- */
-export const gutter = ({
+/** @returns the pixels reserved alongside the bar for the ticks and their labels. */
+const gutter = ({
   showScale,
   externalScale = false,
 }: {
   showScale: boolean;
   externalScale?: boolean;
 }): number => (showScale && !externalScale ? GUTTER : 0);
-
-/**
- * @returns the level color a scale paints while its color is absent: the first series
- * color, or transparent while the series colors load.
- */
-export const levelColorFallback = (
-  _theme: baseTheme.Theme,
-  colors: color.Color[],
-): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
 /** @returns the axis and tick color a scale paints while its axis color is absent. */
 export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
@@ -233,7 +221,7 @@ export class Scale
     const { theme } = i.live;
     const { axisColor, look, backgroundColor, faded } = this.state;
     const fill =
-      this.state.color ?? levelColorFallback(theme, aetherColor.useSeries(ctx));
+      this.state.color ?? aetherColor.useSeries(ctx).at(0) ?? color.TRANSPARENT;
     const surface = this.state.surfaceColor ?? surfaceColor(fill);
     i.fillColor = fade.ink(fill, faded);
     i.surfaceColor = fade.ink(surface, faded);

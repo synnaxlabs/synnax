@@ -283,6 +283,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
         .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
         .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
         .raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw"),
+        .name = parser.field<std::string>("name", ""),
         .invalid_skipped = parser.field<bool>("invalid_skipped", false),
     };
 }
@@ -294,6 +295,7 @@ inline x::json::json ReadBinding::to_json() const {
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     if (this->raw.has_value()) j["raw"] = this->raw->to_json();
+    j["name"] = this->name;
     j["invalid_skipped"] = this->invalid_skipped;
     return j;
 }
@@ -1337,6 +1339,7 @@ inline ChannelWriteBinding ChannelWriteBinding::parse(x::json::Parser parser) {
         ::synnax::channel::Key(0)
     );
     result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
+    result.name = parser.field<std::string>("name", "");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1347,6 +1350,7 @@ inline x::json::json ChannelWriteBinding::to_json() const {
         j.update(parent);
     j["channel"] = this->channel;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["name"] = this->name;
     j["type"] = this->type;
     return j;
 }
