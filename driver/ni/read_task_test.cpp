@@ -502,7 +502,12 @@ protected:
         rt->start("start_cmd", this->cancel);
         x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 1);
-        EXPECT_EQ(this->ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+        this->expect_status(
+            this->ctx->snapshot()[0],
+            "start_cmd",
+            synnax::status::VARIANT_SUCCESS,
+            "Started task"
+        );
         ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 2);
         const auto read_state = this->ctx->snapshot()[1];
         EXPECT_EQ(read_state.owner, synnax::task::resource_id(this->task.key));
