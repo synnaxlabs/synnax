@@ -13,6 +13,7 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { SCHEMES } from "@/feature/websocket/server/location";
 import {
   formPath,
   type formSchema,
@@ -21,7 +22,6 @@ import {
   useForm,
 } from "@/feature/websocket/server/queries";
 import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/websocket/server/types";
-import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
@@ -65,16 +65,6 @@ const summarizeMessages: Form.OptionalSectionProps["summarize"] = (get) => {
   return `up to ${strings.count(size, "byte")}`;
 };
 
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(formPath.transport.type);
-  return (
-    <Address.Field
-      path={formPath.address}
-      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
-
 const SecurityFields = (): ReactElement => {
   const name = Form.useFieldValue(formPath.name) || TITLE;
   const rack = Form.useFieldValue(formPath.rack);
@@ -101,7 +91,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
-        <AddressField />
+        <TLS.AddressField
+          path={formPath.address}
+          transport={formPath.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPath={formPath.path}
+        />
         <Form.TextField
           path={formPath.path}
           label="Path"
@@ -152,9 +148,7 @@ export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KE
 
 const TITLE = "WebSocket server";
 
-const PLAINTEXT_PORT = 80;
-
-const TLS_PORT = 443;
+const PORTS = { plaintext: 80, tls: 443 } as const;
 
 // An empty path requests /.
 const PATH_INPUT_PROPS = { placeholder: "/" } as const;

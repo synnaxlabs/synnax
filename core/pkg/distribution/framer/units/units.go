@@ -258,9 +258,11 @@ func (r *Reader) Selection() Selection {
 
 // Convert returns fr with each series in the unit of the reader, and that unit in its
 // Unit. A series that does not convert, such as one in volts for a reader in psi, comes
-// back as it is, with its own unit. So does one with no unit, one for a reader with
-// none, and one of a channel that the reader does not have. Convert does not change fr,
-// whose series other readers can hold.
+// back as it is, with its own unit. So does one for a reader with no unit, and one of a
+// channel that the reader does not have. One with no unit comes back as it is too, and
+// with telem.UnknownUnit when its key is not zero: a reader that got the channel before
+// the unit went does not know the key, and must tell it from one that does not convert.
+// Convert does not change fr, whose series other readers can hold.
 func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	if !r.differs(fr) {
 		return fr, nil
@@ -415,8 +417,11 @@ func (r *Reader) convert(
 	if st.converts {
 		s = st.conversion.Series(s)
 	}
-	if st.same {
+	switch {
+	case st.same:
 		s.Unit = src.key
+	case st.none:
+		s.Unit = telem.UnknownUnit
 	}
 	return s, nil
 }
@@ -440,6 +445,9 @@ type step struct {
 	converts   bool
 	// same is true when the series ends in the unit of the reader.
 	same bool
+	// none is true when the series is from a stretch after the channel lost its unit,
+	// for a reader in a unit.
+	none bool
 }
 
 // settle gives a source from before its channel had a unit the first of units, the ones
@@ -482,7 +490,8 @@ func (s *source) textOf(key uint16) string {
 func (s *source) newStep(from uint16) step {
 	text := s.textOf(from)
 	if text == "" || s.text == "" {
-		return step{}
+		_, known := s.units[from]
+		return step{none: known && from != 0 && text == "" && s.text != ""}
 	}
 	if text == s.text {
 		return step{same: true}

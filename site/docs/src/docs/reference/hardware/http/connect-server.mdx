@@ -40,9 +40,9 @@ Synnax, an HTTP server is one base address with its authentication and health ch
 2. Enter a name for the server.
 3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has HTTP enabled, the Console selects it for you.
-4. In **Host**, enter the address without `http://` or `https://`, such as
-   `192.168.1.40`. Enter the port in **Port**. An empty port is 443 for TLS and 80 for
-   plain HTTP.
+4. In **Host**, paste the URL of the server. The Console fills **Host**, **Port**,
+   **Base path**, and **Encryption**. You can also enter the address, such as
+   `192.168.1.40`, and the **Port**. An empty port is 443 for TLS and 80 for plain HTTP.
 5. To add a path to the start of each request, such as `/v2`, enter it in **Base path**.
 6. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
    **None** if the server uses plain HTTP. Most devices on a local network do. For

@@ -22,7 +22,6 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
-import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
@@ -36,23 +35,13 @@ const DEFAULT_NAME = "MQTT";
 
 const TITLE = "MQTT broker";
 
-const PLAINTEXT_PORT = 1883;
+const PORTS = { plaintext: 1883, tls: 8883 } as const;
 
-const TLS_PORT = 8883;
+const SCHEMES = { plaintext: "mqtt", tls: "mqtts" } as const;
 
 const path = deep.path<FormValues>();
 
 const credentials = deep.variant(path.auth, "type", "username");
-
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(path.transport);
-  return (
-    <Address.Field
-      path={path.address}
-      defaultPort={transport.type === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
 
 const SecurityFields = (): ReactElement => {
   const { set } = Form.useContext();
@@ -236,7 +225,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
-        <AddressField />
+        <TLS.AddressField
+          path={path.address}
+          transport={path.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+        />
       </Form.Section>
       <Form.Section title="Security">
         <SecurityFields />

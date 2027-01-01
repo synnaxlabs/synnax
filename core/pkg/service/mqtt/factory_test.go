@@ -209,13 +209,12 @@ var _ = Describe("Factory", func() {
 				StartRun(factory.Run)
 				Eventually(started).Should(Receive(BeNil()))
 				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
-				Eventually(broker.clientCount).Should(Equal(1))
-				Consistently(broker.clientCount, 200*time.Millisecond).Should(Equal(1))
 				// The old settings may connect for a moment before Run applies the
-				// edit.
-				ids := broker.connectedIDs()
-				Expect(len(ids)).To(BeNumerically("<=", 2))
-				Expect(ids[len(ids)-1]).To(Equal("line-9"))
+				// edit, and the broker may serve that connection after the new one.
+				Eventually(broker.listener.connCount).Should(Equal(1))
+				Consistently(broker.liveIDs, 200*time.Millisecond).
+					Should(Equal([]string{"line-9"}))
+				Expect(len(broker.connectedIDs())).To(BeNumerically("<=", 2))
 			},
 		)
 

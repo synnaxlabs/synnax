@@ -101,6 +101,9 @@ func (t Type) String() string {
 	case KindVarRef:
 		return t.elemString("var")
 	case KindVariable:
+		if t.Elem != nil {
+			return t.Elem.String() + " in the unit of the input"
+		}
 		if t.Constraint != nil {
 			return t.Constraint.String()
 		}

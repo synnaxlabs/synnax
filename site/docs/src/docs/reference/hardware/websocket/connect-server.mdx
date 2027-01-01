@@ -45,9 +45,10 @@ authentication, and headers. The Synnax Driver connects to it as a client. The
 2. Enter a name for the server.
 3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has WebSocket enabled, the Console selects it for you.
-4. In **Host**, enter the address without `ws://` or `wss://`, such as
-   `feed.example.com`. Enter the port in **Port**. An empty port is 443 for a `wss://`
-   URL and 80 for a `ws://` URL.
+4. In **Host**, paste the URL of the server. The Console fills **Host**, **Port**,
+   **Path**, and **Encryption**. You can also enter the address, such as
+   `feed.example.com`, and the **Port**. An empty port is 443 for a `wss://` URL and 80
+   for a `ws://` URL.
 5. In **Path**, enter the path of the URL, such as `/stream`. An empty path is `/`.
 6. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
    **None** if the URL starts with `ws://`, as on most local networks. For a URL that

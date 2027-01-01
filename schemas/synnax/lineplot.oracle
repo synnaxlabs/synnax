@@ -643,7 +643,7 @@ LinePlot struct {
         zoom and pan capabilities.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "lineplot"
