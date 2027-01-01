@@ -33,9 +33,10 @@ const channelOf = (
 const PRESSURE = channelOf(1, "pressure");
 const FLOW = channelOf(2, "flow");
 const VALVE = channelOf(3, "valve_cmd", { dataType: DataType.UINT8 });
+const MESSAGE = channelOf(6, "message", { dataType: DataType.STRING });
 const TWINS = [channelOf(4, "twin"), channelOf(5, "twin")];
 const NAMED = new Map(
-  Map.groupBy([PRESSURE, FLOW, VALVE, ...TWINS], ({ name }) => name),
+  Map.groupBy([PRESSURE, FLOW, VALVE, MESSAGE, ...TWINS], ({ name }) => name),
 );
 
 type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
@@ -268,7 +269,7 @@ describe("a paste of text on a table", () => {
     it("should name what a control loses to a channel that it cannot take", () => {
       const button: Content = { variant: "button", label: "Vent", commandChannel: 9 };
       const t = tableOf([[button]]);
-      const { losses } = paste(t, "pressure", ["a1"]);
+      const { losses } = paste(t, "message", ["a1"]);
       expect(losses).toHaveLength(1);
       expect(losses[0]).toMatchObject({ x: 0, y: 0 });
       expect(losses[0].lost.length).toBeGreaterThan(0);

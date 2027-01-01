@@ -35,6 +35,7 @@ import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
 import { Problems } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
+import { DeletedBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
@@ -308,14 +309,17 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
         ) : undefined
       }
       problems={
-        <Problems
-          cellKey={cellKey}
-          channel={stateChannel}
-          stale={stale}
-          received={received}
-          unmatched={unmatched}
-          deleted={deleted}
-        />
+        <>
+          <Problems
+            cellKey={cellKey}
+            channel={stateChannel}
+            stale={stale}
+            received={received}
+            unmatched={unmatched}
+            deleted={deleted}
+          />
+          {deleted.includes(stateChannel) && <DeletedBadge />}
+        </>
       }
     >
       <BaseButton.Button

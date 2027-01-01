@@ -79,8 +79,6 @@ const shown = ({ next }: Pick<Planned, "next">): string[][] =>
           return config.value;
         case "readout":
           return `readout ${config.channel}`;
-        case "button":
-          return `button ${config.commandChannel}`;
         default:
           return `${config.variant} ${config.stateChannel} ${config.commandChannel}`;
       }
@@ -348,7 +346,9 @@ describe("a drop of channels on a table", () => {
       it.each<[string, Channel.Dropped[], Content, string]>([
         ["the state", [VALVE_STATE], { variant: "switch" }, "switch 5 0"],
         ["the command", [VALVE_CMD], { variant: "switch" }, "switch 0 4"],
-        ["the command", [VALVE_CMD], { variant: "button", label: "Go" }, "button 4"],
+        ["the command", [VALVE_CMD], { variant: "button", label: "Go" }, "button 0 4"],
+        ["the state", [VALVE_STATE], { variant: "button", label: "Go" }, "button 5 0"],
+        ["both", [VALVE_CMD, VALVE_STATE], { variant: "button" }, "button 5 4"],
         ["both", [VALVE_CMD, VALVE_STATE], { variant: "select" }, "select 5 4"],
         ["the command", [VALVE_CMD], { variant: "readout" }, "readout 4"],
       ])("should set %s of a control", (_, channels, content, expected) => {
@@ -360,18 +360,11 @@ describe("a drop of channels on a table", () => {
       it.each<[string, Channel.Dropped[], Content, string, string[]]>([
         ["text", [PRESSURE], NOTE, "readout 1", ["text"]],
         [
-          "a button that a state does not fit",
-          [VALVE_STATE],
+          "a button that a text channel does not fit",
+          [MESSAGE],
           { variant: "button", label: "Go", commandChannel: 3 },
-          "readout 5",
+          "readout 8",
           ["label", "command channel"],
-        ],
-        [
-          "a button that a pair does not fit",
-          [VALVE_CMD, VALVE_STATE],
-          { variant: "button", label: "Go", commandChannel: 3 },
-          "switch 5 4",
-          ["label"],
         ],
         [
           "a readout that a pair does not fit",
