@@ -11,7 +11,7 @@ syntax = "proto3";
 
 package freighter.grpc.v1;
 
-option go_package = "github.com/synnaxlabs/freighter/grpc/v1";
+option go_package = "github.com/synnaxlabs/freighter/grpc/testutil/v1";
 
 message Request {
   int32 id = 1;

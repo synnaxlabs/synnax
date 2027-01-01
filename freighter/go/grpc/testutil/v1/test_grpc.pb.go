@@ -11,7 +11,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             (unknown)
-// source: freighter/go/grpc/v1/test.proto
+// source: freighter/go/grpc/testutil/v1/test.proto
 
 package v1
 
@@ -124,7 +124,7 @@ var TestUnaryService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "freighter/go/grpc/v1/test.proto",
+	Metadata: "freighter/go/grpc/testutil/v1/test.proto",
 }
 
 const (
@@ -218,5 +218,5 @@ var TestStreamService_ServiceDesc = grpc.ServiceDesc{
 			ClientStreams: true,
 		},
 	},
-	Metadata: "freighter/go/grpc/v1/test.proto",
+	Metadata: "freighter/go/grpc/testutil/v1/test.proto",
 }
