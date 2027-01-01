@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/timestamp.h"
 
 namespace x::telem {
@@ -440,5 +445,17 @@ TEST(TimestampTests, testIsMax) {
     ASSERT_TRUE(Timestamp::max().is_max());
     ASSERT_FALSE(Timestamp(Timestamp::max().nanoseconds() - 1).is_max());
     ASSERT_FALSE(Timestamp::zero().is_max());
+}
+
+/// @brief it should serialize to JSON as a number of nanoseconds, alone, in a list, and
+/// in a map.
+TEST(TimestampTests, testJSON) {
+    const x::json::json j = Timestamp(5);
+    EXPECT_EQ(j, x::json::json(5));
+    EXPECT_EQ(Timestamp::parse(x::json::Parser(j)), Timestamp(5));
+    const x::json::json list = std::vector{Timestamp(5), Timestamp(7)};
+    EXPECT_EQ(list, x::json::json::parse("[5, 7]"));
+    const x::json::json map = std::map<std::string, Timestamp>{{"a", Timestamp(5)}};
+    EXPECT_EQ(map, x::json::json::parse(R"({"a": 5})"));
 }
 }
