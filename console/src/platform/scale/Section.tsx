@@ -289,13 +289,6 @@ export const Section = ({
       status: "warning",
       helpText: `${current.name} takes ${current.rawUnit}, but this signal is in ${unit}`,
     };
-  // Until a redeploy, the value can come from another scale, in another unit.
-  const units = isDrifted
-    ? { unit: "" }
-    : {
-        unit: current?.scaledUnit ?? unit,
-        rawUnit: unit === "" ? current?.rawUnit : unit,
-      };
   let next: NextScale | undefined;
   if (isDrifted && picked == null) next = { unit };
   else if (isDrifted && current != null && !isMismatched) {
@@ -304,7 +297,6 @@ export const Section = ({
     if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
   const shown = stateChannel ?? channelKey;
-  const live = { channel: shown, ...units };
   return (
     <Form.Section
       title="Scaling"
@@ -312,14 +304,14 @@ export const Section = ({
         isRunning &&
         shown !== 0 &&
         (rawPath == null ? (
-          <LiveValue key={shown} {...live} />
+          <LiveValue key={shown} channel={shown} />
         ) : (
           <LiveInput
             key={shown}
+            channel={shown}
             rawPath={rawPath}
             next={next}
             tare={tare?.offset}
-            {...live}
           />
         ))
       }
@@ -354,7 +346,7 @@ export const Section = ({
         />
       )}
       {tareable && main?.dataType.isFloat === true && (
-        <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
+        <Tare channel={main.key} tare={tare} unit={main.unit} skipped={skipped} />
       )}
       {rawPath != null && <RawReadings key={channelKey} rawPath={rawPath} />}
       {discarded != null && (

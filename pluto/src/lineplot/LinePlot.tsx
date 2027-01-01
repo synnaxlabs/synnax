@@ -82,7 +82,6 @@ import type { tooltip } from "@/lineplot/tooltip/aether";
 import {
   pinAxisUnits,
   useAxisUnits,
-  useAxisUnitsSelect,
   useLineUnits,
 } from "@/lineplot/units";
 import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
@@ -669,7 +668,6 @@ const YAxis = ({
 }: YAxisProps): ReactElement => {
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const units = useAxisUnits({ key, axisKey });
-  const unitsSelect = useAxisUnitsSelect({ key, axisKey });
   const edit = useEdit(key, editable);
   const { filter, canDrop } = useChannelDrop();
   const dropProps = Haul.useDropTarget({
@@ -688,7 +686,7 @@ const YAxis = ({
       {...axisConfig}
       {...dropProps}
       units={units}
-      unitsSelect={editable ? unitsSelect : undefined}
+      unitsSelect={editable ? units.select : undefined}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
       showGrid={axisKey === "y1"}
@@ -739,7 +737,6 @@ const XAxis = ({
   const plotRanges = useRanges({ key });
   const axis = useXAxis({ key, axisKey });
   const units = useAxisUnits({ key, axisKey });
-  const unitsSelect = useAxisUnitsSelect({ key, axisKey });
   const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
     canDrop,
@@ -777,7 +774,7 @@ const XAxis = ({
       {...axisConfig}
       {...dropProps}
       units={units}
-      unitsSelect={editable ? unitsSelect : undefined}
+      unitsSelect={editable ? units.select : undefined}
       type={relative ? "relative" : axis.kind.type === "time" ? "time" : "linear"}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}

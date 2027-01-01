@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { arc } from "@synnaxlabs/client";
 import { unit } from "@synnaxlabs/x";
 
 /**
@@ -21,6 +22,15 @@ export const UNIT_CHOICE_TITLES: Record<UnitChoice, string> = {
   all: "These automations, calculations, and tasks change:",
 };
 
-/** @returns whether Synnax cannot convert samples in next to the unit old. */
-export const isUnitRefused = (old: string, next: string): boolean =>
-  unit.find(next) != null && unit.Conversion.between(old, next) == null;
+/**
+ * @returns what the moves of new samples to other units do to the numbers that programs
+ * and screens show. Samples with no unit keep theirs.
+ */
+export const describeNumbers = (moves: Pick<arc.UnitMove, "old" | "new">[]): string => {
+  const refused = moves.find(
+    (move) => move.new !== "" && unit.Conversion.between(move.old, move.new) == null,
+  );
+  return refused == null
+    ? "Automations, calculations, and screens keep their numbers."
+    : `Synnax cannot convert ${refused.new} to ${refused.old}.`;
+};

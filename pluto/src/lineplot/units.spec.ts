@@ -90,7 +90,7 @@ describe("line plot units", () => {
       );
       const { result } = await renderUnits(channels);
       await waitFor(() =>
-        expect(result.current).toEqual({ units: "bar", others: [""] }),
+        expect(result.current).toMatchObject({ units: "bar", others: [""] }),
       );
     });
 
@@ -100,7 +100,7 @@ describe("line plot units", () => {
       );
       const { result } = await renderUnits(channels);
       await waitFor(() =>
-        expect(result.current).toEqual({ units: "psi", others: ["°C", "V"] }),
+        expect(result.current).toMatchObject({ units: "psi", others: ["°C", "V"] }),
       );
     });
 
@@ -109,17 +109,17 @@ describe("line plot units", () => {
         [await createChannel("psi")],
         [lineplot.setAxisUnits({ key: "y1", units: "kPa" })],
       );
-      await waitFor(() => expect(result.current).toEqual({ units: "kPa", others: [] }));
+      await waitFor(() => expect(result.current).toMatchObject({ units: "kPa", others: [] }));
     });
 
     it("should give no unit when no channel has one", async () => {
       const { result } = await renderUnits([await createChannel("")]);
-      await waitFor(() => expect(result.current).toEqual({ units: "", others: [] }));
+      await waitFor(() => expect(result.current).toMatchObject({ units: "", others: [] }));
     });
 
     it("should give no unit to an axis of time", async () => {
       const { result } = await renderUnits([await createChannel("psi")], [], "x1");
-      expect(result.current).toEqual({ units: "", others: [] });
+      expect(result.current).toMatchObject({ units: "", others: [] });
     });
   });
 
@@ -143,11 +143,11 @@ describe("line plot units", () => {
     });
   });
 
-  describe("useAxisUnitsSelect", () => {
+  describe("useAxisUnits select", () => {
     const renderSelect = async (actions: lineplot.Action[] = []) => {
       const key = await createPlot([await createChannel("psi")], actions);
       const { result } = renderHook(
-        () => LinePlot.useAxisUnitsSelect({ key, axisKey: "y1" }),
+        () => LinePlot.useAxisUnits({ key, axisKey: "y1" }).select,
         { wrapper },
       );
       await waitFor(() => expect(result.current.sources).not.toEqual([""]));

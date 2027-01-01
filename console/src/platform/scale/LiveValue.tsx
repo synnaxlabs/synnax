@@ -12,8 +12,8 @@ import "@/platform/scale/LiveValue.css";
 import { type channel, TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import { LatestSample } from "@synnaxlabs/pluto";
-import { curve } from "@synnaxlabs/x";
+import { Channel, LatestSample } from "@synnaxlabs/pluto";
+import { curve, unit } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -27,25 +27,29 @@ const INTERVAL = TimeSpan.milliseconds(200);
 export interface NextScale {
   /** Absent when the value is the raw reading. */
   curve?: curve.Curve;
+  /** Empty when the channel keeps its unit. */
   unit: string;
 }
 
 /**
- * @returns the value after the next deploy, if it shows as another number. A deploy
- * keeps the tare of an input that it scales as before, and clears it for a new scale.
+ * @returns the value after the next deploy, if it shows as another number or in another
+ * unit than held, that of the channel. A deploy keeps the tare of an input that it
+ * scales as before, and clears it for a new scale.
  */
 const nextValue = (
-  { curve: c, unit }: NextScale,
+  { curve: c, unit: given }: NextScale,
   reading: number,
   value: number,
+  held: string,
   tare: number,
 ): string | undefined => {
   const next = c == null ? reading : curve.evaluate(c, reading);
   const scaled = value + tare;
+  const nextUnit = given === "" ? held : unit.normalize(given);
   // The difference of two equal values that are not finite is NaN.
   if (Object.is(next, scaled) || Math.abs(next - scaled) <= 10 ** -digitsOf(next))
-    return undefined;
-  return format(next, unit);
+    return nextUnit === held ? undefined : format(value, nextUnit);
+  return format(next, nextUnit);
 };
 
 export interface LiveValueProps {
@@ -56,10 +60,6 @@ export interface LiveValueProps {
    * to change it.
    */
   raw?: channel.Key;
-  /** The unit of the value, or empty when it is not sure. */
-  unit: string;
-  /** The unit of the raw reading, or empty when it is not sure. */
-  rawUnit?: string;
   /** Set while a deploy can change the value. */
   next?: NextScale;
   /** The offset that the task subtracts from the value. */
@@ -74,23 +74,27 @@ export interface LiveValueProps {
 export const LiveValue = ({
   channel,
   raw,
-  unit,
-  rawUnit = "",
   next,
   tare = 0,
 }: LiveValueProps): ReactElement | null => {
   const sample = LatestSample.use({ channel, paired: raw, interval: INTERVAL });
+  const { data: held = "" } = Channel.useResultUnit({ key: channel });
+  const { data: rawUnit = "" } = Channel.useResultUnit(
+    raw == null ? null : { key: raw },
+  );
   if (sample == null) return null;
   const { paired } = sample;
-  const value = format(sample.value, unit);
+  const value = format(sample.value, held);
   const reading = paired == null ? undefined : format(paired, rawUnit);
   const pending =
     paired == null || next == null
       ? undefined
-      : nextValue(next, paired, sample.value, tare);
+      : nextValue(next, paired, sample.value, held, tare);
+  // A reading with no unit can repeat the number of a value with one.
+  const isRepeat = reading === value || reading === format(sample.value, "");
   return (
     <Flex.Box x align="center" gap="small" className={CSS.B(CLASS)}>
-      {reading != null && reading !== value && (
+      {reading != null && !isRepeat && (
         <>
           <Text.Text
             el="output"

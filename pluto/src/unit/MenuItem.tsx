@@ -20,7 +20,6 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Items } from "@/unit/Items";
-import { options } from "@/unit/options";
 import { change, type Settings } from "@/unit/settings";
 
 /** A config that shows the numbers of a channel, or takes commands for one. */
@@ -76,8 +75,7 @@ export const MenuItem = <K extends string, T extends Target>({
   const sources = unique.unique(shown.map(({ from }) => from));
   const [first] = sources;
   if (first == null) return null;
-  const listed = new Set(options([first]).map((u) => u.symbol));
-  if (!sources.every((s) => listed.has(unit.normalize(s)))) return null;
+  if (sources.some((s) => unit.Conversion.between(first, s) == null)) return null;
   return (
     <Menu.Sub itemKey="units" textValue="Units">
       <Menu.SubTrigger>

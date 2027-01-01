@@ -38,7 +38,12 @@ const client = createTestClient();
 const rack = await client.racks.create({ name: uniqueName("rack") });
 
 const createChannel = async (dataType = "float64"): Promise<channel.Channel> =>
-  await client.channels.create({ name: uniqueName("load"), dataType, virtual: true });
+  await client.channels.create({
+    name: uniqueName("load"),
+    dataType,
+    virtual: true,
+    unit: "kN",
+  });
 
 const createTask = async (): Promise<task.Task> =>
   await rack.createTask({ name: uniqueName("task"), type: "opc_read", config: {} });

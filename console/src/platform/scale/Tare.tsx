@@ -33,7 +33,7 @@ export interface TareProps {
   channel: channel.Key;
   /** The tare of the channel. Absent while it has none. */
   tare?: task.Tare;
-  /** The unit of the value, or empty when it is not sure. */
+  /** The unit of the channel, or empty when it has none. */
   unit: string;
   /** The task skips the channel, so it has no value to tare. */
   skipped: boolean;

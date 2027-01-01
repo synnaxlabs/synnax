@@ -44,7 +44,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const invalidatePrograms = Arc.useInvalidateAffectedPrograms();
   const handlePick = (dataType: string): void => {
     // The programs can be others than when the user last picked this type.
-    invalidatePrograms({ channel: { key: ch.key, dataType } });
+    invalidatePrograms({ key: ch.key, dataType });
     setPicked(dataType);
   };
   const next = picked === stored ? null : picked;

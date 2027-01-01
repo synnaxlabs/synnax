@@ -399,17 +399,17 @@ describe("Scale.Section", () => {
     ).toBeTruthy();
   });
 
-  it("should show the newest value in the unit of the scale while the task runs", async () => {
-    const s = await createScale(client);
+  it("should show the newest value in the unit of its channel while the task runs", async () => {
     const ch = await client.channels.create({
       name: uniqueName("inlet"),
       dataType: "float64",
       virtual: true,
+      unit: "psi",
     });
-    const tsk = await createTask({ scale: s.key, channel: ch.key });
+    const tsk = await createTask({ channel: ch.key });
     await reportTaskRunning(client, tsk);
     await renderSection(tsk);
-    await screen.findByLabelText("Scaled unit");
+    await awaitEditableForm();
     const writer = await client.openWriter([ch.key]);
     try {
       // The stream of the form can open after a write, so the value repeats.
@@ -428,11 +428,13 @@ describe("Scale.Section", () => {
     /** Creates the channel of the values and the channel of the readings. */
     const createPair = async (
       virtual: boolean,
+      unit = "psi",
+      rawUnit = "V",
     ): Promise<[channel.Channel, channel.Channel]> => {
       const name = uniqueName("inlet");
       const [main, raw] = await client.channels.create([
-        { name, dataType: "float64", virtual },
-        { name: `${name}_raw`, dataType: "float64", virtual },
+        { name, dataType: "float64", virtual, unit },
+        { name: `${name}_raw`, dataType: "float64", virtual, unit: rawUnit },
       ]);
       return [main, raw];
     };
@@ -561,8 +563,27 @@ describe("Scale.Section", () => {
       },
     );
 
-    it("should show the reading in the raw unit of the scale when the input states none", async () => {
-      const s = await createScale(client, { rawUnit: "mA" });
+    it.each([
+      ["an input with no scale", "V", "V"],
+      ["an input with no unit, on a channel with one", "psi", ""],
+    ])("should show one number for %s", async (_, unit, rawUnit) => {
+      const pair = await createPair(true, unit, rawUnit);
+      const [main, raw] = pair;
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath, unit: rawUnit });
+      await awaitEditableForm();
+      await awaitLive(pair, [5, 5], {
+        "Raw reading now": undefined,
+        "Value now": `5.000 ${unit}`,
+      });
+    });
+
+    it.each([
+      ["V", "5.000 V after redeploy"],
+      ["", "5.000 psi after redeploy"],
+    ])('should show what a redeploy makes of a reading in "%s"', async (unit, kept) => {
+      const s = await createScale(client);
       const pair = await createPair(true);
       const [main, raw] = pair;
       const tsk = await createTask({
@@ -570,30 +591,20 @@ describe("Scale.Section", () => {
         channel: main.key,
         raw: { channel: raw.key },
       });
-      await reportTaskRunning(client, tsk);
-      await renderSection(tsk, { rawPath });
+      await reportTaskRunning(client, tsk, "stale");
+      await renderSection(tsk, { rawPath, unit });
       await screen.findByLabelText("Scaled unit");
-      await awaitLive(pair, [250, 5], {
-        "Raw reading now": "5.000 mA",
-        "Value now": "250.0 psi",
+      await awaitLive(pair, [200, 5], {
+        "Raw reading now": "5.000 V",
+        "Value now": "200.0 psi",
+        "Value after redeploy": "250.0 psi after redeploy",
       });
+      await pickNoScale();
+      await awaitLive(pair, [200, 5], { "Value after redeploy": kept });
     });
 
-    it("should show one number for an input with no scale", async () => {
-      const pair = await createPair(true);
-      const [main, raw] = pair;
-      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
-      await reportTaskRunning(client, tsk);
-      await renderSection(tsk, { rawPath, unit: "V" });
-      await awaitEditableForm();
-      await awaitLive(pair, [5, 5], {
-        "Raw reading now": undefined,
-        "Value now": "5.000 V",
-      });
-    });
-
-    it("should show what a redeploy makes of the reading", async () => {
-      const s = await createScale(client);
+    it("should show a value that a redeploy gives only another unit", async () => {
+      const s = await createScale(client, { scaledUnit: "bar" });
       const pair = await createPair(true);
       const [main, raw] = pair;
       const tsk = await createTask({
@@ -604,20 +615,15 @@ describe("Scale.Section", () => {
       await reportTaskRunning(client, tsk, "stale");
       await renderSection(tsk, { rawPath, unit: "V" });
       await screen.findByLabelText("Scaled unit");
-      await awaitLive(pair, [200, 5], {
-        "Raw reading now": "5.000",
-        "Value now": "200.0",
-        "Value after redeploy": "250.0 psi after redeploy",
-      });
-      await pickNoScale();
-      await awaitLive(pair, [200, 5], {
-        "Value after redeploy": "5.000 V after redeploy",
+      await awaitLive(pair, [250, 5], {
+        "Value now": "250.0 psi",
+        "Value after redeploy": "250.0 bar after redeploy",
       });
     });
 
     it.each<[string, [number, number], Record<string, string | undefined>]>([
-      ["a value", [250, 5], { "Raw reading now": "5.000", "Value now": "250.0" }],
-      ["NaN", [NaN, NaN], { "Raw reading now": undefined, "Value now": "NaN" }],
+      ["a value", [250, 5], { "Value now": "250.0 psi" }],
+      ["NaN", [NaN, NaN], { "Value now": "NaN psi" }],
     ])("should not repeat %s that a redeploy keeps", async (_, samples, texts) => {
       const s = await createScale(client);
       const pair = await createPair(true);

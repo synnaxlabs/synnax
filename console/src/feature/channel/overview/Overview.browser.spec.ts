@@ -693,9 +693,10 @@ describe("Channel.Overview", () => {
     // The keys of psi and V as the first unit of a channel.
     const PSI = 7483;
     const V = 13445;
-    // The keys of bar, V, and no unit after a first one.
+    // The keys of bar, V, widgets, and no unit after a first one.
     const LATER_BAR = 55294;
     const LATER_V = 55973;
+    const LATER_WIDGETS = 43230;
     const LATER_NONE = 41535;
 
     const createWithUnit = async (
@@ -773,6 +774,15 @@ describe("Channel.Overview", () => {
         "V: Volts. Synnax cannot convert V to psi.",
         "Change unit",
         { unit: "V", units: { 0: "psi", [LATER_V]: "V" } },
+      ],
+      [
+        "a unit that Synnax does not know",
+        { unit: "psi", virtual: false },
+        "widgets",
+        null,
+        "Stored samples stay in psi. Synnax cannot convert widgets to psi.",
+        "Change unit",
+        { unit: "widgets", units: { 0: "psi", [LATER_WIDGETS]: "widgets" } },
       ],
       [
         "no unit for new samples",
@@ -954,20 +964,6 @@ describe("Channel.Overview", () => {
       expect(await queryInDetails("Set by")).toBeNull();
     });
 
-    it("should list the automations that a correction changes", async () => {
-      const ch = await createWithUnit({ unit: "psi" });
-      const a = await createReader(ch);
-      await renderOverview(ch.key);
-      await fill(await findUnit(), "bar");
-      await screen.findByText(/^Automations, calculations, and screens keep/);
-      expect(await queryInDetails(a.name)).toBeNull();
-      await pick("It was always bar");
-      await screen.findByText(/These automations, calculations, and tasks change:$/);
-      // The "Used by" section names the automation too.
-      await within(await findSection("Details")).findByText(a.name);
-      await screen.findByText("Line 1: 50psi is 3.44738 bar");
-    });
-
     it("should list the automations that skip samples in the new unit", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       const a = await createReader(ch);
@@ -980,27 +976,16 @@ describe("Channel.Overview", () => {
       await screen.findByText("skips each new sample, since V does not convert to psi");
     });
 
-    it.each(["New samples are in V", "It was always V"])(
-      "should list the automations that skip samples after a stretch with no unit: %s",
-      async (label) => {
-        const ch = await createWithUnit({ unit: "psi", virtual: false });
-        await createReader(ch);
-        await client.channels.dispatch(ch.key, [channel.setUnit({ unit: "" })]);
-        await renderOverview(ch.key);
-        await fill(await findUnit(), "V");
-        await pick(label);
-        await screen.findByText(
-          "skips each new sample, since V does not convert to psi",
-        );
-      },
-    );
-
-    it("should list an automation from after the unit was last typed", async () => {
+    it("should list what a correction changes, and ask again when it is typed again", async () => {
       const ch = await createWithUnit({ unit: "psi" });
-      await createReader(ch);
+      const a = await createReader(ch);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
+      await screen.findByText(/^Automations, calculations, and screens keep/);
+      expect(await queryInDetails(a.name)).toBeNull();
       await pick("It was always bar");
+      await screen.findByText(/These automations, calculations, and tasks change:$/);
+      await findInDetails(a.name);
       await screen.findByText("Line 1: 50psi is 3.44738 bar");
       await choose("Cancel");
       await createReader(ch);
@@ -1137,20 +1122,6 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).unit).toEqual("psi");
     });
 
-    it("should ask nothing more once the channel has the unit", async () => {
-      const ch = await createWithUnit();
-      const as = createTestClient();
-      const answer = holdAnswer(as);
-      await renderOverview(ch.key, { as });
-      await fill(await findUnit(), "psi");
-      await choose("Set unit");
-      await waitFor(() =>
-        expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
-      );
-      expect(await findUnit()).toHaveValue("psi");
-      answer();
-    });
-
     it("should keep a unit typed while the last change saves", async () => {
       const ch = await createWithUnit();
       const as = createTestClient();
@@ -1161,6 +1132,7 @@ describe("Channel.Overview", () => {
       await waitFor(() =>
         expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
       );
+      expect(await findUnit()).toHaveValue("psi");
       await fill(await findUnit(), "bar");
       const button = await screen.findByRole("button", { name: "Change unit" });
       expect(button).toHaveAttribute("aria-disabled", "true");

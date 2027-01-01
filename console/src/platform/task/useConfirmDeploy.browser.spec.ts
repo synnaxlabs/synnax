@@ -100,6 +100,24 @@ describe("useConfirmDeploy", () => {
       await expect(result()).resolves.toEqual({ correctUnits: entry.correctUnits });
     });
 
+    it("should say that no program converts a unit that Synnax does not know", async () => {
+      const ch = await createChannel("psi");
+      const { key: scale } = await createScale(client, { scaledUnit: "widgets" });
+      await ask(
+        await createTask("labjack_read", {
+          port: "AIN0",
+          range: 10,
+          channel: ch.key,
+          scale,
+        }),
+      );
+      expect(
+        await screen.findByText(
+          "Stored samples stay in psi. Synnax cannot convert widgets to psi.",
+        ),
+      ).toBeTruthy();
+    });
+
     it("should not deploy a first unit that an output does not take", async () => {
       const ch = await createChannel("");
       const { key: scale } = await createScale(client);
