@@ -1,0 +1,294 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package runtime_test
+
+import (
+	"context"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// detail is how much of the samples here a copy gets, with what it then holds of the
+// samples of storeOld.
+type detail struct {
+	replication.Samples
+	values []int64
+}
+
+var _ = Describe("CopyAgain after a policy changed its detail", func() {
+	var (
+		here  *sender
+		other testutil.Core
+		line  link.Key
+		keys  channel.Keys
+
+		all = detail{
+			Samples: replication.Samples{Variant: replication.AllSamples{}},
+			values:  []int64{1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24},
+		}
+		eachFourth = detail{
+			Samples: reduced(4, telem.AggregationDecimate),
+			values:  []int64{1, 5, 21},
+		}
+		averages = detail{
+			Samples: reduced(4, telem.AggregationAverage),
+			values:  []int64{2, 6, 22},
+		}
+		extremes = detail{
+			Samples: reduced(4, telem.AggregationMinMax),
+			values:  []int64{1, 4, 5, 8, 21, 24},
+		}
+	)
+	BeforeEach(func(ctx SpecContext) {
+		here, other = serveSender(ctx, "Core A"), testutil.Serve(ctx, "Core B")
+		line = here.linkTo(ctx, other, "Core B")
+		keys = here.channels(ctx, nil, "p_01")
+	})
+	// storeOld stores samples in two stretches with a gap between them, and a later one
+	// that ends the last group.
+	storeOld := func(ctx context.Context) {
+		GinkgoHelper()
+		here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8)
+		here.store(ctx, keys, 21, 22, 23, 24)
+		here.store(ctx, keys, 31)
+	}
+	// becomes waits until the copy on to holds exactly values from before second 30.
+	// What it holds of the later ones depends on whether their group has ended.
+	becomes := func(ctx context.Context, to testutil.Core, values ...int64) {
+		GinkgoHelper()
+		Eventually(here.copyOf).WithArguments(ctx, to, keys[0]).
+			WithTimeout(20*time.Second).
+			ShouldNot(BeZero(), here.describeCopies(ctx))
+		held := MustSucceed(here.copyOf(ctx, to, keys[0]))
+		Eventually(func() []int64 {
+			return lo.Filter(
+				to.Stored(ctx, held.Key()), func(v int64, _ int) bool { return v < 30 },
+			)
+		}).WithTimeout(20*time.Second).
+			Should(Equal(values), here.describeCopies(ctx))
+	}
+	// copyAs copies the samples here as d, and waits until the copy holds values.
+	copyAs := func(ctx context.Context, d detail, values ...int64) {
+		GinkgoHelper()
+		here.apply(ctx, wholeCoreAs(line, d.Samples))
+		becomes(ctx, other, values...)
+		here.settle(ctx, keys, 24)
+	}
+	again := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+	}
+	// expire removes the samples before second end here, as a retention rule does.
+	expire := func(ctx context.Context, end telem.TimeStamp) {
+		GinkgoHelper()
+		Expect(here.Framer.ExpireTimeRange(
+			ctx, keys, telem.TimeStamp(0).Range(end*telem.SecondTS),
+		)).To(Succeed())
+	}
+
+	DescribeTable("Should make the old samples there what the policy says now",
+		func(ctx SpecContext, from, to detail) {
+			storeOld(ctx)
+			copyAs(ctx, from, from.values...)
+			here.apply(ctx, wholeCoreAs(line, to.Samples))
+			again(ctx)
+			becomes(ctx, other, to.values...)
+		},
+		Entry("from all to each fourth", all, eachFourth),
+		Entry("from all to averages", all, averages),
+		Entry("from all to extremes", all, extremes),
+		Entry("from each fourth to all", eachFourth, all),
+		Entry("from each fourth to averages", eachFourth, averages),
+		Entry("from each fourth to extremes", eachFourth, extremes),
+		Entry("from averages to all", averages, all),
+		Entry("from averages to each fourth", averages, eachFourth),
+		Entry("from averages to extremes", averages, extremes),
+		Entry("from extremes to all", extremes, all),
+		Entry("from extremes to each fourth", extremes, eachFourth),
+		Entry("from extremes to averages", extremes, averages),
+	)
+
+	DescribeTable("Should keep there what this Core no longer has",
+		func(ctx SpecContext, from, to detail, values []int64) {
+			storeOld(ctx)
+			copyAs(ctx, from, from.values...)
+			expire(ctx, 10)
+			here.apply(ctx, wholeCoreAs(line, to.Samples))
+			again(ctx)
+			becomes(ctx, other, values...)
+		},
+		Entry("from all to averages", all, averages,
+			[]int64{1, 2, 3, 4, 5, 6, 7, 8, 22}),
+		Entry("from all to each fourth", all, eachFourth,
+			[]int64{1, 2, 3, 4, 5, 6, 7, 8, 21}),
+		Entry("from averages to all", averages, all,
+			[]int64{2, 6, 21, 22, 23, 24}),
+		Entry("from each fourth to all", eachFourth, all,
+			[]int64{1, 5, 21, 22, 23, 24}),
+	)
+
+	It("Should only fill a copy that always got every sample", func(ctx SpecContext) {
+		storeOld(ctx)
+		copyAs(ctx, all, all.values...)
+		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
+		here.cut(line)
+		Expect(other.Framer.DeleteTimeRange(
+			ctx, held, (2 * telem.SecondTS).Range(4*telem.SecondTS),
+		)).To(Succeed())
+		By("Writing another value there, which a copy that is replaced would lose")
+		there := sender{Core: other}
+		w := MustSucceed(there.openWriter(ctx, held))
+		MustSucceed(w.Write(framer.Frame{}.
+			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(2)).
+			Append(held[0], telem.NewSeriesV[int64](9))))
+		Expect(w.Close()).To(Succeed())
+		again(ctx)
+		here.restore(line)
+		becomes(ctx, other, 1, 9, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24)
+	})
+
+	It("Should know that a copy is thinned after this Core started again", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, eachFourth, eachFourth.values...)
+		here.apply(ctx, wholeCoreAs(line, all.Samples))
+		here.store(ctx, keys, 41)
+		here.arrive(ctx, other, keys, 1, 5, 21, 31, 41)
+		here.reopen(ctx)
+		again(ctx)
+		becomes(ctx, other, 1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24)
+	})
+
+	DescribeTable("Should give the same when a person asks twice",
+		func(ctx SpecContext, from detail) {
+			storeOld(ctx)
+			copyAs(ctx, from, from.values...)
+			here.apply(ctx, wholeCoreAs(line, all.Samples))
+			again(ctx)
+			again(ctx)
+			becomes(ctx, other, all.values...)
+			here.settle(ctx, keys, 24)
+			again(ctx)
+			here.settle(ctx, keys, 24)
+			becomes(ctx, other, all.values...)
+		},
+		Entry("from each fourth", eachFourth),
+		Entry("from averages", averages),
+	)
+
+	It("Should keep there what was deleted here while deletes were kept", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		cfg := wholeCoreAs(line, eachFourth.Samples)
+		cfg.KeepDeleted = true
+		here.apply(ctx, cfg)
+		becomes(ctx, other, eachFourth.values...)
+		here.settle(ctx, keys, 24)
+		Expect(here.Framer.DeleteTimeRange(
+			ctx, keys, telem.TimeStamp(0).Range(5*telem.SecondTS),
+		)).To(Succeed())
+		cfg = wholeCoreAs(line, all.Samples)
+		cfg.KeepDeleted = true
+		here.apply(ctx, cfg)
+		again(ctx)
+		becomes(ctx, other, 1, 5, 6, 7, 8, 21, 22, 23, 24)
+	})
+
+	DescribeTable("Should owe what it deleted there until it is written",
+		func(ctx SpecContext, from detail, interrupt func(context.Context, link.Key)) {
+			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
+			toC := here.linkTo(ctx, target, "Core C")
+			storeOld(ctx)
+			here.apply(ctx, wholeCoreAs(toC, from.Samples))
+			becomes(ctx, target, from.values...)
+			here.settle(ctx, keys, 24)
+			held := MustSucceed(here.copyOf(ctx, target, keys[0])).Key()
+			here.cut(toC)
+			here.apply(ctx, wholeCoreAs(toC, all.Samples))
+			setFree(0)
+			Expect(here.runtime.CopyAgain(ctx, toC)).To(Succeed())
+			here.restore(toC)
+			By("Waiting until a part is deleted there, which the disk cannot take")
+			Eventually(func() []int64 { return target.Stored(ctx, held) }).
+				WithTimeout(20 * time.Second).
+				ShouldNot(ContainElement(from.values[len(from.values)-1]))
+			Eventually(here.statusOf).WithArguments(ctx, toC).
+				WithTimeout(20 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "The disk of Core C is full"),
+					HaveField("Details.Owing", uint32(1)),
+				))
+			interrupt(ctx, toC)
+			setFree(testutil.DiskSize)
+			becomes(ctx, target, all.values...)
+		},
+		Entry("while the disk there is full", averages,
+			func(context.Context, link.Key) {}),
+		Entry("when the line is cut", averages,
+			func(_ context.Context, toC link.Key) {
+				here.cut(toC)
+				here.restore(toC)
+			}),
+		Entry("when this Core starts again", averages,
+			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
+		Entry("when this Core starts again, from each fourth", eachFourth,
+			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
+	)
+
+	It("Should add a late sample inside old averages without being asked", func(
+		ctx SpecContext,
+	) {
+		here.store(ctx, keys, 1, 2, 3, 4, 5, 6)
+		here.store(ctx, keys, 8, 9, 10, 11, 12, 13)
+		here.store(ctx, keys, 31)
+		here.apply(ctx, wholeCoreAs(line, averages.Samples))
+		becomes(ctx, other, 2, 5, 9, 12)
+		here.settle(ctx, keys, 13)
+		here.apply(ctx, wholeCoreAs(line, all.Samples))
+		here.store(ctx, keys, 41)
+		here.settle(ctx, keys, 41)
+		here.store(ctx, keys, 7)
+		becomes(ctx, other, 2, 5, 7, 9, 12)
+	})
+
+	DescribeTable("Should delete nothing there because the link is a new one",
+		func(ctx SpecContext, from, to detail) {
+			storeOld(ctx)
+			copyAs(ctx, from, from.values...)
+			here.deleteLink(ctx, line)
+			second := here.linkTo(ctx, other, "Core B again")
+			here.apply(ctx, wholeCoreAs(second, to.Samples))
+			here.store(ctx, keys, 41, 42, 43, 44)
+			here.store(ctx, keys, 51)
+			here.settle(ctx, keys, 44)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0])).Key()
+			Expect(other.Stored(ctx, held)).To(ContainElements(from.values))
+		},
+		Entry("from all to each fourth", all, eachFourth),
+		Entry("from all to averages", all, averages),
+		Entry("from all to extremes", all, extremes),
+		Entry("from averages to all", averages, all),
+		Entry("from averages to extremes", averages, extremes),
+	)
+})
