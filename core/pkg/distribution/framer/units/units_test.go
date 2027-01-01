@@ -435,9 +435,9 @@ var _ = Describe("Units", func() {
 				_, errs := MustSucceed2(reader.ConvertStrict(
 					ctx, frame.NewUnary(pt1, seriesIn(2, 2.5)),
 				))
-				Expect(errs).To(Equal([]units.MixedError{
-					{Key: pt1, Name: "pt_1", From: "V", To: "psi"},
-				}))
+				Expect(errs).To(HaveExactElements(MatchError(
+					"channel pt_1 (1) has samples in V, which do not convert to psi",
+				)))
 			})
 
 			It("Should convert the series that do", func(ctx SpecContext) {
