@@ -267,6 +267,26 @@ var _ = Describe("Coverage", func() {
 			Expect(read(5, covered)).To(BeTrue())
 		})
 
+		It(
+			"Should keep there what was deleted after it, until a set has read it",
+			func() {
+				c.Deliver(6, cover.ChangeCovered)
+				Expect(lose(covered, true)).To(kept)
+				Expect(read(5, covered)).To(BeFalse())
+				Expect(read(6, uncovered)).To(BeFalse())
+				Expect(deletes.All()).To(kept)
+			},
+		)
+
+		It("Should let a delete cross that was made after it, once a set has read it",
+			func() {
+				c.Deliver(6, cover.ChangeCovered)
+				Expect(lose(covered, true)).To(kept)
+				Expect(read(5, covered)).To(BeFalse())
+				Expect(read(6, covered)).To(BeTrue())
+			},
+		)
+
 		It("Should not put the policies in doubt", func() {
 			read(5, covered)
 			c.Deliver(6, cover.ChangeCovered)
