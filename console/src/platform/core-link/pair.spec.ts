@@ -172,11 +172,32 @@ describe("CoreLink", () => {
       expect(users).toEqual([
         expect.objectContaining({
           name: hereName,
-          role: await roleKey(CoreLink.ROLE_THERE),
+          role: CoreLink.ROLE_THERE.key,
         }),
       ]);
       expect(secrets.map((s) => s.name)).toEqual([`${name} API key`]);
       expect(links.map((l) => l.name)).toEqual([name]);
+    });
+
+    it.each([CoreLink.ROLE_THERE, CoreLink.ROLE_HERE])(
+      "should know the built-in role $name by its key",
+      async ({ key, name }) => {
+        await expect(here.access.roles.retrieve({ key })).resolves.toMatchObject({
+          name,
+          internal: true,
+        });
+      },
+    );
+
+    it("should not take the role of a person with the same name", async () => {
+      const { key } = await here.access.roles.create({
+        name: CoreLink.ROLE_THERE.name,
+      });
+      const { name, hereName, made } = await pair();
+      await made;
+      const { users } = await retrieveMade(here, [name, hereName]);
+      await here.access.roles.delete(key).catch(console.error);
+      expect(users.map(({ role }) => role)).toEqual([CoreLink.ROLE_THERE.key]);
     });
 
     it("should keep a link to a Core of another minor release", async () => {
@@ -192,7 +213,7 @@ describe("CoreLink", () => {
       const { users, links } = await retrieveMade(here, [name, hereName]);
       const login = users.find((u) => u.name === hereName);
       const guest = users.find((u) => u.name === name);
-      expect(guest?.role).toEqual(await roleKey(CoreLink.ROLE_HERE));
+      expect(guest?.role).toEqual(CoreLink.ROLE_HERE.key);
       expect(route).toMatchObject({ type: "dial", user: guest?.key });
       const answer = links.find((l) => l.name === hereName);
       expect(answer?.route).toEqual({ type: "answer", user: login?.key });

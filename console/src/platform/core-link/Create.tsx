@@ -93,7 +93,7 @@ const useThereName = (): string => {
 /** Says which user the dialog makes, by name once the person typed it. */
 const describeUser = (name: string, on: string, role: string): string => {
   const who = name.trim() === "" ? "a user" : `the user ${name.trim()}`;
-  return `Makes ${who} ${on} with the role ${role}.`;
+  return `Makes ${who} ${on} with the built-in role ${role}.`;
 };
 
 interface LoginFieldsProps {
@@ -150,7 +150,7 @@ const LoginFields = ({ isSaved }: LoginFieldsProps): ReactElement => {
         <Text.Text level="small" color={9}>
           {type === "api_key"
             ? `This Core can do on ${thereName} what the user of the API key can.`
-            : `${describeUser(hereName, `on ${thereName}`, ROLE_THERE)} It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.`}
+            : `${describeUser(hereName, `on ${thereName}`, ROLE_THERE.name)} It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.`}
         </Text.Text>
       </Form.Aligned>
     </>
@@ -177,7 +177,7 @@ const HereSection = ({ asksName }: HereSectionProps): ReactElement | null => {
           path={path.viewable}
           label="Remote viewing"
           padHelpText={false}
-          helpText={describeUser(name, "here", ROLE_HERE)}
+          helpText={describeUser(name, "here", ROLE_HERE.name)}
         />
       )}
     </Form.Section>

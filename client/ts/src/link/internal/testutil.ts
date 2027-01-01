@@ -86,6 +86,8 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
   blocks: string[] = [];
   refusedVersion?: string;
   isService = true;
+  /** What an update of the Core interrupts. */
+  activities: installation.UpdateState["state"]["activities"] = [];
   isOff = false;
   update?: NonNullable<installation.UpdateState["update"]>;
   /** What happens before each of the next reads. */
@@ -170,10 +172,10 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
       this.steps.shift()?.();
       if (this.isOff) throw new LinkDownError(`${this.name} is off`);
       if (!this.isService) return { installation: null };
-      const { version, phase, diskFull, update, refusedVersion } = this;
+      const { version, phase, diskFull, activities, update, refusedVersion } = this;
       return {
         installation: {
-          state: { version, phase, diskFull },
+          state: { version, phase, diskFull, activities },
           update,
           updateBlocks: this.blocks,
           refusedVersion,

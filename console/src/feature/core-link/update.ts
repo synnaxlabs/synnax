@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { installation } from "@synnaxlabs/client/installation/internal";
-import type { link } from "@synnaxlabs/client/link/internal";
+import { link } from "@synnaxlabs/client/link/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { semver, strings } from "@synnaxlabs/x";
 
@@ -45,7 +45,46 @@ export const canUpdate = (core: link.PlannedCore, to: string): boolean =>
 
 const join = (names: string[]): string => strings.naturalLanguageJoin(names);
 
-const describeCost = (core: link.PlannedCore, to: string): string[] => {
+/** What a plan updates. */
+export interface Plan {
+  cores: link.PlannedCore[];
+  /** The keys of the Cores that are to update. */
+  updated: string[];
+  /** The release to update to. */
+  to: string;
+}
+
+/** Whether the plan has something to say of the Core. */
+export const needsLine = (core: link.PlannedCore, to: string): boolean =>
+  !isCurrent(core, to) ||
+  core.obstacles.length > 0 ||
+  core.hasUnreadLinks ||
+  core.drivers?.length !== 0;
+
+const namesOf = (cores: link.PlannedCore[]): string =>
+  join(cores.map(({ name }) => name));
+
+const has = (cores: link.PlannedCore[]): string =>
+  cores.length === 1 ? "has" : "have";
+
+const describeDriverCost = (
+  { name, tasks }: link.PlannedDriver,
+  { behind, left }: link.UpdateRoute,
+  cores: link.PlannedCore[],
+): string => {
+  const names = join(tasks.map(({ name }) => name));
+  if (left.length > 0)
+    return `The Driver ${name} keeps its release until ${namesOf(left)} ${has(left)} this one too.`;
+  if (behind.length === 0) return `The Driver ${name} stops ${names}.`;
+  const last = cores.filter(({ path }) => path.length === 0);
+  return `After ${namesOf(last)} is back, the Driver ${name} updates and stops ${names}.`;
+};
+
+const describeCost = (
+  core: link.PlannedCore,
+  route: link.UpdateRoute,
+  { cores, to }: Plan,
+): string[] => {
   const { activities, drivers } = core;
   const costs: string[] = [];
   if (isCurrent(core, to)) costs.push("It has this release. Its Drivers update.");
@@ -56,15 +95,16 @@ const describeCost = (core: link.PlannedCore, to: string): string[] => {
         installation.sortActivities(activities).map(({ name }) => name),
       )} until the Core is back.${installation.describeLeftStopped(activities)}`,
     );
-  for (const { name, tasks } of drivers ?? [])
-    if (tasks.length > 0)
-      costs.push(`The Driver ${name} stops ${join(tasks.map(({ name }) => name))}.`);
+  for (const driver of drivers ?? [])
+    if (driver.tasks.length > 0) costs.push(describeDriverCost(driver, route, cores));
   return costs;
 };
 
 /** Says what the update does to a Core, or why it cannot update from here. */
-export const describePlanned = (core: link.PlannedCore, to: string): Words => {
-  const { name, version, obstacles, hasUnreadLinks } = core;
+export const describePlanned = (core: link.PlannedCore, plan: Plan): Words => {
+  const { cores, updated, to } = plan;
+  const { name, version, obstacles, drivers, hasUnreadLinks } = core;
+  const route = link.planRoute(core, cores, updated, to);
   let message = name;
   if (version != null) {
     message += ` ${Version.format(version)}`;
@@ -74,7 +114,15 @@ export const describePlanned = (core: link.PlannedCore, to: string): Words => {
   const sentences = obstacles.map((obstacle) => OBSTACLES[obstacle]);
   if (sentences.length === 0)
     sentences.push(
-      ...(canUpdate(core, to) ? describeCost(core, to) : ["It has this release."]),
+      ...(canUpdate(core, to)
+        ? describeCost(core, route, plan)
+        : ["It has this release."]),
+    );
+  if (drivers == null && obstacles.length === 0)
+    sentences.push("Its Drivers cannot be read from here.");
+  if (route.cutOffBy.length > 0)
+    sentences.push(
+      `After this, it is out of reach from here until ${namesOf(route.cutOffBy)} ${has(route.cutOffBy)} this release too.`,
     );
   if (hasUnreadLinks && canUpdate(core, to))
     sentences.push("Cores that only it links to can be missing here.");
@@ -101,6 +149,10 @@ const STOPS: Record<link.UpdateStop, Words> = {
   busy: {
     message: "Another update goes on",
     description: "Wait until that one ends, then check again.",
+  },
+  new_activity: {
+    message: "Something started after the check",
+    description: "Nothing was asked of it, and it has its earlier release.",
   },
   refused: {
     message: "Refused the update",
@@ -133,12 +185,12 @@ export interface ProgressWords extends Words {
 }
 
 const describeDrivers = (drivers: link.DriverProgress[]): string[] =>
-  drivers
-    .filter(({ stage }) => stage === "left" || stage === "stopped")
-    .map(
-      ({ driver: { name }, detail = "" }) =>
-        `The Driver ${name} keeps its release. ${detail}`,
-    );
+  drivers.flatMap(({ driver: { name }, stage, detail = "" }) => {
+    if (stage === "later") return `The Driver ${name} updates after the last Core.`;
+    if (stage === "left" || stage === "stopped")
+      return `The Driver ${name} keeps its release. ${detail}`.trim();
+    return [];
+  });
 
 /** Says where a Core is in the update. */
 export const describeProgress = (

@@ -158,6 +158,27 @@ describe("planUpdate", () => {
     ]);
   });
 
+  it.each<[string, (core: ScriptedCore) => void]>([
+    [
+      "has the release",
+      (core) => {
+        core.driver.version = NEW;
+      },
+    ],
+    [
+      "cannot replace itself",
+      (core) => {
+        core.driver.isUpdatable = false;
+      },
+    ],
+  ])("should leave out a Driver that %s", async (_, set) => {
+    const own = new ScriptedCore("Own", OLD);
+    own.driver.version = OLD;
+    set(own);
+    const [core] = await link.planUpdate(own, NEW);
+    expect(core?.drivers).toEqual([]);
+  });
+
   it("should leave out a Driver that is off", async () => {
     const own = new ScriptedCore("Own", OLD);
     own.driver.version = OLD;
@@ -183,6 +204,112 @@ describe("planUpdate", () => {
       key: details.clusterKey,
       path: [],
       obstacles: ["no_service"],
+    });
+  });
+});
+
+describe("hasOldDrivers", () => {
+  it.each([
+    ["is older than its Core", OLD, true, true],
+    ["has the release of its Core", NEW, true, false],
+    ["has a newer patch than its Core", "0.65.1", true, false],
+    ["cannot replace itself", OLD, false, false],
+  ])("should tell of a Driver that %s", async (_, version, isUpdatable, want) => {
+    const core = new ScriptedCore("Core A", NEW);
+    core.driver.version = version;
+    core.driver.isUpdatable = isUpdatable;
+    await expect(link.hasOldDrivers(core)).resolves.toBe(want);
+  });
+});
+
+describe("planRoute", () => {
+  const at = (
+    name: string,
+    version: string | undefined,
+    ...path: string[]
+  ): link.PlannedCore => ({
+    key: name,
+    path,
+    name,
+    version,
+    activities: [],
+    drivers: [],
+    obstacles: [],
+    hasUnreadLinks: false,
+  });
+
+  interface Case {
+    it: string;
+    /** The releases of Own, Middle, and Far now. */
+    versions: [string, string | undefined, string];
+    updated: string[];
+    behind: string[];
+    left: string[];
+    cutOffBy: string[];
+  }
+
+  it.each<Case>([
+    {
+      it: "a patch of each Core",
+      versions: ["0.65.1", "0.65.1", "0.65.1"],
+      updated: ["Own", "Middle", "Far"],
+      behind: [],
+      left: [],
+      cutOffBy: [],
+    },
+    {
+      it: "a new minor release of each Core",
+      versions: [OLD, OLD, OLD],
+      updated: ["Own", "Middle", "Far"],
+      behind: ["Own", "Middle"],
+      left: [],
+      cutOffBy: [],
+    },
+    {
+      it: "a Core in the middle that stays back",
+      versions: [OLD, OLD, OLD],
+      updated: ["Own", "Far"],
+      behind: ["Own", "Middle"],
+      left: ["Middle"],
+      cutOffBy: ["Middle"],
+    },
+    {
+      it: "a Core in the middle that updates alone",
+      versions: [OLD, OLD, OLD],
+      updated: ["Middle"],
+      behind: ["Own", "Middle"],
+      left: ["Own"],
+      cutOffBy: ["Own", "Far"],
+    },
+    {
+      it: "an own Core that stays back",
+      versions: [OLD, OLD, OLD],
+      updated: ["Middle", "Far"],
+      behind: ["Own", "Middle"],
+      left: ["Own"],
+      cutOffBy: [],
+    },
+    {
+      it: "a Core in the middle with no known release",
+      versions: [OLD, undefined, OLD],
+      updated: ["Own", "Far"],
+      behind: ["Own", "Middle"],
+      left: ["Middle"],
+      cutOffBy: [],
+    },
+  ])("should follow $it", ({ versions, updated, ...want }) => {
+    const far = at("Far", versions[2], "a", "b");
+    const middle = at("Middle", versions[1], "a");
+    const cores = [far, middle, at("Near", OLD, "b"), at("Own", versions[0])];
+    const { behind, left, cutOffBy } = link.planRoute(far, cores, updated, NEW);
+    expect({
+      behind: names(behind).sort(),
+      left: names(left).sort(),
+      cutOffBy: names(cutOffBy).sort(),
+    }).toEqual({
+      behind: want.behind.toSorted(),
+      left: want.left.toSorted(),
+      cutOffBy: want.cutOffBy.toSorted(),
     });
   });
 });

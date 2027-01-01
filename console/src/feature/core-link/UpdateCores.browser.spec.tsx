@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link } from "@synnaxlabs/client";
+import { AccessDeniedError, link, type rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { errors } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   cleanup,
@@ -48,8 +49,19 @@ const OLD = "0.1.0";
 const NEW = "0.2.0";
 const STARTED = "1790014509000000000";
 
-const json = (body: unknown): Response =>
+const rackKeys: rack.Key[] = [];
+
+const createDriver = async (
+  overrides: Partial<ScriptedDriver> = {},
+): Promise<ScriptedDriver> => {
+  const { key } = await client.racks.create({ name: "Rig Driver" });
+  rackKeys.push(key);
+  return { key, version: OLD, ...overrides };
+};
+
+const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
+    status,
     headers: { "Content-Type": "application/json" },
   });
 
@@ -74,7 +86,57 @@ interface Scripted {
   update?: object;
   /** The releases that it was asked for. */
   asked: string[];
+  driver?: ScriptedDriver;
 }
+
+/** A Driver that is on, with one task that runs. */
+interface ScriptedDriver {
+  /** A rack of the test Core. */
+  key: rack.Key;
+  version: string;
+  /** Whether the person may not read its update. */
+  isDenied?: boolean;
+}
+
+const TASK = "0f3b7c55-8f0f-4d2e-9d0b-0a3f1f0f7c11";
+
+/** Answers for the Driver of a Core, or returns null for any other call. */
+const answerDriver = (
+  { driver, version }: Scripted,
+  path: string,
+  body: string,
+): Response | null => {
+  if (driver == null || !body.includes(driver.key.toString())) return null;
+  if (path.endsWith("/rack/update/retrieve")) {
+    if (driver.isDenied === true)
+      return json(errors.encode(new AccessDeniedError("no")), 400);
+    const check = {
+      version: driver.version,
+      platform: "linux",
+      instance: TASK,
+      updatable: true,
+      stopping: false,
+    };
+    return json({ state: { version, waiting: false, check } });
+  }
+  if (path.endsWith("/rack/update/request")) {
+    driver.version = version;
+    return json({});
+  }
+  if (path.endsWith("/task/retrieve") && body.includes("rack")) {
+    const status = {
+      key: TASK,
+      variant: "success",
+      message: "Running",
+      time: STARTED,
+      details: { task: TASK, running: true },
+    };
+    return json({
+      tasks: [{ key: TASK, name: "Load cells", type: "ni_read", config: {}, status }],
+    });
+  }
+  return null;
+};
 
 const createScripted = (overrides: Partial<Scripted> = {}): Scripted => ({
   version: OLD,
@@ -149,6 +211,11 @@ const renderCores = async (
       return json({ version: await newest });
     const core = path.includes(`/link/${key}/`) ? there : here;
     if (path.endsWith("/installation/retrieve")) return answerInfo(core);
+    if (/\/(rack|task)\//.test(path)) {
+      const body = await new Request(input, init).clone().text();
+      const answer = answerDriver(core, path, body);
+      if (answer != null) return answer;
+    }
     if (path.endsWith("/installation/update")) {
       const body = (await new Request(input, init).json()) as { version: string };
       return requestUpdate(core, body.version);
@@ -214,6 +281,7 @@ describe("the update of every Core", () => {
     cleanup();
     vi.restoreAllMocks();
     await deleteMade(client, names.splice(0));
+    await client.racks.delete(rackKeys.splice(0));
   });
 
   it("should offer no update while every Core has the release", async () => {
@@ -362,6 +430,66 @@ describe("the update of every Core", () => {
     expect(here.asked).toEqual([NEW]);
   });
 
+  it("should update a Driver that is left, and then offer no update", async () => {
+    const driver = await createDriver();
+    const { name } = await renderCores(
+      createScripted({ version: NEW }),
+      createScripted({ version: NEW, driver }),
+    );
+    const dialog = within(await openUpdate());
+    dialog.getByRole("checkbox", { name: `${name} v${NEW}` });
+    expect(dialog.getAllByRole("checkbox")).toHaveLength(1);
+    dialog.getByText(
+      "It has this release. Its Drivers update. The Driver Rig Driver stops Load cells.",
+    );
+    fireEvent.click(findButton(`Update ${name}`));
+    await dialog.findByText(
+      `Every Core in this update has v${NEW}`,
+      {},
+      { timeout: 15_000 },
+    );
+    expect(driver.version).toBe(NEW);
+  });
+
+  it("should say when a Driver behind a link stops its tasks", async () => {
+    await renderCores(
+      createScripted(),
+      createScripted({ driver: await createDriver() }),
+    );
+    const dialog = within(await openUpdate());
+    dialog.getByText(
+      /After Core B is back, the Driver Rig Driver updates and stops Load cells\.$/,
+    );
+    fireEvent.click(dialog.getByRole("checkbox", { name: /^Core B / }));
+    dialog.getByText(
+      /The Driver Rig Driver keeps its release until Core B has this one too\.$/,
+    );
+  });
+
+  it("should say that the Drivers of a Core cannot be read", async () => {
+    await renderCores(
+      createScripted(),
+      createScripted({ driver: await createDriver({ isDenied: true }) }),
+    );
+    within(await openUpdate()).getByText(/Its Drivers cannot be read from here\.$/);
+  });
+
+  it("should stop before a Core where something started after the check", async () => {
+    const there = createScripted();
+    const { name } = await renderCores(createScripted(), there);
+    const dialog = within(await openUpdate());
+    there.activities = [
+      { type: "task", name: "Pressures", started: STARTED, auto_start: true },
+    ];
+    fireEvent.click(findButton("Update 2 Cores"));
+    await dialog.findByText(`The update stopped at ${name}`);
+    dialog.getByText("Something started after the check");
+    dialog.getByText(/The update would also stop Pressures\.$/);
+    expect(there.asked).toEqual([]);
+    fireEvent.click(findButton("Check again"));
+    await dialog.findByText(/^The update stops Pressures until the Core is back\./);
+  });
+
   it("should start no other Core after a stop, and stay open until then", async () => {
     const here = createScripted();
     const there = createScripted({ hangs: true });
@@ -374,7 +502,13 @@ describe("the update of every Core", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     dialog.getByText("Installing");
     fireEvent.click(findButton("Stop after this Core"));
-    await dialog.findByText(`${name} finishes its update by itself`);
+    dialog.getByText(
+      `It stops once ${name} is done. Keep this window open until then.`,
+    );
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    there.version = NEW;
+    await dialog.findByText("The update stopped before Core B");
+    dialog.getByText(`Has v${NEW}`);
     expect(here.asked).toEqual([]);
     expect(isShown()).toBe(true);
     fireEvent.keyDown(document.body, { key: "Escape" });

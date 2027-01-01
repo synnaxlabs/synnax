@@ -12,11 +12,15 @@ import { compare, errors, semver } from "@synnaxlabs/x";
 import { AccessDeniedError, LinkReleaseError } from "@/errors";
 import type { installation } from "@/installation";
 import type { LinkedCaller, OwnCaller, UpdateCaller } from "@/link/internal/caller";
+import { isCurrent } from "@/link/internal/driver";
 import type { Key } from "@/link/types.gen";
 import type { rack } from "@/rack";
 import type { task } from "@/task";
 
-/** A Driver that its Core does not hold inside it, and that checks for updates. */
+/**
+ * A Driver that its Core does not hold inside it, that does not have the release, and
+ * that can update itself.
+ */
 export interface PlannedDriver {
   key: rack.Key;
   name: string;
@@ -51,8 +55,9 @@ export interface PlannedCore {
   /** What an update of the Core interrupts now. */
   activities: installation.UpdateState["state"]["activities"];
   /**
-   * The Drivers that are on now. Null when the client cannot read them, as over a link
-   * between two minor releases, or when the Core does not run as a service.
+   * The Drivers that are on now and do not have the release. Null when the client
+   * cannot read them, as over a link between two minor releases, or when the Core does
+   * not run as a service.
    */
   drivers: PlannedDriver[] | null;
   /** Why the Core cannot update from here. Empty when it can. */
@@ -77,18 +82,42 @@ const readTasks = async (
     .map(({ key, name }) => ({ key, name }));
 };
 
-const readDrivers = async (client: UpdateCaller): Promise<PlannedDriver[] | null> => {
+/**
+ * Finds the Drivers that are on, do not have the release, and can update themselves.
+ * @param version - The release to have. Defaults to the one that the Core serves.
+ */
+const findOldDrivers = async (
+  { racks }: Pick<UpdateCaller, "racks">,
+  version?: string,
+): Promise<Pick<PlannedDriver, "key" | "name">[]> => {
+  const all = await racks.retrieve({ where: { embedded: { eq: false } } });
+  const old = await Promise.all(
+    all.map(async ({ key, name }) => {
+      const { check, version: served } = await racks.retrieveUpdate(key);
+      const to = version ?? served;
+      if (check?.updatable !== true || to == null) return null;
+      return isCurrent(check.version, to) ? null : { key, name };
+    }),
+  );
+  return old.filter((driver) => driver != null);
+};
+
+/** @returns whether a Driver of the Core can update to the release of the Core. */
+export const hasOldDrivers = async (
+  client: Pick<UpdateCaller, "racks">,
+): Promise<boolean> => (await findOldDrivers(client)).length > 0;
+
+const readDrivers = async (
+  client: UpdateCaller,
+  version: string,
+): Promise<PlannedDriver[] | null> => {
   try {
-    const racks = await client.racks.retrieve({ where: { embedded: { eq: false } } });
-    const drivers = await Promise.all(
-      racks.map(async ({ key, name }): Promise<PlannedDriver | null> => {
-        const { check } = await client.racks.retrieveUpdate(key);
-        return check == null
-          ? null
-          : { key, name, tasks: await readTasks(client, key) };
-      }),
+    return await Promise.all(
+      (await findOldDrivers(client, version)).map(async (driver) => ({
+        ...driver,
+        tasks: await readTasks(client, driver.key),
+      })),
     );
-    return drivers.filter((driver) => driver != null);
   } catch (error) {
     if (LinkReleaseError.matches(error) || AccessDeniedError.matches(error))
       return null;
@@ -124,7 +153,7 @@ const readCore = async (
       ...base,
       version: state.version,
       activities: state.activities,
-      drivers: await readDrivers(client),
+      drivers: await readDrivers(client, version),
       obstacles,
     };
   } catch (error) {
@@ -236,3 +265,57 @@ export const sortUpdates = (cores: PlannedCore[]): PlannedCore[] =>
       compare.text(a.name, b.name) ||
       compare.text(a.key, b.key),
   );
+
+/** How the releases on the path to a Core limit its update. */
+export interface UpdateRoute {
+  /**
+   * The Cores on the path with another minor release now. The links between them pass
+   * no update of a Driver, so the Drivers update after the last Core.
+   */
+  behind: PlannedCore[];
+  /**
+   * The Cores on the path that still have another minor release after the update. While
+   * there is one, the Drivers keep their release.
+   */
+  left: PlannedCore[];
+  /**
+   * The Cores that still need the release before the client can reach the Core again.
+   * Empty when it can reach the Core after the update.
+   */
+  cutOffBy: PlannedCore[];
+}
+
+const isSameMinor = (a: string | undefined, b: string | undefined): boolean =>
+  a != null && b != null && semver.equal(a, b, { patchIgnored: true });
+
+/**
+ * Finds how the releases on the path to a Core limit its update.
+ * @param core - A Core of the plan.
+ * @param cores - The whole plan, from {@link planUpdate}.
+ * @param updated - The keys of the Cores that are to update.
+ * @param version - The release to update to.
+ */
+export const planRoute = (
+  core: PlannedCore,
+  cores: PlannedCore[],
+  updated: string[],
+  version: string,
+): UpdateRoute => {
+  const before = core.path.flatMap((_, i) => {
+    const path = core.path.slice(0, i).join();
+    return cores.filter((c) => c.path.join() === path);
+  });
+  const versionAfter = (c: PlannedCore): string | undefined =>
+    updated.includes(c.key) ? version : c.version;
+  const isBack = (c: PlannedCore): boolean => !isSameMinor(versionAfter(c), version);
+  const line = [...before, core].filter((c) => c.version != null);
+  // No call passes two links that each join two minor releases.
+  const breaks = line.filter(
+    (c, i) => i > 0 && !isSameMinor(versionAfter(line[i - 1]), versionAfter(c)),
+  );
+  return {
+    behind: before.filter((c) => !isSameMinor(c.version, version)),
+    left: before.filter(isBack),
+    cutOffBy: breaks.length > 1 ? line.filter(isBack) : [],
+  };
+};

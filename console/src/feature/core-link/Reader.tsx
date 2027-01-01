@@ -8,12 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { link, Synnax as Client } from "@synnaxlabs/client";
+import { link as update } from "@synnaxlabs/client/link/internal";
 import { Link, Synnax } from "@synnaxlabs/pluto";
-import { errors } from "@synnaxlabs/x";
+import { errors, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { type Problem, retrieveProblems } from "@/feature/core-link/problems";
 import { Core } from "@/platform/core";
+
+/** Each read asks once for each Driver, and the answer changes only with a release. */
+const DRIVERS_INTERVAL = TimeSpan.seconds(30);
 
 /** What the page knows of one Core now. */
 export interface Reading {
@@ -23,6 +27,8 @@ export interface Reading {
   problems: Problem[] | null;
   /** Why the Core does not answer. */
   error: Error | null;
+  /** Whether a Driver of the Core can update to the release of the Core. */
+  hasOldDrivers?: boolean;
   /** The status of the link. Absent for this Core. */
   status?: link.Status;
 }
@@ -38,11 +44,13 @@ const ProblemsReader = ({ status, onChange }: ProblemsReaderProps): null => {
   const client = Synnax.use();
   const connected = Core.useConnected();
   const { data, error } = Core.usePoll(retrieveProblems);
+  const hasOldDrivers =
+    Core.usePoll(update.hasOldDrivers, DRIVERS_INTERVAL).data ?? false;
   // An old answer that still shows would look like good news.
   const problems = connected && error == null ? data : null;
   useEffect(() => {
-    onChange({ client, problems, error, status });
-  }, [client, problems, error, status]);
+    onChange({ client, problems, error, hasOldDrivers, status });
+  }, [client, problems, error, hasOldDrivers, status]);
   return null;
 };
 

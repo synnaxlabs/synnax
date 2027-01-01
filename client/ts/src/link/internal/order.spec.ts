@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { TimeSpan, url } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -178,6 +178,30 @@ describe("updateInOrder", () => {
       core.work("download");
       core.steps = [() => core.work("install"), () => core.finish()];
       await expect(updateOne(core)).resolves.toMatchObject({ stage: "done" });
+      expect(core.requests).toEqual([]);
+    });
+
+    it.each([
+      ["", undefined],
+      [" of an update that waits", "waiting"],
+    ])("should not go out%s when something new would stop", async (_, phase) => {
+      const started = TimeStamp.now();
+      const core = new ScriptedCore("Core A", OLD);
+      if (phase != null) core.work("download", phase);
+      const activity = { name: "Read", started, autoStart: true };
+      core.activities = [
+        // A task of the plan that started again is no news.
+        { ...activity, type: "task", started: started.add(1) },
+        { ...activity, type: "task", name: "Pressures" },
+        { ...activity, type: "writer" },
+      ];
+      await expect(
+        updateOne(core, {}, { activities: [{ ...activity, type: "task" }] }),
+      ).resolves.toMatchObject({
+        stage: "stopped",
+        stop: "new_activity",
+        detail: "The update would also stop Pressures and Read.",
+      });
       expect(core.requests).toEqual([]);
     });
 
@@ -484,71 +508,155 @@ describe("updateInOrder", () => {
     });
   });
 
-  describe("the signal", () => {
-    it("should leave the Core in work alone and start no other", async () => {
+  describe("a Driver behind a link between two minor releases", () => {
+    const REFUSED = new LinkReleaseError("Far runs 0.65.0");
+
+    /** Updates Far and then Own, whose link passes no update of the Driver of Far. */
+    const updateBoth = async (
+      set: (cores: { far: ScriptedCore; own: ScriptedCore }) => void,
+      params: Partial<link.UpdateInOrderParams> = {},
+    ): Promise<{ log: string[]; progress: link.CoreProgress[] }> => {
       const far = new ScriptedCore("Far", OLD);
       const own = new ScriptedCore("Own", OLD);
       own.linkTo("far", far);
+      far.driver.version = OLD;
+      far.driver.error = REFUSED;
+      set({ far, own });
+      const progress = await link.updateInOrder({
+        client: own,
+        cores: [plan(far, ["far"], { drivers: [DRIVER] }), plan(own, [])],
+        version: NEW,
+        interval: 1,
+        ...params,
+      });
+      return { log: [...far.requests, ...own.requests], progress };
+    };
+
+    it("should update after the last Core", async () => {
+      const seen: string[] = [];
+      const { log, progress } = await updateBoth(
+        ({ far, own }) => {
+          own.onUpdate = [
+            () => {
+              own.finish();
+              far.driver.error = undefined;
+            },
+          ];
+        },
+        {
+          onChange: ([far, own]) =>
+            seen.push(`${far?.drivers[0]?.stage} ${own?.stage}`),
+        },
+      );
+      expect(log).toEqual(["update", "driver", "update"]);
+      expect(seen).toContain("later updating");
+      expect(progress).toMatchObject([
+        { stage: "done", drivers: [{ stage: "done" }] },
+        { stage: "done" },
+      ]);
+    });
+
+    it("should wait for the link, which is down after the last Core", async () => {
+      let opens = 0;
+      const { progress } = await updateBoth(({ far, own }) => {
+        own.onUpdate = [
+          () => {
+            own.finish();
+            far.driver.error = undefined;
+            const { open } = own.links;
+            own.links.open = async (key) => {
+              if (++opens < 3) throw new LinkDownError("Far: the link is down");
+              return await open(key);
+            };
+          },
+        ];
+      });
+      expect(opens).toBe(3);
+      expect(progress[0]).toMatchObject({ drivers: [{ stage: "done" }] });
+    });
+
+    it("should be left when the link still does not pass its update", async () => {
+      const { log, progress } = await updateBoth(() => {});
+      expect(log).toEqual(["update", "update"]);
+      expect(progress[0]).toMatchObject({
+        stage: "done",
+        drivers: [{ stage: "left", detail: REFUSED.message }],
+      });
+    });
+
+    it("should be left when the order stops before", async () => {
+      const { progress } = await updateBoth(({ own }) => {
+        own.onUpdate = [() => own.fail("The signature is wrong")];
+      });
+      expect(progress).toMatchObject([
+        { stage: "done", drivers: [{ stage: "left" }] },
+        { stage: "stopped", stop: "failed" },
+      ]);
+    });
+
+    it("should stop the order when it does not update then", async () => {
+      const { progress } = await updateBoth(({ far, own }) => {
+        own.onUpdate = [
+          () => {
+            own.finish();
+            far.driver.error = undefined;
+            far.driver.failure = {
+              message: "Failed to download",
+              description: "Full.",
+            };
+          },
+        ];
+      });
+      expect(progress[0]).toMatchObject({
+        stage: "stopped",
+        stop: "driver",
+        drivers: [{ stage: "stopped" }],
+      });
+    });
+  });
+
+  describe("the signal", () => {
+    it("should watch the Core in work to its end and start no other", async () => {
+      const far = new ScriptedCore("Far", OLD);
+      const own = new ScriptedCore("Own", OLD);
+      own.linkTo("far", far);
+      far.driver.version = OLD;
       const controller = new AbortController();
       far.onUpdate = [
         () => {
           far.work("install");
           controller.abort();
         },
+        () => far.finish(),
       ];
       const progress = await link.updateInOrder({
         client: own,
-        cores: [plan(far, ["far"]), plan(own, [])],
+        cores: [plan(far, ["far"], { drivers: [DRIVER] }), plan(own, [])],
         version: NEW,
         interval: 1,
         signal: controller.signal,
       });
-      expect(progress.map(({ stage }) => stage)).toEqual(["updating", "waiting"]);
-      expect(far.requests).toEqual(["update"]);
+      expect(progress).toMatchObject([
+        { stage: "done", drivers: [{ stage: "done" }] },
+        { stage: "waiting" },
+      ]);
+      expect(far.requests).toEqual(["update", "driver"]);
       expect(own.requests).toEqual([]);
       expect(far.isOpen).toBe(false);
     });
 
-    it("should tell that the Core is done when it ends before a Driver", async () => {
+    it("should tell that the Core in work did not come back", async () => {
       const core = new ScriptedCore("Core A", OLD);
-      core.driver.version = OLD;
       const controller = new AbortController();
       core.onUpdate = [
         () => {
-          core.finish();
+          core.isOff = true;
           controller.abort();
         },
       ];
-      const progress = await updateOne(
-        core,
-        { signal: controller.signal },
-        { drivers: [DRIVER] },
-      );
-      expect(progress).toMatchObject({
-        stage: "drivers",
-        drivers: [{ stage: "waiting" }],
-      });
-      expect(core.requests).toEqual(["update"]);
-    });
-
-    it("should tell that a Driver is done when it ends before the next", async () => {
-      const core = new ScriptedCore("Core A", NEW);
-      core.driver.version = NEW;
-      const controller = new AbortController();
-      const progress = await updateOne(
-        core,
-        {
-          signal: controller.signal,
-          onChange: ([progress]) => {
-            if (progress?.drivers[0]?.stage === "done") controller.abort();
-          },
-        },
-        { drivers: [DRIVER, { ...DRIVER, key: 8 }] },
-      );
-      expect(progress).toMatchObject({
-        stage: "drivers",
-        drivers: [{ stage: "done" }, { stage: "waiting" }],
-      });
+      await expect(
+        updateOne(core, { ...IMPATIENT, signal: controller.signal }),
+      ).resolves.toMatchObject({ stage: "stopped", stop: "not_back" });
     });
 
     it("should start nothing when it is over before", async () => {

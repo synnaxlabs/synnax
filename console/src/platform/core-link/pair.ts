@@ -13,7 +13,6 @@ import {
   actions,
   DisconnectedError,
   link,
-  NotFoundError,
   PathError,
   query,
   type Synnax,
@@ -22,11 +21,26 @@ import {
 } from "@synnaxlabs/client";
 import { deep, errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
 
+/**
+ * A built-in role. Every Core has it under the same key, but a person can have made
+ * another role with its name.
+ */
+interface Role {
+  key: access.role.Key;
+  name: string;
+}
+
 /** The role that the user of this Core gets on the other Core, which it can update. */
-export const ROLE_THERE = "Managing Core";
+export const ROLE_THERE: Role = {
+  key: "e5bd866c-5ea7-4d57-9ed6-5d4ac9e1d9e5",
+  name: "Managing Core",
+};
 
 /** The role that the user of the other Core has here, where it only views data. */
-export const ROLE_HERE = "Viewer";
+export const ROLE_HERE: Role = {
+  key: "9a658a70-f1d8-4316-be24-c8d3478d9bcc",
+  name: "Viewer",
+};
 
 /** Raised when the name of a link does not fit, as when another link here has it. */
 export class NameError extends errors.createTyped("console.core_link.name") {}
@@ -120,12 +134,6 @@ const ensureNamed = async (
   }
 };
 
-const retrieveRole = async (client: Synnax, name: string): Promise<access.role.Key> => {
-  const roles = await client.access.roles.retrieve({ where: { name: { eq: name } } });
-  if (roles.length === 0) throw new NotFoundError(`role ${name} not found`);
-  return roles[0].key;
-};
-
 /** Says who can help when a person may not make users on the Core of the given name. */
 const explainUserRefusal = (e: unknown, onName: string): Error =>
   AccessDeniedError.matches(e)
@@ -186,16 +194,16 @@ interface LoginParams {
   storedOn: Synnax;
   /** The name of the Core that logs in, which the user gets. */
   name: string;
-  role: string;
+  role: Role;
 }
 
 const createUser = async (
   on: Synnax,
   onName: string,
-  { name, role }: { name: string; role: string },
+  { name, role }: { name: string; role: Role },
 ): Promise<user.User> => {
   try {
-    return await on.users.create({ name, role: await retrieveRole(on, role) });
+    return await on.users.create({ name, role: role.key });
   } catch (e) {
     throw explainUserRefusal(e, onName);
   }

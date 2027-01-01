@@ -28,6 +28,7 @@ import {
   canUpdate,
   describePlanned,
   describeProgress,
+  needsLine,
 } from "@/feature/core-link/update";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -36,34 +37,47 @@ import { Version } from "@/platform/version";
 interface PlanProps {
   cores: link.PlannedCore[];
   version: string;
+  /** The keys of the Cores that are to update. */
+  updated: string[];
   /** The keys of the Cores that the person leaves out. */
   left: string[];
   onLeave: (left: string[]) => void;
 }
 
 /** Lists each Core with what the update does to it, in the order of the update. */
-const Plan = ({ cores, version, left, onLeave }: PlanProps): ReactElement => (
-  <Flex.Box y gap="large" role="group" aria-label="Cores to update">
-    {cores.map((core) => {
-      const { message, description } = describePlanned(core, version);
-      const can = canUpdate(core, version);
-      return (
-        <Modals.ConfirmCheckbox
-          key={core.key}
-          label={message}
-          description={description}
-          disabled={!can}
-          value={can && !left.includes(core.key)}
-          onChange={(update) =>
-            onLeave(
-              update ? left.filter((key) => key !== core.key) : [...left, core.key],
-            )
-          }
-        />
-      );
-    })}
-  </Flex.Box>
-);
+const Plan = ({ cores, version, updated, left, onLeave }: PlanProps): ReactElement => {
+  const shown = cores.filter((core) => needsLine(core, version));
+  if (shown.length === 0)
+    return (
+      <Status.Summary
+        variant="success"
+        message="Every Core and Driver has this release"
+      />
+    );
+  return (
+    <Flex.Box y gap="large" role="group" aria-label="Cores to update">
+      {shown.map((core) => {
+        const plan = { cores, updated, to: version };
+        const { message, description } = describePlanned(core, plan);
+        const can = canUpdate(core, version);
+        return (
+          <Modals.ConfirmCheckbox
+            key={core.key}
+            label={message}
+            description={description}
+            disabled={!can}
+            value={can && !left.includes(core.key)}
+            onChange={(update) =>
+              onLeave(
+                update ? left.filter((key) => key !== core.key) : [...left, core.key],
+              )
+            }
+          />
+        );
+      })}
+    </Flex.Box>
+  );
+};
 
 interface ProgressProps {
   progress: link.CoreProgress[];
@@ -93,18 +107,11 @@ const Progress = ({ progress, version }: ProgressProps): ReactElement => (
 );
 
 /** Says how the order ended. */
-const describeEnd = (
-  progress: link.CoreProgress[],
-  isStopped: boolean,
-  version: string,
-): string => {
+const describeEnd = (progress: link.CoreProgress[], version: string): string => {
   const at = progress.find(({ stage }) => stage !== "done");
   if (at == null) return `Every Core in this update has ${Version.format(version)}`;
   const { name } = at.core;
-  if (at.stage === "stopped") return `The update stopped at ${name}`;
-  if (isStopped && at.stage !== "waiting")
-    return `${name} finishes its update by itself`;
-  return `The update stopped before ${name}`;
+  return `The update stopped ${at.stage === "waiting" ? "before" : "at"} ${name}`;
 };
 
 export interface UpdateModalParams {
@@ -197,9 +204,15 @@ const Update = ({
       "They update one at a time, from the top. If a Core has a problem after its update, the ones after it do not start. Each Core backs up its settings, users, and channels first. If its update fails, its earlier release comes back by itself.";
   } else if (phase === "update") {
     message = `Updating to ${release}`;
-    description = "Keep this window open. Without it, no other Core starts.";
+    const inWork = progress.find(
+      ({ stage }) => stage === "updating" || stage === "drivers",
+    );
+    description =
+      isStopped && inWork != null
+        ? `It stops once ${inWork.core.name} is done. Keep this window open until then.`
+        : "Keep this window open. Without it, no other Core starts.";
   } else {
-    message = describeEnd(progress, isStopped, version);
+    message = describeEnd(progress, version);
     const waiting = progress.filter(({ stage }) => stage === "waiting").length;
     description =
       waiting === 0
@@ -227,7 +240,13 @@ const Update = ({
           <Status.Summary variant="loading" message="Reading each Core" />
         )}
         {phase === "plan" && cores != null && (
-          <Plan cores={cores} version={version} left={left} onLeave={setLeft} />
+          <Plan
+            cores={cores}
+            version={version}
+            updated={included.map(({ key }) => key)}
+            left={left}
+            onLeave={setLeft}
+          />
         )}
         {phase !== "plan" && <Progress progress={progress} version={version} />}
       </Modal.Body>

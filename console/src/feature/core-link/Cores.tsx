@@ -209,6 +209,8 @@ const linkedStateOf = (
 interface UpdateButtonProps {
   /** The versions of the linked Cores. */
   versions: string[];
+  /** Whether a Driver of any Core can update to the release of its Core. */
+  hasOldDrivers?: boolean;
 }
 
 interface UpdateFromProps extends UpdateButtonProps {
@@ -216,12 +218,17 @@ interface UpdateFromProps extends UpdateButtonProps {
   current: string;
 }
 
-const UpdateFrom = ({ current, versions }: UpdateFromProps): ReactElement | null => {
+const UpdateFrom = ({
+  current,
+  versions,
+  hasOldDrivers = false,
+}: UpdateFromProps): ReactElement | null => {
   const { version: newer, pending } = Version.useNewerCore(current);
   const version = newer ?? current;
   const canUpdate = Access.useUpdateGranted(installation.RESOURCE_ID);
   const open = useUpdateModal();
-  const isOld = [current, ...versions].some((v) => semver.older(v, version));
+  const isOld =
+    hasOldDrivers || [current, ...versions].some((v) => semver.older(v, version));
   // Before the answer, an update could open for a release that is not the newest.
   if (pending || !isOld || !canUpdate) return null;
   return (
@@ -232,7 +239,7 @@ const UpdateFrom = ({ current, versions }: UpdateFromProps): ReactElement | null
   );
 };
 
-/** Opens the update of every Core. Shows nothing while no Core has an old release. */
+/** Opens the update of every Core. Shows nothing while no Core or Driver needs one. */
 const UpdateButton = (props: UpdateButtonProps): ReactElement | null => {
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   if (primitive.isZero(nodeVersion)) return null;
@@ -406,7 +413,10 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
     >
       <Flex.Box x align="center" justify="between">
         <Text.Text level="h5">Cores</Text.Text>
-        <UpdateButton versions={versions} />
+        <UpdateButton
+          versions={versions}
+          hasOldDrivers={Object.values(readings).some((r) => r?.hasOldDrivers)}
+        />
       </Flex.Box>
       {list.data.map((key) =>
         key === HERE ? (

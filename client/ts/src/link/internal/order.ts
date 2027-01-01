@@ -7,11 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, errors, semver, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  errors,
+  semver,
+  sleep,
+  strings,
+  TimeSpan,
+} from "@synnaxlabs/x";
 
 import { AccessDeniedError, isRefusal, LinkError, LinkReleaseError } from "@/errors";
 import type { installation } from "@/installation";
 import type { LinkedCaller, UpdateCaller } from "@/link/internal/caller";
+import { isCurrent } from "@/link/internal/driver";
 import {
   type PlannedCore,
   type PlannedDriver,
@@ -25,6 +33,8 @@ import type { rack } from "@/rack";
  * - `unreachable`: it did not answer before the update, so nothing was asked of it.
  * - `blocked`: it does not let this connection update it.
  * - `busy`: another update of it goes on or waits.
+ * - `new_activity`: an update would stop an activity that the plan does not name, so
+ *   nothing was asked of it.
  * - `refused`: it refused the request.
  * - `not_started`: it answers, and no update goes on.
  * - `failed`: the update failed. The Core has its earlier release.
@@ -36,6 +46,7 @@ export type UpdateStop =
   | "unreachable"
   | "blocked"
   | "busy"
+  | "new_activity"
   | "refused"
   | "not_started"
   | "failed"
@@ -44,11 +55,13 @@ export type UpdateStop =
   | "driver";
 
 /**
- * Where a Driver is in the update. A Driver that is `left` keeps its release: a link
- * between two minor releases does not pass its update, or it cannot replace itself. The
- * order goes on past it.
+ * Where a Driver is in the update. A link between two minor releases does not pass the
+ * update of a Driver, so such a Driver updates `later`, after the last Core. One that
+ * is `left` keeps its release: a link still does not pass its update at the end, or it
+ * cannot replace itself. The order goes on past both.
  */
-export type DriverStage = "waiting" | "updating" | "done" | "left" | "stopped";
+export type DriverStage =
+  "waiting" | "updating" | "done" | "later" | "left" | "stopped";
 
 /** Where a Core is in the update. */
 export type CoreStage = "waiting" | "updating" | "drivers" | "done" | "stopped";
@@ -56,7 +69,7 @@ export type CoreStage = "waiting" | "updating" | "drivers" | "done" | "stopped";
 export interface DriverProgress {
   driver: PlannedDriver;
   stage: DriverStage;
-  /** What the Core or the Driver said about a Driver that stopped or is left. */
+  /** What the Core or the Driver said about a Driver that did not update. */
   detail?: string;
 }
 
@@ -81,8 +94,8 @@ export interface UpdateInOrderParams {
   /** Receives where each Core is, in order, after each change. */
   onChange?: (progress: CoreProgress[]) => void;
   /**
-   * Ends the order. A request that a Core already has goes on alone, and no other one
-   * starts.
+   * Ends the order before the next Core. The Core in work is still watched to its end,
+   * with its Drivers.
    */
   signal?: AbortSignal;
   /** The time between two reads. Defaults to one second. */
@@ -106,27 +119,17 @@ class Stop extends Error {
   }
 }
 
-/** Ends the order because the person asked for it. */
-class Aborted extends Error {}
-
 const messageOf = (error: unknown): string => errors.fromUnknown(error).message;
 
 /** Waits between reads, and gives up once nothing good came for a time. */
 class Watch {
-  private readonly signal?: AbortSignal;
   private readonly interval: TimeSpan;
   private readonly patience: TimeSpan;
   private since = performance.now();
 
-  constructor({ signal, interval = TimeSpan.SECOND, patience }: UpdateInOrderParams) {
-    this.signal = signal;
+  constructor({ interval = TimeSpan.SECOND, patience }: UpdateInOrderParams) {
     this.interval = new TimeSpan(interval);
     this.patience = new TimeSpan(patience ?? TimeSpan.minutes(10));
-  }
-
-  /** Throws when the person ended the order. */
-  check(): void {
-    if (this.signal?.aborted === true) throw new Aborted();
   }
 
   /** Starts the time again. */
@@ -138,7 +141,6 @@ class Watch {
   async wait(): Promise<boolean> {
     if (performance.now() - this.since > this.patience.milliseconds) return false;
     await sleep.sleep(this.interval);
-    this.check();
     return true;
   }
 }
@@ -183,7 +185,8 @@ const readBefore = async (
  */
 const request = async (
   client: installation.Client,
-  { update, updateBlocks, refusedVersion }: installation.UpdateState,
+  { state, update, updateBlocks, refusedVersion }: installation.UpdateState,
+  { activities }: PlannedCore,
   version: string,
 ): Promise<string | undefined> => {
   if (updateBlocks.length > 0) throw new Stop("blocked", updateBlocks.join(", "));
@@ -192,14 +195,22 @@ const request = async (
   if (isWaiting || update?.phase === "running") {
     if (update.undo || update.to !== version) throw new Stop("busy");
     if (!isWaiting) return undefined;
-    return await sendOnce(async () => await client.resumeUpdate());
   }
+  const started = state.activities.filter(
+    ({ type, name }) => !activities.some((a) => a.type === type && a.name === name),
+  );
+  if (started.length > 0) {
+    const names = strings.naturalLanguageJoin(started.map(({ name }) => name));
+    throw new Stop("new_activity", `The update would also stop ${names}.`);
+  }
+  if (isWaiting) return await sendOnce(async () => await client.resumeUpdate());
   return await sendOnce(async () => await client.update(version));
 };
 
 /** Updates one Core, and resolves once it serves with the release. */
 const updateCore = async (
   client: installation.Client,
+  core: PlannedCore,
   version: string,
   watch: Watch,
   change: Change,
@@ -209,9 +220,8 @@ const updateCore = async (
     throw new Stop("blocked", `It has the newer release ${before.state.version}.`);
   let requestError: string | undefined;
   if (!semver.equal(before.state.version, version)) {
-    watch.check();
     change({ stage: "updating" });
-    requestError = await request(client, before, version);
+    requestError = await request(client, before, core, version);
   }
   // A Core shows its last update until another one starts.
   const isEarlier = ({ phase, started }: NonNullable<typeof before.update>): boolean =>
@@ -252,19 +262,15 @@ const updateCore = async (
   throw new Stop("not_back", readError);
 };
 
-/** A Driver that has a newer patch than its Core keeps it, as its own update does. */
-const isCurrent = (driver: string, core: string): boolean =>
-  semver.equal(driver, core, { patchIgnored: true }) && !semver.older(driver, core);
-
 /**
  * Updates one Driver to the release that its Core serves.
- * @returns why the Driver keeps its release, or undefined when it has the new one.
+ * @returns where the Driver is after it, and why when it does not have the release.
  */
 const updateDriver = async (
   client: UpdateCaller["racks"],
   { key, tasks }: PlannedDriver,
   watch: Watch,
-): Promise<string | undefined> => {
+): Promise<Omit<DriverProgress, "driver">> => {
   let detail: string | undefined;
   let isSent = false;
   let endedBefore: string | undefined;
@@ -275,25 +281,26 @@ const updateDriver = async (
       state = await client.retrieveUpdate(key);
     } catch (error) {
       detail = messageOf(error);
-      if (LinkReleaseError.matches(error)) return detail;
+      if (LinkReleaseError.matches(error)) return { stage: "later", detail };
       continue;
     }
     const { version, check, requested, ended } = state;
-    if (version == null) return "Its Core serves no release of the Driver.";
+    if (version == null)
+      return { stage: "left", detail: "Its Core serves no release of the Driver." };
     if (requested != null) {
       // The Core keeps the request of a Driver that stopped for it and is gone.
       if (check != null) watch.reset();
       continue;
     }
     if (check == null) continue;
-    if (isCurrent(check.version, version)) return undefined;
+    if (isCurrent(check.version, version)) return { stage: "done" };
     if (isSent) {
       if (ended?.failure == null || ended.request.key === endedBefore) continue;
       const { message, description } = ended.failure;
       throw new Stop("driver", `${message}. ${description}`);
     }
-    if (!check.updatable) return "It does not run as a service.";
-    watch.check();
+    if (!check.updatable)
+      return { stage: "left", detail: "It does not run as a service." };
     isSent = true;
     endedBefore = ended?.request.key;
     try {
@@ -336,7 +343,8 @@ const withCaller = async (
  * Updates linked Cores one at a time, each with its Drivers: the farthest Core first,
  * and the Core of the client last. It stops at the first Core that is not healthy. Such
  * a Core does not serve with the new release, or has a Driver that did not update. The
- * Cores before it keep the new release.
+ * Cores before it keep the new release. After the last Core, it goes back to the
+ * Drivers whose update no link passed before.
  *
  * It asks each Core only once. When the answer is lost, it reads the state of the Core
  * to find out what happened. To go on after a stop, make a new plan: a Core that has
@@ -346,7 +354,7 @@ const withCaller = async (
 export const updateInOrder = async (
   params: UpdateInOrderParams,
 ): Promise<CoreProgress[]> => {
-  const { client, cores, version, onChange } = params;
+  const { client, cores, version, onChange, signal } = params;
   const watch = new Watch(params);
   let progress = sortUpdates(cores).map((core): CoreProgress => ({
     core,
@@ -354,62 +362,95 @@ export const updateInOrder = async (
     drivers: (core.drivers ?? []).map((driver) => ({ driver, stage: "waiting" })),
   }));
 
-  const updateAt = async (
+  const changeAt = (at: number, change: Parameters<Change>[0]): void => {
+    progress = progress.map((p, i) => (i === at ? { ...p, ...change } : p));
+    onChange?.(progress);
+  };
+
+  const updateDrivers = async (
     at: number,
-    { core, drivers }: CoreProgress,
+    racks: UpdateCaller["racks"],
+    from: DriverStage,
   ): Promise<void> => {
-    const change: Change = (change) => {
-      progress = progress.map((p, i) => (i === at ? { ...p, ...change } : p));
-      onChange?.(progress);
-    };
-    const changeDriver = (
-      key: rack.Key,
-      update: Omit<DriverProgress, "driver">,
-    ): void => {
-      drivers = drivers.map((d) => (d.driver.key === key ? { ...d, ...update } : d));
-      change({ stage: "drivers", step: undefined, drivers });
-    };
-    try {
-      await withCaller(client, core.path, async (caller) => {
-        await updateCore(caller.installation, version, watch, change);
-        if (drivers.length > 0) change({ stage: "drivers", step: undefined });
-        for (const { driver } of drivers) {
-          watch.check();
-          changeDriver(driver.key, { stage: "updating" });
-          try {
-            const detail = await updateDriver(caller.racks, driver, watch);
-            changeDriver(driver.key, {
-              stage: detail == null ? "done" : "left",
-              detail,
-            });
-          } catch (error) {
-            if (error instanceof Stop)
-              changeDriver(driver.key, { stage: "stopped", detail: error.detail });
-            throw errors.fromUnknown(error);
-          }
-        }
-      });
-      change({ stage: "done", step: undefined, drivers });
-    } catch (error) {
-      if (error instanceof Stop)
-        change({
-          stage: "stopped",
-          stop: error.reason,
-          detail: error.detail,
-          drivers,
+    for (const { driver, stage } of progress[at].drivers) {
+      if (stage !== from) continue;
+      const change = (update: Omit<DriverProgress, "driver">): void =>
+        changeAt(at, {
+          stage: "drivers",
+          step: undefined,
+          drivers: progress[at].drivers.map((d) =>
+            d.driver.key === driver.key ? { driver, ...update } : d,
+          ),
         });
-      throw errors.fromUnknown(error);
+      change({ stage: "updating" });
+      try {
+        change(await updateDriver(racks, driver, watch));
+      } catch (error) {
+        if (error instanceof Stop) change({ stage: "stopped", detail: error.detail });
+        throw errors.fromUnknown(error);
+      }
     }
   };
 
-  try {
-    for (const [at, core] of progress.entries()) {
-      watch.check();
-      await updateAt(at, core);
+  const updateAt = async (at: number): Promise<void> => {
+    const { core } = progress[at];
+    await withCaller(client, core.path, async ({ installation, racks }) => {
+      await updateCore(installation, core, version, watch, (change) =>
+        changeAt(at, change),
+      );
+      await updateDrivers(at, racks, "waiting");
+    });
+  };
+
+  const updateLater = async (at: number): Promise<void> => {
+    let detail: string | undefined;
+    watch.reset();
+    do
+      try {
+        await withCaller(client, progress[at].core.path, async ({ racks }) => {
+          await updateDrivers(at, racks, "later");
+        });
+        return;
+      } catch (error) {
+        // The last Core came back a moment ago, and its links can still be down.
+        if (!(error instanceof Stop) || error.reason !== "unreachable")
+          throw errors.fromUnknown(error);
+        ({ detail } = error);
+      }
+    while (await watch.wait());
+    throw new Stop("driver", detail);
+  };
+
+  /** Does one step of a Core. @returns false when the order ends at it. */
+  const tryAt = async (
+    at: number,
+    act: (at: number) => Promise<void>,
+  ): Promise<boolean> => {
+    if (signal?.aborted === true) return false;
+    try {
+      await act(at);
+    } catch (error) {
+      if (!(error instanceof Stop)) throw errors.fromUnknown(error);
+      changeAt(at, { stage: "stopped", stop: error.reason, detail: error.detail });
+      return false;
     }
-  } catch (error) {
-    if (!(error instanceof Stop) && !(error instanceof Aborted))
-      throw errors.fromUnknown(error);
-  }
-  return progress;
+    changeAt(at, { stage: "done", step: undefined });
+    return true;
+  };
+
+  const updateAll = async (): Promise<void> => {
+    for (const at of progress.keys()) if (!(await tryAt(at, updateAt))) return;
+    for (const at of progress.keys())
+      if (
+        progress[at].drivers.some(({ stage }) => stage === "later") &&
+        !(await tryAt(at, updateLater))
+      )
+        return;
+  };
+
+  await updateAll();
+  return progress.map((p) => ({
+    ...p,
+    drivers: p.drivers.map((d) => (d.stage === "later" ? { ...d, stage: "left" } : d)),
+  }));
 };

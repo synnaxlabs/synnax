@@ -61,6 +61,24 @@ var _ = Describe("Provision", func() {
 		return r
 	}
 
+	It("Should keep a role and a policy of a person with the name of a built-in one",
+		func(ctx SpecContext) {
+			custom := role.Role{Name: "Managing Core"}
+			p := policy.Policy{Name: "Managing Core Update Access"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := roleSvc.NewWriter(tx, false).
+					Create(ctx, &custom); err != nil {
+					return err
+				}
+				p.Role = custom.Key
+				return policySvc.NewWriter(tx, false).Create(ctx, &p)
+			})).To(Succeed())
+			r := retrieveRole(ctx, provision(ctx).ManagingCoreKey)
+			Expect(r.Internal).To(BeTrue())
+			Expect(r.Name).To(Equal("Managing Core"))
+			Expect(retrieveRole(ctx, custom.Key)).To(Equal(custom))
+		})
+
 	It("Should provision the Driver role", func(ctx SpecContext) {
 		r := retrieveRole(ctx, provision(ctx).DriverKey)
 		Expect(r.Name).To(Equal("Driver"))

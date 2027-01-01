@@ -46,11 +46,14 @@ interface UsePollReturn<Data> extends Poll<Data> {
  * so that the page stays, until the Console connects to another Core. A read that the
  * Core refuses for want of rights is the last one until the next connect or refresh.
  * @param read - Reads the answer. It must be the same function in each render.
+ * @param interval - The time between an answer and the next read.
  */
 export const usePoll = <Data>(
   read: (client: Client) => Promise<Data>,
+  interval: TimeSpan = INTERVAL,
 ): UsePollReturn<Data> => {
   const client = Synnax.use();
+  const pause = interval.milliseconds;
   const connected = useConnected();
   const shows = Session.Panel.useSelectIsSurfaceVisible();
   const [poll, setPoll] = useState<ClientPoll<Data>>({ ...EMPTY, client });
@@ -76,14 +79,14 @@ export const usePoll = <Data>(
         // The Core refuses the next read too, until the rights of the user change.
         if (AccessDeniedError.matches(error)) return;
       }
-      next = setTimeout(() => void refresh(), INTERVAL.milliseconds);
+      next = setTimeout(() => void refresh(), pause);
     };
     void refresh();
     return () => {
       stopped = true;
       clearTimeout(next);
     };
-  }, [client, connected, shows, read, attempt]);
+  }, [client, connected, shows, read, pause, attempt]);
   const { data, error } = poll.client === client ? poll : EMPTY;
   return { data, error, refresh: () => setAttempt((prev) => prev + 1) };
 };
