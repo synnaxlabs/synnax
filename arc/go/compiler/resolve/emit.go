@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,10 +18,11 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// EmitFixedImportCall looks up the host import's type signature in scope
-// and emits a call with that exact signature. Use for monomorphic host
-// functions whose signatures the compiler does not want to redeclare
-// inline (e.g., string.from_i32 dispatched from EmitNumericToString).
+// EmitFixedImportCall looks up the host import's type signature in the
+// built-in modules of scope and emits a call with that exact signature. A
+// name that the program declares never hides a built-in module. Use for
+// monomorphic host functions whose signatures the compiler does not want to
+// redeclare inline (e.g., string.from_i32 dispatched from EmitNumericToString).
 func (r *Resolver) EmitFixedImportCall(
 	ctx context.Context,
 	w *wasm.Writer,
@@ -32,9 +33,12 @@ func (r *Resolver) EmitFixedImportCall(
 	if scope == nil {
 		return errors.Newf("cannot resolve %s.%s: no scope", module, name)
 	}
-	modSym, err := scope.Resolve(ctx, module, symbol.IncludeInternal)
-	if err != nil {
-		return errors.Wrapf(err, "resolve module %s", module)
+	var modSym *symbol.Symbol
+	if ambient := scope.Root().Parent; ambient != nil {
+		modSym = ambient.FindChild(module)
+	}
+	if modSym == nil || modSym.Kind != symbol.KindModule {
+		return errors.Newf("no built-in module %s", module)
 	}
 	sym, err := modSym.Resolve(ctx, name, symbol.IncludeInternal)
 	if err != nil {

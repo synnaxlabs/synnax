@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -151,6 +151,9 @@ fmt_trigger -> f"i={fmt_int_in}, f={fmt_float_in:.1f}" -> fmt_multi_flow_out
 fmt_var := 1.23
 fmt_trigger -> f"{fmt_var}" -> fmt_var_flow_out
 f"{fmt_var}" -> fmt_var_untriggered_flow_out
+// A variable with the name of a built-in module.
+strings := 7
+fmt_trigger -> f"n={strings}" + str(strings) -> fmt_module_name_out
 // Format string as a variable value, a function input, and part of an expression.
 fmt_msg := f"{fmt_var}"
 fmt_msg -> fmt_var_value_out
@@ -253,6 +256,7 @@ VIRTUAL_CHANNELS: list[tuple[str, sy.DataType]] = [
     ("fmt_multi_flow_out", sy.DataType.STRING),
     ("fmt_var_flow_out", sy.DataType.STRING),
     ("fmt_var_untriggered_flow_out", sy.DataType.STRING),
+    ("fmt_module_name_out", sy.DataType.STRING),
     ("fmt_var_value_out", sy.DataType.STRING),
     ("fmt_var_input_out", sy.DataType.STRING),
     ("fmt_var_concat_out", sy.DataType.STRING),
@@ -430,6 +434,10 @@ class StlString(ArcCase):
         self.wait_for_eq("fmt_var_flow_out", "1.23")
         self.log("[fmt_var_untriggered_flow] Expecting '1.23'")
         self.wait_for_eq("fmt_var_untriggered_flow_out", "1.23")
+
+        # Flow context: a variable named as the built-in module that formats numbers
+        self.log("[fmt_module_name] Expecting 'n=77'")
+        self.wait_for_eq("fmt_module_name_out", "n=77")
 
         # Variable value, function input, and part of an expression
         self.log("[fmt_var_value] Expecting '1.23'")

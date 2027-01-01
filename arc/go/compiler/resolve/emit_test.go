@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 )
 
@@ -161,6 +162,52 @@ var _ = Describe("Emit", func() {
 				).
 					To(MatchError(ContainSubstring("resolve strings.does_not_exist")))
 			},
+		)
+
+		DescribeTable(
+			"Should find the built-in module when the program uses its name",
+			func(ctx SpecContext, root func() *symbol.Symbol) {
+				Expect(resolver.EmitFixedImportCall(
+					ctx, writer, writerID, root(), "strings", "from_i32",
+				)).To(Succeed())
+				resolver.Finalize(wasmModule)
+				Expect(ImportNames(ctx, wasmModule)).To(ConsistOf("from_i32"))
+			},
+			Entry("for a channel", func() *symbol.Symbol {
+				return symbol.NewRoot(StaticResolver{{
+					Name: "strings",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+				}}, stlstrings.NewSymbols())
+			}),
+			Entry("for a variable", func() *symbol.Symbol {
+				root := symbol.NewRoot(nil, stlstrings.NewSymbols())
+				root.AddChild(&symbol.Symbol{
+					Name: "strings",
+					Kind: symbol.KindVariable,
+					Type: types.I64(),
+				})
+				return root
+			}),
+			Entry("for an imported module", func() *symbol.Symbol {
+				root := symbol.NewRoot(nil, stlstrings.NewSymbols())
+				root.AddChild(&symbol.Symbol{
+					Name:   "strings",
+					Kind:   symbol.KindModuleAlias,
+					Target: &symbol.Symbol{Name: "strings", Kind: symbol.KindModule},
+				})
+				return root
+			}),
+		)
+
+		DescribeTable("Should return an error when the module is not built in",
+			func(ctx SpecContext, root *symbol.Symbol) {
+				Expect(resolver.EmitFixedImportCall(
+					ctx, writer, writerID, root, "strings", "from_i32",
+				)).To(MatchError(ContainSubstring("no built-in module strings")))
+			},
+			Entry("for an empty set of built-in symbols", symbol.NewRoot(nil, nil)),
+			Entry("for a scope with no built-in symbols", &symbol.Symbol{}),
 		)
 
 		It("Should return an error when no scope is configured", func(ctx SpecContext) {
