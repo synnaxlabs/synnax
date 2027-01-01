@@ -117,7 +117,8 @@
   a dialog does. The header then holds no action. A refused save keeps the text. Its
   error shows under the field at fault, or else at the left of the buttons.
 - Each input in the edit mode has its name on its line and its help text under it. These
-  lines have no hover background.
+  lines have no hover background. The plain text leaves out a field that is not set,
+  such as the primary input of a calculation. The edit mode always shows its input.
 
 ## Settings
 
