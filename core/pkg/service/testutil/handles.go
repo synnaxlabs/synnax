@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,6 +78,18 @@ type handleSpecs[K gorp.Key, E gorp.Entry[K]] struct {
 	made handle.Handle
 }
 
+// clashed returns the handle that the service makes from the name when another record
+// has made.
+func (s *handleSpecs[K, E]) clashed(ctx context.Context) handle.Handle {
+	ginkgo.GinkgoHelper()
+	if s.Rack == 0 {
+		return handle.Numbered(s.made, 2)
+	}
+	racks := gorp.WrapReader[rack.Key, *rack.Rack](s.Tx)
+	r := testutil.MustSucceed(racks.Get(ctx, s.Rack))
+	return s.from(s.name, " "+r.Name)
+}
+
 // DescribeHandles describes the handles of the records of a service. handles runs
 // before each spec, after the suite setup. The specs commit nothing.
 func DescribeHandles[K gorp.Key, E gorp.Entry[K]](
@@ -110,12 +122,7 @@ func (s *handleSpecs[K, E]) describeCreates() {
 		first, second := s.New(s.name, ""), s.New(s.name+".", "")
 		gomega.Expect(s.Create(ctx, first, false)).To(gomega.Succeed())
 		gomega.Expect(s.Create(ctx, second, false)).To(gomega.Succeed())
-		clashed := handle.Numbered(s.made, 2)
-		if s.Rack != 0 {
-			racks := gorp.WrapReader[rack.Key, *rack.Rack](s.Tx)
-			r := testutil.MustSucceed(racks.Get(ctx, s.Rack))
-			clashed = s.from(s.name, " "+r.Name)
-		}
+		clashed := s.clashed(ctx)
 		gomega.Expect(s.Handle(first)).To(gomega.Equal(s.made))
 		gomega.Expect(s.Handle(second)).To(gomega.Equal(clashed))
 		gomega.Expect(s.stored(ctx, second.GorpKey())).To(gomega.Equal(clashed))
@@ -233,44 +240,41 @@ func (s *handleSpecs[K, E]) describeChanges() {
 			gomega.Expect(s.stored(ctx, first.GorpKey())).To(gomega.Equal(s.made))
 		})
 
-		// scanned skips a spec of a service whose handles do not come from the names.
-		scanned := func() {
-			if s.made != handle.From(s.name, "") {
-				ginkgo.Skip("the handles of the service come from another text")
-			}
-		}
-
-		ginkgo.It("Should keep a handle that comes from another text", func(
-			ctx ginkgo.SpecContext,
-		) {
-			if s.made == handle.From(s.name, "") {
-				ginkgo.Skip("the handles of the service come from the names")
-			}
-			gomega.Expect(s.Set(ctx, first.GorpKey(), "name", "New "+s.name)).
-				To(gomega.Succeed())
-			gomega.Expect(s.stored(ctx, first.GorpKey())).To(gomega.Equal(s.made))
-		})
-
 		ginkgo.It("Should move a handle that comes from the name with a new name", func(
 			ctx ginkgo.SpecContext,
 		) {
-			scanned()
 			name := "New " + s.name
 			gomega.Expect(s.Set(ctx, first.GorpKey(), "name", name)).
 				To(gomega.Succeed())
 			gomega.Expect(s.stored(ctx, first.GorpKey())).
-				To(gomega.Equal(handle.From(name, "")))
+				To(gomega.Equal(s.from(name, "")))
 		})
 
-		ginkgo.It("Should number the handle of a new name when it is taken", func(
+		ginkgo.It("Should move a handle that a create changed on a clash", func(
 			ctx ginkgo.SpecContext,
 		) {
-			scanned()
-			gomega.Expect(s.Set(ctx, second.GorpKey(), "name", s.name+".")).
+			clashed := s.New(s.name+".", "")
+			gomega.Expect(s.Create(ctx, clashed, false)).To(gomega.Succeed())
+			gomega.Expect(s.stored(ctx, clashed.GorpKey())).
+				ToNot(gomega.Equal(s.made))
+			name := "New " + s.name
+			gomega.Expect(s.Set(ctx, clashed.GorpKey(), "name", name)).
 				To(gomega.Succeed())
-			gomega.Expect(s.stored(ctx, second.GorpKey())).
-				To(gomega.Equal(handle.Numbered(s.made, 2)))
+			gomega.Expect(s.stored(ctx, clashed.GorpKey())).
+				To(gomega.Equal(s.from(name, "")))
 		})
+
+		ginkgo.It(
+			"Should give the handle of a create when that of a new name is taken",
+			func(
+				ctx ginkgo.SpecContext,
+			) {
+				gomega.Expect(s.Set(ctx, second.GorpKey(), "name", s.name+".")).
+					To(gomega.Succeed())
+				gomega.Expect(s.stored(ctx, second.GorpKey())).
+					To(gomega.Equal(s.clashed(ctx)))
+			},
+		)
 
 		ginkgo.It("Should keep a handle that a person set when the name changes", func(
 			ctx ginkgo.SpecContext,

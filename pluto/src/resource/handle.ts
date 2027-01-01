@@ -21,9 +21,15 @@ interface SetHandle {
   set: { path: string[]; value: string; guards: [] };
 }
 
+/** The texts that stand for a record with a handle. The name can be empty. */
+export interface Handled {
+  name: string;
+  handle: string;
+}
+
 /** The calls that every client of a record with a handle answers. */
 interface HandledClient {
-  retrieve(key: string): Promise<{ handle: string }>;
+  retrieve(key: string): Promise<Handled>;
   dispatch(
     key: string,
     action: SetHandle,
@@ -100,13 +106,16 @@ const clientOf = (client: Synnax, { type }: resource.ID): HandledClient => {
 };
 
 /**
- * Retrieves the handle by which files, scripts, and Arc imports refer to a record.
+ * Retrieves the name of a record, and the handle that files, scripts, and Arc use.
  * @throws {NotFoundError} if the record does not exist.
  */
-export const retrieveHandle = async (
+export const retrieveHandled = async (
   client: Synnax,
   id: resource.ID,
-): Promise<string> => (await clientOf(client, id).retrieve(id.key)).handle;
+): Promise<Handled> => {
+  const { name, handle } = await clientOf(client, id).retrieve(id.key);
+  return { name, handle };
+};
 
 /** Returns why the Core refused a handle, as an error whose message is a sentence. */
 export const handleRefusal = (error: unknown): Error => {

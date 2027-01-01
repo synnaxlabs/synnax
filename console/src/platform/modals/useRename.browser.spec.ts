@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { Modals } from "@/platform/modals";
@@ -17,6 +17,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { getBySelector } from "@/testutil";
 
 const openRename = async (
   params: Modals.RenameParams = {},
@@ -32,14 +33,14 @@ describe("Rename", () => {
   });
 
   it("should wrap a long description at the width of a confirm", async () => {
+    const { innerWidth, innerHeight } = window;
     await page.viewport(1280, 800);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
     await openRename({ description: "Scripts use this handle. ".repeat(20) });
     await screen.findByRole("textbox");
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    expect(screen.getByRole("dialog").getBoundingClientRect().width).toBeCloseTo(
-      110 * rem,
-      0,
-    );
+    const prompt = getBySelector(document.body, ".console-rename");
+    expect(prompt.getBoundingClientRect().width).toBeCloseTo(110 * rem, 0);
   });
 
   it("should resolve with the edited value and close the modal when saved", async () => {

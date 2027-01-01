@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,10 +22,15 @@ import (
 // name of its rack goes after it.
 func HandleSource(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	c *Chassis,
 ) (group.HandleSource, error) {
-	return hardware.HandleSource(ctx, tx, c.Rack, HandleText(c.Name, c.Model, c.Alias))
+	return hardware.HandleSource(
+		ctx,
+		snap,
+		c.Rack,
+		HandleText(c.Name, c.Model, c.Alias),
+	)
 }
 
 // HandleText returns the text that names NI hardware with name, model, and alias: the

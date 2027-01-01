@@ -247,16 +247,18 @@ channel has. The default name of an integration is one part, also when it holds 
 deploy adds the first free suffix to a taken handle of a channel.
 
 **A changed name**: The handle follows the name until a person sets a handle that
-differs. No field records this. On a rename, the Core compares the handle with what the
-old name gives, ignoring case. When they are equal, or when there was no name, the
-handle becomes what the new name gives. A suffix that the Core added counts as equal,
-except on a channel, which never gets one. When the new handle is taken, a record takes
-the first free suffix, but a channel keeps its handle, since scripts name it, and the
-plan names the holder. A new name that gives no handle changes only the name. A followed
-handle is a changed handle in every other way, so an export moves the file of the
-record. A scanned device keeps its handle, since its name does not give it. An Arc
-program, module, or folder keeps its handle on a rename until the Core rewrites the text
-of its importers.
+differs. No field records this. On a rename, the Core compares the handle with the one
+that it makes for the old record, ignoring case. When they are equal, or when there was
+no name, the handle becomes what the Core makes for the new name. A suffix or a rack
+name that the Core added counts as equal, except on a channel, which never gets one.
+When the new handle is taken, a record takes the one that a create gives it: with the
+name of its rack if it has one, then with the first free suffix. A channel keeps its
+handle, since scripts name it, and the plan names the holder. A new name that gives no
+handle changes only the name. A followed handle is a changed handle in every other way,
+so an export moves the file of the record. A found device follows too, though its handle
+came from its alias: a rename of `NI 9205` to `Thrust load cells` changes `cdaq1mod3` to
+`thrust_load_cells`. An Arc program, module, or folder keeps its handle on a rename
+until the Core rewrites the text of its importers.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
@@ -269,7 +271,10 @@ tells the device apart on its rack. An NI chassis or device takes its NI MAX ali
 and the end of its serial. An EtherCAT slave takes the handle of its master and its own
 name. When another rack has that handle, the rack's name goes after it:
 `cdaq1mod3_stand_b_pc`. A module has the rack in its handle when its chassis does. A new
-alias changes no handle.
+alias changes no handle, and neither does a new rack name or a new handle of the master.
+After one of these, the Core can no longer tell that it made the handle, so a new name
+keeps it too. In all other cases a new name changes a handle that the Core made. The
+alias stays in its own field.
 
 **A status**: A status that a record owns has no handle. A file names it through its
 owner: `{"task": "daq_read"}`. A status with no owner has a handle that is unique in the

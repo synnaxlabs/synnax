@@ -69,7 +69,7 @@ describe("Handle.ChangeMenuItem", () => {
       async () => lineplot.resourceID(await createPlot(randomHandle())),
     ],
     [
-      "a device whose handle follows the name",
+      "a device",
       "Scripts refer to this device by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the device instead.",
       async () => {
         const { key } = await client.labjack.devices.create({
@@ -80,14 +80,6 @@ describe("Handle.ChangeMenuItem", () => {
           model: "t7",
         });
         return { type: "labjack_device", key };
-      },
-    ],
-    [
-      "a device whose handle does not follow the name",
-      "Scripts refer to this device by its handle. Scripts that use the old handle stop working.",
-      async () => {
-        const { key } = await createTestDevice(client);
-        return { type: "ni_device", key };
       },
     ],
     [
@@ -120,8 +112,21 @@ describe("Handle.ChangeMenuItem", () => {
     },
   );
 
-  it("should say what a new handle of a channel costs", async () => {
+  it.each([
+    [
+      "a channel",
+      "Tank pressure",
+      "A handle you set no longer follows the name, and files and scripts that use the old handle stop working.",
+    ],
+    // Its handle still follows the next name.
+    [
+      "a channel with no name",
+      "",
+      "Files and scripts that use the old handle stop working.",
+    ],
+  ])("should say what a new handle of %s costs", async (_, name, cost) => {
     const { key } = await client.channels.create({
+      name,
       handle: randomHandle(),
       dataType: DataType.FLOAT32,
       virtual: true,
@@ -135,7 +140,7 @@ describe("Handle.ChangeMenuItem", () => {
     );
     fireEvent.click(await screen.findByText("Change handle"));
     await screen.findByText(
-      "Files, scripts, and Arc automations refer to this channel by its handle. A handle you set no longer follows the name, and files and scripts that use the old handle stop working. We recommend that you rename the channel instead.",
+      `Files, scripts, and Arc automations refer to this channel by its handle. ${cost} We recommend that you rename the channel instead.`,
     );
   });
 

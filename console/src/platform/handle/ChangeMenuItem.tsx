@@ -18,44 +18,52 @@ import type { ReactElement } from "react";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
-/** What a prompt calls a record of each type. Any other type is a device. */
+/** What the prompt calls a record of each type that has the item in its menu. */
 const KINDS: Partial<Record<resource.Type, string>> = {
   arc: "Arc",
   arc_folder: "folder",
+  can_bus: "device",
   certificate: "certificate",
   channel: "channel",
+  ethercat_master: "device",
+  ethercat_slave: "device",
   group: "folder",
+  http_server: "device",
   icd: "ICD",
+  kafka_cluster: "device",
+  labjack_device: "device",
   lineplot: "line plot",
   log: "log",
+  logix_controller: "device",
+  modbus_server: "device",
+  mqtt_broker: "device",
+  ni_chassis: "device",
+  ni_device: "device",
+  opcua_server: "device",
   panel: "panel",
   project: "project",
+  rtsp_camera: "device",
   schematic: "schematic",
   secret: "secret",
+  serial_port: "device",
+  sift_environment: "device",
   table: "table",
   task: "task",
+  tcp_server: "device",
+  udp_socket: "device",
   video: "video",
+  websocket_server: "device",
 };
 
+/** The types whose handles never follow the name. */
 const ARC_TYPES: resource.Type[] = ["arc", "arc_folder"];
-
-/**
- * The types whose handle does not follow the name. An NI handle comes from the alias in
- * NI MAX, and an EtherCAT one holds the handle of the master.
- */
-const FIXED_TYPES: resource.Type[] = [
-  ...ARC_TYPES,
-  "ethercat_slave",
-  "ni_chassis",
-  "ni_device",
-];
 
 /**
  * Says what refers to a record by its handle, and what a new handle costs. planned says
  * that the Core changes the Arc automations and calculations that use the handle.
  */
-const describe = (type: resource.Type, planned: boolean): string => {
-  const kind = KINDS[type] ?? "device";
+const describe = (type: resource.Type, name: string, planned: boolean): string => {
+  const kind = KINDS[type] ?? "record";
   let users = "Scripts";
   let broken = "scripts";
   if (ARC_TYPES.includes(type)) {
@@ -68,8 +76,12 @@ const describe = (type: resource.Type, planned: boolean): string => {
   }
   const refer = `${users} refer to this ${kind} by its handle.`;
   const stop = `${broken} that use the old handle stop working.`;
-  if (FIXED_TYPES.includes(type)) return `${refer} ${strings.capitalize(stop)}`;
-  return `${refer} A handle you set no longer follows the name, and ${stop} We recommend that you rename the ${kind} instead.`;
+  const alone = `${refer} ${strings.capitalize(stop)}`;
+  if (ARC_TYPES.includes(type)) return alone;
+  const advice = `We recommend that you rename the ${kind} instead.`;
+  // The handle of a record with no name always follows the next name.
+  if (name === "") return `${alone} ${advice}`;
+  return `${refer} A handle you set no longer follows the name, and ${stop} ${advice}`;
 };
 
 export interface ChangeMenuItemProps {
@@ -93,7 +105,7 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;
-      const current = await Resource.retrieveHandle(client, id);
+      const { name, handle: current } = await Resource.retrieveHandled(client, id);
       const save = async (handle: string): Promise<boolean> => {
         if (changeOf == null) {
           await Resource.changeHandle(client, id, handle);
@@ -118,7 +130,7 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
-        description: describe(id.type, changeOf != null),
+        description: describe(id.type, name, changeOf != null),
         save,
       });
     }, "Failed to change handle");

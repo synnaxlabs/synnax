@@ -11,5 +11,5 @@
 
 /* A long description wraps, so that it does not widen the prompt. */
 .console-rename {
-    max-width: 110rem;
+    --pluto-dialog-max-width: 110rem;
 }
