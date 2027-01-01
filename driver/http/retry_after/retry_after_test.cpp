@@ -12,9 +12,9 @@
 
 #include "gtest/gtest.h"
 
-#include "driver/http/retryafter/retryafter.h"
+#include "driver/http/retry_after/retry_after.h"
 
-namespace driver::http::retryafter {
+namespace driver::http::retry_after {
 namespace {
 /// @brief Sun, 06 Nov 1994 08:49:37 GMT, the time of this computer in each case.
 const x::telem::Timestamp NOW(784111777 * x::telem::SECOND.nanoseconds());

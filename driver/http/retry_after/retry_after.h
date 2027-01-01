@@ -13,7 +13,7 @@
 
 #include "x/cpp/telem/telem.h"
 
-namespace driver::http::retryafter {
+namespace driver::http::retry_after {
 /// @brief the longest wait that parse returns. Most servers count requests per minute,
 /// so a longer wait is rare. A server that needs one refuses the next request too, so a
 /// bad header costs at most this long.
