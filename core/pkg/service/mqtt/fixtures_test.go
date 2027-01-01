@@ -126,6 +126,9 @@ type publishStall struct {
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
 	blocks bool
+	// subscribe makes the next subscribe of a new connection return a token that never
+	// completes, and turns false then.
+	subscribe atomic.Bool
 	// operationTimeout is the operation timeout of the factory. Zero keeps the default.
 	operationTimeout time.Duration
 	release          func()
@@ -176,6 +179,16 @@ func (c *stallingClient) Publish(
 	c.stall.stalled.Store(true)
 	if c.stall.blocks {
 		<-c.stall.waiter
+	}
+	return stalledToken{}
+}
+
+func (c *stallingClient) SubscribeMultiple(
+	filters map[string]byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	if !c.stall.subscribe.CompareAndSwap(true, false) {
+		return c.Client.SubscribeMultiple(filters, callback)
 	}
 	return stalledToken{}
 }

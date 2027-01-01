@@ -809,6 +809,37 @@ var _ = Describe("Write task", func() {
 		},
 	)
 
+	It(
+		"Should connect again after a session that fails while the client blocks a publish",
+		func(ctx SpecContext) {
+			stall := newPublishStall(true)
+			stall.operationTimeout = time.Second
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			data := createChannels(ctx, telem.Float64T)
+			reading := configure(ctx, factory, newTask(
+				ctx, rackKey, mqtt.ReadTaskType,
+				readConfig(ctx, dev, plainEntry("plant/read", field("v", data[0], ""))),
+			))
+			Expect(reading.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+				To(Succeed())
+			DeferCleanup(stall.release)
+			connected := len(broker.connectedIDs())
+			stall.subscribe.Store(true)
+			broker.dropClients()
+			Eventually(stall.subscribe.Load, 5*time.Second).Should(BeFalse())
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connected + 2))
+		},
+	)
+
 	It("Should stop while the client blocks a publish", func(ctx SpecContext) {
 		stall := newPublishStall(true)
 		factory = stall.factory()
