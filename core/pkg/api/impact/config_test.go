@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
@@ -30,6 +31,7 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:  &channel.Service{},
 			Resource: &resource.Service{},
 			ImEx:     &imex.Service{},
+			Applier:  &session.Applier{},
 		}
 	}
 
@@ -74,6 +76,11 @@ var _ = Describe("ServiceConfig", func() {
 				"imex",
 				func(c *apiimpact.ServiceConfig) { c.ImEx = nil },
 				"imex: must be non-nil",
+			),
+			Entry(
+				"applier",
+				func(c *apiimpact.ServiceConfig) { c.Applier = nil },
+				"applier: must be non-nil",
 			),
 		)
 	})

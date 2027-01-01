@@ -233,22 +233,31 @@ func (s *Service) analyzeUnits(
 	if err != nil {
 		return nil, err
 	}
+	return analyzeSource(ctx, scope.root, a), nil
+}
+
+// analyzeSource returns the diagnostics of the source of a against root.
+func analyzeSource(
+	ctx context.Context,
+	root *symbol.Symbol,
+	a Arc,
+) diagnostics.Diagnostics {
 	var found *diagnostics.Diagnostics
 	switch src := a.Base().Source.Variant.(type) {
 	case TextSource:
 		parsed, diag := arctext.Parse(src.Text.Materialize())
 		if diag != nil && !diag.Ok() {
-			return *diag, nil
+			return *diag
 		}
 		if a.Type() == TypeModule {
-			_, found = arctext.AnalyzeModule(ctx, parsed, scope.root)
+			_, found = arctext.AnalyzeModule(ctx, parsed, root)
 		} else {
-			_, found = arctext.Analyze(ctx, parsed, scope.root)
+			_, found = arctext.Analyze(ctx, parsed, root)
 		}
 	case GraphSource:
-		_, found = graph.Analyze(ctx, src.Graph, scope.root)
+		_, found = graph.Analyze(ctx, src.Graph, root)
 	}
-	return lo.FromPtr(found), nil
+	return lo.FromPtr(found)
 }
 
 // unitChanges returns what differs in after, the diagnostics of a source with other

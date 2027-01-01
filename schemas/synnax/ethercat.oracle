@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -281,6 +281,10 @@ StartupParameter struct {
 }
 
 SlaveStartupParameters struct {
+    key        string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
     device     ethercat_slave.Key? {
         @doc value     "is the key of the slave the parameters are written to, if any."
         @ref kind      use

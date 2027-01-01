@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -273,6 +273,7 @@ export const Editor = <V,>({
           variant={variant}
           value={text ?? initialText}
           onChange={open}
+          selectOnFocus
           onFocus={(e) => {
             // The field takes the focus back from its open dialog with the edit kept.
             if (draftRef.current == null) open(initialText);
@@ -337,6 +338,7 @@ export const Editor = <V,>({
               value={text ?? ""}
               onChange={setText}
               onKeyDown={handleKeyDown}
+              selectOnFocus
               onFocus={(e) => e.currentTarget.select()}
               placeholder={fieldPlaceholder}
               spellCheck={false}

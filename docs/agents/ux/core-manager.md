@@ -93,6 +93,8 @@ too. This file holds what is only here.
 - The save bar shows only after a change. It says what the save interrupts, and has
   Discard and one primary button that names what happens: "Save", "Save and restart", or
   "Save and start".
+- Each setting can change while the Core is stopped, whoever stopped it. Rejected:
+  "Start it first", because a person often stops the Core to change its settings.
 - Nothing changes before the save, and what the person typed stays when a save fails.
 - The folder of the data is not part of the save: **Move…** starts a change of its own.
 - The page has no editor for the settings file. It shows the file in Finder, or opens it

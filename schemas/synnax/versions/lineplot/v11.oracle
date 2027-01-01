@@ -242,6 +242,7 @@ Line struct extends v10.Line {
             key, the line's y-axis and y-channel, and the x1 channel, so the Core and
             the Console derive the same key for the same line.
         """
+        @go imex   omit
     }
 }
 

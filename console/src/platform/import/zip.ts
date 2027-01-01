@@ -14,11 +14,12 @@ import type { FS } from "@/platform/fs";
 /** Reports whether the file at name is a zip archive by its extension. */
 export const isZipFile = (name: string): boolean => name.toLowerCase().endsWith(".zip");
 
-// The Core reads only files in a supported serialization extension from a bundle —
-// members, the manifest, and a legacy LAYOUT.json are all .json — so anything else
-// (repository junk, images) is dead upload weight.
+// The Core reads only these files from a bundle: each record, and the source of an Arc
+// program. Anything else (repository junk, images) is dead upload weight.
+const BUNDLE_EXTENSIONS = [".json", ".arc"];
+
 const isBundleFile = ({ path }: FS.SourceFile): boolean =>
-  path.toLowerCase().endsWith(".json");
+  BUNDLE_EXTENSIONS.some((ext) => path.toLowerCase().endsWith(ext));
 
 /**
  * Zips the source files into a byte stream ready to upload as a bundle. Files the Core
