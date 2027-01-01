@@ -200,7 +200,7 @@ var _ = Describe("File units", Ordered, func() {
 		It("Should refuse a text that is no unit, with its path", func(
 			ctx SpecContext,
 		) {
-			_, _, err := usesOf(ctx, file{{Channel: gauge, Unit: "psi\n"}}, nil)
+			_, _, err := usesOf(ctx, file{{Channel: gauge, Unit: "p\nsi"}}, nil)
 			Expect(err).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(HavePrefix("units.")),
