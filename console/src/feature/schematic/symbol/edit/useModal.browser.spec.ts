@@ -2946,6 +2946,11 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.contextMenu(shape);
     };
 
+    // findCanvasItem finds an item of the menu of the canvas. The inspector also lists
+    // the actions of a selection as menu items.
+    const findCanvasItem = async (name: string | RegExp): Promise<HTMLElement> =>
+      await within(await screen.findByRole("menu")).findByRole("menuitem", { name });
+
     // clickCanvas clicks the canvas around the drawing.
     const clickCanvas = (): void => {
       const canvas = getPreviewTransformWrapper(document.body).parentElement;
@@ -3185,9 +3190,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await clickShape("#c");
       await openShapeMenu("#c");
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "Remove from Body" }),
-      );
+      fireEvent.click(await findCanvasItem("Remove from Body"));
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect(await savedParts(symbol.key)).toEqual([{ ...BODY, selectors: [] }]),
@@ -3202,7 +3205,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#c", { detail: 2 });
       await waitFor(() => expect(isShapeMarked(getPreviewShape("#c"))).toBe(true));
       await openShapeMenu("#c");
-      await screen.findByRole("menuitem", { name: "Remove from Body" });
+      await findCanvasItem("Remove from Body");
       expect(isShapeMarked(getPreviewShape("#c"))).toBe(true);
       expect(isShapeMarked(getPreviewShape("#g"))).toBe(false);
     });
@@ -3211,13 +3214,11 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await openPainted({ drawing: { type: "svg", markup: GROUPED } });
       await clickShape("#c");
       await openShapeMenu("#c");
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "Select parent group" }),
-      );
+      fireEvent.click(await findCanvasItem("Select parent group"));
       expect(await expectHeading("Group 1")).toBeDefined();
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       await openShapeMenu("#c");
-      await screen.findByRole("menuitem", { name: "Make part" });
+      await findCanvasItem(/^Make part/);
       expect(await expectHeading("Group 1")).toBeDefined();
       expect(isShapeMarked(getPreviewShape("#c"))).toBe(false);
     });
@@ -3235,7 +3236,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await selectTreeItem("Body");
       await expectPart("Body");
       await openShapeMenu("#t");
-      await screen.findByRole("menuitem", { name: "Remove part" });
+      await findCanvasItem("Remove part");
       await expectPart("Body");
     });
 
