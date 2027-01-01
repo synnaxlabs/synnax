@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "client/cpp/arc/json.gen.h"
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/types.gen.h"
 #include "x/cpp/crdt/json.gen.h"
 #include "x/cpp/crdt/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -163,6 +165,15 @@ struct SetFolderPayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief FollowUnitPayload takes the numbers of the Arc for the channel to be in the
+/// unit that the channel has, in place of the one that units names.
+struct FollowUnitPayload {
+    ::synnax::channel::Key channel = 0;
+
+    static FollowUnitPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief SetPayload replaces the Arc's name, or the value at a path in the graph's
 /// node inputs.
 using SetPayload = ::x::patch::Set;
@@ -192,6 +203,7 @@ using Action = std::variant<
     DeleteCharPayload,
     ForgetCharsPayload,
     SetFolderPayload,
+    FollowUnitPayload,
     SetPayload,
     RemovePayload,
     InsertPayload,
@@ -259,6 +271,11 @@ inline Action forget_chars(ForgetCharsPayload payload) {
 
 /// @brief returns an Action that carries the given payload.
 inline Action set_folder(SetFolderPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action follow_unit(FollowUnitPayload payload) {
     return payload;
 }
 
@@ -443,6 +460,18 @@ inline x::json::json SetFolderPayload::to_json() const {
     return j;
 }
 
+inline FollowUnitPayload FollowUnitPayload::parse(x::json::Parser parser) {
+    return FollowUnitPayload{
+        .channel = parser.field<::synnax::channel::Key>("channel"),
+    };
+}
+
+inline x::json::json FollowUnitPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
@@ -466,6 +495,8 @@ inline Action parse_action(x::json::Parser parser) {
         return ForgetCharsPayload::parse(parser.child("forget_chars"));
     if (type == "set_folder")
         return SetFolderPayload::parse(parser.child("set_folder"));
+    if (type == "follow_unit")
+        return FollowUnitPayload::parse(parser.child("follow_unit"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -503,6 +534,8 @@ inline x::json::json to_json(const Action &value) {
                 type = "forget_chars";
             else if constexpr (std::is_same_v<Payload, SetFolderPayload>)
                 type = "set_folder";
+            else if constexpr (std::is_same_v<Payload, FollowUnitPayload>)
+                type = "follow_unit";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

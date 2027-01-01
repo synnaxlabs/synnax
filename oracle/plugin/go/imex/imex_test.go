@@ -1330,6 +1330,23 @@ Log struct {
 			})
 		})
 
+		It("Should prepare the record of a type that asks for it", func() {
+			root := GinkgoT().TempDir()
+			Expect(os.MkdirAll(
+				filepath.Join(root, "core/pkg/service/log/versions/v0"), 0o755,
+			)).To(Succeed())
+			const log = "Log struct {\n\tkey  uuid @key\n\tname string\n" +
+				"\t@go imex prepare\n}\n"
+			resp := MustSucceed(p.Generate(chainRequest(
+				root,
+				"@go output \"core/pkg/service/log\"\n\n"+log,
+				map[int]string{0: log},
+			)))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").ToContain(
+				"if err = s.prepareExport(ctx, snap, &v); err != nil {",
+			).ToBeValidGoSource()
+		})
+
 		Describe("Body", func() {
 			// configChain is one version file's persisted surface of two task configs.
 			const configChain = "ReadConfig struct {\n\tkey uuid @key\n\trate int32" +

@@ -80,25 +80,30 @@ func (c cameras) connection(ctx context.Context, key camera.Key) (connection, er
 		if conn, err = c.dial(ctx, snap, found); err != nil {
 			return err
 		}
-		auth, ok := found.Auth.Variant.(camera.UsernameAuth)
-		if !ok {
-			return nil
-		}
-		if auth.Password == nil {
-			conn.user = url.User(auth.Username)
-			return nil
-		}
-		values, err := c.secrets.Reveal(ctx, snap, *auth.Password)
-		if err != nil {
-			return err
-		}
-		conn.user = url.UserPassword(auth.Username, string(values[*auth.Password]))
-		return nil
+		conn.user, err = userOf(found, c.secrets.Lookup(ctx, snap))
+		return err
 	})
 	if err != nil {
 		return connection{}, err
 	}
 	return conn, nil
+}
+
+// userOf returns the login of cam with the password from lookup, or nil when cam needs
+// none.
+func userOf(cam camera.Camera, lookup secret.Lookup) (*url.Userinfo, error) {
+	auth, ok := cam.Auth.Variant.(camera.UsernameAuth)
+	if !ok {
+		return nil, nil
+	}
+	if auth.Password == nil {
+		return url.User(auth.Username), nil
+	}
+	password, err := lookup(*auth.Password)
+	if err != nil {
+		return nil, err
+	}
+	return url.UserPassword(auth.Username, string(password)), nil
 }
 
 // dial returns the connection to cam with no credentials.
@@ -359,7 +364,7 @@ func (c connection) refusal(
 	if refused && c.user == nil {
 		return driver.Failure{
 			Message: "Camera needs a login",
-			Description: "The camera needs a login. Set the user name and the " +
+			Description: "The camera needs a login. Set the username and the " +
 				"password on the camera device, " +
 				"then start the task again.",
 		}
@@ -367,7 +372,7 @@ func (c connection) refusal(
 	if refused {
 		return driver.Failure{
 			Message: "Camera refused the login",
-			Description: "The camera refused the user name or the password. Check " +
+			Description: "The camera refused the username or the password. Check " +
 				"both on the camera device, then start the task again.",
 		}
 	}

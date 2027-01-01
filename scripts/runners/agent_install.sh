@@ -38,7 +38,7 @@ uv=https://github.com/astral-sh/uv/releases/download/0.12.5
 uv_sha256=68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2
 source=https://raw.githubusercontent.com/synnaxlabs/synnax/$commit/scripts/runners
 
-files=(agent_boot.py pyproject.toml uv.lock)
+files=(agent_boot.py launch.py pyproject.toml uv.lock)
 flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
@@ -150,8 +150,9 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 EOF
-    updates="$dir/uv run --cache-dir $dir/uv-cache --project $dir --frozen --no-dev"
-    bash "$staging/updates_install.sh" "$updates $dir/security_updates.py"
+    updates="$dir/uv run --cache-dir $dir/uv-cache --no-project --isolated"
+    updates+=" $dir/launch.py $dir/security_updates.py"
+    bash "$staging/updates_install.sh" "$updates"
     rm "$staging/updates_install.sh"
     systemctl daemon-reload
     # A runner that is up keeps its old labels until its next start, and a busy one is
@@ -184,7 +185,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$dir
 Environment=UV_CACHE_DIR=$dir/uv-cache
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/agent_boot.py \\
+ExecStart=$dir/uv run --no-project --isolated $dir/launch.py $dir/agent_boot.py \\
     $flags
 Restart=always
 RestartSec=15

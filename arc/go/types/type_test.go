@@ -306,4 +306,32 @@ var _ = Describe("Types", func() {
 			Entry("invalid", types.Type{}),
 		)
 	})
+
+	Describe("WithUnitOf", func() {
+		constraint := types.NumericConstraint()
+		tv := types.Variable("T", &constraint)
+
+		It("Should not change the variable", func() {
+			Expect(types.HasUnitOf(types.WithUnitOf(types.F64(), tv))).To(BeTrue())
+			Expect(types.HasUnitOf(tv)).To(BeFalse())
+		})
+
+		It("Should name the number type and where its unit comes from", func() {
+			Expect(types.WithUnitOf(types.F64(), tv).String()).
+				To(Equal("f64 in the unit of the input"))
+		})
+
+		It("Should compare the number type", func() {
+			t := types.WithUnitOf(types.F64(), tv)
+			Expect(types.Equal(t, types.WithUnitOf(types.F64(), tv))).To(BeTrue())
+			Expect(types.Equal(t, types.WithUnitOf(types.F32(), tv))).To(BeFalse())
+			Expect(types.Equal(t, tv)).To(BeFalse())
+			Expect(types.Equal(tv, t)).To(BeFalse())
+		})
+
+		It("Should give the number type as the concrete type", func() {
+			Expect(types.Concrete(types.WithUnitOf(types.F32(), tv))).
+				To(Equal(types.F32()))
+		})
+	})
 })
