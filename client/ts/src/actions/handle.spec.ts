@@ -27,6 +27,14 @@ const unique = (): string => `h_${id.create().toLowerCase()}`;
 
 const CASES: [string, (c: Synnax) => Records, () => Promise<{ key: string }>][] = [
   [
+    "Arc folder",
+    (c) => c.arcs.folders,
+    async () => {
+      const { key: parent } = await client.arcs.folders.retrieveRoot();
+      return await client.arcs.folders.create({ name: unique(), parent });
+    },
+  ],
+  [
     "color",
     (c) => c.colors,
     async () => await client.colors.create({ name: unique(), light: "#FF0000" }),
@@ -63,7 +71,7 @@ const CASES: [string, (c: Synnax) => Records, () => Promise<{ key: string }>][] 
 ];
 
 describe("handle dispatch", () => {
-  it.each(CASES)("should change the handle of a %s", async (_, records, create) => {
+  it.each(CASES)("should change the handle of %s", async (_, records, create) => {
     const { key } = await create();
     const handle = unique();
     await records(client).dispatch(key, {
