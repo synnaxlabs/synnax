@@ -1331,7 +1331,7 @@ var _ = Describe("Edge task", func() {
 				host = startHost(broker)
 				key := createPassword(ctx, "valve-7")
 				dev = createBroker(
-					ctx, rackKey, broker.port, withPassword("operator", key),
+					ctx, rackKey, broker.port, withPassword(key),
 				)
 				start(ctx, edgeConfig(
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),

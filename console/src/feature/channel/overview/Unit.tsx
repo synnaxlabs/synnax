@@ -153,7 +153,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           </>
         }
         title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
-        query={queryOf(ch, edit)}
+        edit={{ key: ch.key, ...edit }}
         label={confirm}
         saving={saving}
         onConfirm={() => onSave(edit)}

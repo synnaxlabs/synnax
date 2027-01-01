@@ -115,8 +115,7 @@ func (s *Service) StatedUnit(
 // TakesUnit reports whether an output that states a unit, or an empty string, takes the
 // commands of its channel after the unit of the channel becomes text. Commands with no
 // unit are numbers that it sends as they are. moved reports whether the commands leave
-// a
-// unit, so that their numbers change. The Core refuses a unit that an output does not
+// a unit, so that their numbers change. The Core refuses a unit that an output does not
 // take.
 func TakesUnit(stated, text string, moved bool) bool {
 	if stated == "" {
@@ -166,8 +165,8 @@ func (s *Service) AffectedBy(
 			}
 			if !TakesUnit(slot.Unit, c.Next.UnitText(), c.Moves()) {
 				found = append(found, channel.ProgramChange{
-					Message: describeRefusal(c.Prev.UnitText(), slot.Unit),
-					Refused: true,
+					Message:  describeRefusal(c.Prev.UnitText(), slot.Unit),
+					Blocking: true,
 				})
 				continue
 			}

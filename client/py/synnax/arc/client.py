@@ -169,6 +169,7 @@ class Client:
         self,
         *,
         name: str,
+        handle: str = "",
         graph: Graph | None = None,
         text: Text | None = None,
         mode: Mode = "text",
@@ -187,12 +188,29 @@ class Client:
         arc: Arc | Sequence[Arc] | None = None,
         *,
         name: str = "",
+        handle: str = "",
         graph: Graph | None = None,
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
         project: project_.Key | None = None,
     ) -> Arc | list[Arc]:
+        """Creates one or more Arcs directly under the Arcs root.
+
+        :param arc: The Arc or the Arcs to create. When omitted, one is created from the
+            other arguments.
+        :param name: The name of the Arc.
+        :param handle: What links and import paths name the Arc by. The Core makes one
+            from the name when empty.
+        :param graph: The nodes and edges of a graph-mode Arc.
+        :param text: The source code of a text-mode Arc.
+        :param mode: Whether the Arc is written as text or as a graph.
+        :param type: Whether the Arc runs on a rack or holds code to import.
+        :param project: The key of the project that holds the Arc.
+        :returns: The created Arc, or a list of them when ``arc`` is a list.
+        :raises ValidationError: If a name or a handle is taken or invalid.
+        :raises ValueError: If the Arc has both a graph and a text.
+        """
         is_single = not isinstance(arc, Sequence)
         to_create: list[Payload]
         if isinstance(arc, Sequence):
@@ -202,7 +220,10 @@ class Client:
         else:
             to_create = [
                 _PAYLOADS[type](
-                    name=name, project=project, source=_source(mode, text, graph)
+                    name=name,
+                    handle=handle,
+                    project=project,
+                    source=_source(mode, text, graph),
                 )
             ]
         # The Core sets reads and writes at each compile and refuses them at a create,
@@ -222,6 +243,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -241,6 +263,27 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_program: bool = ...,
+        include_changes: bool = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Arc: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -260,6 +303,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -281,6 +325,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -319,9 +364,11 @@ class Client:
         """Retrieves Arcs from the Core. With no arguments, retrieves every Arc.
 
         Each filter field takes a value, a list of values, or an operator, and an Arc
-        must match every field. A plain ``key`` or ``name`` returns one Arc.
+        must match every field. A plain ``key``, ``name``, or ``handle`` returns
+        one Arc.
 
         :param key: Keeps Arcs with this key.
+        :param handle: Keeps Arcs with this handle. Two folders can hold one handle.
         :param name: Keeps Arcs with this name.
         :param folders: Keeps Arcs in any of these folders.
         :param projects: Keeps Arcs in any of these projects.
@@ -342,8 +389,9 @@ class Client:
             since its task was deployed.
         :param include_status: Whether the Core sets each module's compile status.
         :param one: Returns one Arc for any filter.
-        :returns: One Arc for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of Arcs. The list leaves out keys that do not exist.
+        :returns: One Arc for a plain ``key``, ``name``, or ``handle`` or when ``one``
+            is set, otherwise a list of Arcs. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one Arc is wanted and none matches.
         :raises MultipleFoundError: If one Arc is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one Arc is wanted
@@ -374,13 +422,12 @@ class Client:
         )
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames an Arc.
+        """Renames an Arc. Its handle, which links and import paths name it by, stays.
 
         :param key: The key of the Arc to rename.
-        :param name: The new name for the Arc. The name of a module must be an
-            identifier.
+        :param name: The new name for the Arc.
         :raises NotFoundError: If no Arc has the key.
-        :raises ValidationError: If the name is invalid.
+        :raises ValidationError: If the name is empty or taken in the folder.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))

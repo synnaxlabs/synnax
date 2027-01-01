@@ -313,7 +313,7 @@ describe("Channel.Overview", () => {
     });
 
     it(
-      "should show the expression of a calculated channel and open its editor",
+      "should show the expression of a calculated channel, and no source",
       { timeout: MONACO_TIMEOUT },
       async () => {
         const ch = await createTestCalculatedChannel(client);
@@ -321,14 +321,10 @@ describe("Channel.Overview", () => {
         const section = await findSection("Calculation");
         await waitFor(() => expect(section.textContent).toContain("return 1"));
         expect(querySection("Source")).toBeNull();
-        const edit = queryIcon(section, "edit")?.closest("button");
-        assertDefined(edit);
-        await act(async () => fireEvent.click(edit));
-        await waitFor(() => expect(isModalDrawn()).toBe(true));
-        // Monaco loads after the modal draws, and slows the input of the next spec.
+        // Monaco loads to color the text, and slows the input of the next spec.
         await waitFor(
           () =>
-            expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+            expect(section.querySelector(".console-code-preview span")).not.toBeNull(),
           { timeout: MONACO_TIMEOUT },
         );
       },
@@ -684,9 +680,7 @@ describe("Channel.Overview", () => {
     it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
       const { key } = await createTestCalculatedChannel(client);
       const as = await createChannelUser("retrieve", "update");
-      expect(
-        channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
-      ).toBe(false);
+      expect((await as.channels.retrieve(key)).payload.calculation).toBeUndefined();
       await renderOverview(key, { as });
       await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");
@@ -861,7 +855,7 @@ describe("Channel.Overview", () => {
 
     // The "Used by" section can name the same automation, so these look only beside the
     // unit.
-    const findInDetails = async (text: string): Promise<HTMLElement> =>
+    const findInDetails = async (text: string | RegExp): Promise<HTMLElement> =>
       await within(await findSection("Details")).findByText(text);
     const queryInDetails = async (text: string): Promise<HTMLElement | null> =>
       within(await findSection("Details")).queryByText(text);
@@ -1056,6 +1050,34 @@ describe("Channel.Overview", () => {
       await findInDetails(
         "takes commands in V, so its channel needs a unit that converts to V",
       );
+      await screen.findByText(/Synnax refuses this change because of what is in red:$/);
+      expect(await screen.findByRole("button", { name: "Set unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await fill(await findUnit(), "mV");
+      await findInDetails("converts each command from mV to V");
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("mV"));
+    });
+
+    it("should only correct a unit that the results of a calculation do not convert to", async () => {
+      const { name } = await createWithUnit({ unit: "psi" });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${name} * 2`,
+      });
+      await client.channels.dispatch(output, channel.setUnit({ unit: "psi" }));
+      await renderOverview(output);
+      await fill(await findUnit(), "V");
+      await findInDetails(/gives its results in psi, which does not convert to V/);
+      expect(screen.getByRole("button", { name: "Change unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await pick("It was always V");
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(output)).unit).toEqual("V"));
     });
 
     it("should leave samples in another unit out of a first unit", async () => {

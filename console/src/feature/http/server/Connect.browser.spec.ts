@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, type rack, type secret, TimeSpan } from "@synnaxlabs/client";
+import { http, type rack, type secret, type task, TimeSpan } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -16,6 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { HTTP } from "@/feature/http";
 import { pasteHost } from "@/platform/address/testutil";
 import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { findButton, pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import {
@@ -29,22 +30,12 @@ const client = createTestClient();
 
 const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
-const createScanTask = async (rackKey: rack.Key) => {
-  const rack = await client.racks.retrieve({ key: rackKey });
-  return await rack.createTask({
-    name: uniqueName("http_scan"),
-    type: HTTP.Device.SCAN_TYPE,
-    config: {},
-  });
-};
+const createHTTPScanTask = async (rack: rack.Key): Promise<task.Task> =>
+  await createScanTask(client, { type: HTTP.Device.SCAN_TYPE, rack });
 
 /** Submits the form, then passes its connection test on the rack. */
-const submitAndPass = async (rackKey: rack.Key): Promise<void> => {
-  const scan = await createScanTask(rackKey);
-  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSubmit();
-  await answered;
-};
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(client, await createHTTPScanTask(rack));
 
 describe("HTTP.Server.useConnectModal", () => {
   const created: http.server.Key[] = [];
@@ -360,7 +351,7 @@ describe("HTTP.Server.useConnectModal", () => {
     // A server on a running rack with a scan task that answers the test.
     const createScannedServer = async (fields: Partial<http.server.New> = {}) => {
       const server = await createServer(fields);
-      return { server, scan: await createScanTask(server.rack) };
+      return { server, scan: await createHTTPScanTask(server.rack) };
     };
 
     it("should send a server with no secret without a grant", async () => {
@@ -425,6 +416,38 @@ describe("HTTP.Server.useConnectModal", () => {
     });
   });
 
+  describe("after a failed test", () => {
+    const failWith = async (reply: Parameters<typeof answerNextCommand>[2]) => {
+      const server = await createServer();
+      const scan = await createHTTPScanTask(server.rack);
+      await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByDisplayValue(server.name);
+      const { answered } = await answerNextCommand(client, scan, {
+        ...TEST_CONNECTION,
+        variant: "error",
+        message: "Health check failed",
+        ...reply,
+      });
+      pressSubmit();
+      await answered;
+      await screen.findByText("Health check failed");
+    };
+
+    it("should open the health check that the server failed", async () => {
+      await failWith({ data: { healthCheckFailed: true } });
+      expect(await screen.findByLabelText(/^Request/)).toBeTruthy();
+    });
+
+    it("should leave the health check closed after any other failure", async () => {
+      await failWith({});
+      expect(screen.queryByLabelText(/^Request/)).toBeNull();
+    });
+  });
+
   it("should show the health check of an existing server", async () => {
     const server = await createServer({
       healthCheck: {
@@ -441,6 +464,7 @@ describe("HTTP.Server.useConnectModal", () => {
       client,
     });
     await screen.findByDisplayValue(server.name);
+    await openSection("Health check");
     expect(screen.getByDisplayValue("/ping")).toBeTruthy();
     expect(screen.getByDisplayValue("/status")).toBeTruthy();
     expect(screen.getByDisplayValue("ok")).toBeTruthy();
@@ -454,7 +478,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
-    fireEvent.click(screen.getByText("Custom"));
+    await openSection("Health check");
     fireEvent.click(await screen.findByText("Expected value"));
     fireEvent.change(await screen.findByLabelText(/^JSON pointer/), {
       target: { value: "/state" },
@@ -472,50 +496,25 @@ describe("HTTP.Server.useConnectModal", () => {
     });
   });
 
-  it("should ask only for the base path until the health check is custom", async () => {
+  it("should name the request in the closed health check section", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    const custom = await screen.findByText("Custom");
-    expect(screen.queryByLabelText(/^Request/)).toBeNull();
-    fireEvent.click(custom);
+    await screen.findByRole("button", { name: "Health check GET base path" });
+    await openSection("Health check");
     fireEvent.change(await screen.findByLabelText(/^Request/), {
       target: { value: "/ready" },
     });
-    fireEvent.click(screen.getByText("GET base path"));
-    await waitFor(() => expect(screen.queryByLabelText(/^Request/)).toBeNull());
-    fireEvent.click(screen.getByText("Custom"));
-    expect(await screen.findByLabelText(/^Request/)).toHaveProperty("value", "/ready");
-  });
-
-  it("should stay custom while a person clears the only custom value", async () => {
-    const server = await createServer({ healthCheck: { path: "/ready" } });
-    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
-      client,
-    });
-    const request = await screen.findByDisplayValue("/ready");
-    fireEvent.change(request, { target: { value: "" } });
-    expect(screen.getByPlaceholderText("Base path")).toBe(request);
-    fireEvent.change(request, { target: { value: "/health" } });
-    expect(screen.getByDisplayValue("/health")).toBe(request);
-  });
-
-  it("should store the default health check once it is no longer custom", async () => {
-    const server = await createServer({ healthCheck: { path: "/ready" } });
-    const { result } = await renderModalOpener(
-      HTTP.Server.useConnectModal,
-      [{ deviceKey: server.key }],
-      { client },
-    );
-    await screen.findByDisplayValue("/ready");
-    fireEvent.click(screen.getByText("GET base path"));
-    await submitAndPass(server.rack);
-    expect(await result()).toBe(server.key);
-    const stored = await client.http.servers.retrieve({ key: server.key });
-    expect(stored.healthCheck.path).toBe("");
+    fireEvent.click(screen.getByText("Expected value"));
+    fireEvent.click(screen.getByRole("button", { name: "Health check" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Health check GET /ready, expects a value 2 changed",
+      }),
+    ).toBeTruthy();
   });
 
   it("should accept any successful response again", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    fireEvent.click(await screen.findByText("Custom"));
+    await openSection("Health check");
     fireEvent.click(await screen.findByText("Expected value"));
     expect(await screen.findByLabelText(/^JSON pointer/)).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
@@ -533,7 +532,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
-    fireEvent.click(screen.getByText("Custom"));
+    await openSection("Health check");
     fireEvent.click(await screen.findByText("Expected value"));
     // A required field has a mark and no placeholder.
     expect(await screen.findByLabelText("JSON pointer *")).toHaveProperty(
@@ -556,6 +555,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     expect(await screen.findByDisplayValue("3")).toBeTruthy();
     fireEvent.click(screen.getByText("Boolean"));
     await submitAndPass(server.rack);
@@ -577,6 +577,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     fireEvent.change(await screen.findByDisplayValue("text/plain"), {
       target: { value: "application/json" },
     });
@@ -596,7 +597,7 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should show the body only for a method that sends one", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    fireEvent.click(await screen.findByText("Custom"));
+    await openSection("Health check");
     await screen.findByLabelText(/^Request/);
     expect(screen.queryByLabelText(/^Body/)).toBeNull();
     await selectFromDropdown("GET", "POST");
@@ -620,6 +621,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     await screen.findByDisplayValue("/status");
     await selectFromDropdown("POST", "HEAD");
     await waitFor(() => expect(screen.queryByText("Expected value")).toBeNull());
@@ -645,6 +647,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     expect(await screen.findByDisplayValue("/status")).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await submitAndPass(server.rack);
@@ -664,6 +667,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     expect(await screen.findByDisplayValue("3")).toBeTruthy();
     fireEvent.click(screen.getByText("Null"));
     await submitAndPass(server.rack);
@@ -687,6 +691,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     fireEvent.change(await screen.findByDisplayValue("shallow"), {
       target: { value: "deep" },
     });

@@ -59,13 +59,14 @@ class ProgramChange(BaseModel):
         line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
             a calculation, or the program as a whole.
         message: Is what changes, such as that 50psi is 3.44738 bar.
-        refused: Is true when the program does not compile with the change, or when the
-            Core refuses the change because of the program.
+        refused: Is true when the program does not compile with the change.
+        blocking: Is true when the Core refuses the change because of the program.
     """
 
     line: int = Field(default=0, ge=0, le=4294967295)
     message: str
     refused: bool = False
+    blocking: bool = False
 
 
 class Point(BaseModel):
