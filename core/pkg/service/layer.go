@@ -1370,16 +1370,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.RangeMetadata) {
 		return nil, err
 	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[string, metadata.Action]{
-			Name:     metadata.ActionChannelName,
-			Actions:  l.RangeMetadata.Actions(),
-			Resource: metadata.RangeOf,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
 	// The visualization migrations read the projects converted from workspaces, so the
 	// project table opens first.
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
@@ -1422,26 +1412,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Retention, err = retention.OpenService(ctx, retention.ServiceConfig{
 		Instrumentation: cfg.Child("retention"),
 		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
 	}); !ok(err, l.Retention) {
-		return nil, err
-	}
-	if err = l.Signals.PublishTable(
-		ctx,
-		signals.TableConfig[retention.Key, *retention.Rule]{
-			Changes:  l.Retention.Changes,
-			Resource: retention.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[retention.Key, retention.Action]{
-			Name:     "sy_retention_rule_action_set",
-			Actions:  l.Retention.Actions(),
-			Resource: retention.ResourceID,
-		},
-	); !ok(err, nil) {
 		return nil, err
 	}
 	imports := indexImport{
