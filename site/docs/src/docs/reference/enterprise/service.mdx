@@ -424,7 +424,8 @@ Nothing changes until you click **Save and restart**. The Core then restarts one
 with all of your changes. When the restart interrupts recordings, the tool lists them
 and asks first. When the Core does not start with the new settings, the old ones come
 back, and the page says why. A change of only **Updates from the Console** needs no
-restart.
+restart. You can change the settings of a stopped Core too: **Save and start** saves
+them and starts it.
 
 The other settings are in `config.yaml`. On Windows, **Open settings file** opens it in
 Notepad. On macOS, **Show settings file** selects it in Finder. Only an administrator
@@ -633,7 +634,8 @@ These commands apply to Windows and macOS:
   that hangs while it starts or stops.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
-  runs `synnax service start`. `synnax update` refuses until then.
+  runs `synnax service start`, or changes a setting that restarts the Core.
+  `synnax update` refuses until then.
 - **Status** -> every user can run `synnax service status`. It shows why the Core
   stopped, its last errors, its settings, its addresses, and the tasks and clients that
   save data now.

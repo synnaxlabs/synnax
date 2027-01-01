@@ -260,10 +260,11 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   the service off in the operating system (start type Disabled, or `launchctl disable`),
   also after a reboot. On Windows a user's start then fails natively; on macOS the
   control job checks the hold itself, because launchd sees only root.
-  `synnax service start` by an administrator removes the hold. Every stop from the tool
-  is a hold; without the flag, `stop` acts as it does today. An update or an undo
-  refuses while a hold is on, before it changes a file: an update ends with a start, and
-  an undo can put back a Core that has no command to end a hold.
+  `synnax service start` by an administrator removes the hold, and so does a change of
+  the settings that restarts the Core (§5.6). Every stop from the tool is a hold;
+  without the flag, `stop` acts as it does today. An update or an undo refuses while a
+  hold is on, before it changes a file: an update ends with a start, and an undo can put
+  back a Core that has no command to end a hold.
 - **What counts as a hold on Windows**: The start type of the service, which only an
   administrator can change. A hold is on only while the service is Disabled, and
   `hold.json` tells who stopped the Core, when, and the start type to restore. A record
@@ -502,8 +503,12 @@ the text editor that the person has.
   a save keeps a change that someone made in the file. Only updates from the Console
   need no restart.
 - **Recordings**: The save button says how many recordings it interrupts, and asks
-  first. A stopped Core gets **Save and start**. While a hold is on, the page saves
-  nothing that needs a restart, and says why.
+  first. A stopped Core gets **Save and start**. That ends a hold too, because only an
+  administrator can save. A hold that begins during the restart stays, also when the old
+  file comes back. To refuse the save until someone starts the Core was rejected: a
+  person often stops the Core to change its settings.
+- **Ports**: The page and `synnax service set` refuse each port that web browsers block,
+  because the Console uses the engine of a browser.
 - **The keys**: `synnax service set` takes `networks` (§7.1) in place of
   `other-computers`, with `none`, `all`, or one network. It takes three new keys:
   `disk-reserve`, `driver`, and `verbose`. A `disk-reserve` of `default` gives the

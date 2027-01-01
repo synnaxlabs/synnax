@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package imex
+// Package report tells a person what an import changed.
+package report
 
 import (
 	"context"
@@ -15,24 +16,26 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
-// Report stores st, with the time of now, for an import that changed what its file
-// holds. When the importer may not create a status, Report logs st through ins, so that
-// the import does not fail on it.
-func (o ImportOptions) Report(
+// Write stores st, with the time of now, for an import with opts that changed what its
+// file holds. When the importer may not create a status, Write logs st through ins, so
+// that the import does not fail on it.
+func Write(
 	ctx context.Context,
 	tx gorp.Tx,
+	opts imex.ImportOptions,
 	statuses *status.Service,
 	ins alamos.Instrumentation,
 	st status.Status[any],
 ) error {
-	if o.Allows == nil ||
-		!o.Allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
+	if opts.Allows == nil ||
+		!opts.Allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
 		ins.L.Warn(
 			st.Message,
 			zap.String("name", st.Name),

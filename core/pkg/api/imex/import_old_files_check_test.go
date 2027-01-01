@@ -43,8 +43,9 @@ var _ = Describe("Import of an old line plot", func() {
 		db := n.DB
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
-			ImEx:    layer.ImEx,
-			Channel: layer.Channel,
+			ImEx:     layer.ImEx,
+			Channel:  layer.Channel,
+			Resource: layer.Resource,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			IdempotencySecret: []byte("secret"),

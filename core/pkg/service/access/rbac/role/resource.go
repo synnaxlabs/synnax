@@ -14,11 +14,12 @@ import "github.com/synnaxlabs/synnax/pkg/service/resource"
 // Resources returns the resource.Provider of roles.
 func (s *Service) Resources() *resource.TableProvider[Key, *Role] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Role]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    KeyFromResourceID,
-		Name:   func(r *Role) string { return r.Name },
+		Table:    s.table,
+		Search:   s.indexes.search,
+		ID:       ResourceID,
+		Key:      KeyFromResourceID,
+		Name:     func(r *Role) string { return r.Name },
+		Internal: func(r *Role) bool { return r.Internal },
 	})
 }
 

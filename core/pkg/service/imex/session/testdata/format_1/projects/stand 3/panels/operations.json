@@ -1,0 +1,23 @@
+{
+  "version": 6,
+  "type": "panel",
+  "name": "Operations",
+  "root": {
+    "variant": "leaf",
+    "tabs": [
+      {
+        "variant": "resource",
+        "key": "afdcb47f-6c66-4d9d-9cac-a66eb3cd7d04",
+        "resource": {
+          "type": "lineplot",
+          "key": "Feed A/B.Pressure"
+        }
+      },
+      {
+        "variant": "view",
+        "key": "de3334d5-fc93-4eef-9ddf-a04fb1469c99",
+        "type": "docs"
+      }
+    ]
+  }
+}

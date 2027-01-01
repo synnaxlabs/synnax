@@ -30,10 +30,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -1083,7 +1083,7 @@ var _ = Describe("Units", func() {
 				MustSucceed(svc.Export(ctx, db, arc.ResourceID(key))),
 			)
 		}
-		fileUnits := func(ctx context.Context, key arc.Key) []v5.FileUnit {
+		fileUnits := func(ctx context.Context, key arc.Key) []channelversions.FileUnit {
 			GinkgoHelper()
 			return MustSucceed(versions.DecodeUnits(export(ctx, key)))
 		}
@@ -1130,14 +1130,14 @@ var _ = Describe("Units", func() {
 			used(ctx, key, bar.Key(), ch.Key(), plain.Key())
 			kelvin := retrieveChannel(ctx, "au_kelvin")
 			Expect(fileUnits(ctx, key)).To(ConsistOf(
-				v5.FileUnit{Channel: bar.Key(), Unit: "bar"},
-				v5.FileUnit{Channel: kelvin.Key(), Unit: "K"},
+				channelversions.FileUnit{Channel: bar.Key(), Unit: "bar"},
+				channelversions.FileUnit{Channel: kelvin.Key(), Unit: "K"},
 			))
 			By("Naming a unit that the program is older than as no text")
 			label(ctx, &ch, "psi")
 			adopt(ctx, first(ch), nil)
 			Expect(fileUnits(ctx, key)).
-				To(ContainElement(v5.FileUnit{Channel: ch.Key()}))
+				To(ContainElement(channelversions.FileUnit{Channel: ch.Key()}))
 		})
 
 		It("Should name the unit that the program keeps", func(ctx SpecContext) {
@@ -1152,7 +1152,7 @@ var _ = Describe("Units", func() {
 				}, nil)
 			})).To(Succeed())
 			Expect(fileUnits(ctx, key)).
-				To(ConsistOf(v5.FileUnit{Channel: bar.Key(), Unit: "bar"}))
+				To(ConsistOf(channelversions.FileUnit{Channel: bar.Key(), Unit: "bar"}))
 		})
 
 		It("Should compile a file from before a channel got another unit the same way",

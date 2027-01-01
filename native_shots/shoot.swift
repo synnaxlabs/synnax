@@ -1,14 +1,12 @@
 // Clicks the icon of the tool with the mouse, and waits for its menu.
 import AppKit
-let name = "synnax-manager"
+// macOS 26 hosts every icon in a window of Control Center, and a new icon goes to the left.
 func icon() -> CGRect? {
-  let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-  for w in all where (w[kCGWindowLayer as String] as? Int) == 25 {
-    guard let owner = w[kCGWindowOwnerName as String] as? String, let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
-    print("status window of", owner, b)
-    if owner.lowercased().contains("synnax") || owner == name { return CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!) }
-  }
-  return nil
+  let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  return all.filter { ($0[kCGWindowLayer as String] as? Int) == 25 }
+    .compactMap { $0[kCGWindowBounds as String] as? [String: CGFloat] }
+    .map { CGRect(x: $0["X"]!, y: $0["Y"]!, width: $0["Width"]!, height: $0["Height"]!) }
+    .min { $0.minX < $1.minX }
 }
 func post(_ type: CGEventType, _ at: CGPoint) {
   CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)

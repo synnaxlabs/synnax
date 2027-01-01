@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,7 @@ import { MoveToProject } from "@/platform/vis/MoveToProject";
 import { useMove } from "@/platform/vis/useMove";
 import { Session } from "@/session";
 
-/** A visualization, which belongs to a project. */
+/** A visualization, which belongs to a project or is global. */
 type Visualization<K extends string> = record.KeyedNamed<K> & project.Member;
 
 export interface ContextMenuProps<K extends string, R extends Visualization<K>> {
