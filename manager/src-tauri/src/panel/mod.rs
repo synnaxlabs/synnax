@@ -7,14 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The panel that a click on the icon opens.
+//! The panel that a click on the icon opens on Windows.
 
 mod place;
 
-#[cfg(target_os = "macos")]
-#[path = "macos.rs"]
-mod native;
-#[cfg(windows)]
 #[path = "windows.rs"]
 mod native;
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,29 +16,16 @@ import { Native } from "@/native";
 import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
-const renderPanel = async (
-  snapshot: Core.Snapshot,
-  overrides?: Partial<Native.Bridge>,
-) => {
+const renderPanel = async (snapshot: Core.Snapshot) => {
   await page.viewport(280, 600);
   return await renderThemed(
-    <Native.Provider bridge={pretend(snapshot, overrides)}>
+    <Native.Provider bridge={pretend(snapshot, { platform: "windows" })}>
       <Panel />
     </Native.Provider>,
   );
 };
 
 describe("Panel", () => {
-  it.each([
-    ["draw its border and corners on macOS", "macos", true],
-    ["leave its border and corners to Windows", "windows", false],
-  ] as const)("should %s", async (_, platform, draws) => {
-    const { getByRole } = await renderPanel(pretendSnapshot(), { platform });
-    const style = getComputedStyle(getByRole("menu").element());
-    expect(parseFloat(style.borderTopWidth) > 0).toBe(draws);
-    expect(parseFloat(style.borderTopLeftRadius) > 0).toBe(draws);
-  });
-
   it("should cut a long error at one line", async () => {
     const failWith = (message: string): Core.Snapshot =>
       pretendSnapshot("failed", { state: { cause: { type: "other", message } } });
@@ -52,24 +39,30 @@ describe("Panel", () => {
     expect(line.right).toBeLessThan(window.innerWidth);
   });
 
-  it("should keep the shield of an update that waits inside the panel", async () => {
-    const { getByRole, getByText } = await renderPanel(
-      pretendSnapshot("running", {
-        snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
-      }),
-      { platform: "windows" },
-    );
-    const item = getByRole("menuitem", { name: /^Cancel update/ });
-    const shield = item
-      .getByLabelText("Needs an administrator")
-      .element()
-      .getBoundingClientRect();
-    const { right } = item.element().getBoundingClientRect();
-    expect(shield.right).toBeLessThan(right);
-    expect(shield.width).toBeCloseTo(shield.height, 0);
-    const waiting = getByText("Waiting").element().getBoundingClientRect();
-    expect(shield.left).toBeGreaterThan(waiting.right);
-  });
+  it.each([
+    ["an update that waits", /^Cancel update/, "Waiting"],
+    ["a stop", /^Stop Core/, "Interrupts 3 recordings"],
+  ])(
+    "should keep the note and the shield of %s inside the panel",
+    async (_, name, note) => {
+      const { getByRole } = await renderPanel(
+        pretendSnapshot("running", {
+          snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
+        }),
+      );
+      const item = getByRole("menuitem", { name });
+      const shield = item
+        .getByLabelText("Needs an administrator")
+        .element()
+        .getBoundingClientRect();
+      const { right } = item.element().getBoundingClientRect();
+      expect(shield.right).toBeLessThan(right);
+      expect(shield.width).toBeCloseTo(shield.height, 0);
+      const text = item.getByText(note).element();
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      expect(shield.left).toBeGreaterThan(text.getBoundingClientRect().right);
+    },
+  );
 
   it("should show all of what to do about a full disk", async () => {
     const { getByRole, getByText } = await renderPanel(

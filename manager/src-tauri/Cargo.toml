@@ -37,30 +37,31 @@ libc = "0.2.191"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
+    "NSApplication",
     "NSButton",
+    "NSCell",
     "NSColor",
     "NSControl",
-    "NSEvent",
-    "NSGraphics",
-    "NSPanel",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSImage",
+    "NSImageView",
+    "NSMenu",
+    "NSMenuItem",
+    "NSParagraphStyle",
+    "NSPasteboard",
+    "NSProgressIndicator",
     "NSResponder",
-    "NSScreen",
     "NSStatusBarButton",
     "NSStatusItem",
+    "NSTextField",
     "NSView",
-    "NSWindow",
     "objc2-core-foundation",
-    "objc2-quartz-core",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
-    "NSArray",
     "NSGeometry",
-    "objc2-core-foundation",
-] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
-    "std",
-    "CALayer",
+    "NSString",
     "objc2-core-foundation",
 ] }
 security-framework = "3.7.0"

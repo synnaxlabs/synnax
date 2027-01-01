@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,6 @@
 
 import "@/panel/Panel.css";
 
-import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
@@ -20,8 +19,15 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { isMoveKey, moveIndex } from "@synnaxlabs/lyra/util";
 import { box } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, useEffect, useRef } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactElement,
+  useEffect,
+  useRef,
+} from "react";
 
+import { Action } from "@/action";
 import { Activity } from "@/activity";
 import { Change } from "@/change";
 import { Core } from "@/core";
@@ -29,44 +35,28 @@ import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Reveal } from "@/reveal";
 
-interface ProcessProps {
-  /** How far the process is, while it goes on. */
-  progress?: Core.Progress;
-  /** Says that the process failed, in one line. */
-  failure?: string;
-}
-
-const Process = ({ progress, failure }: ProcessProps): ReactElement | null => {
-  if (failure != null)
-    return (
-      <Status.Summary
-        level="small"
-        variant="error"
-        message={failure}
-        center={false}
-        overflow="fade"
-      />
-    );
-  if (progress == null) return null;
-  return <Change.Progress className={CSS.BE("panel", "progress")} {...progress} />;
-};
-
-const Update = (): ReactElement | null => {
-  const { condition, update } = Native.useCore();
-  if (update?.phase === "failed")
-    return <Process failure={installation.describeUpdateFailure(update)} />;
-  if (condition !== "updating" || update == null) return null;
-  return <Process progress={installation.measureUpdate(update)} />;
-};
-
-const Move = (): ReactElement | null => {
-  const core = Native.useCore();
-  const { move } = core;
-  if (move?.phase === "failed")
-    return <Process failure={Core.describeFailure({ type: "move" })} />;
-  if (move == null || !Core.isMoving(core)) return null;
-  return <Process progress={Core.measureMove(move)} />;
-};
+const Processes = (): ReactElement => (
+  <>
+    {Core.listProcesses(Native.useCore()).map(({ key, progress, failure }) =>
+      progress != null ? (
+        <Change.Progress
+          key={key}
+          className={CSS.BE("panel", "progress")}
+          {...progress}
+        />
+      ) : (
+        <Status.Summary
+          key={key}
+          level="small"
+          variant="error"
+          message={failure}
+          center={false}
+          overflow="fade"
+        />
+      ),
+    )}
+  </>
+);
 
 const Header = (): ReactElement => {
   const core = Native.useCore();
@@ -121,115 +111,100 @@ const Header = (): ReactElement => {
           {detail}
         </Status.Description>
       )}
-      <Update />
-      <Move />
+      <Processes />
       <Change.Failure hideError center={false} overflow="fade" />
     </Flex.Box>
   );
 };
 
-/** What a person most likely wants now. Empty when the Core needs nothing. */
-const Actions = (): ReactElement | null => {
-  const { closePanel, openConsole, openWindow } = Native.useBridge();
-  const core = Native.useCore();
-  const { condition } = core;
-  const buttonProps = {
-    role: "menuitem",
-    size: "small",
-    grow: true,
-    justify: "center",
-  } as const;
-  switch (condition) {
-    case "running":
-      if (!Core.isSetupLeft(core)) return null;
-      return (
-        <Flex.Box x className={CSS.BE("panel", "actions")}>
-          <Button.Button
-            {...buttonProps}
-            variant="filled"
-            onClick={() => {
-              closePanel();
-              openWindow();
-            }}
-          >
-            Finish setup
-          </Button.Button>
-        </Flex.Box>
-      );
-    case "starting":
-    case "stopping":
-    case "updating":
-    case "moving":
-      return null;
-    case "held":
-    case "stopped":
-    case "crashed":
-      return (
-        <Flex.Box x className={CSS.BE("panel", "actions")}>
-          <Change.Button
-            {...buttonProps}
-            change={{ type: "start" }}
-            variant={condition === "held" ? "outlined" : "filled"}
-          >
-            <Icon.Play />
-            Start Core
-          </Change.Button>
-        </Flex.Box>
-      );
-    case "failed":
-      return (
-        <Flex.Box x gap="small" className={CSS.BE("panel", "actions")}>
-          <Change.Button {...buttonProps} change={{ type: "start" }}>
-            Try again
-          </Change.Button>
-          <Button.Button
-            {...buttonProps}
-            variant="filled"
-            onClick={() => {
-              closePanel();
-              openWindow();
-            }}
-          >
-            See how to fix it
-          </Button.Button>
-        </Flex.Box>
-      );
-    case "unknown":
-      return (
-        <Flex.Box x className={CSS.BE("panel", "actions")}>
-          <Button.Button
-            {...buttonProps}
-            variant="filled"
-            onClick={() => {
-              closePanel();
-              openConsole();
-            }}
-          >
-            <Icon.Browser />
-            Open Console
-          </Button.Button>
-        </Flex.Box>
-      );
-  }
+const ICONS: Partial<Record<Core.ActionKey, ReactElement>> = {
+  start: <Icon.Play />,
+  console: <Icon.Browser />,
+  update: <Icon.Download />,
+  cancel_update: <Icon.Time />,
+  restart: <Icon.Refresh />,
+  stop: <Icon.Stop />,
+  check: <Icon.Refresh />,
+  window: <Icon.OpenInNewWindow />,
+  hide: <Icon.Hidden />,
 };
 
-/** What a click on the icon opens: the state of the Core, and what to do with it. */
+const MODIFIERS: Partial<Record<Core.ActionKey, string>> = {
+  update: "update",
+  cancel_update: "update",
+  stop: "stop",
+};
+
+interface ActionProps {
+  action: Core.Action;
+  onPick: (key: Core.ActionKey) => void;
+}
+
+const MainAction = ({ action, onPick }: ActionProps): ReactElement => {
+  const core = Native.useCore();
+  const { key, label, disabled, change } = action;
+  // The cause of a failure, or a hold, is there to read before another start.
+  const quiet = key === "retry" || core.condition === "held";
+  return (
+    <Button.Button
+      role="menuitem"
+      size="small"
+      grow
+      justify="center"
+      variant={quiet ? "outlined" : "filled"}
+      disabled={disabled}
+      onClick={() => onPick(key)}
+    >
+      {change != null && Core.needsAdministrator(change, core) && <Change.Shield />}
+      {ICONS[key]}
+      {label}
+    </Button.Button>
+  );
+};
+
+const Item = ({ action, onPick }: ActionProps): ReactElement => {
+  const core = Native.useCore();
+  const { key, label, note, disabled, change } = action;
+  const modifier = MODIFIERS[key];
+  const shield = change != null && Core.needsAdministrator(change, core);
+  return (
+    <Menu.Item
+      itemKey={key}
+      disabled={disabled}
+      className={modifier == null ? undefined : CSS.BE("panel", modifier)}
+      onClick={() => onPick(key)}
+    >
+      {ICONS[key]}
+      {label}
+      {(note != null || shield) && (
+        <span className={CSS.BE("panel", "end")}>
+          {note != null && (
+            <Text.Text el="span" level="small" color={9}>
+              {note}
+            </Text.Text>
+          )}
+          {shield && <Change.Shield />}
+        </span>
+      )}
+    </Menu.Item>
+  );
+};
+
+/** What a click on the icon opens on Windows: the state of the Core and its actions. */
 export const Panel = (): ReactElement => {
-  const {
-    platform,
-    change,
-    check,
-    closePanel,
-    hideIcon,
-    openConsole,
-    openWindow,
-    resizePanel,
-  } = Native.useBridge();
+  const { closePanel, resizePanel } = Native.useBridge();
   const core = Native.useCore();
   const { title } = Core.describe(core);
-  const { condition, state, latest, update } = core;
-  const running = condition === "running";
-  const waiting = Core.isWaiting(core);
+  const { condition, state } = core;
+  const { main, groups } = Core.listActions(core);
+  const pick = Action.usePick();
+  Action.useFailureAlert();
+
+  // A dialog, a window, or a question of Windows would open behind the panel.
+  const handlePick = (key: Core.ActionKey): void => {
+    closePanel();
+    pick(key);
+  };
 
   const ref = useRef<HTMLDivElement>(null);
   const resizeRef = useResize<HTMLDivElement>((b) => resizePanel(box.height(b)));
@@ -262,96 +237,36 @@ export const Panel = (): ReactElement => {
       role="menu"
       tabIndex={-1}
       aria-label={`Synnax Core Manager: ${title}`}
-      className={CSS.cls(CSS.B("panel"), CSS.BM("panel", platform))}
+      className={CSS.B("panel")}
       onKeyDown={handleKeyDown}
     >
       <Header />
-      <Actions />
-      <Menu.Menu onChange={closePanel}>
-        {running && (
-          <>
-            {state != null && (
-              <>
-                <Menu.Divider />
-                <Activity.List
-                  activities={state.activities}
-                  diskFull={Core.isDiskFull(core)}
-                  className={CSS.BE("panel", "activities")}
-                />
-              </>
-            )}
-            <Menu.Divider />
-            <Menu.Item itemKey="console" onClick={openConsole}>
-              <Icon.Browser />
-              Open Console
-            </Menu.Item>
-            {Core.isUpdateWaiting(core) ? (
-              <Menu.Item
-                itemKey="cancel_update"
-                disabled={waiting}
-                className={CSS.BE("panel", "update")}
-                onClick={() => change({ type: "cancel_update" })}
-              >
-                <Icon.Time />
-                Cancel update to {update?.to}
-                <span className={CSS.BE("panel", "end")}>
-                  <Text.Text el="span" level="small" color={9}>
-                    Waiting
-                  </Text.Text>
-                  <Change.Shield />
-                </span>
-              </Menu.Item>
-            ) : (
-              Core.canAsk("update", core) && (
-                <Menu.Item
-                  itemKey="update"
-                  disabled={waiting}
-                  className={CSS.BE("panel", "update")}
-                  onClick={() => openWindow("update")}
-                >
-                  <Icon.Download />
-                  Update to {latest}
-                </Menu.Item>
-              )
-            )}
-            <Menu.Divider />
-            <Menu.Item
-              itemKey="restart"
-              disabled={waiting || !Core.canAsk("restart", core)}
-              onClick={() => openWindow("restart")}
-            >
-              <Icon.Refresh />
-              Restart Core
-            </Menu.Item>
-            <Menu.Item
-              itemKey="stop"
-              disabled={waiting}
-              className={CSS.BE("panel", "stop")}
-              onClick={() => openWindow("stop")}
-            >
-              <Icon.Stop />
-              Stop Core
-            </Menu.Item>
-          </>
-        )}
-        {condition === "unknown" && (
+      {main.length > 0 && (
+        <Flex.Box x gap="small" className={CSS.BE("panel", "actions")}>
+          {main.map((action) => (
+            <MainAction key={action.key} action={action} onPick={handlePick} />
+          ))}
+        </Flex.Box>
+      )}
+      <Menu.Menu>
+        {condition === "running" && state != null && (
           <>
             <Menu.Divider />
-            <Menu.Item itemKey="check" onClick={check}>
-              <Icon.Refresh />
-              Check again
-            </Menu.Item>
+            <Activity.List
+              activities={state.activities}
+              diskFull={Core.isDiskFull(core)}
+              className={CSS.BE("panel", "activities")}
+            />
           </>
         )}
-        <Menu.Divider />
-        <Menu.Item itemKey="window" onClick={() => openWindow()}>
-          <Icon.OpenInNewWindow />
-          Open Core Manager
-        </Menu.Item>
-        <Menu.Item itemKey="hide" onClick={hideIcon}>
-          <Icon.Hidden />
-          {platform === "windows" ? "Remove from system tray" : "Remove from Menu Bar"}
-        </Menu.Item>
+        {groups.map((group) => (
+          <Fragment key={group[0].key}>
+            <Menu.Divider />
+            {group.map((action) => (
+              <Item key={action.key} action={action} onPick={handlePick} />
+            ))}
+          </Fragment>
+        ))}
       </Menu.Menu>
     </div>
   );

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,6 +63,26 @@ export interface HomeProps {
   onSettings: () => void;
 }
 
+interface InterruptProps
+  extends Omit<Button.ButtonProps, "onClick" | "type">, Pick<HomeProps, "onAsk"> {
+  type: "restart" | "stop";
+}
+
+/** Stops or restarts the Core. It asks first only when that interrupts a recording. */
+const Interrupt = ({ type, onAsk, ...rest }: InterruptProps): ReactElement => {
+  const core = Native.useCore();
+  const disabled = !Core.canAsk(type, core);
+  if (Core.listInterrupted(core).length === 0)
+    return <Change.Button change={{ type }} disabled={disabled} {...rest} />;
+  return (
+    <Button.Button
+      disabled={disabled || Core.isWaiting(core)}
+      onClick={() => onAsk(type)}
+      {...rest}
+    />
+  );
+};
+
 const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
   const { check, openConsole } = Native.useBridge();
   const core = Native.useCore();
@@ -82,21 +102,14 @@ const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
     case "running":
       return (
         <>
-          <Button.Button
-            disabled={waiting || !Core.canAsk("restart", core)}
-            onClick={() => onAsk("restart")}
-          >
+          <Interrupt type="restart" onAsk={onAsk}>
             <Icon.Refresh />
             Restart
-          </Button.Button>
-          <Button.Button
-            disabled={waiting}
-            className={CSS.BE("page", "stop")}
-            onClick={() => onAsk("stop")}
-          >
+          </Interrupt>
+          <Interrupt type="stop" onAsk={onAsk} className={CSS.BE("page", "stop")}>
             <Icon.Stop />
             Stop
-          </Button.Button>
+          </Interrupt>
           {openButton}
         </>
       );

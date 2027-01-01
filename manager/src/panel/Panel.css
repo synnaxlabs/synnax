@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -9,18 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The page is the whole native panel. */
+/* The page is the whole native panel. Windows draws its border and corners. */
 .manager-panel {
     padding: 1rem;
     color: var(--pluto-gray-l10);
     background: var(--pluto-gray-l1-l2);
     outline: none;
-}
-
-/* macOS clips the panel to these corners. Windows draws the border and the corners. */
-.manager-panel--macos {
-    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
-    border-radius: var(--pluto-border-radius-large);
 }
 
 .manager-panel__body {
