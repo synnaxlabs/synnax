@@ -461,7 +461,7 @@ var _ = Describe("Engine", func() {
 		ctx SpecContext,
 	) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11)
-		cfg.Retry.BaseInterval = time.Hour
+		cfg.Retry.BaseInterval, cfg.Retry.MaxInterval = time.Hour, time.Hour
 		wake := make(chan struct{})
 		cfg.Woken = func() <-chan struct{} {
 			if attempts.Load() > 0 {

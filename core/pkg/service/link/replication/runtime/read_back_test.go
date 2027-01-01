@@ -590,6 +590,18 @@ var _ = Describe("Read back", func() {
 			}
 			here.restore(to)
 			here.regain(ctx, keys, 1, 2, 3, 6)
+			if kept {
+				// This delete crosses, so the one before it would have too.
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).SpanRange(1),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 5, 6)
+				return
+			}
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20 * time.Second).
+				Should(HaveField("Details.ReadsBack", BeFalse()))
+			here.awaitPolicies(ctx)
 			here.arrive(ctx, other, keys, 1, 2, 3, 5, 6)
 		},
 		Entry("the other Core no longer keeps what is deleted", true),
@@ -608,8 +620,7 @@ var _ = Describe("Read back", func() {
 		here.readBack(ctx, to, all)
 		here.regain(ctx, keys, 1, 2, 5)
 
-		By("Copying nothing meanwhile, and saying how it went")
-		here.arrive(ctx, other, keys, 1, 2)
+		By("Saying how it went, and copying nothing meanwhile")
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
@@ -617,6 +628,12 @@ var _ = Describe("Read back", func() {
 				describes("The samples of this copy are back."),
 				HaveField("Details.ReadsBack", BeFalse()),
 			))
+		// The worker has ended by then, and its end would commit what it copied.
+		here.awaitPolicies(ctx)
+		for _, key := range keys {
+			held := MustSucceed(here.copyOf(ctx, other, key))
+			Expect(other.Stored(ctx, held.Key())).To(Equal([]int64{1, 2}))
+		}
 	})
 
 	It("Should bring back samples over a link that never copied", func(

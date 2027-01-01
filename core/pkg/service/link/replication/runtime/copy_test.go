@@ -2245,6 +2245,11 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 9)
 			},
 			Entry("after the Core started again without the link", true),
 			Entry("after a person set it without the link", false),
@@ -2275,6 +2280,12 @@ var _ = Describe("Copy", func() {
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys[1:], 1, 9)
 				here.arrive(ctx, other, keys[:1], 1, 2, 3, 9)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, telem.SecondTS.Range(2*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys[1:], 9)
+				here.arrive(ctx, other, keys[:1], 2, 3, 9)
 			},
 			Entry("by a person", func(ctx context.Context, keys channel.Keys) {
 				GinkgoHelper()
@@ -2342,6 +2353,8 @@ var _ = Describe("Copy", func() {
 		here.apply(ctx, p)
 		here.arrive(ctx, other, keys, 10)
 		here.settle(ctx, keys, 10)
+		// Nothing is left to send, so what started too early would be there.
+		here.arrive(ctx, other, keys, 10)
 		here.stopCopies(ctx, p.Destination)
 		here.store(ctx, keys, 6)
 		here.apply(ctx, everything())

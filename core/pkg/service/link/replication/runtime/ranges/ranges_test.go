@@ -64,7 +64,9 @@ func (b *bench) config() ranges.Config {
 		Label:      b.here.Label,
 		Color:      b.here.Color,
 		ClusterKey: b.here.ClusterKey,
-		Retry:      breaker.Config{BaseInterval: b.retry, Scale: 1},
+		Retry: breaker.Config{
+			BaseInterval: b.retry, MaxInterval: max(b.retry, 10*time.Second), Scale: 1,
+		},
 	}
 }
 
