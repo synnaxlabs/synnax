@@ -128,7 +128,8 @@ keeps the select.
   in it (Timing, Requests), never Advanced. "Connect from" comes first in Connection. In
   Security, Authentication comes before Encryption, and None is the first choice of
   both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
-  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
+  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`, or
+  `TLS.AddressField` for a server that also takes TLS.
 - The host input takes a pasted URL, or a host with a port, and fills each field that it
   names. A line under Host names the parts that no field took, such as the login. A URL
   with another scheme pastes as text.
