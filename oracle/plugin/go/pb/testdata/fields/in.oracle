@@ -121,6 +121,7 @@ Optional struct {
     cover   Cover?
     info    common.Info?
     side    common.Side?
+    count   common.Count?
     words   string[]?
     ids     uuid[]?
     ports   Port[]?

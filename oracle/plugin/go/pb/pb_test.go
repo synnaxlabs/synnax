@@ -312,8 +312,8 @@ var _ = Describe("Go PB Plugin", func() {
 			It(
 				"Should name an ancestor's slice translators by the ancestor's output",
 				func() {
-					loader.Add("schemas/base", `
-					@go output "core/pkg/service/base"
+					loader.Add("schemas/thing", `
+					@go output "core/pkg/service/thing"
 					@pb
 
 					Item struct {
@@ -325,11 +325,11 @@ var _ = Describe("Go PB Plugin", func() {
 					}
 				`)
 					loader.Add("schemas/derived", `
-					import "schemas/base"
+					import "schemas/thing"
 
 					@go output "core/pkg/service/derived"
 
-					Special struct extends base.Item {
+					Special struct extends thing.Item {
 						extra string
 					}
 				`)
@@ -346,7 +346,7 @@ var _ = Describe("Go PB Plugin", func() {
 					resp := MustGenerateMulti(loader, pbPlugin)
 
 					ExpectContent(resp, "core/pkg/service/holder/pb/translator.gen.go").
-						ToContain("basepb.ItemListToPB(")
+						ToContain("thingpb.ItemListToPB(")
 				},
 			)
 		})
@@ -354,20 +354,20 @@ var _ = Describe("Go PB Plugin", func() {
 		DescribeTable(
 			"Should name the Go type of a nested array of a struct from another package",
 			func(field string, expected ...string) {
-				loader.Add("schemas/x/member", `
-					@go output "x/go/member"
+				loader.Add("schemas/x/thing", `
+					@go output "x/go/thing"
 					@pb
 
-					Member struct {
+					Thing struct {
 						key string
 					}
 
-					Members = Member[]
+					Things = Thing[]
 
-					Strata Members[]
+					Strata Things[]
 				`)
 				loader.Add("schemas/synnax/stage", `
-					import "schemas/x/member"
+					import "schemas/x/thing"
 
 					@go output "core/pkg/service/stage"
 					@pb
@@ -381,15 +381,15 @@ var _ = Describe("Go PB Plugin", func() {
 				ExpectContent(resp, "core/pkg/service/stage/pb/translator.gen.go").
 					ToBeValidGoSource().
 					ToContain(expected...).
-					ToNotContain("stage.Members", "stage.Strata")
+					ToNotContain("stage.Things", "stage.Strata")
 			},
-			Entry("a list of a list alias", "strata member.Members[]",
-				"func() ([]member.Members, error) {",
-				"vals, err := memberpb.MembersFromPB(w.Values)",
+			Entry("a list of a list alias", "strata thing.Things[]",
+				"func() ([]thing.Things, error) {",
+				"vals, err := thingpb.ThingsFromPB(w.Values)",
 			),
-			Entry("a distinct list of lists", "strata member.Strata",
-				"func() (member.Strata, error) {",
-				"result := make(member.Strata, len(pb.Strata))",
+			Entry("a distinct list of lists", "strata thing.Strata",
+				"func() (thing.Strata, error) {",
+				"result := make(thing.Strata, len(pb.Strata))",
 			),
 		)
 

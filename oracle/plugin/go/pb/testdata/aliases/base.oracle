@@ -35,6 +35,12 @@ Credentials struct {
     username string
 }
 
+Code uint32
+
+Member struct {
+    key string
+}
+
 Edge union on variant {
     pipe Labeled
 }

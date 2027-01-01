@@ -10,6 +10,7 @@ import (
 	"github.com/synnaxlabs/synnax/core/pkg/service/aliases"
 	"github.com/synnaxlabs/synnax/core/pkg/service/base"
 	basepb "github.com/synnaxlabs/synnax/core/pkg/service/base/pb"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/validate"
@@ -21,6 +22,24 @@ import (
 // PanelToPB converts Panel to Panel.
 func PanelToPB(r aliases.Panel) (*Panel, error) {
 	dataVal, err := structpb.NewStruct(r.Data)
+	if err != nil {
+		return nil, err
+	}
+	recordsVal, err := recordsToPB(r.Records)
+	if err != nil {
+		return nil, err
+	}
+	layersVal, err := func() ([]*MembersWrapper, error) {
+		result := make([]*MembersWrapper, len(r.Layers))
+		for i, inner := range r.Layers {
+			vals, err := basepb.MembersToPB(inner)
+			if err != nil {
+				return nil, err
+			}
+			result[i] = &MembersWrapper{Values: vals}
+		}
+		return result, nil
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -49,11 +68,14 @@ func PanelToPB(r aliases.Panel) (*Panel, error) {
 		return nil, err
 	}
 	pb := &Panel{
+		Code: uint32(r.Code),
 		Key: r.Key.String(),
 		Keys: lo.Map(r.Keys, func(u aliases.Key, _ int) string { return uuid.UUID(u).String() }),
 		Data: dataVal,
+		Records: recordsVal,
 		Small: uint32(r.Small),
 		Port: uint32(r.Port),
+		Layers: layersVal,
 		Size: sizeVal,
 		Sizes: sizesVal,
 		Valve: valveVal,
@@ -72,6 +94,18 @@ func PanelToPB(r aliases.Panel) (*Panel, error) {
 			return nil, err
 		}
 	}
+	if r.Tiny != nil {
+		v := uint32(*r.Tiny)
+		pb.Tiny = &v
+	}
+	if r.Spare != nil {
+		v := uint32(*r.Spare)
+		pb.Spare = &v
+	}
+	if r.Backup != nil {
+		v := uint32(*r.Backup)
+		pb.Backup = &v
+	}
 	if r.Gate != nil {
 		var err error
 		pb.Gate, err = basepb.ValveToPB(*r.Gate)
@@ -87,6 +121,13 @@ func PanelToPB(r aliases.Panel) (*Panel, error) {
 				return nil, err
 			}
 			pb.ByName[k] = converted
+		}
+	}
+	if r.Last != nil {
+		var err error
+		pb.Last, err = basepb.EdgeToPB(*r.Last)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if r.Edges != nil {
@@ -128,11 +169,26 @@ func PanelFromPB(pb *Panel) (aliases.Panel, error) {
 		return aliases.Panel{}, err
 	}
 	r.Data = pb.Data.AsMap()
+	r.Records = recordsFromPB(pb.Records)
 	r.Small, err = xpb.Narrow[uint8](pb.Small)
 	if err != nil {
 		return aliases.Panel{}, err
 	}
 	r.Port, err = xpb.Narrow[base.Port](pb.Port)
+	if err != nil {
+		return aliases.Panel{}, err
+	}
+	r.Layers, err = func() (aliases.Layers, error) {
+		result := make(aliases.Layers, len(pb.Layers))
+		for i, w := range pb.Layers {
+			vals, err := basepb.MembersFromPB(w.Values)
+			if err != nil {
+				return nil, err
+			}
+			result[i] = vals
+		}
+		return result, nil
+	}()
 	if err != nil {
 		return aliases.Panel{}, err
 	}
@@ -160,6 +216,7 @@ func PanelFromPB(pb *Panel) (aliases.Panel, error) {
 	if err != nil {
 		return aliases.Panel{}, err
 	}
+	r.Code = base.Code(pb.Code)
 	if pb.Parent != nil {
 		v, err := uuid.Parse(*pb.Parent)
 		if err != nil {
@@ -169,6 +226,24 @@ func PanelFromPB(pb *Panel) (aliases.Panel, error) {
 	}
 	if pb.Extra != nil {
 		r.Extra = pb.Extra.AsMap()
+	}
+	if pb.Tiny != nil {
+		v, err := xpb.Narrow[uint8](*pb.Tiny)
+		if err != nil {
+			return aliases.Panel{}, err
+		}
+		r.Tiny = &v
+	}
+	if pb.Spare != nil {
+		v, err := xpb.Narrow[base.Port](*pb.Spare)
+		if err != nil {
+			return aliases.Panel{}, err
+		}
+		r.Spare = &v
+	}
+	if pb.Backup != nil {
+		v := base.Code(*pb.Backup)
+		r.Backup = &v
 	}
 	if pb.Gate != nil {
 		val, err := basepb.ValveFromPB(pb.Gate)
@@ -186,6 +261,13 @@ func PanelFromPB(pb *Panel) (aliases.Panel, error) {
 			}
 			r.ByName[k] = converted
 		}
+	}
+	if pb.Last != nil {
+		val, err := basepb.EdgeFromPB(pb.Last)
+		if err != nil {
+			return aliases.Panel{}, err
+		}
+		r.Last = &val
 	}
 	if pb.Edges != nil {
 		r.Edges = make(map[string]aliases.Edge, len(pb.Edges))
@@ -299,6 +381,28 @@ func ShapesFromPB(pbs []*Shape) ([]aliases.Shape, error) {
 		}
 	}
 	return result, nil
+}
+
+// recordsToPB converts a slice of opaque records to structpb structs.
+func recordsToPB(rs []msgpack.EncodedJSON) ([]*structpb.Struct, error) {
+	result := make([]*structpb.Struct, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = structpb.NewStruct(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// recordsFromPB converts a slice of structpb structs to opaque records.
+func recordsFromPB(pbs []*structpb.Struct) []msgpack.EncodedJSON {
+	result := make([]msgpack.EncodedJSON, len(pbs))
+	for i, pb := range pbs {
+		result[i] = pb.AsMap()
+	}
+	return result
 }
 
 // StatusToPB converts Status to Status using provided type
@@ -507,6 +611,50 @@ func CredentialsListFromPB(pbs []*Credentials) ([]base.Credentials, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = CredentialsFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// MemberToPB converts Member to Member.
+func MemberToPB(r base.Member) (*Member, error) {
+	pb := &Member{
+		Key: r.Key,
+	}
+	return pb, nil
+}
+
+// MemberFromPB converts Member to Member.
+func MemberFromPB(pb *Member) (base.Member, error) {
+	var r base.Member
+	if pb == nil {
+		return r, nil
+	}
+	r.Key = pb.Key
+	return r, nil
+}
+
+// MembersToPB converts a slice of Member to Member.
+func MembersToPB(rs []base.Member) ([]*Member, error) {
+	result := make([]*Member, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = MemberToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// MembersFromPB converts a slice of Member to Member.
+func MembersFromPB(pbs []*Member) ([]base.Member, error) {
+	result := make([]base.Member, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = MemberFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

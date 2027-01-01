@@ -53,11 +53,19 @@ Node union on variant extends hw.Labeled {
 
 Auth union on mechanism {
     scram_sha_256 Spec
+    marshal       Spec
+    proto_reflect Spec
+}
+
+Sources struct {
+    count int32
 }
 
 Config struct {
     source  Source
     maybe   Source?
+    all     Sources
+    auth    Auth
     sources Source[]
     by_name map<string, Source>
     node    Node

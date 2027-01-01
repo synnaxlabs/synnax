@@ -212,6 +212,8 @@ func OptionsToPB(r names.Options) (*Options, error) {
 		A_1: r.A1,
 		Ai0Val: r.AI0Val,
 		String_: r.String,
+		Reset_: r.Reset,
+		Descriptor_: r.Descriptor,
 	}
 	return pb, nil
 }
@@ -231,6 +233,8 @@ func OptionsFromPB(pb *Options) (names.Options, error) {
 	r.A1 = pb.A_1
 	r.AI0Val = pb.Ai0Val
 	r.String = pb.String_
+	r.Reset = pb.Reset_
+	r.Descriptor = pb.Descriptor_
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -302,6 +306,177 @@ func ProtoRenamedsFromPB(pbs []*ProtoRenamed) ([]names.Renamed, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ProtoRenamedFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UserToPB converts User to User.
+func UserToPB(r names.User) (*User, error) {
+	pb := &User{
+		Key: r.Key.String(),
+	}
+	return pb, nil
+}
+
+// UserFromPB converts User to User.
+func UserFromPB(pb *User) (names.User, error) {
+	var r names.User
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Key, err = uuid.Parse(pb.Key)
+	if err != nil {
+		return names.User{}, err
+	}
+	return r, nil
+}
+
+// UserListToPB converts a slice of User to User.
+func UserListToPB(rs []names.User) ([]*User, error) {
+	result := make([]*User, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = UserToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UserListFromPB converts a slice of User to User.
+func UserListFromPB(pbs []*User) ([]names.User, error) {
+	result := make([]names.User, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = UserFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// BoundsToPB converts Bounds to Bounds.
+func BoundsToPB(r names.Bounds) (*Bounds, error) {
+	pb := &Bounds{
+		Count: r.Count,
+	}
+	return pb, nil
+}
+
+// BoundsFromPB converts Bounds to Bounds.
+func BoundsFromPB(pb *Bounds) (names.Bounds, error) {
+	var r names.Bounds
+	if pb == nil {
+		return r, nil
+	}
+	r.Count = pb.Count
+	return r, nil
+}
+
+// BoundsListToPB converts a slice of Bounds to Bounds.
+func BoundsListToPB(rs []names.Bounds) ([]*Bounds, error) {
+	result := make([]*Bounds, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = BoundsToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// BoundsListFromPB converts a slice of Bounds to Bounds.
+func BoundsListFromPB(pbs []*Bounds) ([]names.Bounds, error) {
+	result := make([]names.Bounds, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = BoundsFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// GroupToPB converts Group to Group.
+func GroupToPB(r names.Group) (*Group, error) {
+	usersVal, err := UserListToPB(r.Users)
+	if err != nil {
+		return nil, err
+	}
+	allVal, err := BoundsToPB(r.All)
+	if err != nil {
+		return nil, err
+	}
+	boundVal, err := BoundToPB(r.Bound)
+	if err != nil {
+		return nil, err
+	}
+	boundsVal, err := BoundListToPB(r.Bounds)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Group{
+		Users: usersVal,
+		All: allVal,
+		Bound: boundVal,
+		Bounds: boundsVal,
+	}
+	return pb, nil
+}
+
+// GroupFromPB converts Group to Group.
+func GroupFromPB(pb *Group) (names.Group, error) {
+	var r names.Group
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Users, err = UserListFromPB(pb.Users)
+	if err != nil {
+		return names.Group{}, err
+	}
+	r.All, err = BoundsFromPB(pb.All)
+	if err != nil {
+		return names.Group{}, err
+	}
+	r.Bound, err = BoundFromPB(pb.Bound)
+	if err != nil {
+		return names.Group{}, err
+	}
+	r.Bounds, err = BoundListFromPB(pb.Bounds)
+	if err != nil {
+		return names.Group{}, err
+	}
+	return r, nil
+}
+
+// GroupsToPB converts a slice of Group to Group.
+func GroupsToPB(rs []names.Group) ([]*Group, error) {
+	result := make([]*Group, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = GroupToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// GroupsFromPB converts a slice of Group to Group.
+func GroupsFromPB(pbs []*Group) ([]names.Group, error) {
+	result := make([]names.Group, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = GroupFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -573,6 +748,75 @@ func PaintsFromPB(pbs []*Paint) ([]names.Paint, error) {
 		}
 	}
 	return result, nil
+}
+
+// BoundToPB converts Bound to Bound using provided type
+// converters.
+func BoundToPB(
+	r names.Bound,
+) (*Bound, error) {
+	pb := &Bound{
+		Lower: r.Lower,
+	}
+	return pb, nil
+}
+
+// BoundFromPB converts Bound to Bound using provided type
+// converters.
+func BoundFromPB(
+	pb *Bound,
+) (names.Bound, error) {
+	var r names.Bound
+	if pb == nil {
+		return r, nil
+	}
+	r.Lower = pb.Lower
+	return r, nil
+}
+
+// BoundListToPB converts a slice of Bound to Bound.
+func BoundListToPB(
+	rs []names.Bound,
+) ([]*Bound, error) {
+	result := make([]*Bound, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = BoundToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// BoundListFromPB converts a slice of Bound to Bound.
+func BoundListFromPB(
+	pbs []*Bound,
+) ([]names.Bound, error) {
+	result := make([]names.Bound, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = BoundFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UsersToPB delegates to the underlying type's translator.
+func UsersToPB(
+	r names.Users,
+) (*User, error) {
+	return UserToPB(names.User(r))
+}
+
+// UsersFromPB delegates to the underlying type's translator.
+func UsersFromPB(
+	pb *User,
+) (names.Users, error) {
+	result, err := UserFromPB(pb)
+	return names.Users(result), err
 }
 -- core/pkg/service/names/ts/pb/translator.gen.go --
 // Code generated by oracle. DO NOT EDIT.

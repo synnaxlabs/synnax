@@ -659,13 +659,65 @@ func SpecsFromPB(pbs []*Spec) ([]unions.Spec, error) {
 	return result, nil
 }
 
+// SourcesToPB converts Sources to Sources.
+func SourcesToPB(r unions.Sources) (*Sources, error) {
+	pb := &Sources{
+		Count: r.Count,
+	}
+	return pb, nil
+}
+
+// SourcesFromPB converts Sources to Sources.
+func SourcesFromPB(pb *Sources) (unions.Sources, error) {
+	var r unions.Sources
+	if pb == nil {
+		return r, nil
+	}
+	r.Count = pb.Count
+	return r, nil
+}
+
+// SourcesListToPB converts a slice of Sources to Sources.
+func SourcesListToPB(rs []unions.Sources) ([]*Sources, error) {
+	result := make([]*Sources, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = SourcesToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SourcesListFromPB converts a slice of Sources to Sources.
+func SourcesListFromPB(pbs []*Sources) ([]unions.Sources, error) {
+	result := make([]unions.Sources, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = SourcesFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // ConfigToPB converts Config to Config.
 func ConfigToPB(r unions.Config) (*Config, error) {
 	sourceVal, err := SourceToPB(r.Source)
 	if err != nil {
 		return nil, err
 	}
-	sourcesVal, err := SourcesToPB(r.Sources)
+	allVal, err := SourcesToPB(r.All)
+	if err != nil {
+		return nil, err
+	}
+	authVal, err := AuthToPB(r.Auth)
+	if err != nil {
+		return nil, err
+	}
+	sourcesVal, err := SourceListToPB(r.Sources)
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +739,8 @@ func ConfigToPB(r unions.Config) (*Config, error) {
 	}
 	pb := &Config{
 		Source: sourceVal,
+		All: allVal,
+		Auth: authVal,
 		Sources: sourcesVal,
 		Node: nodeVal,
 		Edge: edgeVal,
@@ -724,7 +778,15 @@ func ConfigFromPB(pb *Config) (unions.Config, error) {
 	if err != nil {
 		return unions.Config{}, err
 	}
-	r.Sources, err = SourcesFromPB(pb.Sources)
+	r.All, err = SourcesFromPB(pb.All)
+	if err != nil {
+		return unions.Config{}, err
+	}
+	r.Auth, err = AuthFromPB(pb.Auth)
+	if err != nil {
+		return unions.Config{}, err
+	}
+	r.Sources, err = SourceListFromPB(pb.Sources)
 	if err != nil {
 		return unions.Config{}, err
 	}
@@ -1081,8 +1143,8 @@ func SourceFromPB(pb *Source) (unions.Source, error) {
 	return r, nil
 }
 
-// SourcesToPB converts a slice of Source to Source.
-func SourcesToPB(rs []unions.Source) ([]*Source, error) {
+// SourceListToPB converts a slice of Source to Source.
+func SourceListToPB(rs []unions.Source) ([]*Source, error) {
 	result := make([]*Source, len(rs))
 	for i := range rs {
 		var err error
@@ -1094,8 +1156,8 @@ func SourcesToPB(rs []unions.Source) ([]*Source, error) {
 	return result, nil
 }
 
-// SourcesFromPB converts a slice of Source to Source.
-func SourcesFromPB(pbs []*Source) ([]unions.Source, error) {
+// SourceListFromPB converts a slice of Source to Source.
+func SourceListFromPB(pbs []*Source) ([]unions.Source, error) {
 	result := make([]unions.Source, len(pbs))
 	for i, pb := range pbs {
 		var err error
@@ -1436,6 +1498,18 @@ func AuthToPB(r unions.Auth) (*Auth, error) {
 			return nil, err
 		}
 		pb.Variant = &Auth_ScramSha_256{ScramSha_256: inner}
+	case unions.MarshalAuth:
+		inner, err := SpecToPB(v.Spec)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Auth_Marshal_{Marshal_: inner}
+	case unions.ProtoReflectAuth:
+		inner, err := SpecToPB(v.Spec)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Auth_ProtoReflect{ProtoReflect: inner}
 	default:
 		return nil, errors.Newf("Auth: unknown variant %T", r.Variant)
 	}
@@ -1455,6 +1529,18 @@ func AuthFromPB(pb *Auth) (unions.Auth, error) {
 			return r, err
 		}
 		r.Variant = unions.ScramSha256Auth{Spec: inner}
+	case *Auth_Marshal_:
+		inner, err := SpecFromPB(v.Marshal_)
+		if err != nil {
+			return r, err
+		}
+		r.Variant = unions.MarshalAuth{Spec: inner}
+	case *Auth_ProtoReflect:
+		inner, err := SpecFromPB(v.ProtoReflect)
+		if err != nil {
+			return r, err
+		}
+		r.Variant = unions.ProtoReflectAuth{Spec: inner}
 	default:
 		return r, errors.Wrap(validate.ErrValidation, "Auth: no variant set")
 	}

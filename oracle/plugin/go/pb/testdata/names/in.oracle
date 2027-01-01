@@ -35,17 +35,40 @@ Stage struct {
 }
 
 Options struct {
-    timeout uint32 = 5
-    name    string = "x"
-    a_1     string
-    ai0_val string
-    string  string
+    timeout    uint32 = 5
+    name       string = "x"
+    a_1        string
+    ai0_val    string
+    string     string
+    reset      uint32
+    descriptor string
 }
 
 Renamed struct {
     key uuid
 
     @pb name "ProtoRenamed"
+}
+
+User struct {
+    key uuid
+}
+
+Users User
+
+Bound struct<T extends numeric = float64> {
+    lower T
+}
+
+Bounds struct {
+    count int32
+}
+
+Group struct {
+    users  User[]
+    all    Bounds
+    bound  Bound
+    bounds Bound[]
 }
 
 Skipped struct {

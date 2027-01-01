@@ -115,6 +115,50 @@ func SpecsFromPB(pbs []*Spec) ([]generics.Spec, error) {
 	return result, nil
 }
 
+// UuidSetsToPB converts UuidSets to UuidSets.
+func UuidSetsToPB(r generics.UuidSets) (*UuidSets, error) {
+	pb := &UuidSets{
+		Count: r.Count,
+	}
+	return pb, nil
+}
+
+// UuidSetsFromPB converts UuidSets to UuidSets.
+func UuidSetsFromPB(pb *UuidSets) (generics.UuidSets, error) {
+	var r generics.UuidSets
+	if pb == nil {
+		return r, nil
+	}
+	r.Count = pb.Count
+	return r, nil
+}
+
+// UuidSetsListToPB converts a slice of UuidSets to UuidSets.
+func UuidSetsListToPB(rs []generics.UuidSets) ([]*UuidSets, error) {
+	result := make([]*UuidSets, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = UuidSetsToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UuidSetsListFromPB converts a slice of UuidSets to UuidSets.
+func UuidSetsListFromPB(pbs []*UuidSets) ([]generics.UuidSets, error) {
+	result := make([]generics.UuidSets, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = UuidSetsFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // UuidSetToPB converts set.Set[uuid.UUID] to UuidSet.
 func UuidSetToPB(r set.Set[uuid.UUID]) (*UuidSet, error) {
 	pb := &UuidSet{
@@ -162,8 +206,8 @@ func UuidSetFromPB(pb *UuidSet) (set.Set[uuid.UUID], error) {
 	return r, nil
 }
 
-// UuidSetsToPB converts a slice of set.Set[uuid.UUID] to UuidSet.
-func UuidSetsToPB(rs []set.Set[uuid.UUID]) ([]*UuidSet, error) {
+// UuidSetListToPB converts a slice of set.Set[uuid.UUID] to UuidSet.
+func UuidSetListToPB(rs []set.Set[uuid.UUID]) ([]*UuidSet, error) {
 	result := make([]*UuidSet, len(rs))
 	for i := range rs {
 		var err error
@@ -175,8 +219,8 @@ func UuidSetsToPB(rs []set.Set[uuid.UUID]) ([]*UuidSet, error) {
 	return result, nil
 }
 
-// UuidSetsFromPB converts a slice of UuidSet to set.Set[uuid.UUID].
-func UuidSetsFromPB(pbs []*UuidSet) ([]set.Set[uuid.UUID], error) {
+// UuidSetListFromPB converts a slice of UuidSet to set.Set[uuid.UUID].
+func UuidSetListFromPB(pbs []*UuidSet) ([]set.Set[uuid.UUID], error) {
 	result := make([]set.Set[uuid.UUID], len(pbs))
 	for i, pb := range pbs {
 		var err error
@@ -244,6 +288,10 @@ func StringSetsFromPB(pbs []*StringSet) ([]set.Set[string], error) {
 
 // UseToPB converts Use to Use.
 func UseToPB(r generics.Use) (*Use, error) {
+	allVal, err := UuidSetsToPB(r.All)
+	if err != nil {
+		return nil, err
+	}
 	listVal, err := StatusesToPB[any](r.List, xpb.AnyToPBAny)
 	if err != nil {
 		return nil, err
@@ -260,12 +308,13 @@ func UseToPB(r generics.Use) (*Use, error) {
 	if err != nil {
 		return nil, err
 	}
-	setsVal, err := UuidSetsToPB(r.Sets)
+	setsVal, err := UuidSetListToPB(r.Sets)
 	if err != nil {
 		return nil, err
 	}
 	pb := &Use{
 		Rows: lo.Map(r.Rows, func(inner generics.Row[string], _ int) *RowWrapper { return &RowWrapper{Values: inner} }),
+		All: allVal,
 		List: listVal,
 		Pair: pairVal,
 		Spec: specVal,
@@ -294,7 +343,7 @@ func UseToPB(r generics.Use) (*Use, error) {
 		}
 	}
 	if r.Lists != nil {
-		vals, err := UuidSetsToPB(r.Lists)
+		vals, err := UuidSetListToPB(r.Lists)
 		if err != nil {
 			return nil, err
 		}
@@ -320,6 +369,10 @@ func UseFromPB(pb *Use) (generics.Use, error) {
 		return r, nil
 	}
 	var err error
+	r.All, err = UuidSetsFromPB(pb.All)
+	if err != nil {
+		return generics.Use{}, err
+	}
 	r.List, err = StatusesFromPB[any](pb.List, xpb.AnyFromPBAny)
 	if err != nil {
 		return generics.Use{}, err
@@ -336,7 +389,7 @@ func UseFromPB(pb *Use) (generics.Use, error) {
 	if err != nil {
 		return generics.Use{}, err
 	}
-	r.Sets, err = UuidSetsFromPB(pb.Sets)
+	r.Sets, err = UuidSetListFromPB(pb.Sets)
 	if err != nil {
 		return generics.Use{}, err
 	}
@@ -363,7 +416,7 @@ func UseFromPB(pb *Use) (generics.Use, error) {
 		r.Names = &val
 	}
 	if pb.Lists != nil {
-		vals, err := UuidSetsFromPB(pb.Lists.Values)
+		vals, err := UuidSetListFromPB(pb.Lists.Values)
 		if err != nil {
 			return generics.Use{}, err
 		}

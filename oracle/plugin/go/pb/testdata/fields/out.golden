@@ -430,6 +430,10 @@ func OptionalToPB(r fields.Optional) (*Optional, error) {
 		}
 		pb.Side = &val
 	}
+	if r.Count != nil {
+		v := uint32(*r.Count)
+		pb.Count = &v
+	}
 	if r.Words != nil {
 		pb.Words = &StringList{Values: r.Words}
 	}
@@ -581,6 +585,10 @@ func OptionalFromPB(pb *Optional) (fields.Optional, error) {
 			return fields.Optional{}, err
 		}
 		r.Side = &val
+	}
+	if pb.Count != nil {
+		v := common.Count(*pb.Count)
+		r.Count = &v
 	}
 	if pb.Words != nil {
 		r.Words = xpb.ListValues(pb.Words.Values)

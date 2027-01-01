@@ -32,6 +32,16 @@ Credentials = base.Credentials
 
 Edge = base.Edge
 
+Code = base.Code
+
+Member = base.Member
+
+Members = Member[]
+
+Strata Members[]
+
+Layers = Strata
+
 Status struct<D> {
     key     string
     details D
@@ -47,8 +57,14 @@ Panel struct {
     parent  Key?
     data    Data
     extra   Data?
+    records Data[]
     small   Small
+    tiny    Small?
     port    Port
+    spare   Port?
+    code    Code
+    backup  Code?
+    layers  Layers
     size    Size
     sizes   Size[]
     valve   Valve
@@ -56,6 +72,7 @@ Panel struct {
     valves  Valve[]
     by_name map<string, Valve>
     edge    Edge
+    last    Edge?
     edges   map<string, Edge>
     status  Status<Credentials>
 }

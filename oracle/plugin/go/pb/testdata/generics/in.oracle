@@ -70,7 +70,12 @@ Status struct<D?> {
     details D
 }
 
+UuidSets struct {
+    count int32
+}
+
 Use struct {
+    all     UuidSets
     status  Status<any>?
     empty   Status<nil>?
     list    Status<any>[]
