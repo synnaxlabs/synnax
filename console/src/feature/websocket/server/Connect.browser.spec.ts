@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "@/feature/websocket";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
@@ -284,5 +285,15 @@ describe("WebSocket.Server.useConnectModal", () => {
     );
     commitFieldInput(input, "1 GiB");
     expect(await screen.findByDisplayValue(String(256 * 1024 * 1024))).toBeTruthy();
+  });
+
+  it("should fill the connection from a pasted URL", async () => {
+    await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Trust");
+    pasteHost("ws://feed.example.com:8080/stream");
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("feed.example.com");
+    expect(screen.getByLabelText(/^Port/)).toHaveValue("8080");
+    expect(screen.getByLabelText(/^Path/)).toHaveValue("/stream");
   });
 });

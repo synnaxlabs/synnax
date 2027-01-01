@@ -15,6 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
 import { createCamera } from "@/feature/rtsp/testutil";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
@@ -185,5 +186,15 @@ describe("RTSP.Camera.useConnectModal", () => {
     expect(await screen.findByPlaceholderText("554")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     expect(await screen.findByPlaceholderText("322")).toBeTruthy();
+  });
+
+  it("should turn TLS on from a pasted URL and leave out the stream", async () => {
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{}], { client });
+    await screen.findByPlaceholderText("554");
+    pasteHost("rtsps://camera.example.com/stream1");
+    await screen.findByPlaceholderText("322");
+    screen.getByText("Trust");
+    screen.getByText("Left out the path of the URL");
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("camera.example.com");
   });
 });

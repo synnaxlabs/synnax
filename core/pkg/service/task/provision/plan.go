@@ -44,7 +44,9 @@ type step struct {
 	// channel is the channel that the slot holds. When it holds none, it is the channel
 	// that a deploy makes, with no name while none is known.
 	channel channel.Channel
-	change  change
+	// prev is the channel before a changeType of the step.
+	prev   channel.Channel
+	change change
 	// folder is where a new channel goes.
 	folder folder
 	// err refuses the deploy.
@@ -109,6 +111,60 @@ func (s *Service) Plan(
 		}
 		return out
 	}), nil
+}
+
+// Changes returns what the next Apply of each task of keys, in that order, changes in
+// the channels that snap holds. A task with a slot that refuses the deploy changes
+// none. Changes returns an error wrapping query.ErrNotFound when a task does not exist.
+func (s *Service) Changes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []task.Key,
+) (channel.Changes, error) {
+	var changes channel.Changes
+	for _, key := range keys {
+		t, err := s.retrieve(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		steps, err := s.checkedPlan(ctx, snap, t)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, st := range steps {
+			if st.change == changeType {
+				changes = changes.With(st.prev, st.channel)
+			}
+		}
+	}
+	return changes, nil
+}
+
+// checkedPlan returns what plan returns, or the error of a slot that refuses the
+// deploy.
+func (s *Service) checkedPlan(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]step, error) {
+	steps, err := s.plan(ctx, snap, t)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range steps {
+		if st.err != nil {
+			return nil, st.err
+		}
+	}
+	if err := errors.Join(
+		checkKeys(steps), checkTypes(steps), checkShared(steps),
+	); err != nil {
+		return nil, err
+	}
+	return steps, nil
 }
 
 // plan returns what a deploy of t does to each of its slots. It writes nothing.
@@ -365,7 +421,8 @@ func (p planner) keep(st *step, ch channel.Channel) {
 	st.channel = ch
 	changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
 	if changes && !fits(*st) && bothNumbers(*st) {
-		st.channel.DataType, st.change = st.slot.DataType, changeType
+		st.prev, st.change = ch, changeType
+		st.channel.DataType = st.slot.DataType
 		// A later slot of the same channel starts from the new type.
 		p.stored[st.slot.Channel] = st.channel
 	}
