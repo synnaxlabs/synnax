@@ -40,13 +40,13 @@ var _ = Describe("Encryption key", func() {
 	Describe("Derive", func() {
 		It("Should give the same key for the same purpose", func() {
 			k := secret.NewEncryptionKey()
-			derived := MustSucceed(k.Derive("purpose"))
+			derived := k.Derive("purpose")
 			Expect(k.Derive("purpose")).To(Equal(derived))
 			Expect(derived).ToNot(Equal(k))
 		})
 		It("Should give another key for another purpose or another key", func() {
 			k := secret.NewEncryptionKey()
-			derived := MustSucceed(k.Derive("purpose"))
+			derived := k.Derive("purpose")
 			Expect(k.Derive("another purpose")).ToNot(Equal(derived))
 			Expect(secret.NewEncryptionKey().Derive("purpose")).ToNot(Equal(derived))
 		})
@@ -55,15 +55,14 @@ var _ = Describe("Encryption key", func() {
 	Describe("Cipher", func() {
 		It("Should open what a cipher of the same key sealed", func() {
 			k := secret.NewEncryptionKey()
-			sealed := MustSucceed(k.Cipher()).
-				Seal(nil, nil, []byte("hunter2"), []byte("data"))
-			Expect(MustSucceed(k.Cipher()).Open(nil, nil, sealed, []byte("data"))).
+			sealed := k.Cipher().Seal(nil, nil, []byte("hunter2"), []byte("data"))
+			Expect(k.Cipher().Open(nil, nil, sealed, []byte("data"))).
 				To(Equal([]byte("hunter2")))
 		})
 		It("Should not open what a cipher of another key sealed", func() {
-			sealed := MustSucceed(secret.NewEncryptionKey().Cipher()).
+			sealed := secret.NewEncryptionKey().Cipher().
 				Seal(nil, nil, []byte("hunter2"), nil)
-			other := MustSucceed(secret.NewEncryptionKey().Cipher())
+			other := secret.NewEncryptionKey().Cipher()
 			Expect(other.Open(nil, nil, sealed, nil)).Error().
 				To(MatchError(ContainSubstring("message authentication failed")))
 		})

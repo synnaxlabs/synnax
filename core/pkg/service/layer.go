@@ -648,18 +648,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l = &Layer{}
-	idempotencyKey, err := cfg.SecretsKey.Derive("synnax idempotency")
-	if err != nil {
-		return nil, err
-	}
+	idempotencyKey := cfg.SecretsKey.Derive("synnax idempotency")
 	l.IdempotencySecret = idempotencyKey[:]
-	sealKey, err := cfg.SecretsKey.Derive("synnax idempotency seal")
-	if err != nil {
-		return nil, err
-	}
-	if l.IdempotencySeal, err = sealKey.Cipher(); err != nil {
-		return nil, err
-	}
+	l.IdempotencySeal = cfg.SecretsKey.Derive("synnax idempotency seal").Cipher()
 	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{
 		Instrumentation: cfg.Child("idempotency"),
 		DB:              cfg.Distribution.DB,

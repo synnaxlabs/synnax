@@ -32,7 +32,7 @@ const CoreRack rack.Key = 1
 // NewCipher returns an AES-256-GCM cipher with random nonces under a new random key,
 // the kind of cipher that secret.OpenCipher returns.
 func NewCipher() cipher.AEAD {
-	return lo.Must(secret.NewEncryptionKey().Cipher())
+	return secret.NewEncryptionKey().Cipher()
 }
 
 // OpenService opens a secret service on db with a new encryption key, along with the

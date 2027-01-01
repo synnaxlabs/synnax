@@ -50,22 +50,14 @@ func NewEncryptionKey() EncryptionKey {
 // Derive returns the key that HKDF with SHA-256 derives from k for info, which names
 // the purpose. The same k and info always give the same key, and k does not follow
 // from it.
-func (k EncryptionKey) Derive(info string) (EncryptionKey, error) {
-	derived, err := hkdf.Key(sha256.New, k[:], nil, info, len(k))
-	if err != nil {
-		return EncryptionKey{}, err
-	}
-	return EncryptionKey(derived), nil
+func (k EncryptionKey) Derive(info string) EncryptionKey {
+	return EncryptionKey(lo.Must(hkdf.Key(sha256.New, k[:], nil, info, len(k))))
 }
 
 // Cipher returns an AES-256-GCM AEAD under k that makes a random nonce for each Seal,
 // so callers pass a nil nonce.
-func (k EncryptionKey) Cipher() (cipher.AEAD, error) {
-	block, err := aes.NewCipher(k[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(block)
+func (k EncryptionKey) Cipher() cipher.AEAD {
+	return lo.Must(cipher.NewGCMWithRandomNonce(lo.Must(aes.NewCipher(k[:]))))
 }
 
 // ParseEncryptionKey decodes an encryption key from standard base64. It returns a
@@ -197,15 +189,11 @@ func OpenCipher(
 	k EncryptionKey,
 	dataKeyKey string,
 ) (cipher.AEAD, error) {
-	outer, err := k.Cipher()
+	dataKey, err := loadDataKey(ctx, db, k.Cipher(), []byte(dataKeyKey))
 	if err != nil {
 		return nil, err
 	}
-	dataKey, err := loadDataKey(ctx, db, outer, []byte(dataKeyKey))
-	if err != nil {
-		return nil, err
-	}
-	return dataKey.Cipher()
+	return dataKey.Cipher(), nil
 }
 
 func loadDataKey(
