@@ -99,8 +99,8 @@ public:
 
     Feed() {
         this->server.http().set_pre_request_handler(
-            [this](const httplib::Request &, httplib::Response &) {
-                this->connections++;
+            [this](const httplib::Request &req, httplib::Response &) {
+                if (req.path == "/feed") this->connections++;
                 return httplib::Server::HandlerResponse::Unhandled;
             }
         );
