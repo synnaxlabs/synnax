@@ -868,6 +868,16 @@ Listing Backend::list() {
     return {.interfaces = std::move(interfaces)};
 }
 
+x::errors::Error Backend::verify(const synnax::can::bus::Bus &props) {
+    if (!std::holds_alternative<synnax::can::bus::SocketcanAdapter>(props.adapter))
+        return wrong_backend(props, "SocketCAN interfaces");
+    const auto lock = this->setups->lock();
+    const auto [found, link_err] = this->calls.link(interface_name(props));
+    if (link_err) return link_err;
+    const auto err = check(found, props);
+    return found.has_value() && this->setups->allows(*found) ? x::errors::NIL : err;
+}
+
 std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
     const auto lock = this->setups->lock();

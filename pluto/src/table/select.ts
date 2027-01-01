@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,12 @@ interface Ends {
   anchor: string;
   head: string;
 }
+
+const endsOf = (cells: string[]): Ends | null => {
+  const [anchor] = cells;
+  const head = cells.at(-1);
+  return anchor == null || head == null ? null : { anchor, head };
+};
 
 // The cell that the keys go on from once the selected cells are gone.
 interface Place {
@@ -158,14 +164,13 @@ export const useSelect = ({
   // The caller owns the selection and can change it, so a block with an end that is no
   // longer selected gives way to one from the first to the last selected cell.
   const currentBlock = (): Ends | null => {
+    if (selectedRef.current.length === 0) return null;
     const keys = new Set(selectedRef.current);
     const cells = rowsRef.current.flatMap((r) => r.cells.filter((c) => keys.has(c)));
     const block = blockRef.current;
     if (block != null && cells.includes(block.anchor) && cells.includes(block.head))
       return block;
-    const [anchor] = cells;
-    const head = cells.at(-1);
-    return anchor == null || head == null ? null : { anchor, head };
+    return endsOf(cells);
   };
 
   const commit = (cells: string[], block: Ends | null): void => {
@@ -175,11 +180,7 @@ export const useSelect = ({
     onChange?.(cells);
   };
 
-  const select = (cells: string[]): void => {
-    const [anchor] = cells;
-    const head = cells.at(-1);
-    commit(cells, anchor == null || head == null ? null : { anchor, head });
-  };
+  const select = (cells: string[]): void => commit(cells, endsOf(cells));
 
   // Selects the block between two cells, which holds all of each merged cell in it. The
   // letters and the numbers select only their own columns and rows.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -505,22 +505,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version, in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -572,9 +557,14 @@ var _ = Describe("Service", func() {
 						"raw": map[string]any{"channel": 0},
 					},
 					map[string]any{
-						"key": "b", "node_id": "NS=2;S=T", "field": "On",
-						"name": "pump_on", "data_type": "uint8", "disabled": true,
-						"channel": channels[0],
+						"key":       "b",
+						"node_id":   "NS=2;S=T",
+						"field":     "On",
+						"node_name": "Pump",
+						"name":      "pump_on",
+						"data_type": "uint8",
+						"disabled":  true,
+						"channel":   channels[0],
 					},
 				},
 			}))
@@ -584,7 +574,7 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:         "Pump_temp",
+					Default:      "Pump_temp",
 					Entry:        "Pump temp (NS=2;S=T)",
 					DataType:     telem.Float64T,
 					Path:         []string{"channels", "a", "channel"},
@@ -601,7 +591,8 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:         "pump_on",
-					Entry:        "On of NS=2;S=T",
+					Default:      "Pump",
+					Entry:        "On of Pump (NS=2;S=T)",
 					DataType:     telem.Uint8T,
 					Converts:     true,
 					Path:         []string{"channels", "b", "channel"},
@@ -623,7 +614,7 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:         "_2nd_valve_cmd",
+				Default:      "_2nd_valve_cmd",
 				Entry:        "2nd valve (NS=2;S=V)",
 				DataType:     telem.StringT,
 				Accepts:      []telem.DataType{telem.StringT},
@@ -705,7 +696,7 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(found).To(HaveLen(1))
-				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Default).To(BeEmpty())
 				Expect(found[0].Unnamed).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(

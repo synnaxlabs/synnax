@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -404,12 +404,9 @@ func (p placer) digitalLine(
 	if m == nil {
 		return config.Fit{}, addressError(at.Address, example)
 	}
-	port, err := strconv.ParseUint(m[1], 10, 16)
-	if err != nil {
-		return config.Fit{}, addressError(at.Address, example)
-	}
-	line, err := strconv.ParseUint(m[2], 10, 8)
-	if err != nil {
+	port, portErr := strconv.ParseUint(m[1], 10, 16)
+	line, lineErr := strconv.ParseUint(m[2], 10, 8)
+	if portErr != nil || lineErr != nil {
 		return config.Fit{}, addressError(at.Address, example)
 	}
 	sets := slices.Concat(
@@ -424,15 +421,18 @@ func (p placer) digitalLine(
 	if err != nil {
 		return config.Fit{}, err
 	}
-	if hardware != nil && !slices.ContainsFunc(hardware.DigitalPorts, accepts) {
+	if hardware == nil {
+		return config.Fit{Edits: sets}, nil
+	}
+	if !slices.ContainsFunc(hardware.DigitalPorts, accepts) {
 		return config.Fit{}, config.NoAddress(
 			"the device has no digital line for the channel",
 		)
 	}
-	if hardware != nil && !lo.ContainsBy(
+	if !lo.ContainsBy(
 		hardware.DigitalPorts,
 		func(d device.DigitalPort) bool {
-			return d.Port == uint16(port) && uint8(line) < d.Lines && accepts(d)
+			return uint64(d.Port) == port && line < uint64(d.Lines) && accepts(d)
 		},
 	) {
 		return config.Fit{}, validate.Errorf(

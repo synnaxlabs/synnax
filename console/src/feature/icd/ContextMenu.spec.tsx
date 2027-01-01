@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -18,6 +19,8 @@ import { createCore, createCoreState } from "@/session/core/testutil";
 
 const CORE = createCore("test");
 
+const roles = new RoleClients(client);
+
 describe("ICD.ContextMenu", () => {
   it("should act on the ICD from its key alone", async () => {
     const ic = await createICD();
@@ -27,7 +30,14 @@ describe("ICD.ContextMenu", () => {
     });
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ic.key }));
-    for (const item of ["Open", "Import", "Copy link", "Copy as JSON", "Delete"])
+    for (const item of [
+      "Change handle",
+      "Open",
+      "Import",
+      "Copy link",
+      "Copy as JSON",
+      "Delete",
+    ])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -73,5 +83,15 @@ describe("ICD.ContextMenu", () => {
     );
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.queryByText("Open")).toBeNull();
+  });
+
+  it("should withhold Rename and Change handle from a viewer", async () => {
+    const ic = await createICD();
+    await renderResourceMenu(<ICD.ContextMenu keys={[ic.key]} onRename={() => {}} />, {
+      client: await roles.get("Viewer"),
+    });
+    expect(await screen.findByText("Copy link")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
   });
 });

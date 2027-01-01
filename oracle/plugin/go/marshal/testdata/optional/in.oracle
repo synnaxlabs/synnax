@@ -1,0 +1,98 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+
+@go output "core/pkg/service/optional"
+@go marshal
+
+Ident uuid
+
+Small uint12
+
+Doc record
+
+Blob bytes
+
+Val any
+
+Flag bool
+
+Row float64[]
+
+Words = string[]
+
+Table = Words[]
+
+Quad = float64[4]
+
+Mode enum {
+	fast = "fast"
+	slow = "slow"
+}
+
+Level enum {
+	low  = 0
+	high = 1
+}
+
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Pair struct {
+	a uint8
+	b uint32?
+}
+
+Span struct<T = int32> {
+	lower T
+	upper int32?
+}
+
+Record struct {
+	id      uuid?
+	ident   Ident?
+	text    string?
+	on      bool?
+	flag    Flag?
+	i8      int8?
+	u8      uint8?
+	u12     uint12?
+	u20     uint20?
+	small   Small?
+	f64     float64?
+	mode    Mode?
+	level   Level?
+	count   common.Count?
+	data    bytes?
+	blob    Blob?
+	meta    record?
+	doc     Doc?
+	any     any?
+	val     Val?
+	pair    Pair?
+	span    Span?
+	info    common.Info?
+	quad    Quad?
+	hash    uint8[32]?
+	pairs2  Pair[2]?
+	texts   string[]?
+	table   Table?
+	row     Row?
+	tags    Tag[]?
+	blobs   bytes[]?
+	pairs   Pair[]?
+	infos   common.Info[]?
+	labels  map<string, string>?
+	nested  map<string, map<string, Pair>>?
+	lists   map<string, bytes[]>?
+}

@@ -458,6 +458,54 @@ type SetpointSymbolConfig = versions.SetpointSymbolConfig
 // GaugeSymbolConfig is a gauge on a schematic.
 type GaugeSymbolConfig = versions.GaugeSymbolConfig
 
+// Padding is the space in pixels inside each edge of a box.
+type Padding = versions.Padding
+
+// BaseGroupLayout holds the fields that each layout of a group has.
+type BaseGroupLayout = versions.BaseGroupLayout
+
+// GroupLayout is how a group lines its members up.
+type GroupLayout = versions.GroupLayout
+
+// GroupLayoutVariant is implemented by every GroupLayout variant.
+type GroupLayoutVariant = versions.GroupLayoutVariant
+
+// GroupLayoutType is the "type" value that selects a variant of GroupLayout.
+type GroupLayoutType = versions.GroupLayoutType
+
+const (
+	// RowGroupLayoutType puts the members side by side.
+	RowGroupLayoutType GroupLayoutType = versions.RowGroupLayoutType
+	// ColumnGroupLayoutType puts the members one below the other.
+	ColumnGroupLayoutType GroupLayoutType = versions.ColumnGroupLayoutType
+	// GridGroupLayoutType fills lines of a fixed number of members, from the top.
+	GridGroupLayoutType GroupLayoutType = versions.GridGroupLayoutType
+)
+
+// RowGroupLayout puts the members side by side.
+type RowGroupLayout = versions.RowGroupLayout
+
+// ColumnGroupLayout puts the members one below the other.
+type ColumnGroupLayout = versions.ColumnGroupLayout
+
+// GridGroupLayout fills lines of a fixed number of members, from the top.
+type GridGroupLayout = versions.GridGroupLayout
+
+// GaugeShape is how much of a circle the ring of a gauge covers.
+type GaugeShape = versions.GaugeShape
+
+const (
+	// GaugeShapeTwoThirds covers 240 degrees.
+	GaugeShapeTwoThirds GaugeShape = versions.GaugeShapeTwoThirds
+	// GaugeShapeThreeQuarters covers 270 degrees.
+	GaugeShapeThreeQuarters GaugeShape = versions.GaugeShapeThreeQuarters
+	// GaugeShapeHalf covers 180 degrees.
+	GaugeShapeHalf GaugeShape = versions.GaugeShapeHalf
+)
+
+// ScaleSymbolConfig is a straight gauge on a schematic.
+type ScaleSymbolConfig = versions.ScaleSymbolConfig
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

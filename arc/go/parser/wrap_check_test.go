@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,6 +94,61 @@ var _ = Describe("Check: a block that WrapBlock wraps", func() {
 			checkRange(1, 11, 1, 11),
 		),
 	)
+
+	DescribeTable(
+		"Should describe an error at the end of a body in the words of the body",
+		func(body, message string, want protocol.Range) {
+			_, diags := parser.ParseBody(body)
+			Expect(diags).To(HaveValue(HaveLen(1)))
+			d := (*parser.UnwrapDiagnostics(diags, body))[0]
+			Expect(d.Message).To(Equal("syntax error: " + message))
+			Expect(d.Range).To(Equal(want))
+		},
+		Entry("an operator", "return a +", "the expression ends after '+'",
+			checkRange(0, 10, 0, 10)),
+		Entry("a prefix operator", "return -", "the expression ends after '-'",
+			checkRange(0, 8, 0, 8)),
+		Entry("an operator on a later line", "a := 1\nreturn a and",
+			"the expression ends after 'and'", checkRange(1, 12, 1, 12)),
+		Entry("an operator before a comment and line ends", "return a + // c\n\n",
+			"the expression ends after '+'", checkRange(0, 10, 0, 10)),
+		Entry("an operator after multi-byte characters", `return "é😀" +`,
+			"the expression ends after '+'", checkRange(0, 13, 0, 13)),
+		Entry("an operator after a duration", "return 1ms +",
+			"the expression ends after '+'", checkRange(0, 12, 0, 12)),
+		Entry("a declaration with no value", "x :=",
+			"the expression ends after ':='", checkRange(0, 4, 0, 4)),
+		Entry("a name that ends in a dot", "return a.",
+			"the expression ends after '.'", checkRange(0, 9, 0, 9)),
+		Entry("an open call", "return f(", "the expression ends after '('",
+			checkRange(0, 9, 0, 9)),
+		Entry("an open index", "return a[", "the expression ends after '['",
+			checkRange(0, 9, 0, 9)),
+		Entry("an open parenthesis", "x := (1", "missing ')' after '1'",
+			checkRange(0, 7, 0, 7)),
+		Entry("an open list", "return [1, 2", "missing ']' after '2'",
+			checkRange(0, 12, 0, 12)),
+		Entry("a condition with no block", "if a", "missing '{' after 'a'",
+			checkRange(0, 4, 0, 4)),
+		Entry("an open block", "if a {", "missing '}' after '{'",
+			checkRange(0, 6, 0, 6)),
+		Entry("an operator in an open block", "if a {\n  x := 1 +",
+			"the expression ends after '+'", checkRange(1, 10, 1, 10)),
+		Entry("an else with no block", "if a {\nx := 1\n} else",
+			"the expression ends after 'else'", checkRange(2, 6, 2, 6)),
+		Entry("a closing brace of the body", "if a {\n x := 1 +\n}",
+			"mismatched input '}'", checkRange(2, 0, 2, 1)),
+		Entry("a closing brace with no block", "return 1 }",
+			"extraneous input '}'", checkRange(0, 9, 0, 10)),
+		Entry("text after a closing brace with no block", "return 1 } x",
+			"extraneous input '}'", checkRange(0, 9, 0, 10)),
+	)
+
+	It("Should name the closing brace of an Arc program", func() {
+		Expect(parser.Parse("func f() f64 {\n    return 1.0 +\n}")).Error().To(
+			MatchError(ContainSubstring("mismatched input '}'")),
+		)
+	})
 
 	DescribeTable(
 		"Should move a position in the wrapped block to its place in the body",

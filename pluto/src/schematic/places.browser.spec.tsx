@@ -128,7 +128,15 @@ const JOINTS: Pick<schematic.New, "nodes" | "edges"> = {
     symbol("tee", "cross_junction", 260, 430),
     symbol("drain", "pump", 400, 425),
     symbol("bypass", "valve", 240, 560, { orientation: "top" }),
-    { key: "group", position: { x: 560, y: 300 }, config: { variant: "group_box" } },
+    {
+      key: "group",
+      position: { x: 560, y: 300 },
+      config: {
+        variant: "group_box",
+        label: { hidden: true },
+        padding: { top: 40, right: 20, bottom: 20, left: 20 },
+      },
+    },
     { ...symbol("member a", "ball_valve", 580, 320), parent: "group" },
     { ...symbol("member b", "ball_valve", 700, 400), parent: "group" },
     {

@@ -23,8 +23,17 @@ export interface ConnectFooterProps {
   /** The result of `Rack.useBlockedReason`. A reason blocks Connect. */
   reason: Rack.BlockedReason | null;
   variant: status.Variant;
+  /** What went wrong, in one short line. */
   message?: string;
+  /** Why it went wrong, and what to do now. */
+  description?: string;
+  /** Whether a connection test runs. Cancel and Back stop it. */
+  testing?: boolean;
+  /** Whether onConnect saves with no connection test. The button then says Save. */
+  untested?: boolean;
   onConnect: () => void;
+  /** Saves the device after a failed test. Adds a "Save anyway" action. */
+  onSaveAnyway?: () => void;
   onCancel: () => void;
   onBack?: () => void;
 }
@@ -33,22 +42,27 @@ export const ConnectFooter = ({
   reason,
   variant,
   message,
+  description,
+  testing = false,
+  untested = false,
   onConnect,
+  onSaveAnyway,
   onCancel,
   onBack,
 }: ConnectFooterProps): ReactElement => {
-  const busy = variant === "loading";
+  const busy = variant === "loading" && !testing;
   Modals.useBusy(busy);
   let summary: ReactElement | null = null;
   if (reason != null)
     summary = <Status.Summary variant="warning" center={false} {...reason} />;
-  else if (variant !== "success")
+  else if (variant !== "success" && variant !== "loading")
     summary = (
-      <Status.Summary variant={variant} center={false}>
-        {message != null && (
-          <Status.Description el="span">{message}</Status.Description>
-        )}
-      </Status.Summary>
+      <Status.Summary
+        variant={variant}
+        message={message}
+        description={description}
+        center={false}
+      />
     );
   return (
     <Modal.Footer>
@@ -70,6 +84,15 @@ export const ConnectFooter = ({
         >
           Cancel
         </Button.Button>
+        {onSaveAnyway != null && (
+          <Button.Button
+            variant="outlined"
+            onClick={onSaveAnyway}
+            disabled={reason != null}
+          >
+            Save anyway
+          </Button.Button>
+        )}
         <Button.Button
           status={status.keepVariants(variant, "loading")}
           onClick={onConnect}
@@ -78,7 +101,7 @@ export const ConnectFooter = ({
           shortcut
           disabled={reason != null}
         >
-          Connect
+          {untested ? "Save" : "Connect"}
         </Button.Button>
       </Nav.Bar.End>
     </Modal.Footer>

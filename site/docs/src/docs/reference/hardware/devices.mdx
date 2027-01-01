@@ -173,7 +173,10 @@ devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradl
    address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
    channel that uses it.
 3. Click **Change source**, or click **Change and deploy** to also restart the running
-   tasks. Until a task restarts, it uses the old source.
+   tasks. Until a task restarts, it uses the old source. The Console asks first when an
+   automation or calculation
+   [will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+   with the new data type of a channel. If you cancel, the new source stays saved.
 
   </Fragment>
   <Fragment slot="python">
@@ -287,11 +290,13 @@ To fix a warning or an error, see
 
 ## Device menu
 
-Right-click a device in the devices toolbar to open its menu.
+Right-click a device in the devices toolbar, or in the device field of a task, to open
+its menu. In a task, the menu has no **Move to new folder**.
 
 | Item                                | What it does                                                                                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rename                              | Changes the device name.                                                                                                                                 |
+| Change handle                       | Changes the handle of the device. Files and scripts name the device by its handle, so the old one stops working.                                         |
 | Move to new folder                  | Puts the selected devices in a new folder. Not for an NI module in a chassis or an EtherCAT module.                                                      |
 | Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
 | Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |
@@ -302,7 +307,7 @@ Right-click a device in the devices toolbar to open its menu.
 | Copy                                | Copies the names of the selected devices.                                                                                                                |
 | Copy link                           | Copies a link to the device. Only for Allen-Bradley, Modbus, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices, and not in Synnax Desktop.        |
 | Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Allen-Bradley, Modbus, OPC UA, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices. |
-| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                                                |
+| Delete                              | Removes a device that no task uses. The Driver adds found hardware back as a new device at its next scan.                                                |
 
 Creating a task for a device that is not configured opens **Configure** first.
 
@@ -319,4 +324,4 @@ Right-click a Driver to open its menu:
 | Manage sign-in                 | Lists the API keys of the Driver. You can create and delete keys.                                                              |
 | Copy                           | Copies the names of the selected Drivers.                                                                                      |
 | Copy as JSON                   | Copies the Driver properties to the clipboard as JSON.                                                                         |
-| Delete                         | Removes the Driver.                                                                                                            |
+| Delete                         | Removes a Driver that holds no devices or tasks. Otherwise it lists them.                                                      |

@@ -24,6 +24,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
@@ -106,7 +107,7 @@ const TaskMenu = ({
   const canControl = Framer.useCanCommand();
   const sendCommand = useCommand();
   const handleDelete = useDelete();
-  const { update: setDataSaving } = DataSaving.useSet();
+  const setDataSaving = DataSaving.useSet();
   const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.useResource();
@@ -138,8 +139,6 @@ const TaskMenu = ({
   const canDisableDataSaving = dataSavingConfigs.some(
     ({ dataSavingDisabled }) => dataSavingDisabled === false,
   );
-  const setEachDataSaving = (dataSaving: boolean) =>
-    keys.forEach((key) => setDataSaving({ key, dataSaving }));
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -181,7 +180,10 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} />
+          <Handle.ChangeMenuItem id={task.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {canUpdate && (
@@ -189,7 +191,7 @@ const TaskMenu = ({
           {canEnableDataSaving && (
             <Menu.Item
               itemKey="enableDataSaving"
-              onClick={() => setEachDataSaving(true)}
+              onClick={() => void setDataSaving({ keys, dataSaving: true })}
             >
               <Icon.Save />
               Enable data saving
@@ -198,7 +200,7 @@ const TaskMenu = ({
           {canDisableDataSaving && (
             <Menu.Item
               itemKey="disableDataSaving"
-              onClick={() => setEachDataSaving(false)}
+              onClick={() => void setDataSaving({ keys, dataSaving: false })}
             >
               <Icon.Disable />
               Disable data saving

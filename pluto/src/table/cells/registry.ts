@@ -26,7 +26,7 @@ import {
   MIN_WIDTHS,
   Select,
   Setpoint,
-  SETPOINT_WIDTHS,
+  setpointWidth,
   Switch,
 } from "@/table/cells/Controls";
 import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
@@ -92,7 +92,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Sliders,
     Form: SetpointForm,
     Content: Setpoint,
-    minWidth: ({ level }) => SETPOINT_WIDTHS[level].state,
+    minWidth: setpointWidth,
     schema: table.CELL_CONFIG_SCHEMAS.setpoint,
   },
   select: {
@@ -130,12 +130,11 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
 /**
  * @returns whether a cell must stay on the page while it is out of view. A control
  * holds the control of its channel for the table, and a value that waits to be sent. A
- * sparkline and an average hold the samples that they are made of. While nobody edits,
- * each readout tells the table when its reading is no good, so all of them stay.
+ * sparkline and an average hold the samples that they are made of.
  */
-export const staysMounted = (config: Config, editable: boolean): boolean => {
+export const staysMounted = (config: Config): boolean => {
   if (config.variant === "text") return false;
-  if (config.variant !== "readout" || !editable) return true;
+  if (config.variant !== "readout") return true;
   return config.rollingAverage > 1 || config.sparkline.visible;
 };
 
@@ -160,11 +159,6 @@ export const mapChannels = (
             .map((key, i) => change(key, `sparkline.${i}`))
             .filter((key) => key !== 0),
         },
-      };
-    case "button":
-      return {
-        ...config,
-        commandChannel: change(config.commandChannel, "commandChannel"),
       };
     default:
       return {
@@ -224,6 +218,7 @@ const CHANNEL_FACTS: ReadonlySet<string> = new Set<Field>([
   "units",
   "redline",
   "enumeration",
+  "step",
 ]);
 
 /** @returns the config without the settings that describe the values of one channel. */
@@ -272,6 +267,7 @@ const CONTENT = new Map<Field, string>([
   ["commandChannel", "command channel"],
   ["enumeration", "enumeration"],
   ["units", "units"],
+  ["step", "step"],
   ["redline", "redline"],
   ["sparkline", "sparkline"],
 ]);

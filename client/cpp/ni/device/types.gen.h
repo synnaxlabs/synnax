@@ -20,6 +20,7 @@
 #include "client/cpp/ni/chassis/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -244,7 +245,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the device at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -449,7 +450,7 @@ struct Device {
     /// @brief rack is the key of the rack the device is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the device.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief serial is the serial number of the device. Absent on simulated hardware.
     std::optional<std::string> serial;
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that

@@ -153,6 +153,7 @@ inline x::breaker::Config write_retry_config(
         .max_retries = max_retries,
         .scale = 1.5f,
         .max_interval = x::telem::SECOND,
+        .sparse_logs = true,
     };
 }
 

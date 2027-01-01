@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can, serial } from "@synnaxlabs/client";
+import { can, serial, sift } from "@synnaxlabs/client";
 
 import { Settings } from "@/app/settings";
 import { Arc } from "@/feature/arc";
@@ -25,6 +25,9 @@ import { Rack } from "@/feature/rack";
 import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
@@ -93,8 +96,16 @@ const RULES: Notifications.Rules = {
       FileBrowser.TASK_TYPE,
       HTTP.Device.SCAN_TYPE,
       Kafka.Cluster.SCAN_TYPE,
+      Logix.Controller.SCANNER.scanType,
+      Modbus.Device.SCAN_TYPE,
       MQTT.Broker.SCAN_TYPE,
+      OPCUA.Device.SCAN_TYPE,
+      RTSP.Camera.SCANNER.scanType,
       serial.SCAN_TYPE,
+      sift.SCAN_TYPE,
+      TCP.Server.SCAN_TYPE,
+      UDP.Socket.SCAN_TYPE,
+      WebSocket.Server.SCAN_TYPE,
     ],
   ),
 };

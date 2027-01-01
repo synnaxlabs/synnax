@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, udp } from "@synnaxlabs/client";
+import { type rack, type task, udp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,13 +16,21 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { expectNarrowPort } from "@/platform/address/testutil";
+import { expectNarrowPort, pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 import { CaptureStatuses, resizePage } from "@/testutil";
 
 const client = createTestClient();
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: UDP.Socket.SCAN_TYPE, rack }),
+  );
 
 const REMOTE = "Receive only";
 
@@ -45,8 +53,9 @@ const expectFieldError = async (input: HTMLElement, message: string) => {
 
 const saveAndRetrieve = async (
   result: () => Promise<udp.socket.Key | null> | undefined,
+  rack: rack.Key,
 ): Promise<udp.socket.Socket> => {
-  pressSubmit();
+  await submitAndPass(rack);
   const key = await result();
   if (key == null) throw new Error("the modal closed without a socket");
   return await client.udp.sockets.retrieve({ key, includeStatus: true });
@@ -89,16 +98,46 @@ describe("UDP.Socket.useConnectModal", () => {
       target: { value: " 127.0.0.1\n" },
     });
     commitFieldInput(portInputs()[0], "5032");
-    const socket = await saveAndRetrieve(result);
+    const socket = await saveAndRetrieve(result, rack.key);
     expect(socket.rack).toBe(rack.key);
     expect(socket.local).toEqual({ host: "127.0.0.1", port: 5032 });
     expect(socket.remote).toBeUndefined();
   });
 
+  it("should keep a space at an end while a person types and save without it", async () => {
+    const { result, rack } = await openNew();
+    const name = uniqueName("udp");
+    const input = screen.getByPlaceholderText<HTMLInputElement>("Device name");
+    fireEvent.change(input, { target: { value: ` ${name} ` } });
+    expect(input.value).toBe(` ${name} `);
+    commitFieldInput(portInputs()[0], "5032");
+    const socket = await saveAndRetrieve(result, rack.key);
+    expect(socket.name).toBe(name);
+  });
+
+  it("should test the addresses as the socket stores them", async () => {
+    const { rack } = await openNew();
+    const name = screen.getByPlaceholderText<HTMLInputElement>("Device name").value;
+    commitFieldInput(portInputs()[0], "5032");
+    fireEvent.change(screen.getByPlaceholderText(REMOTE), {
+      target: { value: "10.0.0.7" },
+    });
+    commitFieldInput(portInputs()[1], "5031");
+    const { args } = await submitAndPass(rack.key);
+    expect(args).toEqual({
+      device: {
+        name,
+        rack: rack.key,
+        local: { port: 5032 },
+        remote: { host: "10.0.0.7", port: 5031 },
+      },
+    });
+  });
+
   it("should store a status that says nothing monitors the connection", async () => {
     const { result, rack } = await openNew();
     commitFieldInput(portInputs()[0], "5032");
-    const socket = await saveAndRetrieve(result);
+    const socket = await saveAndRetrieve(result, rack.key);
     expect(socket.status).toMatchObject({
       variant: "disabled",
       message: "Connection not monitored",
@@ -107,12 +146,12 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should save the trimmed address that it sends to", async () => {
-    const { result } = await openNew();
+    const { result, rack } = await openNew();
     fireEvent.change(screen.getByPlaceholderText(REMOTE), {
       target: { value: " 10.0.0.7\n" },
     });
     commitFieldInput(portInputs()[1], "5031");
-    const socket = await saveAndRetrieve(result);
+    const socket = await saveAndRetrieve(result, rack.key);
     expect(socket.local).toEqual({});
     expect(socket.remote).toEqual({ host: "10.0.0.7", port: 5031 });
   });
@@ -128,7 +167,7 @@ describe("UDP.Socket.useConnectModal", () => {
     await screen.findByDisplayValue(created.name);
     fireEvent.change(screen.getByPlaceholderText(REMOTE), { target: { value: "" } });
     expect(portInputs()[1].value).toBe("");
-    const saved = await saveAndRetrieve(result);
+    const saved = await saveAndRetrieve(result, rack.key);
     expect(saved.local).toEqual({ host: "127.0.0.1", port: 5032 });
     expect(saved.remote).toBeUndefined();
   });
@@ -145,8 +184,18 @@ describe("UDP.Socket.useConnectModal", () => {
     const host = screen.getByPlaceholderText(REMOTE);
     fireEvent.change(host, { target: { value: "" } });
     fireEvent.change(host, { target: { value: "10.0.0.8" } });
-    const saved = await saveAndRetrieve(result);
+    const saved = await saveAndRetrieve(result, rack.key);
     expect(saved.remote).toEqual({ host: "10.0.0.8", port: 5031 });
+  });
+
+  it("should split a pasted address and port in each address field", async () => {
+    const { result, rack } = await openNew();
+    expect(pasteHost("127.0.0.1:5032", /^Listen on/)).toBe(false);
+    expect(pasteHost("10.0.0.8:5033", /^Send to/)).toBe(false);
+    expect(await saveAndRetrieve(result, rack.key)).toMatchObject({
+      local: { host: "127.0.0.1", port: 5032 },
+      remote: { host: "10.0.0.8", port: 5033 },
+    });
   });
 
   it("should put each address with its port in one row", async () => {
@@ -233,7 +282,7 @@ describe("UDP.Socket.useConnectModal", () => {
       udp.socket.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(rack.key);
     expect(await result()).toBe(socket.key);
     const stored = await client.udp.sockets.retrieve({ key: socket.key });
     expect(stored.name).toBe(renamed);
@@ -252,7 +301,7 @@ describe("UDP.Socket.useConnectModal", () => {
       target: { value: uniqueName("udp") },
     });
     commitFieldInput(portInputs()[0], "5032");
-    await saveAndRetrieve(result);
+    await saveAndRetrieve(result, rack.key);
     expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
       integration: "udp",
     });
@@ -268,7 +317,7 @@ describe("UDP.Socket.useConnectModal", () => {
       { client, analytics },
     );
     await screen.findByDisplayValue(socket.name);
-    await saveAndRetrieve(result);
+    await saveAndRetrieve(result, rack.key);
     expect(analytics.capture).not.toHaveBeenCalledWith(
       "device_connected",
       expect.anything(),
@@ -287,7 +336,7 @@ describe("UDP.Socket.useConnectModal", () => {
     const [local, remote] = portInputs();
     commitFieldInput(local, "70000");
     commitFieldInput(remote, "80000");
-    const saved = await saveAndRetrieve(result);
+    const saved = await saveAndRetrieve(result, rack.key);
     expect(saved.local.port).toBe(65535);
     expect(saved.remote?.port).toBe(65535);
   });
@@ -307,7 +356,7 @@ describe("UDP.Socket.useConnectModal", () => {
         typed,
       );
       expect(screen.getByPlaceholderText("Any")).toBe(portInputs()[0]);
-      const saved = await saveAndRetrieve(result);
+      const saved = await saveAndRetrieve(result, rack.key);
       expect(saved.local).toEqual({ host: "127.0.0.1" });
     },
   );

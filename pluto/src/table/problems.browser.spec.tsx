@@ -88,7 +88,6 @@ interface Options {
   /** What each channel reads. The others send nothing. */
   values?: Record<number, number>;
   fills?: Record<string, color.Color>;
-  editable?: boolean;
   held?: Held[];
   /** The width of each column, in px. */
   size?: number;
@@ -117,7 +116,6 @@ const setup = async (
   {
     values,
     fills = {},
-    editable = false,
     held = [],
     size = 200,
     viewer = client,
@@ -188,14 +186,16 @@ const setup = async (
     Problem.useFocus(parts);
     return null;
   };
-  const drawn = (
+  const createTable = (editable: boolean): ReactElement => (
     <div style={{ width: 900, height: 300 }}>
       <Table.Suspended tableKey={tableKey}>
         <Table.Table visible centered={false} editable={editable} />
       </Table.Suspended>
     </div>
   );
-  const view = (focus: ReadonlySet<string> | null): ReactElement => (
+  // The same element each time, so a new focus draws only what reads it.
+  const drawn = createTable(false);
+  const view = (focus: ReadonlySet<string> | null, editable = false): ReactElement => (
     <Wrapper>
       <Tooltip.Config delay={TimeSpan.ZERO}>
         <Tooltip.Overflow />
@@ -203,7 +203,7 @@ const setup = async (
           <Suspense>
             {explains ? (
               <Problem.Provider visible editable={editable}>
-                {drawn}
+                {editable ? createTable(true) : drawn}
                 <Causes />
                 <Focus parts={focus} />
               </Problem.Provider>
@@ -237,6 +237,8 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
+    /** Starts an edit of the table. */
+    edit: async () => await rerender(view(null, true)),
     /** Sends a sample from the given time, or from now. */
     send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
@@ -322,15 +324,12 @@ describe("problems of a table", () => {
 
     it("should not show while a person edits", async () => {
       const { key: channel } = await createChannel();
-      const s = await setup(
-        { lost: { variant: "readout", channel } },
-        { editable: true },
-      );
+      const s = await setup({ lost: { variant: "readout", channel } });
+      await s.waitForCauses(1);
       await userEvent.hover(s.cell("lost"));
-      // A table that opens later finds its cause, so this one had the time to.
-      const later = await setup({ later: { variant: "readout", channel } });
-      await later.waitForCauses(1);
-      expect(reasons()).toEqual([]);
+      await expect.poll(reasons).toHaveLength(1);
+      await s.edit();
+      await expect.poll(reasons).toEqual([]);
     });
 
     it("should leave the control icon to its own tooltip", async () => {
@@ -366,16 +365,19 @@ describe("problems of a table", () => {
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
-      const s = await setup({
-        mode: {
-          variant: "select",
-          commandChannel: command.key,
-          stateChannel: state.key,
-          enumeration,
+      const s = await setup(
+        {
+          mode: {
+            variant: "select",
+            commandChannel: command.key,
+            stateChannel: state.key,
+            enumeration,
+          },
+          name: { variant: "text", value: "Mode" },
+          lost: { variant: "readout", channel: lost.key },
         },
-        name: { variant: "text", value: "Mode" },
-        lost: { variant: "readout", channel: lost.key },
-      });
+        { size: Cell.MIN_WIDTHS.select },
+      );
       await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);

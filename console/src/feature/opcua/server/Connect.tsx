@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,22 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
+import {
+  type certificate,
+  type opcua,
+  status,
+  type Synnax,
+  TimeSpan,
+} from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Certificate as PCertificate, Flux } from "@synnaxlabs/pluto";
 import { deep, verbs } from "@synnaxlabs/x";
-import { useState } from "react";
 
 import { NETWORK as DEVICE_NETWORK } from "@/feature/opcua/device/network";
 import {
   type CertificateInfo,
-  TEST_CONNECTION_COMMAND_TYPE,
+  SCAN_TYPE,
   testConnectionResponseZ,
 } from "@/feature/opcua/device/scan";
-import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { INTEGRATION_KEY } from "@/feature/opcua/device/types";
 import { commandTimeout, grantSources } from "@/feature/opcua/server/command";
 import {
@@ -33,10 +37,8 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/opcua/server/form";
 import { Security } from "@/feature/opcua/server/Security";
-import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { Device } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
 const path = deep.path<FormValues>();
@@ -108,121 +110,91 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
   },
 );
 
-/** A failed test that the certificate fields explain. */
-interface Failure {
-  /** The connection that the test failed for. */
-  connection: opcua.server.Connection;
-  /** The certificate that the server presented. */
+/** Why a certificate made a test fail. The certificate fields show the details. */
+interface CertificateProblem {
+  /** The certificate that the server presented, which the Driver does not trust. */
   offer?: CertificateInfo;
   /** Why the server rejected the client certificate. */
   rejection?: string;
 }
 
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: Device.ConnectProps) => {
-  const { capture } = Analytics.use();
-  const [failure, setFailure] = useState<Failure | null>(null);
+class CertificateError extends Error implements status.Custom {
+  readonly problem: CertificateProblem;
 
-  const testConnection = async ({ client, get }: FormParams): Promise<boolean> => {
-    setFailure(null);
-    const connection = get(path.connection).value;
-    const rack = get(path.rack).value;
-    const res = await sendScanCommand(client, rack, {
-      type: TEST_CONNECTION_COMMAND_TYPE,
+  constructor(message: string, problem: CertificateProblem) {
+    super(message);
+    this.problem = problem;
+  }
+
+  // The Security section explains the problem, so the message needs no description.
+  toStatus() {
+    return { message: this.message, description: "" };
+  }
+}
+
+const test = async (
+  client: Synnax,
+  { rack, connection }: FormValues,
+): Promise<void> => {
+  const res = await Device.sendScanCommand(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      type: Device.TEST_CONNECTION_COMMAND_TYPE,
       timeout: commandTimeout(connection),
       args: { serverConnection: connection },
-      ...(await Secret.retrieveGrantItems(client, grantSources(connection))),
-    });
-    if (res.variant !== "error") {
-      if (
-        get(path.rack).value !== rack ||
-        !deep.equal(get(path.connection).value, connection)
-      )
-        throw new Error(
-          "The connection changed during the test. Connect again to test it.",
-        );
-      return true;
-    }
-    const reply = testConnectionResponseZ.safeParse(res.details?.data);
-    if (reply.success && reply.data.serverCertificate != null)
-      setFailure({ connection, offer: reply.data.serverCertificate });
-    else if (reply.success && reply.data.clientCertificateRejected === true)
-      setFailure({ connection, rejection: res.description });
-    else throw status.toError(res);
-    // The certificate fields show the details, so the footer keeps only the message.
-    throw status.toError({ ...res, description: "" });
-  };
-
-  const query: FormQuery | null = deviceKey == null ? null : { key: deviceKey };
-  const {
-    form,
-    save,
-    saveAsync,
-    status: stat,
-    variant,
-  } = useForm({
-    query,
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate: checkEmptyKeys,
-    beforeSave: testConnection,
-    afterSave: ({ get }) => {
-      if (deviceKey == null) capture("device_connected", { integration: "opcua" });
-      close(get(path.key).value);
+      sources: grantSources(connection),
     },
-  });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
+  );
+  if (res.variant !== "error") return;
+  const { data } = testConnectionResponseZ.safeParse(res.details?.data);
+  if (data?.serverCertificate != null)
+    throw new CertificateError(res.message, { offer: data.serverCertificate });
+  if (data?.clientCertificateRejected === true)
+    throw new CertificateError(res.message, { rejection: res.description });
+  throw status.toError(res);
+};
+
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "OPC UA",
+  // The events of earlier releases hold this key.
+  analyticsKey: "opcua",
+  initialValues: ZERO_FORM_VALUES,
+  beforeValidate: checkEmptyKeys,
+  test,
+});
+
+const Connect = (props: Device.ConnectProps) => {
+  const result = useConnectForm(props);
+  const { form, error, connectWith } = result;
   const { update: remove } = PCertificate.useDelete();
-  /** Saves the server with the certificate trusted, or restores its trust. */
-  const saveTrusted = async (certificate: certificate.Key): Promise<boolean> => {
-    const prev = form.get(TRUST).value;
-    form.set(TRUST, { type: "pinned", certificate, unconfirmed: false });
-    if (await saveAsync()) return true;
-    form.set(TRUST, prev);
-    // The failure stays shown on the connection with the restored trust.
-    const restored = form.get(path.connection).value;
-    setFailure((f) => (f == null ? null : { ...f, connection: restored }));
-    return false;
-  };
-  const { update: trust } = useTrust({
+  const trustCertificate = async (certificate: certificate.Key): Promise<boolean> =>
+    await connectWith(TRUST, { type: "pinned", certificate, unconfirmed: false });
+  const { update: trust, variant: trustVariant } = useTrust({
     afterSuccess: async ({ data }) => {
-      if (!(await saveTrusted(data.key))) remove(data.key);
+      if (!(await trustCertificate(data.key))) remove(data.key);
     },
   });
   const handleConfirm = () => {
     const { value } = form.get(TRUST);
-    if (value.type === "pinned") void saveTrusted(value.certificate);
+    if (value.type === "pinned") void trustCertificate(value.certificate);
   };
-  const handleTrust = ({ pem }: CertificateInfo) => {
-    // The offer goes away, so a second click cannot save a second certificate.
-    setFailure(null);
-    trust({ name: `${form.get(path.name).value} server certificate`, pem });
-  };
-  const connection = Form.useFieldValue(path.connection, { ctx: form });
-  // A failure shows only while the connection is the one that the test failed for.
-  const shown =
-    failure != null && deep.equal(failure.connection, connection) ? failure : null;
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "OPC UA",
-    rack,
-  });
+  const handleTrust = ({ pem }: CertificateInfo) =>
+    trust({ name: `${form.get(path.name).value} server certificate`.trim(), pem });
+  const problem = error instanceof CertificateError ? error.problem : null;
+  // The offer goes away on a click, so a second one cannot save a second certificate.
+  const offer = trustVariant === "loading" ? null : (problem?.offer ?? null);
   return (
     <Device.ConnectForm<typeof formSchema>
       fullHeight={Device.CONNECT_FULL_HEIGHT}
-      form={form}
-      save={save}
-      status={stat}
-      variant={variant}
-      reason={reason}
+      {...result}
       icon={<Icon.Logo.OPCUA />}
       title={DEVICE_NETWORK.title}
       namePlaceholder="Server name"
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
@@ -235,10 +207,10 @@ const Connect = ({
       <Form.Section title="Security">
         <AuthFields />
         <Security
-          offer={shown?.offer ?? null}
+          offer={offer}
           onTrust={handleTrust}
           onConfirm={handleConfirm}
-          rejection={shown?.rejection ?? null}
+          rejection={problem?.rejection ?? null}
         />
       </Form.Section>
       <Form.OptionalSection
@@ -339,14 +311,12 @@ const TimeoutField = ({ path: fieldPath, label, lower }: TimeoutFieldProps) => {
     span.lessThan(lower) ? `${label} must be ${lower.toString()} or more` : null;
   return (
     <Form.Field<number> path={fieldPath} label={label} padHelpText={false}>
-      {({ value, onChange, ...rest }) => (
+      {(props) => (
         <Input.TimeSpan
-          {...rest}
+          {...props}
           inline
           unit={TimeSpan.SECOND}
           precision={TimeSpan.NANOSECOND}
-          value={value}
-          onChange={onChange}
           check={check}
         />
       )}

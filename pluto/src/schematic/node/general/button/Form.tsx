@@ -19,8 +19,12 @@ import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Button } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
+import { Staleness } from "@/vis/staleness";
 
 const path = deep.path<schematic.ButtonNodeConfig>();
+
+/** The name of the symbol. */
+export const NAME = "Button";
 
 export const colorFallbacks = {
   fillColor: Form.primaryFallback,
@@ -30,6 +34,9 @@ const ButtonTelemForm = (): ReactElement => {
   const mode = Base.useFieldValue(path.mode);
   return (
     <Base.Sections x>
+      <Command.StateSection>
+        <Form.EnumerationField path={path.enumeration} symbolName={NAME} />
+      </Command.StateSection>
       <Base.Section title="Command">
         <Command.ChannelField />
         <Form.ControlIconField />
@@ -43,6 +50,9 @@ const ButtonTelemForm = (): ReactElement => {
         {/* The delay gates single-shot actuation (fire, pulse). Momentary's
             hold is the actuation, so the field is hidden there. */}
         {mode !== "momentary" && <Command.DelayField />}
+      </Base.Section>
+      <Base.Section title="Staleness">
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );

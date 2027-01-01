@@ -107,6 +107,8 @@ struct ServerConfig {
     /// @brief path to the CA that client certificates must chain to (when secure).
     /// Empty accepts clients without a certificate.
     std::string client_ca_path;
+    /// @brief delay before the server answers a TLS handshake (when secure).
+    x::telem::TimeSpan handshake_delay;
     /// @brief the login that each route requires, except an open one. Absent requires
     /// none.
     std::optional<DigestLogin> digest;
@@ -149,11 +151,45 @@ enum class Hangup {
     RESET,
 };
 
-/// @brief a TCP server that reads each request and then ends the connection with no
-/// response, like a device that reboots.
+/// @brief the exact bytes of a response, such as a status line that httplib cannot
+/// send.
+struct RawResponse {
+    /// @brief status line, headers, and body. Empty ends the connection instead.
+    std::string bytes;
+    /// @brief delay before the bytes are sent, or before the connection ends.
+    x::telem::TimeSpan delay;
+};
+
+/// @brief a keep-alive response with no body, for HangupConfig::answers.
+inline const RawResponse OK_ANSWER{
+    .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+};
+
+/// @brief what a HangupServer does before it hangs up, and its TLS settings.
+struct HangupConfig {
+    /// @brief the responses to the first requests. The connection stays open after each
+    /// one that is not empty, so stop the client before the server.
+    std::vector<RawResponse> answers;
+    /// @brief the raw bytes sent for each later request before the hangup, such as a
+    /// part of a response. Empty sends nothing.
+    std::string cut_answer;
+    /// @brief path to the TLS certificate. Empty serves plain HTTP.
+    std::string cert_path;
+    /// @brief path to the TLS private key.
+    std::string key_path;
+    /// @brief when true, each TLS connection ends with a TLS close. Otherwise it just
+    /// ends, as when a device loses power.
+    bool tls_close = false;
+    /// @brief when true, each connection starts with a CONNECT request, as if the
+    /// server were its own HTTP proxy. The server answers it and does not count it.
+    bool tunnel = false;
+};
+
+/// @brief a server that reads each request and then ends the connection with no
+/// response or a part of one, like a device that reboots.
 class HangupServer {
 public:
-    explicit HangupServer(Hangup hangup);
+    explicit HangupServer(Hangup hangup, HangupConfig config = {});
     ~HangupServer();
 
     HangupServer(const HangupServer &) = delete;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import { useImport } from "@/feature/icd/useImport";
 import { useOpen } from "@/feature/icd/useOpen";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 
@@ -81,7 +82,10 @@ export const ContextMenu = ({
       {canUpdate && (
         <>
           {single != null && onRename != null && (
-            <Base.RenameItem onClick={() => onRename(single)} />
+            <>
+              <Base.RenameItem onClick={() => onRename(single)} />
+              <Handle.ChangeMenuItem id={icd.resourceID(single.key)} />
+            </>
           )}
           {single != null && (
             <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>

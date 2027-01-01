@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ package ranger
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -148,19 +147,11 @@ func (dispatchRequestTranslator) Backward(
 	ctx context.Context,
 	r *DispatchRequest,
 ) (ranger.DispatchRequest, error) {
-	key, err := uuid.Parse(r.Key)
-	if err != nil {
-		return ranger.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svcranger.Action](r.Actions)
-	if err != nil {
-		return ranger.DispatchRequest{}, err
-	}
-	return ranger.DispatchRequest{
-		Key:         key,
-		DispatchKey: r.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svcranger.Action](
+		r.Key,
+		r.DispatchKey,
+		r.Actions,
+	)
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {

@@ -194,7 +194,7 @@ const cursorZSchema = z.object({
   /** key is the key of the range at the position. */
   key: keyZ,
   /** name is the name of the range at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
   /**
    * timeRangeStart is the time range start of the range at the position, when the order
    * sorts by it.
@@ -276,7 +276,7 @@ const payloadZSchema = z.object({
   /** key is the unique identifier for this range. */
   key: keyZ,
   /** name is a human-readable name for the range. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * hasChildren is true when a range is nested in the range, derived on read and not
    * persisted.

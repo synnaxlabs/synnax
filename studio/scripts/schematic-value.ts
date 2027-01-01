@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,8 @@
 import { capture, fixtures } from "@/index";
 
 /**
- * Docs `console/schematics/value`: select a value symbol, pick its input
- * channel in the Telemetry tab, and raise the precision; the symbol starts
+ * Docs `console/schematics/value`: select a readout symbol, pick its input
+ * channel in the Telemetry tab, and raise the precision; the readout starts
  * showing the channel's live value.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -22,14 +22,14 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     await capture.createComponent(session, "Schematic");
     await session.waitFor(page.locator(".pluto-diagram").first());
-    const value = await capture.place(session, "Value", { x: 515, y: 160 });
+    const readout = await capture.place(session, "Readout", { x: 515, y: 160 });
     await capture.deselect(session, { x: 100, y: 290 });
     await capture.fitView(session);
     await capture.startShot(session, { at: { x: 800, y: 620 }, hold: 1800 });
 
     // No zoom anywhere: the symbol and the drawer sit far apart, and the symbol must
     // stay in frame so the live value shows up the moment the channel is bound.
-    await session.click(value, { zoom: false });
+    await session.click(readout, { zoom: false });
     await session.hold(800);
 
     const drawer = page.locator(".console-nav__drawer.lyra--location-bottom").first();

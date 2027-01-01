@@ -81,7 +81,7 @@ const cursorZSchema = z.object({
   /** key is the key of the socket at the position. */
   key: keyZ,
   /** name is the name of the socket at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -119,7 +119,7 @@ const socketZSchema = z.object({
   /** rack is the key of the rack whose Driver opens the socket. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the socket. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * local is the local address and port to bind. An absent port is valid only on a
    * socket with a remote.

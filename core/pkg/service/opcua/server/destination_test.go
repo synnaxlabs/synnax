@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,6 +96,8 @@ var _ = Describe("Destination", func() {
 		},
 		Entry("the name",
 			[]string{"name"}, "Renamed"),
+		Entry("the handle",
+			[]string{"handle"}, "renamed"),
 		Entry("the client timeout",
 			[]string{"connection", "client_timeout"}, 6*telem.Second),
 		Entry("the session timeout",

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { Access, Certificate, Secret } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
+import { Handle } from "@/platform/handle";
 import { Modals } from "@/platform/modals";
 import { Secret as PlatformSecret } from "@/platform/secret";
 import { Tree } from "@/platform/tree";
@@ -55,7 +56,10 @@ export const SecretsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement =
       )}
       <Menu.Divider />
       {single != null && canUpdate && (
-        <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+        <>
+          <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+          <Handle.ChangeMenuItem id={secret.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {single != null && canUpdate && single.source === "stored" && (
@@ -102,7 +106,10 @@ export const CertificatesMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElem
   return (
     <ContextMenu.Menu>
       {single != null && canUpdate && (
-        <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+        <>
+          <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+          <Handle.ChangeMenuItem id={certificate.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {certificates.length > 0 && canDelete && (

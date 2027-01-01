@@ -124,6 +124,16 @@ const shorten = (value: number, isSame: (short: number) => boolean): number => {
   return value;
 };
 
+// How far a difference can move for a shorter number, as a share of its size.
+const DIFFERENCE_TOLERANCE = 0.001;
+
+// Returns the shortest number that is within tolerance of value, as a share of size.
+const tidy = (value: number, size: number, tolerance: number): number => {
+  const stray = tolerance * size;
+  if (!Number.isFinite(stray)) return value;
+  return shorten(value, (short) => Math.abs(short - value) <= stray);
+};
+
 // Returns how a data type rounds a number, or undefined when it keeps every digit.
 const roundingOf = (dataType: DataType): ((value: number) => number) | undefined => {
   if (dataType.equals(DataType.FLOAT32)) return Math.fround;
@@ -176,9 +186,17 @@ export class Conversion {
    */
   setting(value: number): number {
     const next = this.value(value);
-    const stray = TOLERANCE * this.sizeOf(next);
-    if (!Number.isFinite(stray)) return next;
-    return shorten(next, (short) => Math.abs(short - next) <= stray);
+    return tidy(next, this.sizeOf(next), TOLERANCE);
+  }
+
+  /**
+   * @returns a difference that a person set, such as a step, in the new unit. The ratio
+   * alone converts it, so 5 °C is 9 °F and not 41 °F. The answer is short enough to
+   * read on a button: 5 psi is 0.345 bar, which is within 0.1%.
+   */
+  difference(value: number): number {
+    const next = (value * this.up) / this.down;
+    return tidy(next, Math.abs(next), DIFFERENCE_TOLERANCE);
   }
 
   /**

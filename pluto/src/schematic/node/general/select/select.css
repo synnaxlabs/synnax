@@ -17,9 +17,4 @@
     .lyra-input {
         width: min-content;
     }
-
-    /* Lines the readout text up with the trigger's label. */
-    .pluto-symbol-readout-tray {
-        padding-left: 8px;
-    }
 }
