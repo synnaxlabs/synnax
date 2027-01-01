@@ -148,6 +148,25 @@ func newFuzzHarness(
 	for i, g := range groups {
 		h.channelState.SetClock(g.Channels[0], uint32(len(digests)+i+1))
 	}
+	nodes, err := h.createNodes(h.instantiateModules(ctx, prog.WASM), prog)
+	if err != nil {
+		h.Close(ctx)
+		return nil, err
+	}
+	h.scheduler = MustSucceed(scheduler.New(prog.IR, nodes))
+	h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(
+		func(_ context.Context, _ string, err error) { h.errs = append(h.errs, err) },
+	))
+	return h, nil
+}
+
+// instantiateModules instantiates the host modules and the guest, and returns the
+// factory of their nodes.
+func (h *fuzzHarness) instantiateModules(
+	ctx context.Context,
+	guestWASM []byte,
+) node.Factory {
+	GinkgoHelper()
 	h.timeMod = MustSucceed(time.NewHost(
 		ctx, h.wasmRT, h.strings, h.channelState, discardReport,
 	))
@@ -159,11 +178,11 @@ func newFuzzHarness(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, h.wasmRT, h.strings, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, h.wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, h.wasmRT, nil))
-	guest := h.instantiate(ctx, prog.WASM, stringsMod, errorsMod)
+	guest := h.instantiate(ctx, guestWASM, stringsMod, errorsMod)
 	budget, ok := guest.ExportedGlobal(guestwasm.LoopBudgetExport).(api.MutableGlobal)
 	Expect(ok).To(BeTrue())
 	h.budget = budget
-	factory := append(
+	return append(
 		statelessHosts(),
 		channelMod, statefulMod, h.timeMod, control.NewHost(h.authorityState), mathMod,
 		&wasm.Module{
@@ -176,6 +195,13 @@ func newFuzzHarness(
 			BatchCapacity: wasm.DefaultBatchCapacity,
 		},
 	)
+}
+
+// createNodes returns the error of the first node that factory does not create.
+func (h *fuzzHarness) createNodes(
+	factory node.Factory,
+	prog arc.Program,
+) (map[string]node.Node, error) {
 	nodes := make(map[string]node.Node, len(prog.Nodes))
 	for _, n := range prog.Nodes {
 		created, err := factory.Create(node.Config{
@@ -184,16 +210,11 @@ func newFuzzHarness(
 			State:   h.nodeState.Node(n.Key),
 		})
 		if err != nil {
-			h.Close(ctx)
 			return nil, err
 		}
 		nodes[n.Key] = created
 	}
-	h.scheduler = MustSucceed(scheduler.New(prog.IR, nodes))
-	h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(
-		func(_ context.Context, _ string, err error) { h.errs = append(h.errs, err) },
-	))
-	return h, nil
+	return nodes, nil
 }
 
 // cycle gives each channel of digests values and runs one cycle.
@@ -276,44 +297,94 @@ func liveHeap() uint64 {
 	return sample[0].Value.Uint64()
 }
 
+// runCycle runs cycle i of fuzzCycles. It panics when the cycle does not end in time.
+func (h *fuzzHarness) runCycle(
+	ctx context.Context,
+	i int,
+	source string,
+	digests []channels.Digest,
+) telem.Frame[uint32] {
+	timer := gotime.AfterFunc(fuzzCycleTimeout, func() {
+		panic(fmt.Sprintf("cycle %d of %q does not end", i, source))
+	})
+	// The engine recovers a panic, so the timer must not fire after one.
+	defer timer.Stop()
+	return h.cycle(ctx, digests, fuzzCycles[i].values, fuzzCycles[i].elapsed)
+}
+
+// checkCycle fails t when cycle i of source, which wrote out, shows a defect of the
+// runtime. It returns false when the program used its loop budget, so it must stop.
+func (h *fuzzHarness) checkCycle(
+	t *testing.T,
+	i int,
+	source string,
+	out telem.Frame[uint32],
+) bool {
+	t.Helper()
+	for _, err := range h.errs {
+		if isRuntimeDefect(err) {
+			t.Fatalf("the runtime failed in %q: %v", source, err)
+		}
+	}
+	for key, s := range out.Entries() {
+		if err := s.Validate(); err != nil {
+			t.Fatalf("channel %d of %q has invalid data: %v", key, source, err)
+		}
+	}
+	if int64(h.budget.Get()) <= 0 {
+		if len(h.errs) == 0 {
+			t.Fatalf("cycle %d of %q used its budget with no error", i, source)
+		}
+		return false
+	}
+	if live := liveHeap(); live > fuzzMaxHeap {
+		t.Fatalf("%q holds %d bytes after cycle %d", source, live, i)
+	}
+	return true
+}
+
+var fuzzSources = []string{
+	"sensor * 2 -> command",
+	"func endless() {v f32} f32 {\n\tn f32 := 0\n\tfor true { n += v }\n\treturn n\n}\n" +
+		"sensor -> endless() -> command",
+	"func grow() {v f32} i64 {\n\ts str $= \"a\"\n" +
+		"\tfor i := range(30) { s = s + s }\n\treturn len(s)\n}\n" +
+		"sensor -> grow() -> total_int64",
+	"func at() {v f32} f32 {\n\ts series f32 $= [1, 2, 3]\n\ts[1] = v\n" +
+		"\treturn s[i64(v)] / s[0]\n}\nsensor -> at() -> command",
+	"func split() {v i64} (a i64, b i64) {\n\tif v > 1 { a = 10 % v } " +
+		"else { b = 10 / v }\n}\nn_int64 -> split() -> {a: x_int64, b: y_int64}",
+	"import time\nimport math\ntime.interval(1s) -> tick_uint8\n" +
+		"sensor -> math.avg(duration=2s) -> command\n" +
+		"sensor -> stable_for(duration=1s) -> held",
+	"func read() {t u8} {\n\tout = sensor + other\n}\nstart_uint8 -> read()",
+	"import time\nstart_uint8 != 0 => main()\nsequence main() {\n" +
+		"\tn i64 $= 0\n\tstage a {\n\t\t1 -> command\n" +
+		"\t\tsensor > 50 => next\n\t}\n\tstage b {\n\t\t0 -> command\n" +
+		"\t\tsensor < 5 => a\n\t\ttime.wait(1s) => a\n\t}\n}",
+	"label_string + f\"{sensor:.2f}\" -> text_string",
+	"sensor > 1 -> select() -> {\n\ttrue: x_uint8,\n\tfalse: y_uint8\n}",
+}
+
+// fuzzCycles are the samples that each channel gets in each cycle, and its time.
+var fuzzCycles = []struct {
+	values  []any
+	elapsed telem.TimeSpan
+}{
+	{elapsed: 0},
+	{values: []any{1}, elapsed: telem.Millisecond},
+	{values: []any{0, 2, -250.5}, elapsed: 2 * telem.Millisecond},
+	{elapsed: telem.Second},
+	{values: []any{60}, elapsed: 2 * telem.Second},
+	{elapsed: telem.Hour},
+}
+
 // FuzzRuntime asserts that a program that compiles runs for some cycles with no panic,
 // in bounded time and memory. The samples that it writes must be valid, and a program
 // that uses its whole loop budget must report an error.
 func FuzzRuntime(f *testing.F) {
-	for _, source := range []string{
-		"sensor * 2 -> command",
-		"func endless() {v f32} f32 {\n\tn f32 := 0\n\tfor true { n += v }\n\treturn n\n}\n" +
-			"sensor -> endless() -> command",
-		"func grow() {v f32} i64 {\n\ts str $= \"a\"\n" +
-			"\tfor i := range(30) { s = s + s }\n\treturn len(s)\n}\n" +
-			"sensor -> grow() -> total_int64",
-		"func at() {v f32} f32 {\n\ts series f32 $= [1, 2, 3]\n\ts[1] = v\n" +
-			"\treturn s[i64(v)] / s[0]\n}\nsensor -> at() -> command",
-		"func split() {v i64} (a i64, b i64) {\n\tif v > 1 { a = 10 % v } " +
-			"else { b = 10 / v }\n}\nn_int64 -> split() -> {a: x_int64, b: y_int64}",
-		"import time\nimport math\ntime.interval(1s) -> tick_uint8\n" +
-			"sensor -> math.avg(duration=2s) -> command\n" +
-			"sensor -> stable_for(duration=1s) -> held",
-		"func read() {t u8} {\n\tout = sensor + other\n}\nstart_uint8 -> read()",
-		"import time\nstart_uint8 != 0 => main()\nsequence main() {\n" +
-			"\tn i64 $= 0\n\tstage a {\n\t\t1 -> command\n" +
-			"\t\tsensor > 50 => next\n\t}\n\tstage b {\n\t\t0 -> command\n" +
-			"\t\tsensor < 5 => a\n\t\ttime.wait(1s) => a\n\t}\n}",
-		"label_string + f\"{sensor:.2f}\" -> text_string",
-		"sensor > 1 -> select() -> {\n\ttrue: x_uint8,\n\tfalse: y_uint8\n}",
-	} {
+	for _, source := range fuzzSources {
 		f.Add(source, uint8(0))
-	}
-	cycles := []struct {
-		values  []any
-		elapsed telem.TimeSpan
-	}{
-		{elapsed: 0},
-		{values: []any{1}, elapsed: telem.Millisecond},
-		{values: []any{0, 2, -250.5}, elapsed: 2 * telem.Millisecond},
-		{elapsed: telem.Second},
-		{values: []any{60}, elapsed: 2 * telem.Second},
-		{elapsed: telem.Hour},
 	}
 	f.Fuzz(func(t *testing.T, source string, dataType uint8) {
 		RegisterTestingT(t)
@@ -334,33 +405,10 @@ func FuzzRuntime(f *testing.F) {
 			return
 		}
 		defer h.Close(context.Background())
-		for i, c := range cycles {
-			timer := gotime.AfterFunc(fuzzCycleTimeout, func() {
-				panic(fmt.Sprintf("cycle %d of %q does not end", i, source))
-			})
-			out := func() telem.Frame[uint32] {
-				// The engine recovers a panic, so the timer must not fire after one.
-				defer timer.Stop()
-				return h.cycle(t.Context(), resolver.digests, c.values, c.elapsed)
-			}()
-			for _, err := range h.errs {
-				if isRuntimeDefect(err) {
-					t.Fatalf("the runtime failed in %q: %v", source, err)
-				}
-			}
-			for key, s := range out.Entries() {
-				if err := s.Validate(); err != nil {
-					t.Fatalf("channel %d of %q has invalid data: %v", key, source, err)
-				}
-			}
-			if int64(h.budget.Get()) <= 0 {
-				if len(h.errs) == 0 {
-					t.Fatalf("cycle %d of %q used its budget with no error", i, source)
-				}
+		for i := range fuzzCycles {
+			out := h.runCycle(t.Context(), i, source, resolver.digests)
+			if !h.checkCycle(t, i, source, out) {
 				return
-			}
-			if live := liveHeap(); live > fuzzMaxHeap {
-				t.Fatalf("%q holds %d bytes after cycle %d", source, live, i)
 			}
 		}
 	})
