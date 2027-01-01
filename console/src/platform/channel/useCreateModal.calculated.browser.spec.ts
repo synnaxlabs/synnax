@@ -11,7 +11,7 @@ import { type channel, DataType, type group, type project } from "@synnaxlabs/cl
 import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -29,6 +29,7 @@ import {
 import { createActiveState } from "@/platform/project/testutil";
 import {
   CaptureStatuses,
+  findDialogTriggerByText,
   getBySelector,
   getInputItem,
   MONACO_TIMEOUT,
@@ -244,6 +245,22 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       });
       await screen.findByText(`${base}_bool`);
       expect(screen.queryByText(`${base}_u8`)).toBeNull();
+    });
+  });
+
+  describe("primary input", () => {
+    it("should name no primary input for a new channel, and say Auto once", async () => {
+      await openModal();
+      const trigger = await findDialogTriggerByText("Auto");
+      expect(getInputItem("Primary input").contains(trigger)).toBe(true);
+      expect(within(trigger).getAllByText(/Auto/)).toHaveLength(1);
+    });
+
+    it("should say that a new expression reads no channels", async () => {
+      await openModal();
+      fireEvent.click(await findDialogTriggerByText("Auto"));
+      expect(await screen.findByText("The expression reads no channels")).toBeDefined();
+      expect(screen.queryByText("Did not retrieve channels")).toBeNull();
     });
   });
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type calculation, channel, status } from "@synnaxlabs/client";
+import { calculation, channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -15,8 +15,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
+import { Access, Arc, Calculation, Channel as PChannel, Flux } from "@synnaxlabs/pluto";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
@@ -33,6 +33,7 @@ const RESET_TRIGGER_PROPS = {
   "aria-label": "Reset channel",
   placeholder: "None",
 } as const;
+const PRIMARY_TRIGGER_PROPS = { "aria-label": "Primary input" } as const;
 
 interface PartProps {
   name: string;
@@ -45,16 +46,24 @@ const Part = ({ name, children }: PartProps): ReactElement => (
   </RecordPage.Field>
 );
 
-const ResetName = ({ channelKey }: { channelKey: channel.Key }): ReactElement => (
-  <Part name="Reset channel">
-    <Text.Text overflow="fade" className={PLAIN_CLASS}>
-      {PChannel.useResult({ key: channelKey }).data?.name}
-    </Text.Text>
-  </Part>
-);
+interface ChannelPartProps {
+  name: string;
+  channelKey: channel.Key;
+}
+
+const ChannelPart = ({ name, channelKey }: ChannelPartProps): ReactElement => {
+  const result = PChannel.useResultName({ key: channelKey });
+  return (
+    <Part name={name}>
+      <Text.Text overflow="fade" className={PLAIN_CLASS}>
+        {Flux.isDeleted(result) ? PChannel.DELETED_TEXT : result.data}
+      </Text.Text>
+    </Part>
+  );
+};
 
 const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
-  <RecordPage.Fields>
+  <>
     <Part name="Operation">
       <Text.Text className={PLAIN_CLASS}>{Channel.OPERATION_NAMES[op.type]}</Text.Text>
     </Part>
@@ -64,12 +73,12 @@ const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
       </Part>
     )}
     {op.type !== "derivative" && op.reset != null && (
-      <ResetName channelKey={op.reset} />
+      <ChannelPart name="Reset channel" channelKey={op.reset} />
     )}
-  </RecordPage.Fields>
+  </>
 );
 
-const EditedOperation = (): ReactElement => {
+const EditedLines = (): ReactElement => {
   const type = Form.useFieldValue<Channel.OperationType>(operationPath.type, {
     optional: true,
   });
@@ -109,7 +118,7 @@ const EditedOperation = (): ReactElement => {
               className={VALUE_CLASS}
             >
               {(p) => (
-                <div className={CSS.BE("channel-overview", "reset")}>
+                <div className={CSS.BE("channel-overview", "channel")}>
                   <Channel.SelectReset {...p} triggerProps={RESET_TRIGGER_PROPS} grow />
                 </div>
               )}
@@ -117,12 +126,23 @@ const EditedOperation = (): ReactElement => {
           </Part>
         </>
       )}
+      <Part name="Primary input">
+        <Form.Field
+          path={path.primary}
+          showLabel={false}
+          padHelpText={false}
+          className={VALUE_CLASS}
+        >
+          {(p) => (
+            <div className={CSS.BE("channel-overview", "channel")}>
+              <Channel.SelectPrimary {...p} triggerProps={PRIMARY_TRIGGER_PROPS} grow />
+            </div>
+          )}
+        </Form.Field>
+      </Part>
     </RecordPage.Fields>
   );
 };
-
-const MIN_LINES = 3;
-const MAX_LINES = 24;
 
 interface EditorProps {
   channelKey: channel.Key;
@@ -137,34 +157,21 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
     variant,
     status: stat,
   } = PChannel.useCalculatedForm({ query: { key: channelKey }, afterSave: onClose });
-  const expression = Form.useFieldValue(path.expression, { ctx: form });
-  const lines = Math.min(Math.max(expression.split("\n").length, MIN_LINES), MAX_LINES);
   return (
     <RecordPage.Section {...TITLE_PROPS}>
-      <Form.Form<typeof PChannel.calculatedFormSchema> {...form}>
-        <div
-          className={CSS.BE("channel-overview", "code")}
-          style={{ "--console-lines": lines } as CSSProperties}
-        >
+      <Channel.CalculatedForm {...form} resource={channel.resourceID(channelKey)}>
+        <div className={CSS.BE("channel-overview", "code")}>
           <Form.Field path={path.expression} showLabel={false} padHelpText={false}>
-            {(p) => (
-              <Channel.ExpressionEditor
-                {...p}
-                stored
-                autoFocus
-                plain
-                resource={channel.resourceID(channelKey)}
-              />
-            )}
+            {(p) => <Channel.ExpressionEditor {...p} autoFocus plain />}
           </Form.Field>
         </div>
         <div
           className={CSS.cls(
-            CSS.BE("channel-overview", "operation"),
-            CSS.BEM("channel-overview", "operation", "edit"),
+            CSS.BE("channel-overview", "lines"),
+            CSS.BEM("channel-overview", "lines", "edit"),
           )}
         >
-          <EditedOperation />
+          <EditedLines />
         </div>
         <Flex.Box
           x
@@ -192,7 +199,57 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
             Save
           </Button.Button>
         </Flex.Box>
-      </Form.Form>
+      </Channel.CalculatedForm>
+    </RecordPage.Section>
+  );
+};
+
+interface SectionProps {
+  channelKey: channel.Key;
+  calc: calculation.Calculation;
+}
+
+const Section = ({ channelKey, calc }: SectionProps): ReactElement => {
+  const canEdit = Access.useUpdateGranted(calculation.resourceID(calc.key));
+  const [editing, setEditing] = useState(false);
+  if (editing)
+    return <Editor channelKey={channelKey} onClose={() => setEditing(false)} />;
+  const {
+    expression,
+    operations: [op],
+    primary,
+  } = calc;
+  return (
+    <RecordPage.Section
+      {...TITLE_PROPS}
+      actions={
+        canEdit && (
+          <Button.Button
+            variant="text"
+            size="small"
+            textColor={9}
+            tooltip="Edit calculation"
+            tooltipLocation="left"
+            onClick={() => setEditing(true)}
+          >
+            <Icon.Edit />
+          </Button.Button>
+        )
+      }
+    >
+      <div className={CSS.BE("channel-overview", "code")}>
+        <Code.Preview code={expression} language={Arc.NAME} />
+      </div>
+      {(op != null || primary != null) && (
+        <div className={CSS.BE("channel-overview", "lines")}>
+          <RecordPage.Fields>
+            {op != null && <Operation op={op} />}
+            {primary != null && (
+              <ChannelPart name="Primary input" channelKey={primary} />
+            )}
+          </RecordPage.Fields>
+        </div>
+      )}
     </RecordPage.Section>
   );
 };
@@ -210,38 +267,5 @@ export const CalculationSection = ({
 }: CalculationSectionProps): ReactElement | null => {
   const { calculation: key } = ch.payload;
   const calc = Calculation.useResult(key == null ? null : { key }).data;
-  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
-  const [editing, setEditing] = useState(false);
-  if (calc == null) return null;
-  if (editing) return <Editor channelKey={ch.key} onClose={() => setEditing(false)} />;
-  const [op] = calc.operations;
-  return (
-    <RecordPage.Section
-      {...TITLE_PROPS}
-      actions={
-        canEdit &&
-        channel.isCalculationReadable(ch.payload) && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            tooltip="Edit calculation"
-            tooltipLocation="left"
-            onClick={() => setEditing(true)}
-          >
-            <Icon.Edit />
-          </Button.Button>
-        )
-      }
-    >
-      <div className={CSS.BE("channel-overview", "code")}>
-        <Code.Preview code={calc.expression} language={Arc.NAME} />
-      </div>
-      {op != null && (
-        <div className={CSS.BE("channel-overview", "operation")}>
-          <Operation op={op} />
-        </div>
-      )}
-    </RecordPage.Section>
-  );
+  return calc == null ? null : <Section channelKey={ch.key} calc={calc} />;
 };

@@ -25,6 +25,7 @@ import { Channel, Telem } from "@synnaxlabs/pluto";
 import { type ReactElement, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { CalculatedForm } from "@/platform/channel/CalculatedForm";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { ExpressionEditor } from "@/platform/channel/ExpressionEditor";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
@@ -36,6 +37,7 @@ import {
   WINDOW_HELP,
   WindowInput,
 } from "@/platform/channel/OperationFields";
+import { SelectPrimary } from "@/platform/channel/SelectPrimary";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -82,10 +84,6 @@ const KindField = ({ value, onChange }: KindFieldProps): ReactElement => (
   </Input.Item>
 );
 
-interface CalculationFieldsProps {
-  open?: project.Key;
-}
-
 /** @returns the record that gives the expression its project. */
 const editorResource = (
   folder?: group.Key | null,
@@ -95,12 +93,10 @@ const editorResource = (
   return open == null ? undefined : project.resourceID(open);
 };
 
-const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
+const CalculationFields = (): ReactElement => {
   const operation = Form.useFieldValue(calculatedPath.operations[0].type, {
     optional: true,
   });
-  const folder = Form.useFieldValue(calculatedPath.group, { optional: true });
-  const resource = editorResource(folder, open);
   return (
     <>
       <Form.Field
@@ -108,15 +104,7 @@ const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
         className={CSS.BE("channel-create", "expression")}
         grow
       >
-        {({ value, onChange }) => (
-          <ExpressionEditor
-            // The editor reads its resource only on mount.
-            key={resource?.key}
-            value={value}
-            onChange={onChange}
-            resource={resource}
-          />
-        )}
+        {(p) => <ExpressionEditor {...p} />}
       </Form.Field>
       <Flex.Box x className={CSS.B("operations")} align="start">
         <Form.Field path={calculatedPath.operations[0].type} label="Operation">
@@ -143,6 +131,9 @@ const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
           </>
         )}
       </Flex.Box>
+      <Form.Field path={calculatedPath.primary} label="Primary input">
+        {(p) => <SelectPrimary {...p} full="x" />}
+      </Form.Field>
     </>
   );
 };
@@ -202,6 +193,10 @@ const Create = ({
   const { variant, status, save } = isCalculated ? calculated : stored;
   Modals.useBusy(variant === "loading");
   const isVirtual = Form.useFieldValue(path.virtual, { ctx: stored.form });
+  const calculatedFolder = Form.useFieldValue(calculatedPath.group, {
+    optional: true,
+    ctx: calculated.form,
+  });
   const storedKind: Kind = isVirtual ? "virtual" : "data";
   const handleKindChange = (kind: Kind): void => {
     const toCalculated = kind === "calculated";
@@ -246,15 +241,18 @@ const Create = ({
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
       <Modal.Body justify="start">
         {isCalculated ? (
-          <Form.Form<typeof Channel.calculatedFormSchema> {...calculated.form}>
+          <CalculatedForm
+            {...calculated.form}
+            resource={editorResource(calculatedFolder, open)}
+          >
             {name}
             <Flex.Box x gap="large">
               <KindField value="calculated" onChange={handleKindChange} />
               {folder}
             </Flex.Box>
-            <CalculationFields open={open} />
+            <CalculationFields />
             <DescriptionField />
-          </Form.Form>
+          </CalculatedForm>
         ) : (
           <Form.Form<typeof Channel.formSchema> {...stored.form}>
             {name}
