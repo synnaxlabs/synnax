@@ -655,6 +655,23 @@ public:
         }
     }
 
+    /// @brief gets a map whose values are parsed by a function, with a fallback for a
+    /// missing or null field.
+    /// @param path The JSON path to the object.
+    /// @param parse_item The function that parses a value from its own parser.
+    /// @param default_value The value of a missing or null field.
+    template<typename T, typename ParseItem>
+    [[nodiscard]] T map_field(
+        const std::string &path,
+        const ParseItem &parse_item,
+        const T &default_value
+    ) {
+        if (noop) return default_value;
+        const auto iter = config.find(path);
+        if (iter == config.end() || iter->is_null()) return default_value;
+        return map_field<T>(path, parse_item);
+    }
+
     /// @brief binds a new error to the field at the given path, using the data from
     /// a errors::Error. The type prefix is omitted: error() re-wraps the accumulated
     /// messages in a validation error, which would otherwise double the prefix.

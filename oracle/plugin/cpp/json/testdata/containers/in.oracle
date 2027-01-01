@@ -40,6 +40,7 @@ Holder struct {
     ids             map<string, uuid>
     shapes          map<string, Shape>
     shapes_by_num   map<uint8, Shape>
+    default_shapes  map<string, Shape> = {}
     optional_shapes map<uuid, Shape>?
     aliased         Shapes?
 }

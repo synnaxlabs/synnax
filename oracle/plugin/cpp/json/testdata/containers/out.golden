@@ -87,6 +87,7 @@ inline Holder Holder::parse(x::json::Parser parser) {
         .ids = parser.field<std::unordered_map<std::string, x::uuid::UUID>>("ids"),
         .shapes = parser.map_field<std::unordered_map<std::string, Shape>>("shapes", parse_shape),
         .shapes_by_num = parser.map_field<std::unordered_map<std::uint8_t, Shape>>("shapes_by_num", parse_shape),
+        .default_shapes = parser.map_field<std::unordered_map<std::string, Shape>>("default_shapes", parse_shape, std::unordered_map<std::string, Shape>{}),
         .optional_shapes = parser.map_field<std::optional<std::unordered_map<x::uuid::UUID, Shape>>>("optional_shapes", parse_shape),
         .aliased = parser.map_field<std::optional<Shapes>>("aliased", parse_shape),
     };
@@ -108,6 +109,11 @@ inline x::json::json Holder::to_json() const {
         auto obj = x::json::json::object();
         for (const auto& [key, item] : this->shapes_by_num) obj[std::to_string(key)] = ::x::containers::to_json(item);
         j["shapes_by_num"] = obj;
+    }
+    {
+        auto obj = x::json::json::object();
+        for (const auto& [key, item] : this->default_shapes) obj[key] = ::x::containers::to_json(item);
+        j["default_shapes"] = obj;
     }
     if (this->optional_shapes.has_value()) {
         auto obj = x::json::json::object();

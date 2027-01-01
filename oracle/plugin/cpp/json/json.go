@@ -1503,6 +1503,16 @@ func (f fieldParser) unionMap(union resolution.Type) string {
 	if f.field.Optional {
 		mapType = fmt.Sprintf("std::optional<%s>", mapType)
 	}
+	if fallback := f.compositeFallback(f.field, f.cppType, f.data); fallback != "" &&
+		!f.field.Optional {
+		return fmt.Sprintf(
+			`parser.map_field<%s>("%s", %s, %s)`,
+			mapType,
+			f.jsonName,
+			parseFn,
+			fallback,
+		)
+	}
 	return fmt.Sprintf(
 		`parser.map_field<%s>("%s", %s)`,
 		mapType,

@@ -255,6 +255,17 @@ TEST(testConfig, testMapFieldOptional) {
     EXPECT_NIL(p.error());
 }
 
+/// @brief it should return the fallback only for a map that is missing or null.
+TEST(testConfig, testMapFieldDefault) {
+    using Numbers = std::unordered_map<std::uint8_t, int>;
+    const Numbers fallback{{1, 2}};
+    Parser p(json::parse(R"({"null": null, "empty": {}})"));
+    EXPECT_EQ(p.map_field<Numbers>("null", parse_v, fallback), fallback);
+    EXPECT_EQ(p.map_field<Numbers>("missing", parse_v, fallback), fallback);
+    EXPECT_TRUE(p.map_field<Numbers>("empty", parse_v, fallback).empty());
+    EXPECT_NIL(p.error());
+}
+
 /// @brief it should bind an error to the map, the key, or the value that is not valid.
 TEST(testConfig, testMapFieldErrors) {
     using Numbers = std::unordered_map<std::uint8_t, int>;
