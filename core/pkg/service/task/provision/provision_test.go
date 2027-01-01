@@ -2180,8 +2180,8 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
-			Expect([]string{a.Name, b.Name}).
-				To(Equal([]string{id + "_level", id + "_AIN2"}))
+			Expect([]string{a.Handle, b.Handle}).
+				To(Equal([]string{id + "_level", id + "_ain2"}))
 			Expect([]*group.Key{a.Group, b.Group}).To(Equal([]*group.Key{nil, nil}))
 			Expect([]*project.Key{a.Project, b.Project}).
 				To(Equal([]*project.Key{nil, nil}))
@@ -2198,9 +2198,9 @@ var _ = Describe("Service", func() {
 				Expect(create(ctx, &t)).To(Succeed())
 				return path(ctx, keyAt(t, "a", "channel"))
 			}
-			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0"))
-			Expect(nameIn(other)).To(Equal("engine." + id + "_AIN0"))
-			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0_2"))
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_ain0"))
+			Expect(nameIn(other)).To(Equal("engine." + id + "_ain0"))
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_ain0_2"))
 		})
 
 		It(
@@ -2210,10 +2210,10 @@ var _ = Describe("Service", func() {
 			) {
 				t := inProject(readTask(dev))
 				folder := createFolder(ctx, unit)
-				at := retrieveFolder(ctx, folder).Name
+				at := retrieveFolder(ctx, folder).Handle
 				held := createChannel(
 					ctx,
-					channel.Channel{Name: "level", Group: folder},
+					channel.Channel{Handle: "level", Group: folder},
 				)
 				t.Config["channels"] = []entry{
 					analog("a", "AIN0", entry{"name": at + ".level_raw"}),
