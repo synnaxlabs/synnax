@@ -42,8 +42,7 @@ export interface UseDrawnReturn {
   formats: RowFormat[];
   strokes: Borders.Strokes;
   corners: Borders.Corners;
-  /** The height that the bottom line of each cell takes from it, by row. */
-  bottomInsets: number[][];
+  bottomInsetOf: Borders.BottomInsetOf;
   frozen: Frozen.Frozen;
   /** Where cells are out of view. */
   covered: Borders.Covered;
@@ -63,19 +62,23 @@ const useStrokes = (
   merges: Merge.Merges,
 ): Borders.Strokes => Borders.construct(formats, { gridlines, indicators, merges });
 
-const useBottomInsets = (strokes: Borders.Strokes, kept: number): number[][] =>
-  Borders.bottomInsets(strokes, kept);
+const useBottomInsetOf = (
+  strokes: Borders.Strokes,
+  kept: number,
+): Borders.BottomInsetOf => Borders.bottomInsetOf(strokes, kept);
 
 const useMerged = (
   rows: RowFormat[],
-  bottomInsets: number[][],
+  bottomInsetOf: Borders.BottomInsetOf,
   args: Omit<Merge.DrawnOfArgs, "bottomInsetOf">,
 ): UseDrawnReturn["merged"] => {
-  if (args.merges.size === 0) return [];
-  const insets = new Map(
-    rows.flatMap(({ cells }, y) =>
-      cells.map(({ key }, x) => [key, bottomInsets[y][x]]),
-    ),
+  const { merges, landed = merges } = args;
+  if (merges.size === 0) return [];
+  const insets = new Map<string, number>();
+  rows.forEach(({ cells }, y) =>
+    cells.forEach(({ key }, x) => {
+      if (merges.has(key) || landed.has(key)) insets.set(key, bottomInsetOf(y, x));
+    }),
   );
   const drawn = Merge.drawnOf({
     ...args,
@@ -146,8 +149,8 @@ export const useDrawn = ({
     : still;
   // A row keeps its corners and its insets while a move slides it.
   const corners = Borders.corners(still, { indicators, radius, covered });
-  const bottomInsets = useBottomInsets(still, kept.y);
-  const merged = useMerged(given, bottomInsets, {
+  const bottomInsetOf = useBottomInsetOf(still, kept.y);
+  const merged = useMerged(given, bottomInsetOf, {
     merges,
     landed,
     rows: formats,
@@ -163,7 +166,7 @@ export const useDrawn = ({
     formats,
     strokes: Borders.showEdges(strokes, covered),
     corners,
-    bottomInsets,
+    bottomInsetOf,
     merged,
     frozen,
     covered,

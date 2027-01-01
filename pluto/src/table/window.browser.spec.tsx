@@ -485,7 +485,8 @@ describe("Table window", () => {
     ["drop a plain readout", true, {}, false],
     ["keep a readout with a sparkline", true, { sparkline: { visible: true } }, true],
     ["keep a readout with an average", true, { rollingAverage: 5 }, true],
-    ["keep every readout", false, {}, true],
+    ["drop a plain readout", false, {}, false],
+    ["keep a readout with an average", false, { rollingAverage: 5 }, true],
   ])("should %s out of view while editable is %s", async (_, editable, rest, stays) => {
     const config = table.cellConfigZ.parse({ variant: "readout", ...rest });
     await setup({ editable, configs: { [cellKey(50, 50)]: config } });

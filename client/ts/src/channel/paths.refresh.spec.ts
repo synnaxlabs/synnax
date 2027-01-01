@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createPathFixtures } from "@/channel/testutil";
@@ -31,10 +32,13 @@ describe("channel path folder reads on a client with a change stream", () => {
       await client.groups.retrieve({ key: inner.key });
       expect(client.groups.store.has(outer.key)).toBe(false);
       const count = await countRequests(client);
-      const [res] = await client.channels.retrieve({
-        where: { key: { in: [ch.key] } },
-        includePath: true,
-      });
+      const res = mustAt(
+        await client.channels.retrieve({
+          where: { key: { in: [ch.key] } },
+          includePath: true,
+        }),
+        0,
+      );
       expect(res.path).toEqual(`${outer.name}.${inner.name}.${ch.name}`);
       const reads = count
         .to("/group/retrieve")
