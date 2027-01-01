@@ -37,7 +37,7 @@ export const Preview = ({
         {...BAR}
         y={VALUE_Y}
         height={BOTTOM - VALUE_Y}
-        fill={fill == null ? "var(--pluto-gray-l9)" : color.rgbaString(fill)}
+        fill={fill == null ? "var(--pluto-gray-l9)" : color.cssString(fill)}
       />
       {!scaleHidden &&
         TICKS.map((y) => (

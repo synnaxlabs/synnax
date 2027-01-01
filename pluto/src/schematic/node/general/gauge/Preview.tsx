@@ -52,7 +52,7 @@ export const Preview = ({
       />
       <circle
         {...ring}
-        stroke={fill == null ? "var(--pluto-gray-l9)" : color.rgbaString(fill)}
+        stroke={fill == null ? "var(--pluto-gray-l9)" : color.cssString(fill)}
         strokeDasharray={`${sweep * VALUE} 360`}
       />
       <text

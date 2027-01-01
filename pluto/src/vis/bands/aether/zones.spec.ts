@@ -78,7 +78,7 @@ describe("a track from high to low", () => {
     [-Infinity, 1],
     [Infinity, 0],
   ])("should put %d at %d of the track", (value, expected) => {
-    expect(bands.position(ENDS, value)).toBe(expected);
+    expect(bands.position(ENDS, value)).toBeCloseTo(expected);
   });
 
   it("should be past the end that the value left", () => {

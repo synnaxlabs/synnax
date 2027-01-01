@@ -87,7 +87,8 @@ export class Round implements Track {
     this.ends = hasEnds ? [place(0), place(1)] : null;
     // How far the ends of the ring are under its center.
     const drop = this.radius * Math.max(0, -Math.cos(this.sweep / 2));
-    let foot = hasEnds ? 20 : 4;
+    // With no numbers there, the room under the ends holds a target at one of them.
+    let foot = hasEnds ? 20 : Math.ceil(target * 1.3 + 1);
     if (this.isHalf) foot = unit + 10;
     this.dimensions = { width, height: width / 2 + drop + foot };
   }
