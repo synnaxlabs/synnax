@@ -414,10 +414,10 @@ var _ = Describe("Name upgrade", func() {
 			for _, c := range channels {
 				texts[c.Key()] = [2]string{c.Handle, c.Name}
 			}
-			cut := strings.Repeat("e", 128)
+			cut := strings.Repeat("e", 63)
 			Expect(texts).To(Equal(map[channel.Key][2]string{
-				keys[0]: {"pt-01", ""},
-				keys[1]: {"Tank_Pressure_psi", "Tank Pressure (psi)"},
+				keys[0]: {"pt_01", "pt-01"},
+				keys[1]: {"tank_pressure_psi", "Tank Pressure (psi)"},
 				keys[2]: {"stand_pt", "stand.pt"},
 				keys[3]: {"pressure_2", ""},
 				keys[4]: {"pressure", ""},
@@ -436,22 +436,29 @@ var _ = Describe("Name upgrade", func() {
 			))
 			statuses := renameStatuses(ctx, n)
 			Expect(lo.Keys(statuses)).To(ConsistOf(
-				"Tank_Pressure_psi", "stand_pt", "pressure_2", "a_b", "pt", cut,
+				"pt_01",
+				"tank_pressure_psi",
+				"stand_pt",
+				"pressure_2",
+				"a_b",
+				"pt",
+				cut,
 			))
-			Expect(statuses["Tank_Pressure_psi"].Message).
+			Expect(statuses["tank_pressure_psi"].Message).
 				To(Equal("Changed handle of channel"))
-			Expect(statuses["Tank_Pressure_psi"].Description).To(Equal(
+			Expect(statuses["tank_pressure_psi"].Description).To(Equal(
 				`The upgrade gave channel "Tank Pressure (psi)" the handle ` +
-					`"Tank_Pressure_psi", because a handle holds only letters, digits, ` +
-					`'_', and '-', and does not start with a digit or a '-'. Use the ` +
-					"handle in each reference to the channel outside Synnax.",
+					`"tank_pressure_psi", because a handle holds only letters, digits, ` +
+					"and underscores, and does not start with a digit. Use the handle in " +
+					"each reference to the channel outside Synnax.",
 			))
 			Expect(statuses["pressure_2"].Description).To(Equal(
 				`The upgrade gave channel "pressure" the handle "pressure_2", because ` +
-					"another channel in the same folder held the same name. Of those " +
-					"channels, the one with the highest key kept the name, and text in " +
-					"Synnax reads it. An older Core read any one of them by the name, in " +
-					"no fixed order. Use the handle in each reference to the channel " +
+					"another channel in the same folder held the name, in the same case " +
+					"or in another. The channel with the highest key kept its name. " +
+					"Where several held the exact name, text in Synnax reads the one " +
+					"with the highest key, and an older Core read any one of them, in no " +
+					"fixed order. Use the handle in each reference to the channel " +
 					"outside Synnax.",
 			))
 			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())

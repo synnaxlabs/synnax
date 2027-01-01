@@ -333,7 +333,8 @@ var _ = Describe("Text pass", Ordered, func() {
 					})
 					pass := MustSucceed(svc.PrepareDispatch(ctx, ch.Key(), act))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.Dispatch(ctx, tx, "dk", ch.Key(), pass, act)
+						_, err := svc.Dispatch(ctx, tx, "dk", ch.Key(), pass, act)
+						return err
 					})).To(Succeed())
 				} else {
 					planned := edit(ctx, svc.Rename(ch.Key(), channel.NewSetAction(

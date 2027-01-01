@@ -433,7 +433,7 @@ var _ = Describe(
 						layer.Tree.Plan(
 							ctx,
 							db,
-							layer.Tree.ChangeHandle(v.Channel, v.Handle),
+							layer.Tree.ChangeHandle(v.Channel, *v.Handle),
 							nil,
 							opts,
 						),

@@ -532,13 +532,13 @@ func renameStatus(
 func renameReason(r channelv1.StagedRename) (string, error) {
 	switch r.Reason {
 	case channelv1.ReasonFormat:
-		return "a handle holds only letters, digits, '_', and '-', and does not start " +
-			"with a digit or a '-'", nil
+		return "a handle holds only letters, digits, and underscores, and does not " +
+			"start with a digit", nil
 	case channelv1.ReasonRepeat:
-		return "another channel in the same folder held the same name. Of those " +
-			"channels, the one with the highest key kept the name, and text in Synnax " +
-			"reads it. An older Core read any one of them by the name, in no fixed " +
-			"order", nil
+		return "another channel in the same folder held the name, in the same case or " +
+			"in another. The channel with the highest key kept its name. Where several " +
+			"held the exact name, text in Synnax reads the one with the highest key, " +
+			"and an older Core read any one of them, in no fixed order", nil
 	case channelv1.ReasonMetricsFolder:
 		return fmt.Sprintf(
 			"the Core keeps the top-level handle %q for its metrics folder",

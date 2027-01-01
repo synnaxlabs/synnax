@@ -83,6 +83,29 @@ var _ = Describe("Clash upgrade", func() {
 		},
 	)
 
+	It("Should number one of two channels whose names differ only in case, and move "+
+		"the text to it", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"PT1", "pt1", "Ox_Tank_PT", "summed"},
+			func(cs []channelv1.Channel) {
+				cs[3].Expression = "return PT1 + pt1 * Ox_Tank_PT"
+			},
+		)
+		arcs := storeArcs(ctx, n, []string{"x := PT1 - pt1"}, nil)
+		MustOpenContext(layer.Open(ctx, n))
+		handles := handlesOf(ctx, n, stored)
+		Expect(handles[stored[0].Key()]).To(Equal("PT1_2"))
+		Expect(handles[stored[1].Key()]).To(Equal("pt1"))
+		Expect(handles[stored[2].Key()]).To(Equal("Ox_Tank_PT"))
+		Expect(expressionOf(ctx, n, stored[3].Key())).
+			To(Equal("return PT1_2 + pt1 * Ox_Tank_PT"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := PT1_2 - pt1"))
+		Expect(renameStatuses(ctx, n)).To(HaveKey("PT1_2"))
+	})
+
 	It("Should not let a local of the new name capture the read of a renamed channel",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)

@@ -16,10 +16,9 @@ import { ValidationError } from "@/index";
 describe("handleZ", () => {
   it.each([
     ["lowercase letters", "temperature"],
-    ["a capital letter", "Pressure"],
+    ["capital letters", "Ox_Tank_PT"],
     ["digits after a letter", "temp123_sensor"],
     ["an underscore first", "_private"],
-    ["a dash", "PT-01"],
     ["one letter", "a"],
     ["128 characters", "a".repeat(128)],
   ])("should accept %s", (_, handle) => {
@@ -29,7 +28,7 @@ describe("handleZ", () => {
   it.each([
     ["empty text", ""],
     ["a digit first", "1sensor"],
-    ["a dash first", "-sensor"],
+    ["a dash", "PT-01"],
     ["a space", "inlet pressure"],
     ["a dot", "stand.pt"],
     ["a letter that is not ASCII", "café"],
