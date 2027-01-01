@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -20,7 +19,7 @@ import { CSS } from "@/platform/css";
 const FAILED_NOTE =
   " Synnax could not find the automations, calculations, and tasks that change.";
 
-const REFUSED_TITLE = "Synnax refuses this change because of what is in red:";
+const BLOCKED_TITLE = "Synnax refuses this change because of what is in red:";
 
 export interface ConfirmEditProps {
   /** What the edit does to the samples and to the programs in general. */
@@ -49,13 +48,13 @@ export const ConfirmEdit = ({
   const { data, variant } = Arc.useResultAffectedPrograms({ channel: edit });
   const { programs = [], hidden = 0 } = data ?? {};
   const affected = programs.length > 0 || hidden > 0;
-  const refused = Channel.isChangeRefused(programs, channel.resourceID(edit.key));
+  const blocked = Channel.isBlocked(programs);
   return (
     <>
       <Text.Text level="small" color={9} className={CSS.BE("channel-overview", "note")}>
         {note}
         {variant === "error" && FAILED_NOTE}
-        {affected && ` ${refused ? REFUSED_TITLE : title}`}
+        {affected && ` ${blocked ? BLOCKED_TITLE : title}`}
       </Text.Text>
       {affected && (
         <div className={CSS.BE("channel-overview", "programs")}>
@@ -68,7 +67,7 @@ export const ConfirmEdit = ({
         </Button.Button>
         <Button.Button
           variant="filled"
-          disabled={saving || variant === "loading" || refused}
+          disabled={saving || variant === "loading" || blocked}
           onClick={onConfirm}
         >
           {label}

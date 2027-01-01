@@ -1637,7 +1637,7 @@ var _ = Describe("Service", func() {
 						Record: task.ResourceID(t.Key),
 						Name:   t.Name,
 						Changes: []channel.ProgramChange{{
-							Message: message, Refused: true,
+							Message: message, Blocking: true,
 						}},
 					}}))
 				},
@@ -1692,7 +1692,7 @@ var _ = Describe("Service", func() {
 					Name:   t.Name,
 					Changes: []channel.ProgramChange{
 						{Message: "converts each command from kPa to bar"},
-						{Message: needsBar, Refused: true},
+						{Message: needsBar, Blocking: true},
 					},
 				}}))
 			})

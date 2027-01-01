@@ -41,8 +41,8 @@ const FIRST_UNITS = {
 
 type Programs = arc.AffectedPrograms["programs"];
 
-const isStopped = (program: Programs[number]): boolean =>
-  program.record.type !== "task" && Channel.isRefused(program);
+const isStopped = ({ changes }: Programs[number]): boolean =>
+  changes.some(({ refused }) => refused);
 
 const BLOCKED = {
   message: "Cannot deploy with these units",
@@ -65,7 +65,7 @@ const wordingOf = ({
   failure,
 }: Check): Pick<Modals.ConfirmParams, "message" | "description"> => {
   if (failure != null) return FAILED;
-  if (Channel.isChangeRefused(programs)) return BLOCKED;
+  if (Channel.isBlocked(programs)) return BLOCKED;
   const stops = describeStops(programs);
   // A hidden program can be one that will not start again.
   if (stops == null && hidden === 0) return FIRST_UNITS;
@@ -86,7 +86,7 @@ const ConfirmPrograms = ({ close, ...check }: ConfirmProps): ReactElement => (
     confirm={{
       label: "Deploy",
       variant: "warning",
-      disabled: Channel.isChangeRefused(check.programs),
+      disabled: Channel.isBlocked(check.programs),
     }}
     onConfirm={() => close({})}
     onCancel={() => close()}
@@ -155,7 +155,7 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
   const { unitMoves } = changed;
   const choices = describeChoices(unitMoves);
   const { programs, hidden } = picked === "all" ? (corrected ?? changed) : changed;
-  const blocked = Channel.isChangeRefused(programs);
+  const blocked = Channel.isBlocked(programs);
   const stops = blocked ? BLOCKED.description : describeStops(programs);
   return (
     <Modals.ConfirmLayout

@@ -165,8 +165,8 @@ func (s *Service) AffectedBy(
 			}
 			if !TakesUnit(slot.Unit, c.Next.UnitText(), c.Moves()) {
 				found = append(found, channel.ProgramChange{
-					Message: describeRefusal(c.Prev.UnitText(), slot.Unit),
-					Refused: true,
+					Message:  describeRefusal(c.Prev.UnitText(), slot.Unit),
+					Blocking: true,
 				})
 				continue
 			}

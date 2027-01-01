@@ -1067,7 +1067,7 @@ describe("Channel.Overview", () => {
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("mV"));
     });
 
-    it("should refuse a unit that the results of a calculation do not convert to", async () => {
+    it("should only correct a unit that the results of a calculation do not convert to", async () => {
       const { name } = await createWithUnit({ unit: "psi" });
       const { output } = await client.calculations.create({
         name: uniqueName("calc"),
@@ -1081,6 +1081,9 @@ describe("Channel.Overview", () => {
         "aria-disabled",
         "true",
       );
+      await pick("It was always V");
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(output)).unit).toEqual("V"));
     });
 
     it("should leave samples in another unit out of a first unit", async () => {

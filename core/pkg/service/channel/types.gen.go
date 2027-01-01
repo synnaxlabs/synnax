@@ -68,9 +68,10 @@ type ProgramChange struct {
 	Line uint32 `json:"line" msgpack:"line"`
 	// Message is what changes, such as that 50psi is 3.44738 bar.
 	Message string `json:"message" msgpack:"message"`
-	// Refused is true when the program does not compile with the change, or when the
-	// Core refuses the change because of the program.
+	// Refused is true when the program does not compile with the change.
 	Refused bool `json:"refused" msgpack:"refused"`
+	// Blocking is true when the Core refuses the change because of the program.
+	Blocking bool `json:"blocking" msgpack:"blocking"`
 }
 
 // AffectedProgram is a record that takes other numbers, loses samples or commands, or
