@@ -86,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn opens_below_an_icon_in_the_menu_bar() {
+    fn opens_below_an_icon_in_a_taskbar_at_the_top() {
         let panel = place(icon(900.0, 0.0), SCREEN, 300.0);
         assert_eq!((panel.x, panel.y), (900.0, 28.0));
         assert_eq!((panel.width, panel.height), (WIDTH, 300.0));

@@ -30,6 +30,11 @@ osascript -e 'tell application "System Events" to tell process "synnax-manager" 
 osascript -e 'tell application "System Events" to key code 36'; sleep 1
 ./shoot; sleep 1; snap after-failure; ./shoot type Copy; sleep 1; echo "clipboard: $(pbpaste)"
 ./shoot; sleep 1; ./shoot type "Open Core"; sleep 4; snap window
+osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1
+./shoot; sleep 1; ./shoot type Remove; sleep 1.5; snap icon-gone
+"$1" > /dev/null 2>&1 & sleep 3; snap icon-gone-window
+./shoot press $TOOL "Add to Menu Bar"; sleep 1.5; ./shoot; sleep 1; snap icon-back; close
+./shoot; sleep 1; ./shoot type Restart; sleep 2; snap icon-back-restart; close
 kill -0 $TOOL && echo "the tool still works"; ps -o rss,command -p $TOOL
 if [ -n "$LONG" ]; then
   osascript -e 'tell application "System Events" to keystroke "w" using command down'

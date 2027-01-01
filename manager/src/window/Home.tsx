@@ -106,8 +106,8 @@ const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
             <Icon.Refresh />
             Restart
           </Interrupt>
-          <Interrupt type="stop" onAsk={onAsk} className={CSS.BE("page", "stop")}>
-            <Icon.Stop />
+          <Interrupt type="stop" onAsk={onAsk}>
+            <Icon.Stop className={CSS.BE("page", "stop")} />
             Stop
           </Interrupt>
           {openButton}

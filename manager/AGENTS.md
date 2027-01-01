@@ -32,8 +32,9 @@ Windows and a menu of the system on macOS. RFC 0137 holds the design.
 ## Work on the pages
 
 `pnpm dev-vite` here serves the pages with pretend data at `http://127.0.0.1:5180`.
-`#panel` shows the panel. The menu of macOS shows only in the tool itself. The query picks what to show: `condition`, `scene`,
-`question`, and `platform=windows` (`src/native/testutil/pretend.ts`).
+`#panel` shows the panel. The menu of macOS shows only in the tool itself. The query
+picks what to show: `condition`, `scene`, `question`, and `platform=windows`
+(`src/native/testutil/pretend.ts`).
 
 Specs that end in `.browser.spec.tsx` render in Chromium, which Windows uses, and
 WebKit, which macOS uses. On macOS, `node scripts/icons.ts` draws the images of the

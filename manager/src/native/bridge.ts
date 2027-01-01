@@ -41,7 +41,7 @@ export interface Bridge {
    */
   watchCore: (onChange: (snapshot: Core.Snapshot) => void) => () => void;
   /**
-   * Calls onAsk with each question that the panel hands to the window, one from before
+   * Calls onAsk with each question that the icon hands to the window, one from before
    * this call included.
    * @returns a function that ends the calls.
    */

@@ -11,6 +11,20 @@ func icon() -> CGRect? {
 func post(_ type: CGEventType, _ at: CGPoint) {
   CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
 }
+// Presses the button of the tool whose name holds the text.
+func find(_ e: AXUIElement, _ text: String, _ depth: Int = 0) -> AXUIElement? {
+  func get(_ name: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, name as CFString, &v); return v }
+  let words = ["AXTitle", "AXDescription", "AXValue"].compactMap { get($0) as? String }.joined(separator: " ")
+  if (get("AXRole") as? String) == "AXButton", words.contains(text) { return e }
+  for c in (get("AXChildren") as? [AXUIElement] ?? []) where depth < 40 { if let f = find(c, text, depth + 1) { return f } }
+  return nil
+}
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "press" {
+  let tool = AXUIElementCreateApplication(pid_t(CommandLine.arguments[2])!)
+  AXUIElementSetAttributeValue(tool, "AXManualAccessibility" as CFString, true as CFBoolean); AXUIElementSetAttributeValue(tool, "AXEnhancedUserInterface" as CFString, true as CFBoolean); sleep(1)
+  guard let b = find(tool, CommandLine.arguments[3]) else { print("no button", CommandLine.arguments[3], AXIsProcessTrusted()); exit(1) }
+  print("press", CommandLine.arguments[3], AXUIElementPerformAction(b, "AXPress" as CFString).rawValue); exit(0)
+}
 print("may post events:", CGPreflightPostEventAccess())
 let args = CommandLine.arguments
 if args.count == 3, args[1] == "type" {
