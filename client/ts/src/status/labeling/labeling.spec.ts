@@ -9,6 +9,7 @@
 
 import { EOF } from "@synnaxlabs/freighter";
 import { disposable, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { channel } from "@/channel";
@@ -93,12 +94,12 @@ describe("labeling.Edits", () => {
     const second = edits.edit(initial.key, { added: [l2], removed: [] });
     expect(labelsOf()).toEqual([l1, l2]);
     await expect.poll(() => sent.length).toBe(1);
-    sent[0].done.reject(new Error("access denied"));
+    mustAt(sent, 0).done.reject(new Error("access denied"));
     await expect(first).rejects.toThrow("access denied");
     expect(labelsOf()).toEqual([l2]);
     await expect.poll(() => sent.length).toBe(2);
-    expect(sent[1].edit.added).toEqual([l2]);
-    sent[1].done.resolve();
+    expect(mustAt(sent, 1).edit.added).toEqual([l2]);
+    mustAt(sent, 1).done.resolve();
     await second;
     expect(labelsOf()).toEqual([l2]);
   });
@@ -108,7 +109,7 @@ describe("labeling.Edits", () => {
     const label = uuid.create();
     const editing = edits.edit(initial.key, { added: [label], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
-    sent[0].done.resolve();
+    mustAt(sent, 0).done.resolve();
     await editing;
     expect(labelsOf()).toEqual([label]);
     store.set(initial.key, initial);
@@ -127,14 +128,14 @@ describe("labeling.Edits", () => {
     const label = uuid.create();
     const editing = edits.edit(initial.key, { added: [label], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
-    sent[0].done.resolve();
+    mustAt(sent, 0).done.resolve();
     await editing;
     // The stream is live, so the status shows the edit until an echo holds it.
     store.set(initial.key, initial);
     expect(labelsOf()).toEqual([label]);
     const down = Promise.withResolvers<void>();
     cache.onStreamDown(() => down.resolve());
-    streamers[0].drop();
+    mustAt(streamers, 0).drop();
     await down.promise;
     expect(labelsOf()).toEqual([label]);
     store.set(initial.key, initial);
@@ -146,7 +147,7 @@ describe("labeling.Edits", () => {
     const editing = edits.edit(initial.key, { added: [uuid.create()], removed: [] });
     await expect.poll(() => sent.length).toBe(1);
     store.delete(initial.key);
-    sent[0].done.resolve();
+    mustAt(sent, 0).done.resolve();
     await editing;
     expect(labelsOf()).toBeUndefined();
   });

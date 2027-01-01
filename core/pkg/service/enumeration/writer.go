@@ -28,6 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Enumeration]
 	named      group.NamedTable[Key, *Enumeration]
+	handled    group.HandledTable[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -50,6 +51,9 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 		e.Key = uuid.New()
 	}
 	if err := check(*e); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, e, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, e); err != nil {
@@ -112,6 +116,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, e *Enumeration) (*Enumeration, error) {
 			next, err := Reduce(*e, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(e, &next); err != nil {
 				return nil, err
 			}
 			if err := check(next); err != nil {

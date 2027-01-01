@@ -139,6 +139,7 @@ func (m *move) run(ctx context.Context) error {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
 			err = m.svc.Clusters.NewWriter(m.tx).
 				WithRenameIfTaken(true).
+				WithHandlesLater().
 				Create(ctx, &next)
 		}
 	}

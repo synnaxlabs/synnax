@@ -65,9 +65,8 @@ export const createShortIdentifiers = (name: string): string[] => {
     identifiers.add(parts.join("_"));
   };
   add(words.map((word) => word.charAt(0)));
-  words.forEach((word, index) => {
+  for (const [index, word] of words.entries())
     if (/\d/.test(word)) add(words.map((w, i) => (i === index ? w : w.charAt(0))));
-  });
   add(words.map((word) => word.substring(0, 3)));
   return Array.from(identifiers).filter(
     (id) => id.length >= 2 && id.length <= 12 && /^[a-zA-Z]\w*$/.test(id),

@@ -32,6 +32,7 @@ inline synnax::ni::chassis::Identity identity(const synnax::ni::chassis::Chassis
         .rack = c.rack,
         .serial = c.serial,
         .resource_name = c.resource_name,
+        .alias = c.alias,
         .model = c.model,
     };
 }
@@ -64,6 +65,7 @@ inline synnax::ni::chassis::Chassis merge_identity(
     stored.rack = found.rack;
     stored.serial = found.serial;
     stored.resource_name = found.resource_name;
+    stored.alias = found.alias;
     stored.model = found.model;
     return stored;
 }

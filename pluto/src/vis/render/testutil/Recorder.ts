@@ -280,7 +280,7 @@ export class Recorder {
   /** Stands in for the start of a restore: calls every function passed to
    * {@link on2DRestore}. */
   restore2D(): void {
-    this.restore2DHandlers.forEach((f) => f());
+    for (const f of this.restore2DHandlers) f();
   }
 
   /** Stands in for a restore of the WebGL context: calls {@link restore2D}, increments
@@ -288,7 +288,7 @@ export class Recorder {
   restore(): void {
     this.restore2D();
     this.generation++;
-    this.restoreHandlers.forEach((f) => f());
+    for (const f of this.restoreHandlers) f();
   }
 
   /** Resets every recording — the per-canvas calls and the scissor and loop lists.
