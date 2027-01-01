@@ -116,6 +116,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
+    handle: str
     rack: rack_.Key | None
     project: project_.Key | None
     channel_group: group.Key | None
@@ -128,6 +129,7 @@ class Task:
     tares: Sequence[Tare]
     status: Status | None
     _stored_channel_group: group.Key | None
+    _stored_handle: str
     _cached_frame_client: framer.Client | None
     _status_client: status_.Client | None
 
@@ -135,6 +137,7 @@ class Task:
         self,
         *,
         key: Key | None = None,
+        handle: str = "",
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
         channel_group: group.Key | None = None,
@@ -146,10 +149,12 @@ class Task:
         status: Status | None = None,
         internal: bool = False,
         _stored_channel_group: group.Key | None = None,
+        _stored_handle: str = "",
         _frame_client: framer.Client | None = None,
         _status_client: status_.Client | None = None,
     ):
         self.key = uuid4() if key is None else key
+        self.handle = handle
         self.rack = rack
         self.project = project
         self.channel_group = channel_group
@@ -161,6 +166,7 @@ class Task:
         self.internal = internal
         self.status = status
         self._stored_channel_group = _stored_channel_group
+        self._stored_handle = _stored_handle
         self._cached_frame_client = _frame_client
         self._status_client = _status_client
 
@@ -176,6 +182,7 @@ class Task:
     def to_payload(self) -> Payload:
         return Payload(
             key=self.key,
+            handle=self.handle,
             rack=self.rack,
             project=self.project,
             channel_group=self.channel_group,
@@ -187,6 +194,7 @@ class Task:
 
     def set_internal(self, task: Task) -> None:
         self.key = task.key
+        self.handle = task.handle
         self.rack = task.rack
         self.project = task.project
         self.channel_group = task.channel_group
@@ -196,6 +204,7 @@ class Task:
         self.config_hash = task.config_hash
         self.tares = task.tares
         self._stored_channel_group = task._stored_channel_group
+        self._stored_handle = task._stored_handle
         self._cached_frame_client = task._cached_frame_client
         self._status_client = task._status_client
 
@@ -391,8 +400,11 @@ def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
         return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
 
     actions = [put("name", pld.name), put("rack", pld.rack)]
-    # Another user can move or delete the folder, so only a change by the script goes.
+    # Another user can move or delete the folder or change the handle, so only a change
+    # by the script goes.
     held = task._internal if isinstance(task, JSONConfigMixin) else task
+    if isinstance(held, Task) and held.handle != held._stored_handle:
+        actions.append(put("handle", held.handle))
     if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
         folder = held.channel_group
         actions.append(put("channel_group", None if folder is None else str(folder)))
@@ -769,9 +781,10 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does, and its channel folder when the
-        script changed it. The Core makes a channel for each enabled entry of the config
-        that has none, in the same step: when one part fails, the Core keeps none of it.
+        the name, rack, and config of a task that does, and its handle and channel
+        folder when the script changed them. The Core makes a channel for each enabled
+        entry of the config that has none, in the same step: when one part fails, the
+        Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -864,15 +877,16 @@ class Client:
         :param swap: Whether a channel that is at the address goes to the one that this
             channel leaves. Without it, an address in use is an error.
         :param dry_run: Whether to return what would change, and change nothing.
-        :param deploy: Whether to restart the running tasks that changed, so that the
-            change takes effect. Without it, they use the old source until their next
-            start.
+        :param deploy: Whether to deploy and restart the running tasks that changed, so
+            that the change takes effect. Without it, they use the old source until
+            their next start.
         :returns: The entries that moved, and the tasks that the Core made or emptied.
         :raises NotFoundError: If no channel has the key or the path.
         :raises MultipleFoundError: If several projects hold a channel at a path, and no
             project is given.
         :raises ValidationError: If an address is in use or does not fit the channel, or
-            if no device has the name.
+            if no device has the name. Also if the Core refuses to deploy a task: the
+            sources then stay changed, and no task stops.
         :raises RuntimeError: If the Driver fails to start a task. The sources stay
             changed.
         """
@@ -906,9 +920,13 @@ class Client:
         return res
 
     def _deploy(self, changes: SourceChanges) -> None:
-        """Stops and starts the tasks one after the other, so a task lets go of a
-        channel before the next one takes it.
+        """Deploys the tasks to start, then stops and starts the tasks. Each step goes
+        one task at a time, because two deploys can want one name for a new channel, and
+        a task lets go of a channel before the next one takes it.
         """
+        for key in changes.deploy:
+            req = _ProvisionRequest(key=key)
+            self._client.send("/task/provision", req, _ProvisionResponse)
         commands = [NewCommand(task=k, type="stop") for k in changes.stop]
         commands += [NewCommand(task=k, type="start") for k in changes.deploy]
         for command in commands:
@@ -1025,6 +1043,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -1048,6 +1067,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -1071,6 +1091,31 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        type: filter.StringInput = ...,
+        rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        internal: filter.BoolInput = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Task: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -1097,6 +1142,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -1141,9 +1187,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a task
         must match every field. A plain ``key``, by position or by keyword, or a plain
-        ``name`` returns one task.
+        ``handle`` or ``name`` returns one task.
 
         :param key: Keeps tasks with this key.
+        :param handle: Keeps tasks with this handle.
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
@@ -1170,8 +1217,9 @@ class Client:
         :param include_status: Whether to populate each task's status. Tasks come
             back with a null status when false.
         :param one: Returns one task for any filter.
-        :returns: One task for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of tasks. The list leaves out keys that do not exist.
+        :returns: One task for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of tasks. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one task is wanted and none matches.
         :raises MultipleFoundError: If one task is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one task is wanted
@@ -1201,6 +1249,7 @@ class Client:
         return [
             Task(
                 key=t.key,
+                handle=t.handle,
                 rack=t.rack,
                 project=t.project,
                 channel_group=t.channel_group,
@@ -1212,6 +1261,7 @@ class Client:
                 internal=t.internal,
                 status=t.status,
                 _stored_channel_group=t.channel_group,
+                _stored_handle=t.handle,
                 _frame_client=self._frame_client,
                 _status_client=self._statuses,
             )

@@ -15,14 +15,21 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // TabKey uniquely identifies a tab within a panel.
 type TabKey = v5.TabKey
@@ -97,8 +104,10 @@ type Key = v5.Key
 type Panel struct {
 	// Key is the unique identifier for this panel.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the panel in files, links, and scripts. It is unique in its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the panel.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Root is the root of the panel tree.
 	Root Node `json:"root" msgpack:"root"`
 	// Icon is the key of the icon that marks the panel in lists. When null, the Console
@@ -144,7 +153,12 @@ func (p *Panel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (p Panel) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", p.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", p.Name)
+	if p.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(p.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(p.Root.Validate(), "root") })
 	if p.Color != nil {
 		v.Exec(func() error { return validate.PathedError(p.Color.Validate(), "color") })

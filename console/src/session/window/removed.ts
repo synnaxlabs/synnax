@@ -56,10 +56,10 @@ export const removalMiddleware: Middleware<record.Unknown> =
     const before = windowKeys(store.getState() as Drift.StoreState);
     const result = next(action);
     const after = new Set(windowKeys(store.getState() as Drift.StoreState));
-    before
-      // Main's key recurs across launches, so the close that ends a session must
-      // not drop the state the next one reuses.
-      .filter((key) => !after.has(key) && key !== MAIN_WINDOW)
-      .forEach((windowKey) => store.dispatch(removed({ windowKey })));
+    for (const windowKey of before)
+      // Main's key recurs across launches, so the close that ends a session must not
+      // drop the state the next one reuses.
+      if (!after.has(windowKey) && windowKey !== MAIN_WINDOW)
+        store.dispatch(removed({ windowKey }));
     return result;
   };

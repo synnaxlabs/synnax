@@ -31,7 +31,7 @@ driver_note=
 from="The Driver comes from (integration|merge queue) run [0-9]+"
 taken="(built from the Driver sources|so it lacks the Driver changes)"
 driver_notes="^($from, $taken of this pull request\.|No integration run has a live"
-driver_notes+=" Driver, so this preview has none\.)$"
+driver_notes+=" Driver that fits this Core\.)$"
 if [[ -n ${DRIVER_NOTE:-} ]]; then
     if [[ ! $DRIVER_NOTE =~ $driver_notes ]]; then
         echo "Not a note of the Driver: $DRIVER_NOTE" >&2

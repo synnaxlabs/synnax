@@ -9,9 +9,10 @@
 
 import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/enumeration/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -450,6 +451,16 @@ Ref union on type {
 }
 
 Symbol struct extends v4.Symbol {
+    key
+    handle  handle.Handle = "" {
+        @doc value """
+            names the symbol in files, links, and scripts. It is unique in its folder.
+        """
+    }
+    name    resource.Name  {
+        @doc value           "is a human-readable name for the symbol."
+        @validate min_length 1
+    }
     project project.Key?   {
         @doc value "is the project that holds the symbol. Absent when global."
     }

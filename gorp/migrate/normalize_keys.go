@@ -10,6 +10,7 @@
 package migrate
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/synnaxlabs/alamos"
@@ -63,7 +64,7 @@ func normalizeKeys[K gorp.Key, PE gorp.Entry[K]](
 	if err != nil {
 		return err
 	}
-	if string(oldPrefix) == string(codec.Prefix()) {
+	if bytes.Equal(oldPrefix, codec.Prefix()) {
 		return nil
 	}
 	itr, err := tx.OpenIterator(kv.IterPrefix(oldPrefix))
