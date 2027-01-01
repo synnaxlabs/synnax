@@ -11,6 +11,7 @@ package telem_test
 
 import (
 	"encoding/binary"
+	"slices"
 	"unsafe"
 	"uuid"
 
@@ -650,6 +651,29 @@ var _ = Describe("Series", func() {
 					).To(MatchSeriesDataV[int64](0, 3, 6))
 					Expect(part.Downsample(3)).To(MatchSeriesDataV[int64](3, 6))
 				},
+			)
+
+			DescribeTable("Should keep whole samples of each density",
+				func(dataType telem.DataType) {
+					density := int(dataType.Density())
+					// The extra first byte leaves the samples unaligned in memory.
+					buf := make([]byte, 1+5*density)
+					for i := range buf {
+						buf[i] = byte(i)
+					}
+					data := buf[1:]
+					original := telem.Series{DataType: dataType, Data: data}
+					Expect(original.Downsample(2).Data).To(Equal(slices.Concat(
+						data[:density],
+						data[2*density:3*density],
+						data[4*density:],
+					)))
+				},
+				Entry("8 bits", telem.Uint8T),
+				Entry("16 bits", telem.Int16T),
+				Entry("32 bits", telem.Float32T),
+				Entry("64 bits", telem.Float64T),
+				Entry("128 bits", telem.UUIDT),
 			)
 
 			It("Should return an empty series when no sample lies on the grid", func() {
