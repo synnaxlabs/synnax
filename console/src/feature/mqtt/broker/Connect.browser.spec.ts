@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mqtt, TimeSpan } from "@synnaxlabs/client";
+import { mqtt, type rack, type task, TimeSpan } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -17,6 +17,7 @@ import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
 import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
@@ -27,6 +28,13 @@ const client = createTestClient();
 
 // The modal saves only on a rack with a running Driver, and a heartbeat lasts one test.
 const createRack = async () => await createRunningRack(client, "mqtt");
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: MQTT.Broker.SCAN_TYPE, rack }),
+  );
 
 const openEdit = async (key: string) =>
   await renderModalOpener(MQTT.Broker.useConnectModal, [{ deviceKey: key }], {
@@ -83,7 +91,9 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "mqtt.example.com" },
     });
-    pressSubmit();
+    expect((await submitAndPass(rack.key)).args).toMatchObject({
+      broker: { name, rack: rack.key, address: { host: "mqtt.example.com" } },
+    });
     await waitFor(async () => {
       const [broker] = await client.mqtt.brokers.retrieve({
         where: { name: { eq: name } },
@@ -135,7 +145,10 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     clickButton("TLS");
-    pressSubmit();
+    // The key keeps the test from closing the open connection of the broker.
+    expect((await submitAndPass(rack.key)).args).toMatchObject({
+      broker: { key: broker.key, transport: { type: "tls" } },
+    });
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,
@@ -157,7 +170,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("No secret"));
     fireEvent.click(await findOption("secret", password.name));
-    pressSubmit();
+    expect((await submitAndPass(rack.key)).args).toEqual({ grant: expect.any(String) });
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         auth: { type: "username", username: "operator", password: password.key },
@@ -174,7 +187,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByRole("textbox", { name: /^Username/ }), {
       target: { value: "operator" },
     });
-    pressSubmit();
+    await submitAndPass(rack.key);
     await waitFor(async () =>
       expect((await client.mqtt.brokers.retrieve({ key: broker.key })).auth).toEqual({
         type: "username",
@@ -193,7 +206,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText(/^Host ID/), {
       target: { value: "scada" },
     });
-    pressSubmit();
+    await submitAndPass(rack.key);
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,
@@ -227,7 +240,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
     expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
-    pressSubmit();
+    await submitAndPass(broker.rack);
     await screen.findByLabelText(/^Host ID/);
     expect(screen.getByText(/Host ID must not be empty or hold/)).toBeTruthy();
   });
@@ -265,7 +278,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       fireEvent.change(await screen.findByPlaceholderText("Auto"), {
         target: { value: "plant-client" },
       });
-      pressSubmit();
+      await submitAndPass(rack.key);
       await waitFor(async () =>
         expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientId).toBe(
           "plant-client",
@@ -293,7 +306,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
         target: { value: "" },
       });
-      pressSubmit();
+      await submitAndPass(rack.key);
       await waitFor(async () =>
         expect(
           (await client.mqtt.brokers.retrieve({ key: broker.key })).clientId,
@@ -307,7 +320,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       await openEdit(broker.key);
       await openSection("Timing");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45s");
-      pressSubmit();
+      await submitAndPass(rack.key);
       await waitFor(async () =>
         expect(
           (await client.mqtt.brokers.retrieve({ key: broker.key })).keepAlive,
@@ -331,7 +344,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       await openEdit(broker.key);
       await openSection("Timing");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45");
-      pressSubmit();
+      await submitAndPass(rack.key);
       await waitFor(async () =>
         expect(
           (await client.mqtt.brokers.retrieve({ key: broker.key })).keepAlive,
@@ -375,7 +388,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         screen.getByPlaceholderText<HTMLInputElement>("All groups"),
         "plant, line 2,",
       );
-      pressSubmit();
+      await submitAndPass(rack.key);
       await waitFor(async () =>
         expect(
           (await client.mqtt.brokers.retrieve({ key: broker.key })).sparkplug.groups,
