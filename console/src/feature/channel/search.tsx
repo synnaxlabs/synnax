@@ -9,11 +9,11 @@
 
 import "@/feature/channel/search.css";
 
-import { channel, impact, type resource } from "@synnaxlabs/client";
+import { type channel, impact, type resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -23,7 +23,6 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Preview } from "@/feature/channel/Preview";
 import { useSettled } from "@/feature/channel/useSettled";
-import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -36,7 +35,7 @@ import { Session } from "@/session";
 const ICON = <Icon.Channel />;
 
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
-  PChannel.useResult({ key: Number(item.id.key) }).data;
+  Channel.useResult({ key: Number(item.id.key) }).data;
 
 const viewOf = (ch?: channel.Channel): Open.View =>
   ch == null ? "plot" : Open.viewOf(ch.payload);
@@ -58,7 +57,6 @@ const useTarget = (item: resource.Resource): Open.View | undefined => {
 const useActions = (item: resource.Resource, target?: Open.View): Palette.Action[] => {
   const ch = useChannel(item);
   const open = Open.use();
-  const editCalculation = Channel.useCalculatedModal();
   const plan = Impact.useDialog();
   const planRename: Search.Rename<channel.Key> = {
     update: ({ key, name }) =>
@@ -78,16 +76,6 @@ const useActions = (item: resource.Resource, target?: Open.View): Palette.Action
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];
-  if (channel.isCalculationReadable(ch.payload))
-    return [
-      enter,
-      beside,
-      {
-        slot: "rename",
-        label: "Edit calculation",
-        onClick: () => editCalculation({ channelKey: ch.key }),
-      },
-    ];
   if (rename == null || ch.builtin) return [enter, beside];
   return [enter, beside, rename];
 };
@@ -95,13 +83,13 @@ const useActions = (item: resource.Resource, target?: Open.View): Palette.Action
 // Results mix kinds, so the icon says channel and the text says which channel.
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const ch = useChannel(item);
-  const kind = ch == null ? null : PChannel.resolveKindName(ch.payload);
+  const kind = ch == null ? null : Channel.resolveKindName(ch.payload);
   return (
     <Search.Row
       {...rest}
       name={item.name}
       icon={ICON}
-      folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      folder={ch == null ? null : <Channel.Folder channel={ch} />}
       description={ch?.description}
     >
       {kind != null && (
@@ -123,7 +111,7 @@ interface FactsProps {
 }
 
 const Uses = ({ channel: ch }: FactsProps): ReactElement => {
-  const { data } = PChannel.useResultMultiple({
+  const { data } = Channel.useResultMultiple({
     where: { key: { in: [ch.key] } },
     includeUses: true,
   });
@@ -139,7 +127,7 @@ const Uses = ({ channel: ch }: FactsProps): ReactElement => {
 const Facts = ({ channel: ch }: FactsProps): ReactElement => {
   const { calculation: key } = ch.payload;
   const calculation = Calculation.useResult(key == null ? null : { key }).data;
-  const folder = PChannel.useFolder(ch);
+  const folder = Channel.useFolder(ch);
   const settled = useSettled();
   return (
     <div className={CSS.BE("channel-pane", "facts")}>
@@ -173,7 +161,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         aside={
           ch == null ? undefined : (
             <>
-              {PChannel.resolveKindName(ch.payload)}
+              {Channel.resolveKindName(ch.payload)}
               <Text.Text el="span" level="small" variant="code" color={9}>
                 {ch.dataType.toString()}
               </Text.Text>
@@ -193,22 +181,17 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
+const ADD_REPLACED_ITEMS: MenuItemKey[] = ["plot", "rename"];
+const OPEN_REPLACED_ITEMS: MenuItemKey[] = [...ADD_REPLACED_ITEMS, "open"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const target = useTarget(item);
   const actions = useActions(item, target);
-  const ch = useChannel(item);
-  const replacedItems = [...REPLACED_ITEMS];
-  if (target == null) replacedItems.push("open");
-  // Cmd+E edits a calculation, so Rename comes from the channel menu.
-  if (ch == null || !channel.isCalculationReadable(ch.payload))
-    replacedItems.push("rename");
   return (
     <ChannelContextMenu
       keys={[Number(item.id.key)]}
       primaryMenuItems={<Palette.ActionItems actions={actions} />}
-      replacedItems={replacedItems}
+      replacedItems={target == null ? OPEN_REPLACED_ITEMS : ADD_REPLACED_ITEMS}
     />
   );
 };

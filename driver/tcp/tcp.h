@@ -39,6 +39,13 @@ inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// device.
 inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
+/// @brief SCAN_TASK_TYPE is the type of the task that tests the connection to a TCP
+/// server.
+inline const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+inline const std::string SCAN_TASK_NAME = "TCP Scanner";
+
 /// @brief CONNECT_TIMEOUT bounds the resolve and the connect of each open of a device.
 inline constexpr x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
 

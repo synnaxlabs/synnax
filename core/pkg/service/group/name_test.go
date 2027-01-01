@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -241,10 +241,23 @@ var _ = Describe("NamedTable", func() {
 			MustSucceed(create(ctx, false, view{Key: "1", Name: "Overview"}))
 			MustSucceed(create(ctx, false, view{Key: "2", Name: "Overview (1)"}))
 			tx := DeferClose(db.OpenTx())
-			Expect(views.FreeName(ctx, tx, group.Sibling{Name: "Overview"})).
+			Expect(views.FreeName(ctx, tx, "3", group.Sibling{Name: "Overview"})).
 				To(Equal("Overview (2)"))
-			Expect(views.FreeName(ctx, tx, group.Sibling{Name: "Pumps"})).
+			Expect(views.FreeName(ctx, tx, "3", group.Sibling{Name: "Pumps"})).
 				To(Equal("Pumps"))
+		})
+		It("Should not skip a name that the record with the key holds", func(
+			ctx SpecContext,
+		) {
+			StartRun(db.Run)
+			open(ctx)
+			MustSucceed(create(ctx, false, view{Key: "1", Name: "Overview"}))
+			MustSucceed(create(ctx, false, view{Key: "2", Name: "Overview (1)"}))
+			tx := DeferClose(db.OpenTx())
+			Expect(views.FreeName(ctx, tx, "2", group.Sibling{Name: "Overview"})).
+				To(Equal("Overview (1)"))
+			Expect(views.FreeName(ctx, tx, "1", group.Sibling{Name: "Overview"})).
+				To(Equal("Overview"))
 		})
 	})
 

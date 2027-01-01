@@ -9,20 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-gauge__container {
-    width: 67px;
-    height: 67px;
-    position: relative;
-}
-
-.pluto-gauge__svg {
-    position: absolute;
-}
-
-.pluto-gauge__metrics {
-    position: absolute;
-    top: 60%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    text-align: center;
+/* Inset by the list's own padding, so the option lines up with the list. */
+.console-select-primary__auto {
+    padding: 1rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
 }
