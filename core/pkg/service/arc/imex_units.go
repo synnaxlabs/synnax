@@ -11,7 +11,6 @@ package arc
 
 import (
 	"context"
-	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -31,48 +30,38 @@ func (s *Service) exportUnits(
 	)
 }
 
-// unitsOfFile returns the units of a, the Arc of a file that names file. prev is the
-// stored Arc that the file changes, or nil for a new one. A channel of prev that file
-// does not name keeps its unit, and any other one has the unit of a.
+// unitsOfFile returns the units of a, the Arc of a file with fields. prev is the stored
+// Arc that the file changes, or nil for a new one. A channel of prev that the file does
+// not name keeps its unit. Any other channel of an old file had none, so a ignores it.
 func (s *Service) unitsOfFile(
 	ctx context.Context,
 	tx gorp.Tx,
 	a Arc,
-	file []channelversions.FileUnit,
+	fields treeFields,
 	prev *Arc,
 ) ([]channel.UnitUse, error) {
 	var (
-		stored = a.Base().Units
+		file   = fields.units
+		stored []channel.UnitUse
 		held   []channel.Key
 		err    error
 	)
 	if prev != nil {
+		stored = prev.Base().Units
 		if held, err = s.sourceChannels(ctx, tx, *prev); err != nil {
 			return nil, err
 		}
-		added := lo.Reject(stored, func(u channel.UnitUse, _ int) bool {
-			return slices.Contains(held, u.Channel)
-		})
-		stored = slices.Concat(prev.Base().Units, added)
+	}
+	if fields.old {
+		named, err := s.sourceChannels(ctx, tx, a)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range lo.Without(named, held...) {
+			file = append(file, channelversions.FileUnit{Channel: key})
+		}
 	}
 	return s.cfg.Channel.NewWriter(tx).UsesOfFile(ctx, file, stored, held)
-}
-
-// unitsOfOldFile returns the units of a, the Arc of a file from before channels had
-// units. a ignores the unit of each channel that it names.
-func (s *Service) unitsOfOldFile(
-	ctx context.Context,
-	tx gorp.Tx,
-	a Arc,
-) ([]channel.UnitUse, error) {
-	keys, err := s.sourceChannels(ctx, tx, a)
-	if err != nil {
-		return nil, err
-	}
-	file := lo.Map(keys, func(k channel.Key, _ int) channelversions.FileUnit {
-		return channelversions.FileUnit{Channel: k}
-	})
-	return s.cfg.Channel.NewWriter(tx).UsesOfFile(ctx, file, nil, nil)
 }
 
 // sourceChannels returns the channels that the source of a names. The lists of a can

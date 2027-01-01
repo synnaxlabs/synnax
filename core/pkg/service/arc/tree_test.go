@@ -194,7 +194,7 @@ var _ = Describe("Files of a tree", func() {
 				ignored = channel.UnitKey(telem.UnknownUnit)
 				raw     = "tree_a -> tree_b\n"
 			)
-			// a went from psi to bar, and b has psi.
+			// a went from psi to bar, and b, a channel of the project, has psi.
 			var a, b channel.Key
 			BeforeEach(func(ctx SpecContext) {
 				chs := []channel.Channel{
@@ -203,7 +203,11 @@ var _ = Describe("Files of a tree", func() {
 						Unit:  1,
 						Units: map[channel.UnitKey]string{0: "psi", 1: "bar"},
 					},
-					{Name: "tree_b", Units: map[channel.UnitKey]string{0: "psi"}},
+					{
+						Name:    "tree_b",
+						Project: &proj.Key,
+						Units:   map[channel.UnitKey]string{0: "psi"},
+					},
 				}
 				for i := range chs {
 					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
