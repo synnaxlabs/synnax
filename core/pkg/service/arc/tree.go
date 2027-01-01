@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -68,6 +68,8 @@ type treeFields struct {
 	} `json:"source"`
 	// Task is nil for an Arc with no task.
 	Task *taskSettings `json:"task"`
+	// units are the units that the file names, or nil when it has no list of them.
+	units []channelversions.FileUnit
 }
 
 // setText gives b the text of the file as the file holds it, when b holds a text.
@@ -170,10 +172,15 @@ func (s *Service) writeTree(
 			return resource.ID{}, err
 		}
 		b.Folder = &in
-		if err = s.replace(ctx, w, b); err != nil {
+		if err = s.replace(ctx, w, b, fields.units); err != nil {
 			return resource.ID{}, err
 		}
 	} else {
+		b.Folder = &in
+		a.SetBase(b)
+		if b.Units, err = s.unitsOfFile(ctx, tx, a, fields.units, Base{}); err != nil {
+			return resource.ID{}, err
+		}
 		a.SetBase(b)
 		if err = w.create(ctx, &a, in); err != nil {
 			return resource.ID{}, err
@@ -232,11 +239,17 @@ func (w Writer) setTask(
 	return err
 }
 
-// replace gives the stored Arc with the key of next the name, the directory, the
-// source, and the units of next. All but the units change by edits of w that each open
-// editor applies. It returns a validation error when the source of next has another
-// mode, and query.ErrNotFound when no Arc has the key.
-func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
+// replace gives the stored Arc with the key of next the name, the directory, and the
+// source of next, and units, the units of its file. All but the units change by edits
+// of w that each open editor applies. It returns a validation error when the source of
+// next
+// has another mode, and query.ErrNotFound when no Arc has the key.
+func (s *Service) replace(
+	ctx context.Context,
+	w Writer,
+	next Base,
+	units []channelversions.FileUnit,
+) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](next.Key)), &a).
@@ -279,10 +292,14 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 		}
 		acts = append(acts, changes...)
 	}
-	units := channel.WithFileUnits(prev.Units, next.Units)
-	if !slices.Equal(units, prev.Units) {
+	a.SetBase(next)
+	uses, err := s.unitsOfFile(ctx, w.tx, a, units, prev)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(uses, prev.Units) {
 		if err := w.storeBase(ctx, next.Key, func(b *Base) {
-			b.Units = units
+			b.Units = uses
 		}); err != nil {
 			return err
 		}
