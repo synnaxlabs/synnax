@@ -13,7 +13,9 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -22,9 +24,10 @@ import (
 
 // FillHandles gives each stored Arc and folder with no handle one from its name. An
 // import path in a text names modules and folders, so a module or a folder whose
-// name can be a handle takes its name as it is. The other modules and folders
-// choose next, and the automations last. In each of these groups the global entries
-// choose first, then the lowest key.
+// name can be a handle takes its name as it is. When another entry beside it has that
+// name in other letters, it takes the name with a number, and each import of it
+// follows. The other modules and folders choose next, and the automations last. In each
+// of these groups the global entries choose first, then the lowest key.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	var (
 		arcs []Arc
@@ -40,8 +43,9 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		return err
 	}
 	var (
-		missing []unhandled
-		beside  = make(map[folder.Key][]entry)
+		missing  []unhandled
+		numbered []entry
+		beside   = make(map[folder.Key][]entry)
 	)
 	add := func(e entry, module bool) {
 		if e.handle != "" {
@@ -61,13 +65,66 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	w := s.NewWriter(tx)
 	for _, u := range missing {
 		e, at := u.entry, u.placement()
+		near := w.neighborsAmong(at, beside[at.folder], e.id)
 		if u.turn == turnNamed {
-			e.handle = e.name
+			if e.handle = near.freeCase(e.name); e.handle != e.name {
+				numbered = append(numbered, e)
+			}
 		} else {
-			e.handle = w.neighborsAmong(at, beside[at.folder], e.id).freeHandle(e)
+			e.handle = near.freeHandle(e)
 		}
 		beside[at.folder] = append(beside[at.folder], e)
 		if err := w.storeHandle(ctx, e); err != nil {
+			return err
+		}
+	}
+	return w.renumberImports(ctx, numbered)
+}
+
+// renumberImports gives each import of a module or a folder of numbered, which an
+// upgrade gave a handle other than its name, the path that it has now.
+func (w Writer) renumberImports(ctx context.Context, numbered []entry) error {
+	moves := make([]importMove, len(numbered))
+	for i, e := range numbered {
+		prev := e
+		prev.handle = e.name
+		var err error
+		if moves[i], err = w.importMoveOf(ctx, prev, e); err != nil {
+			return err
+		}
+	}
+	// A path holds the new handles of the folders above it, so the imports of a folder
+	// move before those of what it holds.
+	slices.SortStableFunc(moves, func(a, b importMove) int {
+		return cmp.Compare(
+			strings.Count(a.from.path, "."), strings.Count(b.from.path, "."),
+		)
+	})
+	for _, m := range moves {
+		importers, err := w.importersOf(ctx, m)
+		if err != nil {
+			return err
+		}
+		if len(importers) == 0 {
+			continue
+		}
+		if err := w.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, *Arc](importers...)).
+			Change(func(_ gorp.Context, a *Arc) *Arc {
+				b := a.Base()
+				src, ok := b.Source.Variant.(TextSource)
+				if !ok {
+					return a
+				}
+				raw := src.Text.Materialize().Raw
+				src.Text = text.Text{Doc: text.Create(
+					text.Rewrite(raw, text.MoveImports(raw, m.pathOf)),
+				)}
+				b.Source.Variant = src
+				a.SetBase(b)
+				return a
+			}).
+			Exec(ctx, w.tx); err != nil {
 			return err
 		}
 	}

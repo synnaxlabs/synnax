@@ -387,8 +387,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Changes the name of the Arc with key. Its handle, which imports and links name it
-   * by, stays.
+   * Changes the name of the Arc with key. Its handle follows until a person sets one,
+   * and the imports of a module follow its handle.
    * @throws {ValidationError} if another entry of its folder has the name.
    */
   async rename(key: Key, name: string): Promise<void> {

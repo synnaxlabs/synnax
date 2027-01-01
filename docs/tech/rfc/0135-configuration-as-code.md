@@ -246,14 +246,15 @@ except on a channel, which never gets one. When the new handle is taken, a recor
 the first free suffix, but a channel keeps its handle, since scripts name it, and the
 plan names the holder. A new name that gives no handle changes only the name. A followed
 handle is a changed handle in every other way, so an export moves the file of the
-record. A scanned device keeps its handle, since its name does not give it. An Arc
-program, module, or folder keeps its handle on a rename until the Core rewrites the text
-of its importers.
+record. A scanned device keeps its handle, since its name does not give it.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
-Arc text. A change to an Arc module breaks its importers, as today. The Core keeps no
-alias.
+Arc text. When the path of an Arc module changes, by a new handle or a move, the Core
+writes the new path into each import of it, in the same write. The import keeps the name
+that its text uses, as `import lib.ox_tank as tank`. An importer that no longer sees the
+module keeps the old path, and its compile names it. The Core keeps no alias for the old
+handle.
 
 **A found device**: The Core makes the handle when a scan creates the record, from what
 tells the device apart on its rack. An NI chassis or device takes its NI MAX alias, so

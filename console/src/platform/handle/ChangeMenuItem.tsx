@@ -17,8 +17,6 @@ import type { ReactElement } from "react";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
-const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_folder"];
-
 export interface ChangeMenuItemProps {
   id: resource.ID;
   /**
@@ -38,9 +36,8 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const prompt = Modals.useRename();
   const plan = Impact.useDialog();
   let users = "Files and scripts";
-  if (ARC_TYPES.includes(id.type)) users = "Files and Arc imports";
   // Arc and calculations read channels alone, and only their handles have a plan.
-  else if (changeOf != null) users = "Files, scripts, and Arc automations";
+  if (changeOf != null) users = "Files, scripts, and Arc automations";
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;

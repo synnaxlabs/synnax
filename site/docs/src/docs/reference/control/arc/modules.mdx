@@ -53,7 +53,7 @@ export stage vent() {
 
 Each module and folder has a handle, which the Core makes from the name that you create
 it with. A handle holds only letters, digits, and underscores. A module that you create
-as "Tank 1" has the handle `Tank_1`. The import path is the handles of the folders and
+as "Tank 1" has the handle `tank_1`. The import path is the handles of the folders and
 the module, joined by `.`. This automation imports the module `tank` from the folder
 `lib`:
 
@@ -76,12 +76,17 @@ The controls bar shows "Compiled" or "Failed to compile" with the error.
 
 A running automation keeps the module code that it started with until you redeploy it.
 
-To change the handle of a module or a folder, right-click it and select **Change
-handle**.
+The handle follows a new name. To set a handle of your own, right-click the module or
+the folder and select **Change handle**. A handle that you set stays when the name
+changes.
 
-If you move or delete a module, or change its handle, each import of the old path fails
-with `import failed: unknown module "lib.tank"`. A new name keeps the handle, so imports
-still work.
+When you rename or move a module or a folder, or change its handle, Synnax updates each
+import of it. The name in the code of the importer stays: `import lib.tank` becomes
+`import lib.ox_tank as tank`.
+
+If you delete a module, each import of it fails with
+`import failed: unknown module "lib.tank"`. An import also fails when you move the
+module into a project that the importer is not in.
 
 <Divider.Divider x />
 

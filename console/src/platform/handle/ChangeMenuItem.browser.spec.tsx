@@ -81,11 +81,9 @@ describe("Handle.ChangeMenuItem", () => {
         return arc.folder.resourceID(created.key);
       },
     ],
-  ])("should say that imports name %s by its handle", async (_, create) => {
+  ])("should say that scripts name %s by its handle", async (_, create) => {
     await openFor(await create());
-    expect(
-      screen.getByText(/^Files and Arc imports name it by this handle/),
-    ).toBeTruthy();
+    expect(screen.getByText(/^Files and scripts name it by this handle/)).toBeTruthy();
   });
 
   it("should say that scripts and automations name a channel by its handle", async () => {
