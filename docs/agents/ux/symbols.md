@@ -380,6 +380,12 @@
 - Set shows only while an edit waits. It takes its room from the field, so the symbol
   keeps its size and its lines stay in place. Only a field too narrow for both grows
   while a person types.
+- After Set, a field keeps what was sent, because the reported value and the check under
+  it are read against what was asked. A click on a setpoint selects the whole number, so
+  the next one replaces it. Enter keeps a typed value and sends nothing. Esc in a
+  setpoint, a text input, or a select drops the edit and shows the last command again.
+  While a select's list is open, the first Esc only closes the list. Rejected: an empty
+  field after Set, which also leaves a step with no number to start from.
 - With a **Step**, a button joins each side of the field, as tall as both values. A
   press changes the edit, and Set sends it. While a typed number waits, both are dimmed
   and take no press, because a step from it has no clear start. A change of unit
@@ -505,7 +511,10 @@
   always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
-  fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
+  fill the quiet color of its units. While no command is known, the field of a setpoint
+  and of a text input shows them as its placeholder. Empty text that was sent is a
+  value, so that field is blank. On a schematic, the reported value under either stays
+  blank with no data.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it

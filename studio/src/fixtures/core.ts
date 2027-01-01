@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,8 +20,7 @@ export interface CoreOptions {
   /** Path to the synnax core binary. Defaults to $SYNNAX_CORE_BIN, then the
    * first `core/synnax` found walking up from this package. */
   binary?: string;
-  /** Port to listen on. The capture rig points the dev Console here via its
-   * dev-connection port override. */
+  /** Port to listen on. */
   port?: number;
   /** Directory to write core.log into. */
   outDir: string;
@@ -53,7 +52,7 @@ const findBinary = (): string => {
   }
   throw new Error(
     "synnax core binary not found: set SYNNAX_CORE_BIN or build core/synnax " +
-      "(cd core && go build -o synnax .)",
+      "with the Console inside, as studio/README.md says",
   );
 };
 

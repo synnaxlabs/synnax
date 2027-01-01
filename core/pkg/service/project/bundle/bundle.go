@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
@@ -69,6 +70,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Retention stores the retention rules of an imported project.
+	//
+	// [REQUIRED]
+	Retention *retention.Service
 	// Channel writes the channel links of exported members as paths and resolves the
 	// paths of imported members.
 	//
@@ -109,6 +114,7 @@ func (c Config) Override(other Config) Config {
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Panel = override.Nil(c.Panel, other.Panel)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Retention = override.Nil(c.Retention, other.Retention)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Arc = override.Nil(c.Arc, other.Arc)
@@ -127,6 +133,7 @@ func (c Config) Validate() error {
 	v.NotNil("group", c.Group)
 	v.NotNil("panel", c.Panel)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("retention", c.Retention)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("arc", c.Arc)
@@ -150,6 +157,7 @@ func NewService(cfgs ...Config) (*Service, error) {
 	}
 	copier, err := session.NewCopier(session.CopierConfig{
 		ImEx:        cfg.ImEx,
+		Retention:   cfg.Retention,
 		Channel:     cfg.Channel,
 		Calculation: cfg.Calculation,
 		Resource:    cfg.Resource,

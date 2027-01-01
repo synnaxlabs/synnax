@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -355,40 +355,6 @@ var _ = Describe("Snapshot", func() {
 		Expect(allowed).To(Equal([]bool{true, false}))
 	})
 
-	It("Should keep the records the subject can retrieve, a task config as its task",
-		func(ctx SpecContext) {
-			labels := createLabels(ctx, 2)
-			taskKey := uuid.New().String()
-			taskID := resource.ID{Type: resource.TypeTask, Key: taskKey}
-			configID := resource.ID{
-				Type: resource.Type(taskconfig.TableName("opc_read")),
-				Key:  taskKey,
-			}
-			u := newUser(ctx)
-			grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID(), taskID)
-			var visible []resource.ID
-			MustSucceed(bind.Read(
-				binder,
-				func(
-					_ context.Context,
-					snap bind.Snapshot,
-					_ labelQuery,
-				) (struct{}, error) {
-					visible = snap.Visible([]resource.ID{
-						labels[0].ResourceID(),
-						labels[1].ResourceID(),
-						configID,
-					})
-					return struct{}{}, nil
-				},
-			)(
-				AuthedCtx(ctx, u),
-				labelQuery{},
-			))
-			Expect(visible).To(Equal([]resource.ID{labels[0].ResourceID(), taskID}))
-		},
-	)
-
 	Describe("FillUses", func() {
 		// fill returns the uses that FillUses gives each of labels for u.
 		fill := func(
@@ -445,6 +411,26 @@ var _ = Describe("Snapshot", func() {
 				labels[2].Key: {},
 			}))
 		})
+
+		It(
+			"Should give the config record of a task as its task",
+			func(ctx SpecContext) {
+				labels := createLabels(ctx, 1)
+				taskKey := uuid.New().String()
+				taskID := resource.ID{Type: resource.TypeTask, Key: taskKey}
+				configID := resource.ID{
+					Type: resource.Type(taskconfig.TableName("opc_read")),
+					Key:  taskKey,
+				}
+				u := newUser(ctx)
+				grant(ctx, u, access.ActionRetrieve, taskID)
+				Expect(fill(ctx, u, labels, func(
+					context.Context, gorp.Snapshot, label.Key,
+				) ([]resource.ID, error) {
+					return []resource.ID{configID}, nil
+				})).To(Equal(map[label.Key][]resource.ID{labels[0].Key: {taskID}}))
+			},
+		)
 
 		It("Should return the error of a read of the uses", func(ctx SpecContext) {
 			failure := errors.New("read failed")

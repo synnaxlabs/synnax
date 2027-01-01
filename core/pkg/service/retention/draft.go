@@ -47,7 +47,7 @@ func (s *Service) Draft(
 		return r, starts, nil
 	}
 	r.Key = stored[0].Key
-	if shortens(stored[0], r) {
+	if Shortens(stored[0], r) {
 		return r, starts, nil
 	}
 	c, err := s.Coverage(ctx, snap, r.Key)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -134,13 +134,25 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
   return { root: build(channels.data, folders.data, names) };
 };
 
+export interface UseSizesOptions extends Pick<SavedData.LoadOptions, "refresh"> {
+  /** Whether to read nothing. */
+  disabled?: boolean;
+}
+
 /** Reads the size of the saved data of each channel. */
-export const useSizes = (): SavedData.Loaded<Sizes> => {
+export const useSizes = ({
+  disabled = false,
+  refresh,
+}: UseSizesOptions = {}): SavedData.Loaded<Sizes> => {
   const client = Synnax.use();
-  return SavedData.useLoaded(client?.key ?? null, async () => {
-    const { channels } = await client!.diskUsage();
-    return new Map(channels.map(({ key, size }) => [key, size]));
-  });
+  return SavedData.useLoaded(
+    client == null || disabled ? null : client.key,
+    async () => {
+      const { channels } = await client!.diskUsage();
+      return new Map(channels.map(({ key, size }) => [key, size]));
+    },
+    { refresh },
+  );
 };
 
 interface LineContextValue {

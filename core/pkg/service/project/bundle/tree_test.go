@@ -273,6 +273,28 @@ var _ = Describe("Tree", func() {
 		)))
 	})
 
+	It("Should list each retention rule that it leaves out", func(ctx SpecContext) {
+		const header = "projects/stand 3/project.json"
+		var body map[string]any
+		Expect(json.Unmarshal(files[header], &body)).To(Succeed())
+		body["retention_version"] = 0
+		body["retention"] = map[string]any{
+			"keep": "30d",
+			"keep_longer": []any{
+				map[string]any{"label": "Hot fire", "keep": "forever"},
+			},
+		}
+		files[header] = MustSucceed(json.Marshal(body))
+		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Imported without some retention rules"),
+			HaveField("Description", HaveSuffix(
+				"\n- `"+header+"` at `retention`: It names a label that this Core does not "+
+					"have.",
+			)),
+		)))
+	})
+
 	Describe("Tasks with auto start", func() {
 		const starting = "Imported tasks that start with the Driver"
 		// create makes a task on the device dev that starts with the Driver.

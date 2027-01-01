@@ -892,6 +892,27 @@ describe("Cell.Select", () => {
     expect(s.queryByText("Set")).toBeNull();
   });
 
+  it("should drop a pick that waits on Esc, and show the last command", async () => {
+    const [commandChannel] = await createChannels(1);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", commandChannel, enumeration: key },
+      { client, values: { [commandChannel]: 1 } },
+    );
+    const field = () => s.find(".pluto-table__field");
+    await expect.poll(() => field().textContent).toBe("Slow");
+    await click(field().querySelector(".lyra-dialog__trigger"));
+    await click(await s.findByRole("option", { name: "Fast" }));
+    await expect.poll(() => field().textContent).toContain("Fast");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => field().textContent).toBe("Slow");
+    expect(s.queryByText("Set")).toBeNull();
+    expect(s.sent()).toEqual([]);
+  });
+
   it("should show a state with no name as its number, and no state as dashes", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);

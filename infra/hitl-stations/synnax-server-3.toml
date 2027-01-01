@@ -34,8 +34,8 @@ read = "runner"
 name = "actions-runner-2"
 minimum = "2.338.2"
 
-# Many sessions build here. Cron starts `scripts/clean_caches.py --cap-gb 180` every
-# hour.
+# Many sessions build here. Cron starts `scripts/clean_caches.py --cap-gb 180` every 20
+# minutes.
 [items.free-disk-space]
 read = "free-space"
 name = "/System/Volumes/Data"
