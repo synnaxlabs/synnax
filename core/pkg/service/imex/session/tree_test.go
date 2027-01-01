@@ -701,8 +701,8 @@ var _ = Describe("Tree files", func() {
 			))
 			Expect(f.Text).To(SatisfyAll(
 				ContainSubstring(`"enumeration":"Modes"`),
-				ContainSubstring(`"command_channel":"`+ch.Name+`"`),
-				ContainSubstring(`"state_channel":"`+ch.Name+`"`),
+				ContainSubstring(`"command_channel":"`+ch.Handle+`"`),
+				ContainSubstring(`"state_channel":"`+ch.Handle+`"`),
 			))
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{sch.ResourceID()}))

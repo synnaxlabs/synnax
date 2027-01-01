@@ -2205,12 +2205,9 @@ var _ = Describe("Task", func() {
 			return create(ctx, "temp_f_time", "return time.of("+textOf(ch)+")")
 		}
 		// createTimed creates a calculation of a, and the calculation of its time.
-		createTimed := func(
-			ctx context.Context,
-			name string,
-		) (value, stamp channel.Channel) {
+		createTimed := func(ctx context.Context) (value, stamp channel.Channel) {
 			GinkgoHelper()
-			value = create(ctx, name, "return "+a.Handle+" * 2")
+			value = create(ctx, "temp_f", "return "+a.Handle+" * 2")
 			return value, timeOf(ctx, value)
 		}
 		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
@@ -2351,7 +2348,7 @@ var _ = Describe("Task", func() {
 
 		DescribeTable("Should fire an Arc that reads the value of the same sample",
 			func(ctx SpecContext, reference string) {
-				value, stamp := createTimed(ctx, "temp_f")
+				value, stamp := createTimed(ctx)
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 				text := keepText(stamp, value, stamp, kept.Handle, keptTime.Handle)
@@ -2372,7 +2369,7 @@ var _ = Describe("Task", func() {
 		It("Should fire an Arc by a value that reads the time of the same sample", func(
 			ctx SpecContext,
 		) {
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			expectSameSample(
@@ -2388,7 +2385,7 @@ var _ = Describe("Task", func() {
 
 		DescribeTable("Should act on a sample of a value and its time",
 			func(ctx SpecContext, source string, want ...uint8) {
-				value, stamp := createTimed(ctx, "temp_f")
+				value, stamp := createTimed(ctx)
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: strings.NewReplacer(
 					"STAMP", stamp.Handle, "VALUE", value.Handle, "KEPT", kept.Handle,
@@ -2424,7 +2421,7 @@ var _ = Describe("Task", func() {
 		It("Should fire a graph that reads the value of the same sample", func(
 			ctx SpecContext,
 		) {
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			nodes, configs := buildGraphNodes(
@@ -2477,7 +2474,7 @@ var _ = Describe("Task", func() {
 					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
 				})).To(Succeed())
 			})
-			value, stamp := createTimed(ctx, "temp_f")
+			value, stamp := createTimed(ctx)
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			expectSameSample(

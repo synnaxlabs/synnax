@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -321,7 +321,7 @@ class Client:
             `"float32"`.
         :param name: Free text that people read. It can repeat.
         :param handle: What paths, Arc programs, files, and scripts name the channel by.
-            When it is empty, the Core makes one from the name, such as ``PT_01`` for
+            When it is empty, the Core makes one from the name, such as ``pt_01`` for
             ``"PT 01"``.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.

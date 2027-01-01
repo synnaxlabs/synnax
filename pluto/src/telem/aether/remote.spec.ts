@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import {
   bounds,
   type breaker,
   dynamicWindow,
-  id,
   Rate,
   type Reduction,
   scale,
@@ -37,6 +36,7 @@ import {
   TimeStamp,
   unit,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -2168,7 +2168,7 @@ describe("remote", () => {
       const start = TimeStamp.now().sub(TimeSpan.seconds(100));
       const at = (i: number): TimeStamp => start.add(TimeSpan.milliseconds(100 * i));
       const samples = Array.from({ length: 400 }, (_, i) => i);
-      const names = [id.create(), id.create()];
+      const names = [uniqueName("a"), uniqueName("b")];
       for (const name of names) {
         const data = await client.channels.create({ name, dataType: DataType.FLOAT64 });
         await client.write(start, {

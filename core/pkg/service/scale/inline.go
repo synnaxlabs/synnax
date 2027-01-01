@@ -124,6 +124,6 @@ func channelNames(
 		return nil, err
 	}
 	return lo.SliceToMap(found, func(ch channel.Channel) (channel.Key, string) {
-		return ch.Key(), ch.Handle
+		return ch.Key(), channel.DisplayName(ch)
 	}), nil
 }

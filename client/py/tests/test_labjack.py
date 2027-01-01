@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -240,7 +240,7 @@ class TestLabJackReadTask:
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should make a new channel in the folder that its name gives."""
-        folder = random_name()
+        folder = random_name().lower()
         task = sy.labjack.ReadTask(
             name=random_name(),
             device=_create_device(client, task_targets),
