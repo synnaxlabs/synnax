@@ -15,13 +15,11 @@ import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
-import { telem } from "@/telem/aether";
+import { bands } from "@/vis/bands/aether";
 import { bandStrip } from "@/vis/bandStrip/aether";
 
-const ZONE_OPACITY = 0.22;
-
 const zoneColor = (c: color.Crude): string =>
-  color.hex(color.setOpacity(c, color.opacity(c) * ZONE_OPACITY));
+  color.hex(color.setOpacity(c, color.opacity(c) * bands.ZONE_OPACITY));
 
 export interface BandStripProps
   extends
@@ -54,23 +52,28 @@ export const BandStrip = ({
   onOffNominalChange,
   ...rest
 }: BandStripProps): ReactElement => {
-  const bands = color.sortBands(scale.bands);
-  const clock = bands.some((b) => b.flashing)
-    ? telem.flashClock()
-    : telem.noopNumericSourceSpec;
   const { reported: offNominal } = Aether.useControlled({
     aetherKey,
     type: bandStrip.BandStrip.TYPE,
     schema: bandStrip.stateZ,
-    props: { box, source, clock, scale, stalenessTimeout, borderRadius, faded },
+    props: {
+      box,
+      source,
+      clock: bands.clockSource(scale),
+      scale,
+      stalenessTimeout,
+      borderRadius,
+      faded,
+    },
     select: (state) => state.offNominal,
   });
   useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);
-  const zones = bandStrip.zones(bands);
+  const sorted = color.sortBands(scale.bands);
+  const zones = bands.zones(sorted, bandStrip.extent(sorted));
   return (
     <div className={CSS.B("band-strip")} {...rest}>
       {zones.map(({ band, lower, upper }, i) => {
-        const next = bands.at(i + 1);
+        const next = sorted.at(i + 1);
         const from = zoneColor(band.color);
         const to = scale.smooth && next != null ? zoneColor(next.color) : from;
         return (
