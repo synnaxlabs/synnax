@@ -12,7 +12,7 @@ import {
   arc,
   channel,
   type connection,
-  type DataType,
+  DataType,
   lineplot,
   NotFoundError,
   panel,
@@ -1131,6 +1131,38 @@ describe("task/Toolbar", () => {
       );
       expect(commands.map(({ type }) => type)).toEqual(["start", "start"]);
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("corrects the unit of a channel when the answer says so", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        unit: "psi",
+      });
+      const { key: device } = await createLabJackDevice(client);
+      const read = await client.tasks.create({
+        name: uniqueName("task"),
+        type: LabJack.Task.READ_TYPE,
+        config: LabJack.Task.READ_SCHEMAS.config.parse({
+          device,
+          channels: [createAnalogReadChannel("AIN0", { channel: ch.key })],
+        }),
+      });
+      createdTasks.push(read.key);
+      testTasks.push(read.key);
+      await setRunning(read, true);
+      await renderToolbar();
+      await openContextMenuUntil(read.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByText("It was always V"));
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      await awaitCommand(streamer, read.key);
+      const { units } = await createTestClient().channels.retrieve(ch.key);
+      expect(Object.values(units ?? {})).toEqual(["V"]);
     });
 
     it("leaves a task on its old config when the question is cancelled", async () => {

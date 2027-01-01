@@ -11,6 +11,7 @@ package read
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -18,23 +19,13 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// UnitRange is a stretch of the samples of a channel that have one unit.
-type UnitRange struct {
-	// Unit is the key of the unit, or 0 for samples with no unit.
-	Unit uint16
-	// TimeRange runs from the first sample of the stretch, or from the end of the
-	// stretch before when the clock goes on there, to right after its last sample. It
-	// can hold time with no samples.
-	TimeRange telem.TimeRange
-}
-
 // Units implements DB.Units.
 func Units(
 	ctx context.Context,
 	e *store.Engine,
 	key channel.Key,
 	tr telem.TimeRange,
-) ([]UnitRange, error) {
+) ([]uint16, error) {
 	if err := e.CheckRange(ctx, tr); err != nil {
 		return nil, err
 	}
@@ -44,17 +35,12 @@ func Units(
 	// The registered count keeps each part that the read of parts uses.
 	count := e.Register()
 	defer e.Unregister(count)
-	var units []UnitRange
-	err := eachRange(e, key, tr, func(r state.Range, next telem.TimeRange) {
+	var units []uint16
+	err := eachRange(e, key, tr, func(r state.Range, _ telem.TimeRange) {
 		// The clock can go on to a first sample that comes after tr.
-		if r.Pointer.First >= tr.End {
-			return
+		if r.Pointer.First < tr.End && !slices.Contains(units, r.Segment.Unit) {
+			units = append(units, r.Segment.Unit)
 		}
-		if n := len(units); n > 0 && units[n-1].Unit == r.Segment.Unit {
-			units[n-1].TimeRange.End = next.End
-			return
-		}
-		units = append(units, UnitRange{Unit: r.Segment.Unit, TimeRange: next})
 	})
 	return units, err
 }

@@ -22,7 +22,6 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -110,6 +109,18 @@ const channelSlotZSchema = z.object({
   dataType: telem.dataTypeZ.optional(),
   /** accepts holds the data types that a channel of the slot may have. */
   accepts: telem.dataTypeZ.array().default(() => []),
+  /** channel is the channel in the slot. Absent when it holds none. */
+  channel: channel.keyZ.optional(),
+  /**
+   * unit is the unit that the task gives the samples of the channel in, or takes them
+   * in. Empty when the task does not know it.
+   */
+  unit: z.string().default(""),
+  /**
+   * unitKey is the key of unit on the channel, or of the unit that the channel has now
+   * when unit is empty. Absent when the channel never had the unit, or has none.
+   */
+  unitKey: channel.unitKeyZ.optional(),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;
 export interface ChannelSlotZ extends ChannelSlotZSchema {}
@@ -271,7 +282,6 @@ export const payloadZ = <
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
     project: zod.nullToUndefined(project.keyZ),
-    channelGroup: zod.nullToUndefined(group.keyZ),
     channelSlots: zod.nullToUndefined(channelSlotZ.array()),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
@@ -286,7 +296,6 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   internal: boolean;
   status?: Status<S["statusData"]>;
   project?: project.Key;
-  channelGroup?: group.Key;
   channelSlots?: ChannelSlot[];
 }
 
