@@ -122,9 +122,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
