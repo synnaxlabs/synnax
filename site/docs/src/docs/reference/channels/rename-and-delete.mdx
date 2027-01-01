@@ -87,6 +87,11 @@ free number when its new handle is taken, such as `stand_a_2`.
 
 ## Change a handle
 
+We recommend that you [rename the channel](#what-a-new-name-changes) instead. Files,
+scripts, and Arc automations refer to a channel by its handle. A handle you set no
+longer follows the name, and files and scripts that use the old handle stop working. The
+handle follows the name again when you set it back to the handle that the name gives.
+
 <Client.Tabs>
 
   <Fragment slot="console">
@@ -139,8 +144,8 @@ Calculated channels and Arc automations refer to channels by handle or path. Syn
 changes the expression of each calculated channel and the text of each Arc automation in
 the text editor that uses the old handle, also when the text has a syntax error. Synnax
 puts the new handle in single quotes where Arc needs them (see
-[folders and paths](/reference/channels#folders-and-paths)). A script that uses the old
-handle no longer finds the channel. Update it to the new handle.
+[folders and paths](/reference/channels#folders-and-paths)). Files and scripts that use
+the old handle stop working. Update them to the new handle.
 
 <Note.Note variant="info">
   In an Arc editor, **Rename symbol** on a channel changes the handle of the channel in

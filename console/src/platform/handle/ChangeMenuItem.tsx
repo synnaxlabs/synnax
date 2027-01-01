@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,12 +12,65 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Resource, Synnax } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
-const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_folder"];
+/** What a prompt calls a record of each type. Any other type is a device. */
+const KINDS: Partial<Record<resource.Type, string>> = {
+  arc: "Arc",
+  arc_folder: "folder",
+  certificate: "certificate",
+  channel: "channel",
+  group: "folder",
+  icd: "ICD",
+  lineplot: "line plot",
+  log: "log",
+  panel: "panel",
+  project: "project",
+  schematic: "schematic",
+  secret: "secret",
+  table: "table",
+  task: "task",
+  video: "video",
+};
+
+const ARC_TYPES: resource.Type[] = ["arc", "arc_folder"];
+
+/**
+ * The types whose handle does not follow the name. An NI handle comes from the alias in
+ * NI MAX, and an EtherCAT one holds the handle of the master.
+ */
+const FIXED_TYPES: resource.Type[] = [
+  ...ARC_TYPES,
+  "ethercat_slave",
+  "ni_chassis",
+  "ni_device",
+];
+
+/**
+ * Says what refers to a record by its handle, and what a new handle costs. planned says
+ * that the Core changes the Arc automations and calculations that use the handle.
+ */
+const describe = (type: resource.Type, planned: boolean): string => {
+  const kind = KINDS[type] ?? "device";
+  let users = "Scripts";
+  let broken = "scripts";
+  if (ARC_TYPES.includes(type)) {
+    users = "Scripts and Arc imports";
+    broken = "scripts and imports";
+  } else if (planned) {
+    // Files name channels alone by their handles.
+    users = "Files, scripts, and Arc automations";
+    broken = "files and scripts";
+  }
+  const refer = `${users} refer to this ${kind} by its handle.`;
+  const stop = `${broken} that use the old handle stop working.`;
+  if (FIXED_TYPES.includes(type)) return `${refer} ${strings.capitalize(stop)}`;
+  return `${refer} A handle you set no longer follows the name, and ${stop} We recommend that you rename the ${kind} instead.`;
+};
 
 export interface ChangeMenuItemProps {
   id: resource.ID;
@@ -37,10 +90,6 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();
   const plan = Impact.useDialog();
-  let users = "Files and scripts";
-  if (ARC_TYPES.includes(id.type)) users = "Files and Arc imports";
-  // Arc and calculations read channels alone, and only their handles have a plan.
-  else if (changeOf != null) users = "Files, scripts, and Arc automations";
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;
@@ -69,7 +118,7 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
-        description: `${users} name it by this handle. The old one stops working.`,
+        description: describe(id.type, changeOf != null),
         save,
       });
     }, "Failed to change handle");

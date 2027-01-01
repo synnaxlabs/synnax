@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1263,7 +1263,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .poll(() => statuses().at(-1))
         .toMatchObject({
           message: "Failed to command channel",
-          description: `${ch.name} takes psi, and °C does not convert to it.`,
+          description: `"${ch.name}" takes psi, and °C does not convert to it.`,
         });
       expect(await stored()).toEqual([]);
     });
@@ -1277,7 +1277,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       command.set(50);
       await expect
         .poll(() => statuses().at(-1)?.description)
-        .toEqual(`${ch.handle} takes psi, and °C does not convert to it.`);
+        .toEqual(`"${ch.handle}" takes psi, and °C does not convert to it.`);
     });
 
     it("should follow a corrected label of the unit that its writer opened in", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -489,7 +489,7 @@ export class Controller
     const written = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
-        `${channel.displayName(ch)} takes ${written}, and ${units} does not convert to it.`,
+        `"${channel.displayName(ch)}" takes ${written}, and ${units} does not convert to it.`,
       );
     const { conversion } = unit.show(units, written);
     if (conversion == null) return values;

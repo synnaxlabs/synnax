@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,7 +100,7 @@ const clientOf = (client: Synnax, { type }: resource.ID): HandledClient => {
 };
 
 /**
- * Retrieves the handle that files, scripts, and Arc imports name a record by.
+ * Retrieves the handle by which files, scripts, and Arc imports refer to a record.
  * @throws {NotFoundError} if the record does not exist.
  */
 export const retrieveHandle = async (
