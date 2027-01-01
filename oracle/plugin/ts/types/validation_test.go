@@ -1302,6 +1302,34 @@ var _ = Describe("Validation Rules", func() {
 		).ToNotContain(".omit(", ".partial(")
 	})
 
+	It(
+		"Should type the defaulted fields of a refined parent as input without partial",
+		func() {
+			source := `
+			@ts output "out"
+
+			Base struct<Config extends record = record> {
+				name   string = "x"
+				config Config
+				low    float64 { @ts validate lt high }
+				high   float64
+			}
+
+			New struct<Config extends record = record> extends Base<Config> {
+				@ts {
+					use_input
+					concrete_types
+				}
+			}
+		`
+			resp := MustGenerate(source, "cfg", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"  baseZ(config).refine(",
+				`= optional.Optional<Base<Config>, "name">;`,
+			).ToNotContain(".partial(")
+		},
+	)
+
 	It("Should let a union variant override a field of a refined base", func() {
 		source := `
 			@ts output "out"

@@ -852,8 +852,8 @@ func (p *Plugin) processStruct(
 	}
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
-	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
-		refinedParent(form, table)
+	sd.RefinedParent = sd.HasExtends && refinedParent(form, table)
+	sd.SafeExtend = sd.RefinedParent && len(sd.OmittedFields) > 0
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -4137,7 +4137,11 @@ type structData struct {
 	SaveChecks string
 	// SafeExtend is true when the struct overrides a field of a parent schema with
 	// refinements, which Zod cannot omit from.
-	SafeExtend         bool
+	SafeExtend bool
+	// RefinedParent is true when a parent schema has refinements, which Zod cannot
+	// make partial. PartialFields then shape only the type: each one has a default, so
+	// the schema accepts it when absent.
+	RefinedParent      bool
 	IsAlias            bool
 	IsSingleParam      bool
 	IsGeneric          bool
@@ -4371,7 +4375,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4445,7 +4449,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4537,7 +4541,7 @@ export type {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }
 {{- if and .OmittedFields (not .SafeExtend) }}
   .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
   .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
