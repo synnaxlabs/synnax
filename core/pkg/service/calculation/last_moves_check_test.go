@@ -102,9 +102,8 @@ var _ = Describe(
 			Expect(authorized).To(BeTrue())
 		}
 		// expectParts checks that parts hold the samples from first to last, as dt,
-		// each
-		// in a part on the clock that wrote it, and returns first. A zero first stands
-		// for the first sample that parts hold.
+		// each in a part on the clock that wrote it, and returns first. A zero first
+		// stands for the first sample that parts hold.
 		expectParts := func(
 			parts []stljoin.Part,
 			dt telem.DataType,
