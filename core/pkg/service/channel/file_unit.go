@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -65,8 +66,8 @@ func (s *Service) FileUnits(
 
 // UsesOfFile returns the units of a program from a file that names file, and the
 // channels whose unit they settle. stored are the units of the stored program that the
-// file changes, and keys its channels, both nil for a new program. They stay when file
-// is nil, and when file names the same units as stored. A channel that never had its
+// file changes, and keys its channels, both nil for a new program. A channel of keys
+// keeps its unit when file names the same one, or none. A channel that never had its
 // unit in file gets it.
 func (w Writer) UsesOfFile(
 	ctx context.Context,
@@ -74,28 +75,32 @@ func (w Writer) UsesOfFile(
 	stored []UnitUse,
 	keys []Key,
 ) (uses []UnitUse, settled []Key, err error) {
-	if file == nil {
-		return stored, keys, nil
-	}
 	now, err := w.svc.FileUnits(ctx, w.tx, keys, stored)
 	if err != nil {
 		return nil, nil, err
 	}
-	texts := fileTexts(file)
-	if maps.Equal(fileTexts(now), texts) {
-		return stored, keys, nil
+	var (
+		settles = set.New(keys...)
+		changed = make(map[Key]string, len(file))
+	)
+	for _, u := range file {
+		settles.Add(u.Channel)
+		if !slices.Contains(now, u) {
+			changed[u.Channel] = u.Unit
+		}
 	}
-	if uses, err = w.fileUses(ctx, texts); err != nil {
+	if len(changed) == 0 {
+		return stored, settles.Slice(), nil
+	}
+	next, err := w.fileUses(ctx, changed)
+	if err != nil {
 		return nil, nil, err
 	}
-	return uses, slices.Collect(maps.Keys(texts)), nil
-}
-
-// fileTexts returns the text of each unit of file by its channel.
-func fileTexts(file []v3.FileUnit) map[Key]string {
-	return lo.SliceToMap(file, func(u v3.FileUnit) (Key, string) {
-		return u.Channel, u.Unit
+	kept := lo.Reject(stored, func(u UnitUse, _ int) bool {
+		_, ok := changed[u.Channel]
+		return ok
 	})
+	return append(kept, next...), settles.Slice(), nil
 }
 
 // fileUses returns the entries for texts, the units of a file. A channel that has the
