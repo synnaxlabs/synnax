@@ -521,6 +521,7 @@ struct HangupServer::Impl {
             {
                 Connection c{.socket = conn};
                 this->answer(c);
+                if (c.ssl && this->config.tls_close) SSL_shutdown(c.ssl.get());
             }
             if (this->hangup == Hangup::RESET) {
                 linger l{};
