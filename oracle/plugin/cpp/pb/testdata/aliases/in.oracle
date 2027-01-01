@@ -1,0 +1,105 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/base"
+
+@cpp output "client/cpp/aliases"
+@go output  "core/pkg/service/aliases"
+@pb
+
+Size = base.Size
+
+Labeled = base.Labeled
+
+Valve = base.Valve
+
+Credentials = base.Credentials
+
+Code = base.Code
+
+Edge = base.Edge
+
+Key = base.Key
+
+Ident Key
+
+Labels = base.Labels
+
+Names Labels
+
+Tags Labels {
+    @pb name "Tags"
+}
+
+Raw = base.Raw
+
+Digest Raw
+
+Hash = base.Hash
+
+Stamp = base.Stamp
+
+Moment Stamp
+
+Grade Size
+
+Fitting Valve
+
+Box<T> = base.Box<T>
+
+Crate<T> Box<T>
+
+Valves Valve[] {
+    @pb name "Valves"
+}
+
+Ports uint16[] {
+    @pb name "Ports"
+}
+
+Doc = record
+
+Panel struct {
+    size    Size
+    sizes   Size[]
+    grade   Grade
+    valve   Valve
+    valves  Valve[]
+    spare   Valve?
+    by_name map<string, Valve>
+    list    Valves
+    grid    Valves[]
+    fitting Fitting
+    edge    Edge
+    edges   Edge[]
+    code    Code
+    codes   Code?
+    docs    map<string, Doc>
+    key     Key
+    ident   Ident
+    labels  Labels
+    names   Names
+    nicks   Names?
+    tags    Tags
+    ports   Ports
+    digest  Digest
+    hash    Hash
+    stamp   Stamp
+    ended   Stamp?
+    moment  Moment
+    crate   Crate<string>
+}
+
+Node union on variant {
+    valve Valve
+}
+
+Shape union on kind extends Labeled {
+    circle Credentials
+}
