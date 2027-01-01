@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1447,7 +1447,7 @@ var _ = Describe("Graph", func() {
 				setName("Tank pressure, filtered")
 				Eventually(statusName).Should(Equal("Tank pressure, filtered"))
 				setName("")
-				Eventually(statusName).Should(Equal("st_name"))
+				Eventually(statusName).Should(Equal("tank_pressure_filtered"))
 			},
 		)
 

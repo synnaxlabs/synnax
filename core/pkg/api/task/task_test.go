@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -405,7 +405,7 @@ var _ = Describe("Provision", func() {
 			return res.Tasks[0].ChannelSlots
 		}
 		Expect(slotsOf(ready.Name, true)).To(HaveExactElements(
-			HaveField("Name", dev.Identifier+"_AIN0"),
+			HaveField("Name", strings.ToLower(dev.Identifier)+"_ain0"),
 		))
 		Expect(slotsOf(ready.Name, false)).To(BeEmpty())
 		Expect(slotsOf(draft.Name, true)).To(BeEmpty())

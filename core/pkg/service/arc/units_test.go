@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -993,7 +993,7 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		var changes channel.Changes
 		for _, ch := range next {
-			changes = changes.With(retrieveChannel(ctx, ch.Name), ch)
+			changes = changes.With(retrieveChannel(ctx, ch.Handle), ch)
 		}
 		return MustSucceed(svc.AffectedBy(ctx, changes))
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -76,6 +76,7 @@ var _ = Describe("Signals", Ordered, func() {
 		s := server.Server{
 			Rack:       env.Rack.EmbeddedKey,
 			Name:       "Boiler PLC " + uuid.New().String(),
+			Handle:     "boiler_signals",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {

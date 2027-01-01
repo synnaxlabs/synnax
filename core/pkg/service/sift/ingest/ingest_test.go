@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -757,9 +757,9 @@ var _ = Describe("Engine", func() {
 					upload()
 					move("bar")
 					upload()
-					Expect(server.Points("stand", ch.Name)).
+					Expect(server.Points("stand", ch.Handle)).
 						To(Equal([]fake.Point{point(at(1), 150.0)}))
-					Expect(server.PointsIn("stand", ch.Name, "bar")).
+					Expect(server.PointsIn("stand", ch.Handle, "bar")).
 						To(Equal([]fake.Point{point(at(1), 1.5)}))
 					By("Going back to the first unit")
 					move("kPa")

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/synnaxlabs/arc/parser"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
@@ -109,6 +110,14 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 	case s.BesideCapture:
 		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
 			"the name of one of its reads"
+	}
+	if s.Name == s.NewName {
+		return "Kept a channel name without quotes in text", fmt.Sprintf(
+			"The text of %s %q uses channel %q without quotes at %s. The upgrade did "+
+				"not add them, because %s. To use the channel, write %s there, or its "+
+				"path when the channel is in a folder.",
+			noun, holder, s.Name, at, why, parser.QuotePath(s.Name),
+		)
 	}
 	return "Kept an old channel name in text", fmt.Sprintf(
 		"The upgrade gave channel %q the handle %q, but the text of %s %q still reads the "+

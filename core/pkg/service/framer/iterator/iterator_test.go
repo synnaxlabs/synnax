@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -604,7 +604,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							creator.Create(ctx, calctestutil.Calculation{
 								Handle: fmt.Sprintf(
 									"unsought_output_%d_%d",
-									span,
+									max(span, 0),
 									i,
 								),
 								DataType:   telem.Float32T,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -254,7 +254,7 @@ describe("unit", () => {
     // The calculation keeps psi, so the new channel gets it as an earlier unit.
     await client.calculations.create({
       name: id.create(),
-      expression: `return ${old.name} * 2`,
+      expression: `return ${old.handle} * 2`,
     });
     await client.channels.delete(old.key);
     const { key } = await client.channels.create({

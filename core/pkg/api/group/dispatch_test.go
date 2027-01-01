@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,7 @@ var _ = Describe("Dispatch", func() {
 
 	DescribeTable(
 		"Should apply the actions to a folder with the dispatch key on the broadcast",
-		func(ctx SpecContext, scope resource.Type) {
+		func(ctx SpecContext, scope resource.Type, followed ...any) {
 			parent := newGroup(ctx, scope, nil)
 			g := newGroup(ctx, scope, nil)
 			u := newUser(ctx, grant(update, g.ResourceID(), parent.ResourceID()))
@@ -68,13 +68,19 @@ var _ = Describe("Dispatch", func() {
 			stored := retrieve(ctx, g.Key)
 			Expect(stored.Name).To(Equal(name))
 			Expect(stored.Parent).To(Equal(new(parent.ResourceID())))
-			Expect(rec.Snapshot()).To(ConsistOf(SatisfyAll(
+			Expect(rec.Snapshot()).To(HaveExactElements(append([]any{SatisfyAll(
 				HaveField("Key", g.Key),
 				HaveField("DispatchKey", "dk"),
 				HaveField("Actions", acts),
-			)))
+			)}, followed...)...))
 		},
-		Entry("a channel folder, through the channel tree", resource.TypeChannel),
+		Entry("a channel folder, through the channel tree", resource.TypeChannel,
+			SatisfyAll(
+				HaveField("DispatchKey", ""),
+				HaveField("Actions", ConsistOf(
+					HaveField("Set.Path", []string{"handle"}),
+				)),
+			)),
 		Entry("a folder of another scope", resource.TypeRange),
 	)
 

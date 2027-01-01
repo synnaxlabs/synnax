@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -436,7 +436,7 @@ var _ = Describe("Heal", func() {
 				move channel.UnitMove,
 			) {
 				dead, _ := deleteHeld(ctx, before)
-				live := MustSucceed(createWith(ctx, dead.Name, g, after))
+				live := MustSucceed(createWith(ctx, dead.Handle, g, after))
 				Expect(moved).To(Equal([]channel.UnitMove{move}))
 				Expect(live.Units).To(Equal(stored))
 				Expect(svc.NewRetrieve().

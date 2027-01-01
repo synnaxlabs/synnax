@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -141,12 +141,16 @@ var _ = Describe("time.of", func() {
 		on int,
 		lowered string,
 	) {
-		ch := channel.Channel{Handle: name, DataType: telem.Float32T}
+		ch := channel.Channel{Handle: "named_later", DataType: telem.Float32T}
 		if folder != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 			ch.Group = &g.Key
 		}
 		ch = create(ctx, ch)
+		// A create refuses a keyword, which a channel of an upgraded store can hold.
+		ch.Handle = name
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+			To(Succeed())
 		mod := MustSucceed(compileCalc(ctx, name+"_stamps", expression))
 		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
 		Expect(nodesOf(mod, "on")).To(HaveLen(on))
@@ -156,17 +160,17 @@ var _ = Describe("time.of", func() {
 		Entry("when a keyword is the name",
 			"", "stage", "return time.of('stage')", 0, "return time_of_%d"),
 		Entry("when the channel is in a folder",
-			"Hot side", "hot-1", "return time.of('hot_side.hot-1')", 0,
+			"Hot side", "hot_1", "return time.of('hot_side.hot_1')", 0,
 			"return time_of_%d"),
 		Entry("in a format string",
-			"", "oil-in", `return f"at {time.of('oil-in')}"`, 0, "{time_of_%d}"),
+			"", "oil_in", `return f"at {time.of('oil_in')}"`, 0, "{time_of_%d}"),
 		Entry("in a raw format string",
-			"", "oil-raw", `return rf"at\d {time.of('oil-raw')}"`, 0, "{time_of_%d}"),
+			"", "oil_raw", `return rf"at\d {time.of('oil_raw')}"`, 0, "{time_of_%d}"),
 		Entry("beside a quoted read of the channel",
-			"", "oil-out",
-			"if 'oil-out' > 1.0 {\n\treturn time.of('oil-out')\n}\n"+
-				"return time.of('oil-out')",
-			1, "if 'oil-out' > 1.0 {\n\treturn time_of_%d"),
+			"", "oil_out",
+			"if 'oil_out' > 1.0 {\n\treturn time.of('oil_out')\n}\n"+
+				"return time.of('oil_out')",
+			1, "if 'oil_out' > 1.0 {\n\treturn time_of_%d"),
 	)
 
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {

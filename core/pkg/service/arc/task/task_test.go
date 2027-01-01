@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2355,12 +2355,9 @@ var _ = Describe("Task", func() {
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 				text := keepText(stamp, value, stamp, kept.Handle, keptTime.Handle)
-				text.Raw = strings.ReplaceAll(
-					text.Raw,
-					"= temp_f\n",
-					"= "+reference+"\n",
-				)
-				Expect(text.Raw).To(ContainSubstring("= " + reference + "\n"))
+				read := "= " + fmt.Sprintf(reference, value.Handle) + "\n"
+				text.Raw = strings.ReplaceAll(text.Raw, "= "+value.Handle+"\n", read)
+				Expect(text.Raw).To(ContainSubstring(read))
 				expectSameSample(
 					ctx,
 					newTask(ctx, newTextFactory(ctx, text)),
@@ -2368,8 +2365,8 @@ var _ = Describe("Task", func() {
 					keptTime,
 				)
 			},
-			Entry("of a calculation by its bare handle", "temp_f"),
-			Entry("of a calculation by its handle in quotes", "'temp_f'"),
+			Entry("of a calculation by its bare handle", "%s"),
+			Entry("of a calculation by its handle in quotes", "'%s'"),
 		)
 
 		It("Should fire an Arc by a value that reads the time of the same sample", func(

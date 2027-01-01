@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,7 +32,7 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 				a     = c.stored(ctx, "a", telem.Float64T)
 				b     = c.stored(ctx, "b", telem.Float64T)
 				sum   = c.calculation(ctx, "sum", "a + b")
-				from  = c.stored(ctx, "from", telem.Float64T)
+				from  = c.stored(ctx, "origin", telem.Float64T)
 				write = func(start float64, group channel.Keys, series ...telem.Series) {
 					GinkgoHelper()
 					w := c.openWriter(ctx, "rig", start, group)

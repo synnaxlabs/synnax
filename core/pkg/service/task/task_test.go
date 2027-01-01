@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1145,7 +1145,9 @@ var _ = Describe("Task", Ordered, func() {
 			computed := MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"name"}, "Renamed"),
 			}))
-			Expect(computed).To(BeEmpty())
+			Expect(computed).To(Equal([]task.Action{
+				set([]string{"handle"}, "renamed"),
+			}))
 			res := retrieve(ctx, alerts.Key)
 			Expect(res.Config).To(Equal(alerts.Config))
 			Expect(res.ConfigHash).To(Equal(alerts.ConfigHash))
