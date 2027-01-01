@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { telem } from "@/telem/aether";
 import { Readout } from "@/vis/readout";
 import { StringValue } from "@/vis/stringValue";

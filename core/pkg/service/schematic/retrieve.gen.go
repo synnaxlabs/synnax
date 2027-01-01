@@ -57,6 +57,7 @@ type indexes struct {
 	nodesConfigStateChannel        *gorp.KeyReference[Key, *Schematic, channel.Key]
 	nodesConfigEnumeration         *gorp.KeyReference[Key, *Schematic, enumeration.Key]
 	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigTargetChannel       *gorp.KeyReference[Key, *Schematic, channel.Key]
 	nodesConfigBarColorKey         *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigTextStyleKey        *gorp.KeyReference[Key, *Schematic, text.Key]
@@ -3088,6 +3089,109 @@ func newIndexes() indexes {
 					case TankNodeConfig:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigTargetChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.target_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v2.TargetChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.TargetChannel)
+						}
+					case ScaleNodeConfig:
+						if v2.TargetChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.TargetChannel)
+						}
+					case TankNodeConfig:
+						if v2.TargetChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.TargetChannel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v9.TargetChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "target_channel"}
+						}
+					case ScaleNodeConfig:
+						if v9.TargetChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "target_channel"}
+						}
+					case TankNodeConfig:
+						if v9.TargetChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "target_channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v4.TargetChannel == t {
+							v4.TargetChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case ScaleNodeConfig:
+						if v4.TargetChannel == t {
+							v4.TargetChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case TankNodeConfig:
+						if v4.TargetChannel == t {
+							v4.TargetChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if t, ok := to[v6.TargetChannel]; ok {
+							v6.TargetChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case ScaleNodeConfig:
+						if t, ok := to[v6.TargetChannel]; ok {
+							v6.TargetChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case TankNodeConfig:
+						if t, ok := to[v6.TargetChannel]; ok {
+							v6.TargetChannel = t
 						}
 						e.Nodes[i5].Config.Variant = v6
 					}
@@ -7677,6 +7781,7 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 		i.nodesConfigStateChannel,
 		i.nodesConfigEnumeration,
 		i.nodesConfigChannel,
+		i.nodesConfigTargetChannel,
 		i.nodesConfigBarColorKey,
 		i.nodesConfigTextColorKey,
 		i.nodesConfigTextStyleKey,

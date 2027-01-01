@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,7 +32,7 @@ import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Readout } from "@/schematic/node/general/readout";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Diagram } from "@/vis/diagram";
 
 const LEFT = "1";

@@ -22,13 +22,13 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
+import { Readout } from "@/schematic/node/common/readout";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { Bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { Readout, type ReadoutProps } from "@/schematic/node/symbol/Readout";
 import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
@@ -37,7 +37,7 @@ import {
 } from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
-import { Coil } from "@/schematic/node/vessels/coil";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
 import type { command } from "@/vis/command/aether";
@@ -218,7 +218,7 @@ const readoutOf = (
   };
 };
 
-type Names = Pick<ReadoutProps, "name" | "names">;
+type Names = Pick<Readout.ItemProps, "name" | "names">;
 
 const NO_NAMES: Names = { name: null };
 
@@ -488,7 +488,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
-  const fitted = Coil.useFitted().has(nodeKey);
+  const fitted = Accessories.useFitted().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = minimumScale(config);
   const inside = definitionOf(config.spec)?.labelInside === true;
@@ -504,7 +504,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
           minimum == null || placed == null
             ? undefined
             : (placed.frame.height * minimum) / size,
-        allowCenter: inside,
+        inside: inside ? ["label"] : undefined,
         ...(scalable(config, fitted) ? scaleResize : {}),
       }}
       labelLocation={inside ? "center" : "top"}
@@ -515,9 +515,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       unapplied={wait === "unapplied"}
     >
       {readout != null && (
-        <Readout
+        <Readout.Item
           nodeKey={nodeKey}
-          orientation={orientation}
+          // Each drawing has its actuator at its top, so the readout starts away from it.
+          start={Handle.smart("bottom", orientation)}
           channel={readout.channel}
           name={names.name}
           names={names.names}

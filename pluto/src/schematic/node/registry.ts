@@ -34,6 +34,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Tank } from "@/schematic/node/vessels/tank";
 import { Command } from "@/vis/command";
 
 export const REGISTRY = {
@@ -303,25 +304,28 @@ export const changeConfig = <V extends Variant>(
 };
 
 /** Inside says whether a node starts its label inside its drawing, as an instrument
- * bubble does, and whether it can hold its label there, as a tank can. */
+ * bubble does, and which items it can hold there. */
 interface Inside {
   starts: boolean;
-  holds: boolean;
+  holds: Places.Inside;
 }
 
 /**
  * insideOf returns whether the node that the config draws starts its label inside its
- * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
- * tank or a box can.
+ * drawing, as a built-in instrument bubble does, and which items it can hold there, as
+ * a tank holds its label and its number.
  */
 export const insideOf = (config: Config): Inside => {
-  if (config.variant !== SYMBOL_VARIANT) {
-    const holds = resolveSpec(config.variant).labelInside === true;
-    return { starts: false, holds };
-  }
-  const inside = definitionOf(config.spec)?.labelInside === true;
-  return { starts: inside, holds: inside };
+  if (config.variant !== SYMBOL_VARIANT)
+    return { starts: false, holds: resolveSpec(config.variant).inside ?? [] };
+  const starts = definitionOf(config.spec)?.labelInside === true;
+  return { starts, holds: starts ? ["label"] : [] };
 };
+
+/** @returns the side of the screen that the node shows a scale on, if it shows one
+ * beside its drawing. */
+export const scaleSideOf = (config: Config): location.X | undefined =>
+  config.variant === "tank" && Tank.showsScale(config) ? config.scaleSide : undefined;
 
 const labelStart = (config: Config): location.Location =>
   insideOf(config).starts ? "center" : "top";
@@ -475,6 +479,8 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
+  if (config.variant === "tank" && Tank.showsNumber(config))
+    items.push({ itemKey: "readout", location: Tank.numberStart(config) });
   const commands = commandChannelsOf(config);
   // A button still works without its state.
   const states = config.variant === "button" ? [] : channelsOf(config);

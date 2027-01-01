@@ -1487,10 +1487,11 @@ TankSymbolConfig struct extends LabeledConfig, vis.BoundedTelemConfig {
         @doc value "is what the tank stands or hangs on. Absent draws none."
     }
     nozzles         map<string, Nozzle> = {} {
-        @doc value """
+        @doc value        """
             are the places on the tank's wall where pipes connect, by handle key. Empty
             places the eight default points, keyed "1" to "8".
         """
+        @ts preserve_keys
     }
     ends            Ends?               {
         @doc value """

@@ -227,9 +227,12 @@ BoundedTelemConfig struct extends NumericTelemConfig, StalenessConfig {
         @doc value "holds the limits as threshold bands."
     }
     target_channel channel.Key = 0 {
-        @doc value """
+        @doc value     """
             is the channel whose value the target marks, or 0 when there is no target.
         """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
     }
 
     @doc value  """

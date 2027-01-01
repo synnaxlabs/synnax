@@ -67,11 +67,9 @@ const REGISTRY = {
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
     drawn.set("value text", s.look.color),
   ),
-  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) => {
-    drawn.set("tank level", s.color);
-    drawn.set("tank axis", s.axisColor);
-    drawn.set("tank text", s.look.color);
-  }),
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) =>
+    drawn.set("tank level", s.color),
+  ),
 };
 
 const NODE = {

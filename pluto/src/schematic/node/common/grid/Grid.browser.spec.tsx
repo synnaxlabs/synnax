@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -172,10 +172,10 @@ describe("Grid slot layout", () => {
     expect(container.querySelector('[data-testid="c"]')).toBeNull();
   });
 
-  it("should render the center slot when allowCenter is true", () => {
+  it("should render an item in the center that the body can hold", () => {
     const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY} allowCenter>
-        <Grid.Item itemKey="c" location="center">
+      <GridHost editable nodeKey={NODE_KEY} inside={["label"]}>
+        <Grid.Item itemKey="label" location="center">
           <div data-testid="c">C</div>
         </Grid.Item>
       </GridHost>,

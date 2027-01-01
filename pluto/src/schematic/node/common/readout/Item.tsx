@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type bounds, location, type notation } from "@synnaxlabs/x";
+import { type bounds, type color, location, type notation } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
@@ -17,13 +17,12 @@ import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
-import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import type { text } from "@/text/aether";
-import { Readout as BaseReadout } from "@/vis/readout";
+import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 const NUMBER_LOOK: text.Look = { size: 16, weight: 400 };
@@ -32,11 +31,17 @@ const NAME_LOOK: text.Look = { size: 16, weight: 500 };
 interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
   channel: channel.Key;
+  rollingAverage?: number;
+  stalenessTimeout?: number;
   units?: string;
-  /** The range of the state, which sets the width of the box. */
+  /** The range of the number, which sets the width of the box. */
   range?: bounds.Bounds;
   precision?: number;
   notation?: notation.Notation;
+  /** The limits of the number, which show in a strip under it. */
+  redline?: color.Scale;
+  /** Called when the number goes past a limit, or comes back. */
+  onOffNominalChange?: (offNominal: boolean) => void;
   /** Names what places the body in its node, such as its insets. */
   layout: string;
 }
@@ -58,8 +63,12 @@ const Number = ({
   nodeKey,
   names,
   channel,
+  rollingAverage,
+  stalenessTimeout,
   precision,
   notation,
+  redline,
+  onOffNominalChange,
   layout,
   units,
   range,
@@ -73,12 +82,12 @@ const Number = ({
   );
   // The box is empty until the first measure, and a value draws nothing in it then.
   const { layout: slot } = Grid.useSlot();
-  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
-    { x, y },
-    `${layout} ${slot}`,
-  );
+  const position = { x, y };
+  const place = `${layout} ${slot}`;
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position, place);
   const faded = Lens.useFaded(nodeKey);
-  const { unit } = BaseReadout.useUnit(channel, units);
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit } = Readout.useUnit(channel, units);
   const {
     width,
     groupWidth,
@@ -91,11 +100,12 @@ const Number = ({
     // A number with no names has units beside it. Another takes the place of a name.
     group: names == null ? { units: unit, range } : undefined,
     location: location.CENTER,
-    telem: telem.streamChannelValue({ channel, units }),
+    telem: source,
     precision,
     notation,
+    stalenessTimeout,
     minWidth: 0,
-    placeholder: BaseReadout.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   // The canvas measures the default width after the box mounts.
   Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
@@ -108,6 +118,20 @@ const Number = ({
       minWidth={groupWidth}
       units={names == null ? shown : undefined}
       names={names}
+      strip={
+        redline != null && redline.bands.length > 0 ? (
+          <Primitive.Strip
+            aetherKey={`${nodeKey}-strip`}
+            position={position}
+            layout={place}
+            faded={faded}
+            source={source}
+            scale={redline}
+            stalenessTimeout={stalenessTimeout}
+            onOffNominalChange={onOffNominalChange}
+          />
+        ) : undefined
+      }
     />
   );
 };
@@ -117,11 +141,24 @@ const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => 
   const pageProps = PText.usePageProps(NAME_LOOK);
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
-  const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
+  const {
+    nodeKey,
+    channel,
+    rollingAverage,
+    stalenessTimeout,
+    units,
+    range,
+    precision,
+    notation,
+    redline,
+    onOffNominalChange,
+    layout,
+    ...box
+  } = rest;
   return (
     <Primitive.Box {...box} className={cls} look={NAME_LOOK}>
       {name.length === 0 ? (
-        <BaseReadout.Placeholder look={NAME_LOOK} />
+        <Readout.Placeholder look={NAME_LOOK} />
       ) : (
         <Text.Text {...pageProps} variant="numeric">
           {name}
@@ -131,18 +168,16 @@ const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => 
   );
 };
 
-export interface ReadoutProps extends ContentProps {
-  /** The orientation of the symbol, which the readout turns with. */
-  orientation: location.Outer;
+export interface ItemProps extends ContentProps {
+  /** start is the side of the screen that the readout sits on until a person moves
+   * it. */
+  start: location.Location;
 }
 
-/**
- * Readout shows the state of a symbol in the box of a readout. It starts on the side of
- * the body away from the actuator, which each drawing has at its top.
- */
-export const Readout = Grid.createItem<ReadoutProps>(({ orientation, ...rest }) => (
-  <Grid.Item itemKey="readout" location={Handle.smart("bottom", orientation)}>
+/** Item shows the value of a symbol in the box of a readout, as an item of its grid. */
+export const Item = Grid.createItem<ItemProps>(({ start, ...rest }) => (
+  <Grid.Item itemKey="readout" location={start}>
     <Internal {...rest} />
   </Grid.Item>
 ));
-Readout.displayName = "Readout.GridItem";
+Item.displayName = "Readout.Item";

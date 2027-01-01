@@ -11,6 +11,7 @@
 
 import {
   border,
+  caseconv,
   filter,
   handle,
   notation,
@@ -704,7 +705,7 @@ const tankSymbolConfigZSchema = labeledConfigZ
     shape: zod.nullToUndefined(vesselShapeZ),
     heads: zod.nullToUndefined(vesselHeadsZ),
     supports: zod.nullToUndefined(vesselSupportsZ),
-    nozzles: z.record(z.string(), nozzleZ).default(() => ({})),
+    nozzles: caseconv.preserveKeys(z.record(z.string(), nozzleZ).default(() => ({}))),
     ends: zod.nullToUndefined(endsZ),
     jacketCoverage: zod.nullToUndefined(z.number().min(10).max(100)),
     levelColor: zod.nullToUndefined(color.refZ),
