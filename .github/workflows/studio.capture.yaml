@@ -152,6 +152,6 @@ jobs:
           path: |
             studio/out/**/*.log
             studio/out/**/*.json
-            studio/out/**/waitfor-timeout.png
+            studio/out/**/failure.*
           retention-days: 14
           if-no-files-found: ignore

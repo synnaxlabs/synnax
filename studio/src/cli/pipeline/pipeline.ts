@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { errors } from "@synnaxlabs/x";
 
 import type { CaptureSession } from "@/capture";
 import { direct, overlay, stage, synthesize } from "@/director";
@@ -70,6 +71,9 @@ export interface CaptureRunOptions {
 
 /** Default port for studio-owned ephemeral cores; 9090 stays free for dev. */
 export const STUDIO_PORT = 9095;
+
+/** Name of the files that hold the page where a script failed. */
+const FAILURE = "failure";
 
 /** Default URL of the Desktop build of the Console dev server. */
 const DESKTOP_URL = "http://localhost:5175";
@@ -148,6 +152,9 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     let timeline: Timeline;
     try {
       await mod.default(session);
+    } catch (err) {
+      await session.saveScreen(FAILURE).catch(console.error);
+      throw errors.fromUnknown(err);
     } finally {
       timeline = await session.finish();
     }

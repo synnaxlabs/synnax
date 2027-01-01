@@ -1101,9 +1101,7 @@ export class CaptureSession {
       if (await met()) return;
       await this.tick();
     }
-    const shot = path.join(this.opts.outDir, "waitfor-timeout.png");
-    await this.page.screenshot({ path: shot }).catch(() => {});
-    throw new Error(`timed out waiting for ${String(target)}; state in ${shot}`);
+    throw new Error(`timed out waiting for ${String(target)}`);
   }
 
   /** waitForHidden polls until the locator disappears, advancing virtual time. */
@@ -1112,11 +1110,17 @@ export class CaptureSession {
       if (!(await locator.isVisible().catch(() => false))) return;
       await this.tick();
     }
-    const shot = path.join(this.opts.outDir, "waitfor-timeout.png");
-    await this.page.screenshot({ path: shot }).catch(() => {});
-    throw new Error(
-      `timed out waiting for ${String(locator)} to hide; state in ${shot}`,
-    );
+    throw new Error(`timed out waiting for ${String(locator)} to hide`);
+  }
+
+  /**
+   * saveScreen writes what the page shows now to <outDir>/<name>.png, and its elements
+   * to <name>.html.
+   */
+  async saveScreen(name: string): Promise<void> {
+    const file = path.join(this.opts.outDir, name);
+    await this.page.screenshot({ path: `${file}.png` });
+    await writeFile(`${file}.html`, await this.page.content());
   }
 
   /** finish writes the timeline and closes the browser, returning the timeline. */
