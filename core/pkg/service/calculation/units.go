@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,7 +152,7 @@ func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 	return validate.Errorf(
 		"the calculation of channel %q gives its results in %s, which does not "+
 			"convert to %s. Change the calculation, or correct the unit",
-		output.Name, gives, has,
+		channel.DisplayName(output), gives, has,
 	)
 }
 
@@ -167,7 +167,7 @@ func checkWhole(output channel.Channel, units []channel.UnitUse) error {
 	return validate.Errorf(
 		"the calculation of channel %q gives whole numbers in %s, and in %s they have "+
 			"a fraction. Make the expression give an f64, or correct the unit",
-		output.Name, output.Units[key], output.UnitText(),
+		channel.DisplayName(output), output.Units[key], output.UnitText(),
 	)
 }
 

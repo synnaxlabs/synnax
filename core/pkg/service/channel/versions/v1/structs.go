@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,8 +120,7 @@ var HoldStructMigration = migrate.NewEntry(
 type Structs struct {
 	rewriter Rewriter
 	// name is the new name, and shared the one of a module member and in an import
-	// path.
-	// They differ only in a file that holds another shared.
+	// path. They differ only in a file that holds another shared.
 	name, shared string
 }
 

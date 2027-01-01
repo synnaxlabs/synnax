@@ -146,8 +146,7 @@ func outputFields(typ resolution.Type, table *resolution.Table) []string {
 //
 // The base's `name` expression is deliberately dropped from the TS domain: the New is a
 // distinct sibling that emits under its own name (`New`), so it must not adopt the
-// base's
-// renamed identifier (which would collide with the base).
+// base's renamed identifier (which would collide with the base).
 func newTypeDomains(base resolution.Type) map[string]resolution.Domain {
 	domains := map[string]resolution.Domain{
 		"go":  {Name: "go", Expressions: resolution.Expressions{{Name: "omit"}}},

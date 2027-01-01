@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1750,9 +1750,8 @@ var _ = Describe("Read task", func() {
 
 	// failFetch makes the next fetch of topic fail. A control handles one request, and
 	// a consumer another spec left behind can still fetch, so only a fetch of this
-	// topic
-	// fails. A fetch in a session names no topics, so the control resets the session to
-	// make the consumer name them.
+	// topic fails. A fetch in a session names no topics, so the control resets the
+	// session to make the consumer name them.
 	failFetch := func(ctx context.Context, topic string) {
 		GinkgoHelper()
 		id := topicID(ctx, producer, topic)

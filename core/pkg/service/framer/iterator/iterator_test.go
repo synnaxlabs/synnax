@@ -637,7 +637,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
 							Handle: fmt.Sprintf(
-								"rewound_output_%d_%d", back, forward,
+								"rewound_output_%d_%d", max(back, 0), max(forward, 0),
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",

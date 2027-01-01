@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -460,9 +460,8 @@ var _ = Describe("Service", func() {
 					ctx SpecContext,
 				) {
 					// Authenticate reads the time after its read and before the new
-					// hash.
-					// The clock read of the service calls this, so the offset keeps
-					// a failure on this line.
+					// hash. The clock read of the service calls this, so the offset
+					// keeps a failure on this line.
 					onNow = func() {
 						onNow = nil
 						ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
