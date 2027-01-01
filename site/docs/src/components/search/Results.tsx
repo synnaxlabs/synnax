@@ -234,6 +234,8 @@ export const Results = (): ReactElement => {
         full="x"
       />
       <List.Scroll
+        role="listbox"
+        aria-label="Results"
         className="styled-scrollbar search-results__list"
         background={0}
         bordered
