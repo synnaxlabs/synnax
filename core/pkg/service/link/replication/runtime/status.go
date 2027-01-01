@@ -143,7 +143,7 @@ func (r *reporter) compare(ctx context.Context) {
 	r.mu.Lock()
 	before := r.shown.variant
 	r.mu.Unlock()
-	if before != status.VariantWarning && before != status.VariantError {
+	if before != "never" {
 		r.stop(ctx, status.VariantSuccess, comparing)
 	}
 }
