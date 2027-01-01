@@ -2046,6 +2046,29 @@ var _ = Describe("Copy", func() {
 			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
 		})
 
+		It("Should send every sample again once a person copies again", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8)
+			here.apply(ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)))
+			Eventually(func() []int64 {
+				held, err := here.copyOf(ctx, other, keys[0])
+				if err != nil {
+					return nil
+				}
+				return other.Stored(ctx, held.Key())
+			}).WithTimeout(20 * time.Second).ShouldNot(BeEmpty())
+			here.store(ctx, keys, 9)
+			here.apply(ctx, everything())
+			here.store(ctx, keys, 21, 22)
+			here.settle(ctx, keys, 22)
+			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+			here.store(ctx, keys, 31)
+			here.settle(ctx, keys, 31)
+			here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 22, 31)
+		})
+
 		It("Should copy the first sample of each group of text", func(
 			ctx SpecContext,
 		) {
