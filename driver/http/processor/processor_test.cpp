@@ -341,8 +341,10 @@ TEST(ProcessorTest, CutResponseWithTLSCloseIsTemporary) {
 TEST(ProcessorTest, CutResponseWithNoTLSCloseIsCritical) {
     for (const auto &cut: CUT_ANSWERS) {
         SCOPED_TRACE(cut);
-        const auto [resp, err] = execute_cut_over_tls(cut, false);
-        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        const auto resp = ASSERT_OCCURRED_AS_P(
+            execute_cut_over_tls(cut, false),
+            errors::CRITICAL_ERROR
+        );
         EXPECT_TRUE(resp.sent);
     }
 }
