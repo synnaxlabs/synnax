@@ -160,6 +160,23 @@ describe("Hero.Hero", () => {
         ["eager", "high"],
       ]);
     });
+
+    it("should load an inset hero when it nears the view, with priority too", async () => {
+      // MDX does not check the types of its props, so a page can pass both.
+      const props = {
+        still: "console/schematics/hero",
+        layout: "framed",
+        inset: true,
+        palette: "green-blue",
+        alt: "A hero",
+        priority: true,
+      } as const;
+      const [img] = elements(await render(props)).filter(
+        (child) => child.tagName === "img",
+      );
+      expect(img.properties.loading).toBe("lazy");
+      expect(img.properties.fetchPriority).toBeUndefined();
+    });
   });
 
   describe("inset", () => {
