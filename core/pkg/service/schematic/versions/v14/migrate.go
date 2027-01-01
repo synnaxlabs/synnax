@@ -259,7 +259,8 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	return cfg, nil
 }
 
-// migrateLook sets the colors and the text style of migrated to those of old.
+// migrateLook sets the colors and the text style of migrated to those of old. A group
+// box keeps the outline that it drew.
 func migrateLook(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
@@ -276,6 +277,12 @@ func migrateLook(
 	case v13.CylinderNodeConfig:
 		n := as[CylinderNodeConfig](migrated)
 		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
+		return n
+	case v13.GroupBoxNodeConfig:
+		n := as[GroupBoxNodeConfig](migrated)
+		n.SetDefaults()
+		n.Label.Hidden = true
+		n.Padding = &Padding{Top: 40, Right: 20, Bottom: 20, Left: 20}
 		return n
 	case v13.LineNodeConfig:
 		n := as[LineNodeConfig](migrated)

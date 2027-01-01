@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -403,18 +403,18 @@ func (p *Plugin) generateVersion(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := versionTemplate.Execute(&buf, &versionData{
+	content, err := plugin.Render(versionTemplate, &versionData{
 		Package: naming.DerivePackageName(dir),
 		Subject: subject,
 		Version: k,
 		Runtime: p.options.RuntimeImportPath,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    dir + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -430,8 +430,7 @@ func (p *Plugin) generateExport(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := exportTemplate.Execute(&buf, &exportData{
+	content, err := plugin.Render(exportTemplate, &exportData{
 		Package: naming.DerivePackageName(outputPath),
 		Type:    t.goName,
 		Name:    name,
@@ -447,12 +446,13 @@ func (p *Plugin) generateExport(
 		Resource: p.options.ResourceImportPath,
 		Omit:     t.omit,
 		Prepare:  t.prepare,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }

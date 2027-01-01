@@ -21,6 +21,7 @@ import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
@@ -134,7 +135,10 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Handle.ChangeMenuItem id={arc.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />

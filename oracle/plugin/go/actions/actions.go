@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
@@ -116,11 +115,7 @@ func (p *Plugin) generateFile(
 
 	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, &data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, &data)
 }
 
 // targetType returns the Go type that Reduce takes. Go keeps only the type parameters

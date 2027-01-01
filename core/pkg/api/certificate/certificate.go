@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,12 +73,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{internal: cfg.Certificate}, nil
 }
 
-type (
-	// Key is the key of a certificate.
-	Key = certificate.Key
-	// Certificate is a certificate as the API returns it.
-	Certificate = certificate.Certificate
-)
+// Certificate is a certificate as the API returns it.
+type Certificate = certificate.Certificate
 
 // Input is a certificate to create.
 type Input struct {
@@ -103,7 +99,7 @@ type Input struct {
 	Path string `json:"path"`
 	// Key is the key of the new certificate, and create fails when it exists. A zero
 	// key gives the certificate a new one.
-	Key Key `json:"key"`
+	Key certificate.Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
 	Rack rack.Key `json:"rack"`
 }
@@ -289,7 +285,7 @@ func (s *Service) Dispatch(
 // DeleteRequest selects the certificates to delete.
 type DeleteRequest struct {
 	// Keys selects the certificates to delete.
-	Keys []Key `json:"keys"`
+	Keys []certificate.Key `json:"keys"`
 }
 
 // Delete deletes the certificates, the secrets that Create made for their private keys,
@@ -309,7 +305,7 @@ type RefreshRequest struct {
 	// Details describes the leaf that the rack read.
 	Details certificate.Details `json:"details"`
 	// Key is the key of the file certificate.
-	Key Key `json:"key"`
+	Key certificate.Key `json:"key"`
 }
 
 var errRefreshSubject = errors.Wrap(
