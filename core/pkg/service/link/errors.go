@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -119,8 +119,9 @@ func describe(cause error, l Link) (status.Variant, string) {
 	)
 	switch {
 	case errors.Is(cause, conn.ErrShutDown):
-		return status.VariantDisabled, name + " said that it shut down. This link " +
-			"opens again on its own when " + name + " is on."
+		return status.VariantDisabled, name + " said that it shut down. " + reopening(
+			l, "This link opens again on its own when "+name+" is on.",
+		)
 	case errors.Is(cause, auth.ErrInvalidCredentials):
 		return status.VariantError, name + " refused the API key of this link. Give " +
 			"the link a new API key."
@@ -150,14 +151,24 @@ func describe(cause error, l Link) (status.Variant, string) {
 				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
 				"and that " + name + " is on."
 		}
-		return status.VariantWarning, name + " did not answer in time. This link " +
-			"opens again on its own."
+		return status.VariantWarning, name + " did not answer in time. " +
+			reopening(l, "This link opens again on its own.")
 	case isEnd(cause):
-		return status.VariantWarning, "The connection to " + name + " ended. It " +
-			"opens again on its own."
+		return status.VariantWarning, "The connection to " + name + " ended. " +
+			reopening(l, "It opens again on its own.")
 	default:
 		return status.VariantWarning, cause.Error()
 	}
+}
+
+// reopening returns what to expect of l after its connection ended: dialed when this
+// Core opens l. When the other Core opens l, only that Core knows why l stays closed.
+func reopening(l Link, dialed string) string {
+	if _, ok := l.Route.Variant.(AnswerRoute); !ok {
+		return dialed
+	}
+	return l.Name + " opens this link. If it stays closed, look at the link on " +
+		l.Name + "."
 }
 
 // interruptedError is a freighter.ErrInterrupted that names the Core that may have

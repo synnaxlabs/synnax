@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -284,6 +284,23 @@ var _ = Describe("Secrets key reset", func() {
 		MustSucceed(secret.OpenCipher(ctx, n.DB, newKey, "sy_password_data_key"))
 		l := MustOpenContext(openLayer(ctx, newKey, true, newRoot))
 		expectReset(ctx, l)
+	})
+
+	It("Should finish a reset that ResetSecretsKey started with another key", func(
+		ctx SpecContext,
+	) {
+		Expect(service.ResetSecretsKey(ctx, n.DB, secret.NewEncryptionKey())).
+			To(Succeed())
+		Expect(MustSucceed(secret.ResetPending(n.DB))).To(BeTrue())
+		l := MustOpenContext(openLayer(ctx, newKey, false, newRoot))
+		expectReset(ctx, l)
+	})
+
+	It("Should start no reset with the key that opens the data", func(
+		ctx SpecContext,
+	) {
+		Expect(service.ResetSecretsKey(ctx, n.DB, oldKey)).To(Succeed())
+		Expect(MustSucceed(secret.ResetPending(n.DB))).To(BeFalse())
 	})
 
 	DescribeTable("Should finish on the next start when the store fails",
