@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -242,11 +242,11 @@ export const createTreeItems = (
     const root = Tree.useRoot();
     const { key } = props.resource.id;
     return (
-      <Tree.DefaultRow {...props}>
+      <Tree.DefaultContent {...props}>
         {membersOf(root).map(
           ({ type, Summary }) => Summary != null && <Summary key={type} group={key} />,
         )}
-      </Tree.DefaultRow>
+      </Tree.DefaultContent>
     );
   };
 
