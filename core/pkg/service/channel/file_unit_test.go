@@ -170,6 +170,23 @@ var _ = Describe("File units", Ordered, func() {
 			Expect(units).To(BeEmpty())
 		})
 
+		It("Should keep the unit of a channel that the file does not name", func(
+			ctx SpecContext,
+		) {
+			units, settled, err := usesOf(
+				ctx,
+				file{{Channel: gauge, Unit: ""}},
+				uses{{Channel: moved, Unit: 0}},
+				gauge,
+				moved,
+			)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(units).To(Equal(
+				uses{{Channel: moved, Unit: 0}, {Channel: gauge, Unit: ignored}},
+			))
+			Expect(settled).To(ConsistOf(moved, gauge))
+		})
+
 		It("Should skip a channel with no unit and one that does not exist", func(
 			ctx SpecContext,
 		) {
