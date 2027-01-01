@@ -23,6 +23,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/common.h"
 #include "driver/common/status.h"
 #include "driver/secret/secret.h"
 #include "driver/task/task.h"
@@ -96,7 +97,7 @@ Command test_connection(
         }
         if (const auto err = test(record, grant)) {
             reply.message = "Connection test failed";
-            reply.description = err.data();
+            reply.description = common::error_sentence(err);
             return;
         }
         reply.variant = synnax::status::VARIANT_SUCCESS;
