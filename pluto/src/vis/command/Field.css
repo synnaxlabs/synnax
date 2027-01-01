@@ -9,9 +9,10 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A field pairs an outlined input or select with a filled Set button, and the
-   chosen color tints both. Lyra buttons set their color inputs on themselves, so the
-   overrides target the buttons, not the field. A disabled field keeps Lyra's look. */
+/* A field pairs an outlined input or select with filled Set and step buttons, and the
+   chosen color tints them all. Lyra buttons set their color inputs on themselves, so
+   the overrides target the buttons, not the field. A disabled field keeps Lyra's
+   look. */
 .pluto-command-field {
     &:not(.pluto--disabled) .pluto-command-field__control {
         background: var(--pluto-gray-l1);
@@ -23,10 +24,26 @@
 
     .pluto-command-field__set {
         margin-left: 0;
-        border-width: 1px 1px 1px 0;
+        padding: 0 1.5rem;
+        border-left-width: 0;
     }
 
-    &:not(.pluto--disabled) .pluto-command-field__set {
+    /* As tall as all that stacks between the two. */
+    .pluto-command-field__step {
+        align-self: stretch;
+        height: auto;
+        padding: 0 1.25rem;
+        gap: 0.5rem;
+    }
+
+    /* Quieter than the sign and the number between the two. */
+    .pluto-command-field__step-size {
+        font-size: max(2rem, 0.85em);
+        font-weight: 450;
+        color: var(--pluto-gray-l9);
+    }
+
+    &:not(.pluto--disabled) :is(.pluto-command-field__set, .pluto-command-field__step) {
         --pluto-bg: var(--pluto-gray-l3);
         --pluto-hover-bg: var(--pluto-gray-l4);
         --pluto-active-bg: var(--pluto-gray-l5);
@@ -34,6 +51,15 @@
         --pluto-hover-border-color: var(--pluto-gray-l6);
         --pluto-active-border-color: var(--pluto-gray-l6);
         --pluto-btn-text-color: var(--pluto-gray-l10);
+    }
+
+    /* A step that waits for the typed value keeps its surface. */
+    &:not(.pluto--disabled) .pluto-command-field__step[aria-disabled="true"] {
+        --pluto-btn-text-color: var(--pluto-gray-l7);
+
+        .pluto-command-field__step-size {
+            color: inherit;
+        }
     }
 
     &.pluto--colored:not(.pluto--disabled) {
@@ -60,7 +86,7 @@
             --pluto-btn-border-color: var(--pluto-symbol-display);
         }
 
-        .pluto-command-field__set {
+        :is(.pluto-command-field__set, .pluto-command-field__step) {
             --pluto-bg: color-mix(
                 in oklab,
                 var(--pluto-symbol-display) 20%,
@@ -107,9 +133,49 @@
         --pluto-btn-text-color: var(--pluto-symbol-contrast);
     }
 
-    /* The field takes the symbol's inline size, and the Set button keeps its own. */
-    .pluto-command-field__control {
+    .pluto-command-field__stack {
+        flex: 1 1 auto;
         width: var(--pluto-command-field-width);
+        min-width: 0;
+
+        /* What stacks is one shape, whose corners the step buttons take. */
+        & > :first-child {
+            border-radius: inherit;
+        }
+
+        & > :not(:last-child) {
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+        }
+
+        &:not(:only-child) > * {
+            border-radius: 0;
+        }
+    }
+
+    /* A narrow symbol grows while a person types in it. A cell has no width of its own,
+       and never grows. */
+    &.pluto-command-field--sized.pluto--dirty {
+        .pluto-command-field__stack,
+        .pluto-command-field__control:has(input) {
+            min-width: min-content;
+        }
+
+        /* A cut number can read as another number. A digit of one width is wider than
+           the zero that ch measures. */
+        .pluto-command-field__control input {
+            min-width: calc(
+                max(4, var(--pluto-command-field-digits, 0)) * 1.1ch + 1.5rem
+            );
+            padding-right: 0;
+        }
+    }
+
+    /* The input or select gives its room to the Set button, so the field keeps its
+       size. */
+    .pluto-command-field__control {
+        flex: 1 1 0;
+        min-width: 0;
         font-variant-numeric: tabular-nums;
     }
 

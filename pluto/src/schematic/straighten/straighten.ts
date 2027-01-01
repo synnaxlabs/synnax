@@ -69,7 +69,12 @@ const shiftsOf = (
   const groups = unique.unique(edges.map((e) => Group.ownerOf(e, parentOf)));
   groups.sort((a, b) => depthOf(b) - depthOf(a));
 
+  const laidOut = new Set(
+    doc.nodes.filter((n) => Node.GroupBox.isLaidOut(n.config)).map((n) => n.key),
+  );
   for (const group of groups) {
+    // A group with a layout places its own parts.
+    if (group != null && laidOut.has(group)) continue;
     // Inside a group, its direct members move, and all that is outside it stays.
     const isWithin = (node: string): boolean =>
       group == null || Group.isInside(node, group, parentOf);

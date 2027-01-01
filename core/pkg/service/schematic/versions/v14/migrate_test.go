@@ -627,11 +627,32 @@ var _ = Describe("MigrateNode", func() {
 			}))
 			Expect(out.Locked).To(Equal(locked))
 			Expect(out.ZIndex).To(BeEquivalentTo(-1))
-			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
 		},
 		Entry("locked", true),
 		Entry("unlocked", false),
 	)
+	It("Should keep the outline of a group box and hide its label", func(
+		ctx SpecContext,
+	) {
+		out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+			Key:      "g",
+			Position: spatial.XY{X: 30, Y: -15},
+			Config:   v13.NodeConfig{Variant: v13.GroupBoxNodeConfig{}},
+		}))
+		Expect(out.Position).To(Equal(spatial.XY{X: 30, Y: -15}))
+		Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{
+			Label: v14.LabelConfig{
+				Hidden: true,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"),
+				}},
+				Direction:     spatial.DirectionX,
+				MaxInlineSize: 400,
+				Align:         v14.FlexAlignmentStart,
+			},
+			Padding: &v14.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20},
+		}))
+	})
 
 	label := func(text string) v13.LabeledConfig {
 		l := defaults.Fill(v13.LabeledConfig{})

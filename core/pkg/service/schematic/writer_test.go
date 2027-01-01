@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,6 +184,11 @@ var _ = Describe("Writer", func() {
 				"with a zero scale",
 				`{"variant":"symbol","spec":{"type":"builtin","name":"valve"},"scale":0}`,
 				"nodes.0.config.scale: must be greater than 0",
+			),
+			Entry(
+				"with a step that changes nothing",
+				`{"variant":"setpoint","step":0}`,
+				"nodes.0.config.step: must be greater than 0",
 			),
 			Entry(
 				"with supports that no vessel stands on",
