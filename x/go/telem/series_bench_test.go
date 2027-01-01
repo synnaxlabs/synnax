@@ -132,9 +132,8 @@ func BenchmarkDownsample(b *testing.B) {
 		for _, samples := range []int{10, 1000, 100000} {
 			for _, factor := range []uint32{2, 10} {
 				for _, offset := range []int{0, 1} {
-					// An offset of one byte gives data that is not aligned, as in a
-					// frame
-					// decoded from the wire.
+					// One extra byte leaves the samples unaligned, as in a decoded
+					// frame.
 					data := make([]byte, samples*density+offset)[offset:]
 					s := telem.Series{DataType: dataType, Data: data}
 					b.Run(fmt.Sprintf(

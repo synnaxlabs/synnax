@@ -351,24 +351,25 @@ func (s Series) Downsample(factor uint32) Series {
 	// Bytes need no alignment, so these casts never copy the series.
 	switch s.DataType.Density() {
 	case Bit8:
-		out.Data = downsampleFixed[uint8](s.Data, skip, f)
+		out.Data = downsampleFixed[uint8](s, skip, f)
 	case Bit16:
-		out.Data = downsampleFixed[[2]byte](s.Data, skip, f)
+		out.Data = downsampleFixed[[2]byte](s, skip, f)
 	case Bit32:
-		out.Data = downsampleFixed[[4]byte](s.Data, skip, f)
+		out.Data = downsampleFixed[[4]byte](s, skip, f)
 	case Bit64:
-		out.Data = downsampleFixed[[8]byte](s.Data, skip, f)
+		out.Data = downsampleFixed[[8]byte](s, skip, f)
+	case Bit128:
+		out.Data = downsampleFixed[[16]byte](s, skip, f)
 	default:
-		out.Data = downsampleFixed[[16]byte](s.Data, skip, f)
+		panic(fmt.Sprintf("telem: cannot downsample data type %q", s.DataType))
 	}
 	return out
 }
 
-// downsampleFixed returns a copy of the sample at index skip and of each factor-th
-// sample
-// after it.
-func downsampleFixed[T types.Sized](data []byte, skip, factor int64) []byte {
-	in := xunsafe.CastSlice[byte, T](data)
+// downsampleFixed copies the sample at index skip and each factor-th sample after it.
+// It drops a partial sample at the end, which the cast would panic on.
+func downsampleFixed[T types.Sized](s Series, skip, factor int64) []byte {
+	in := xunsafe.CastSlice[byte, T](s.Data[:s.DataType.Density().Size(s.Len())])
 	out := make([]T, 0, int64(len(in))/factor+1)
 	for i := skip; i < int64(len(in)); i += factor {
 		out = append(out, in[i])

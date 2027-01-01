@@ -676,6 +676,19 @@ var _ = Describe("Series", func() {
 				Entry("128 bits", telem.UUIDT),
 			)
 
+			It("Should drop a partial sample at the end", func() {
+				original := telem.NewSeriesV[int64](1, 2, 3)
+				original.Data = append(original.Data, 9)
+				Expect(original.Downsample(2)).To(MatchSeriesDataV[int64](1, 3))
+			})
+
+			It("Should panic on an unknown data type", func() {
+				original := telem.Series{DataType: "unknown", Data: make([]byte, 32)}
+				Expect(func() { original.Downsample(2) }).To(PanicWith(
+					`telem: cannot downsample data type "unknown"`,
+				))
+			})
+
 			It("Should return an empty series when no sample lies on the grid", func() {
 				original := telem.NewSeriesV[int64](1)
 				original.Alignment = telem.NewAlignment(0, 1)
