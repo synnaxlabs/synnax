@@ -399,6 +399,9 @@ const StatelessCommandField = ({
 }: StatelessCommandFieldProps): ReactElement => {
   const { value, onChange } = Base.useField(path.commands);
   const binding = value.find((b) => b.key === command.key);
+  const { data: recorded } = Channel.useResultUnit(
+    binding == null ? null : { key: binding.channel },
+  );
   const handleChange = (key: channel.Key | null): void =>
     onChange(
       key == null
@@ -414,7 +417,7 @@ const StatelessCommandField = ({
           onChange={handleChange}
         />
       </Input.Item>
-      {binding?.units != null && (
+      {binding != null && (binding.units ?? recorded) && (
         <Unit.Field
           channel={binding.channel}
           settings={{ units: binding.units }}

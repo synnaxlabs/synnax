@@ -307,7 +307,21 @@ describe("Symbol form", () => {
       await waitFor(() => expect(value(path.commands)).toEqual([]));
     });
 
-    it("should show the units of a command only while it has its own", async () => {
+    it("should show the units of a command whose channel has a unit", async () => {
+      const psi = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      });
+      const { findByRole } = await render(
+        { spec: heater, commands: [{ key: "reset", channel: psi.key }] },
+        "control",
+      );
+      expect(await findByRole("button", { name: /^Unit / })).toBeDefined();
+    });
+
+    it("should hide the units of a command when it and its channel have none", async () => {
       const reset = { key: "reset", channel: ch.key };
       const { findByLabelText, queryByLabelText, value } = await render(
         { spec: heater, commands: [{ ...reset, units: "psi" }] },
