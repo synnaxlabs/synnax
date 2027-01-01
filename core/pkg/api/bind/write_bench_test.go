@@ -28,11 +28,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 )
 
-// rehearsedCopy is a request that copies its sources and rolls its write back, so each
+// rehearsedReads is a request that reads its sources and rolls its write back, so each
 // iteration starts from the same records.
-type rehearsedCopy struct{ copyRequest }
+type rehearsedReads struct{ readsRequest }
 
-func (rehearsedCopy) Rehearses() bool { return true }
+func (rehearsedReads) Rehearses() bool { return true }
 
 // benchLabels are the labels that the rehearsed writes of a benchmark touch.
 type benchLabels struct{ source, changed, deleted, created label.Label }
@@ -141,7 +141,7 @@ func BenchmarkWriteCheck(b *testing.B) {
 	}
 }
 
-// benchWrite times f as a rehearsed write of u that copies source.
+// benchWrite times f as a rehearsed write of u that reads source.
 func benchWrite(
 	b *testing.B,
 	s *bind.Service,
@@ -152,12 +152,12 @@ func benchWrite(
 	b.Helper()
 	handler := bind.Write(
 		s,
-		func(ctx context.Context, tx gorp.Tx, _ rehearsedCopy) (struct{}, error) {
+		func(ctx context.Context, tx gorp.Tx, _ rehearsedReads) (struct{}, error) {
 			return struct{}{}, f(ctx, tx)
 		},
 	)
 	ctx := testutil.SubjectCtx(b.Context(), u.ResourceID())
-	req := rehearsedCopy{copyRequest{sources: []resource.ID{source}}}
+	req := rehearsedReads{readsRequest{sources: []resource.ID{source}}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := handler(ctx, req); err != nil {
