@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package types
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"math"
@@ -601,11 +600,11 @@ func (f *goFile) render(
 		}
 		data.Decls = append(data.Decls, decl)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(fileTemplate, data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), data.Conflicts(), nil
+	return content, data.Conflicts(), nil
 }
 
 // templateData returns the template data of the file, with no declarations yet.
