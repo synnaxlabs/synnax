@@ -20,7 +20,7 @@ TOKEN = "ghs_" + "a" * 200
 
 def header(url: str) -> str:
     """Returns the extra header that Git sends to url under the script."""
-    command = ["git", "config", "--get-urlmatch", "http.extraheader", url]
+    command = ["git", "config", "--get-urlmatch", "http.extraHeader", url]
     return subprocess.run(
         [str(SCRIPT), *command],
         env={**os.environ, "GH_TOKEN": TOKEN},

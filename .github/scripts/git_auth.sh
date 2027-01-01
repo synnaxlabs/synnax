@@ -22,6 +22,6 @@ set -euo pipefail
 
 basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
 export GIT_CONFIG_COUNT=1
-export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+export GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader
 export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
 exec "$@"

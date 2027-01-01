@@ -147,7 +147,7 @@ class TestFetchHistory:
         result, _ = fetch(tmp_path, 1, "origin/main", "core")
         assert result.returncode == 0
         basic = b64encode(b"x-access-token:job-token").decode()
-        header = f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"
+        header = f"http.https://github.com/.extraHeader=AUTHORIZATION: basic {basic}"
         assert read_lines(tmp_path / "headers") == [header] * 3
 
     def test_should_fail_without_a_token(self, tmp_path: Path) -> None:
