@@ -36,7 +36,8 @@ import (
 )
 
 var _ = Describe("Units in Casts", func() {
-	const module = "export func gap(v f64 V, i f64 A) f64 m { return f64 m(v * i) }"
+	const module = "export limit := 3.0psi\n" +
+		"export func gap(v f64 V, i f64 A) f64 m { return f64 m(v * i) }"
 
 	rewriteAs := func(ctx SpecContext, src v1.Source) string {
 		GinkgoHelper()
@@ -144,6 +145,8 @@ var _ = Describe("Units in Casts", func() {
 		Entry("the result of a module",
 			"return m.gap(v, i) * 2s",
 			"return f64(m.gap(v, i) * 2s)", 28.0),
+		Entry("a constant of a module",
+			"return m.limit * 2s", "return f64(m.limit * 2s)", 6.0),
 		Entry("the number type of the whole chain",
 			"return 10 / 4s * 3.0", "return f64(10 / 4s) * 3.0", 7.5),
 		Entry("a second operator with a unit",
@@ -370,7 +373,8 @@ var _ = Describe("Units in Casts", func() {
 
 	It("Should cast in a module", func(ctx SpecContext) {
 		Expect(rewriteAs(ctx, v1.Source{Text: module, Form: v1.FormModule})).To(Equal(
-			"export func gap(v f64 V, i f64 A) f64 m { return f64 m(f64(v * i)) }",
+			"export limit := 3.0psi\n" +
+				"export func gap(v f64 V, i f64 A) f64 m { return f64 m(f64(v * i)) }",
 		))
 	})
 
