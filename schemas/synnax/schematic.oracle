@@ -607,13 +607,53 @@ NodeConfig union on variant {
         @doc value "is the configuration for tank vessel symbols."
     }
     group_box {
-        assembly bool? {
+        assembly      bool?        {
             @doc value "is true for a tank grouped with its accessories."
         }
-        wall     Wall? {
+        wall          Wall?        {
             @doc value """
                 is the wall that makes the group a container of a fixed size. Absent,
                 the box fits its members.
+            """
+        }
+        label         LabelConfig = {
+            max_inline_size = 400,
+            align = FlexAlignmentStart,
+            text_style = {
+                type = "named",
+                key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+            }
+        } {
+            @doc value "is the label that the box draws above its members."
+        }
+        stroke_color  color.Ref?   {
+            @doc value """
+                is the border color of the box, a named color or a fixed color. Absent
+                draws no border.
+            """
+        }
+        fill_color    color.Ref?   {
+            @doc value """
+                is the fill color of the box, a named color or a fixed color. Absent
+                draws no fill.
+            """
+        }
+        border_radius uint16?      {
+            @doc value """
+                is the radius of the corners of the box in pixels. Absent draws 9.
+            """
+        }
+        padding       Padding?     {
+            @doc value """
+                is the space between the edges of the box and its members. Absent is 16
+                pixels on each side of a box with a fill or a border, and none on
+                another box.
+            """
+        }
+        layout        GroupLayout? {
+            @doc value """
+                is how the box lines its members up. Absent, each member stays where it
+                was put.
             """
         }
 
@@ -1366,7 +1406,10 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 150 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a field on a schematic that sends the text a person types."
@@ -1384,7 +1427,10 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 100 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a list on a schematic to pick a value from."
@@ -1408,7 +1454,10 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 100 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a number on a schematic that a person sets."
@@ -1427,6 +1476,55 @@ GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
     }
 
     @doc value  "is a gauge on a schematic."
+    @go marshal
+}
+
+Padding struct {
+    top    uint16 = 0 {
+        @doc value "is the space at the top."
+    }
+    right  uint16 = 0 {
+        @doc value "is the space at the right."
+    }
+    bottom uint16 = 0 {
+        @doc value "is the space at the bottom."
+    }
+    left   uint16 = 0 {
+        @doc value "is the space at the left."
+    }
+
+    @doc value  "is the space in pixels inside each edge of a box."
+    @go marshal
+}
+
+BaseGroupLayout struct {
+    gap   uint16 = 12 {
+        @doc value "is the space between two members in pixels."
+    }
+    align SideAlign = SideAlignStart {
+        @doc value "is where the members line up across the layout."
+    }
+
+    @doc value  "holds the fields that each layout of a group has."
+    @go marshal
+}
+
+GroupLayout union on type extends BaseGroupLayout {
+    row {
+        @doc value "puts the members side by side."
+    }
+    column {
+        @doc value "puts the members one below the other."
+    }
+    grid {
+        columns uint8 = 2 {
+            @doc value "is the number of members side by side."
+        }
+
+        @doc value "fills lines of a fixed number of members, from the top."
+    }
+
+    @doc value  "is how a group lines its members up."
     @go marshal
 }
 

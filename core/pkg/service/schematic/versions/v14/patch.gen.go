@@ -155,6 +155,22 @@ func (n *Node) Patch(c patch.Cursor) error {
 func (n *Node) PatchKey() string { return n.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (p *Padding) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "top":
+		return patch.Value(&p.Top, c.Next())
+	case "right":
+		return patch.Value(&p.Right, c.Next())
+	case "bottom":
+		return patch.Value(&p.Bottom, c.Next())
+	case "left":
+		return patch.Value(&p.Left, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (p *Places) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "items":
@@ -852,6 +868,105 @@ func (pec *PowerEdgeConfig) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (gl *GroupLayout) Patch(c patch.Cursor) error {
+	switch v := gl.Variant.(type) {
+	case RowGroupLayout:
+		c, ok := c.Guard("type", "row")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	case ColumnGroupLayout:
+		c, ok := c.Guard("type", "column")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	case GridGroupLayout:
+		c, ok := c.Guard("type", "grid")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	default:
+		return patch.Absent(gl, c, "type")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (rgl *RowGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&rgl.BaseGroupLayout.Gap, c.Next(), func(def *RowGroupLayout) {
+			rgl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&rgl.BaseGroupLayout.Align, c.Next(), func(def *RowGroupLayout) {
+			rgl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cgl *ColumnGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&cgl.BaseGroupLayout.Gap, c.Next(), func(def *ColumnGroupLayout) {
+			cgl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&cgl.BaseGroupLayout.Align, c.Next(), func(def *ColumnGroupLayout) {
+			cgl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ggl *GridGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&ggl.BaseGroupLayout.Gap, c.Next(), func(def *GridGroupLayout) {
+			ggl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&ggl.BaseGroupLayout.Align, c.Next(), func(def *GridGroupLayout) {
+			ggl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	case "columns":
+		return patch.Defaulted(&ggl.Columns, c.Next(), func(def *GridGroupLayout) {
+			ggl.Columns = def.Columns
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (nc *NodeConfig) Patch(c patch.Cursor) error {
 	switch v := nc.Variant.(type) {
 	case BoxNodeConfig:
@@ -1159,23 +1274,31 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return bnc.ButtonSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "command_channel":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
 	case "on_click_delay":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor == nil {
-			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor, c)
+		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor
+		next := *bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor = &next
+		bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StateChannel, c.Next())
 	case "mode":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.Mode, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.ButtonConfig.Mode = def.ButtonSymbolConfig.ButtonConfig.Mode
 		})
+	case "enumeration":
+		return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.Enumeration, c.Next())
 	case "size":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
@@ -1733,6 +1856,8 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StateChannel, c.Next())
 	case "units":
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.Units, c.Next())
+	case "step":
+		return patch.OptionalValue(&snc.SetpointSymbolConfig.SetpointConfig.Step, c.Next())
 	case "disabled":
 		return patch.Value(&snc.SetpointSymbolConfig.Disabled, c.Next())
 	case "size":
@@ -2146,6 +2271,55 @@ func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 			return err
 		}
 		gbnc.Wall = &next
+		return nil
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gbnc.Label, c, func(def *GroupBoxNodeConfig) {
+				gbnc.Label = def.Label
+			})
+		}
+		return gbnc.Label.Patch(c)
+	case "stroke_color":
+		if c = c.Next(); c.Done() || gbnc.StrokeColor == nil {
+			return patch.OptionalValue(&gbnc.StrokeColor, c)
+		}
+		next := *gbnc.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.StrokeColor = &next
+		return nil
+	case "fill_color":
+		if c = c.Next(); c.Done() || gbnc.FillColor == nil {
+			return patch.OptionalValue(&gbnc.FillColor, c)
+		}
+		next := *gbnc.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.FillColor = &next
+		return nil
+	case "border_radius":
+		return patch.OptionalValue(&gbnc.BorderRadius, c.Next())
+	case "padding":
+		if c = c.Next(); c.Done() || gbnc.Padding == nil {
+			return patch.OptionalValue(&gbnc.Padding, c)
+		}
+		next := *gbnc.Padding
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Padding = &next
+		return nil
+	case "layout":
+		if c = c.Next(); c.Done() || gbnc.Layout == nil {
+			return patch.OptionalValue(&gbnc.Layout, c)
+		}
+		next := *gbnc.Layout
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Layout = &next
 		return nil
 	default:
 		return c.UnknownField()
