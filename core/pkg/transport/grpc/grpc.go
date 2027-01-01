@@ -603,7 +603,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ArcDelete = noop.UnaryServer[apiarc.DeleteRequest, struct{}]{}
 	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, apiarc.DispatchResponse]{}
 	t.ArcUpdateTask = noop.UnaryServer[apiarc.UpdateTaskRequest, apiarc.UpdateTaskResponse]{}
-	t.ArcUnitChanges = noop.UnaryServer[apiarc.UnitChangesRequest, apiarc.UnitChangesResponse]{}
+	t.ArcAffectedPrograms = noop.UnaryServer[apiarc.AffectedProgramsRequest, apiarc.AffectedProgramsResponse]{}
 	t.ArcRetrieveFolder = noop.UnaryServer[
 		apiarcfolder.RetrieveRequest,
 		apiarcfolder.RetrieveResponse,

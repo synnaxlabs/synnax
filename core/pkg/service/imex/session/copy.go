@@ -591,15 +591,15 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	stored, err := contentOf(string(encoded), beside)
+	stored, err := contentOf(rec.typ, string(encoded), beside)
 	if err != nil {
 		return false, err
 	}
-	read, err := contentOf(rec.text, rec.beside)
+	read, err := contentOf(rec.typ, rec.text, rec.beside)
 	if err != nil {
 		return false, rec.at(err)
 	}
-	return files[0].Envelope.Name == rec.env.Name && sameContent(stored, read), nil
+	return files[0].Envelope.Name == rec.env.Name && stored.same(read), nil
 }
 
 // create makes the records of recs, and the folders that hold them.

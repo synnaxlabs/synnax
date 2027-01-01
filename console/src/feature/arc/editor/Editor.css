@@ -14,3 +14,9 @@
     height: 100%;
     min-height: 0;
 }
+
+.console-arc-editor__units {
+    flex-shrink: 0;
+    padding: 1rem 2rem;
+    border-bottom: var(--pluto-border);
+}

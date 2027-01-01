@@ -58,6 +58,11 @@ Hand struct {
 	@go imex hand
 }
 
+Prepare struct {
+	key uuid @key
+	@go imex prepare
+}
+
 Schema struct {
 	key uuid @key
 	@go imex schema
@@ -105,6 +110,7 @@ var _ = Describe("ImEx", func() {
 			Entry("with a generated export", "Log", imex.Bare),
 			Entry("that another resource exports", "Body", imex.Body),
 			Entry("with a hand-written export", "Hand", imex.Hand),
+			Entry("whose service changes the record first", "Prepare", imex.Prepare),
 			Entry("with only a generated schema", "Schema", imex.Schema),
 		)
 
