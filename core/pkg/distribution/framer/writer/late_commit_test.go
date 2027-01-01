@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
@@ -24,21 +25,23 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var _ = Describe("OnLateCommit", func() {
+var _ = Describe("Late commits", func() {
 	var (
 		db      *testDB
 		keys    channel.Keys
 		clock   *timetestutil.Clock
-		commits []writer.LateCommit
+		commits []cesium.HistoryChange
 	)
 	BeforeEach(func(ctx SpecContext) {
 		clock = timetestutil.NewClock(time.Unix(100, 0))
-		db = openClockedDB(ctx, xfs.NewMem(), clock)
+		db = openClockedDB(ctx, xfs.NewMem(), clock, cesium.WithClock(clock))
 		keys = channel.Keys{channel.Key(db.createStored(ctx, telem.Int64T))}
 		commits = nil
-		DeferCleanup(db.svc.OnLateCommit(
-			func(_ context.Context, c writer.LateCommit) {
-				commits = append(commits, c)
+		DeferCleanup(db.OnHistoryChange(
+			func(_ context.Context, c cesium.HistoryChange) {
+				if c.Kind == cesium.HistoryCommitted {
+					commits = append(commits, c)
+				}
 			},
 		))
 	})
@@ -57,13 +60,19 @@ var _ = Describe("OnLateCommit", func() {
 			EnableAutoCommit: new(autoCommit),
 		})))
 	}
+	committed := func(key channel.Key, first, last telem.TimeStamp) cesium.HistoryChange {
+		return cesium.HistoryChange{
+			Key:       cesium.ChannelKey(key),
+			TimeRange: (first * telem.SecondTS).Range(last*telem.SecondTS + 1),
+			Kind:      cesium.HistoryCommitted,
+		}
+	}
 	// late returns the late commits of keys and of their clock over the seconds from
 	// first to last.
-	late := func(w *writer.Writer, first, last telem.TimeStamp) []writer.LateCommit {
-		tr := (first * telem.SecondTS).Range(last*telem.SecondTS + 1)
-		return []writer.LateCommit{
-			{Key: keys[0], TimeRange: tr},
-			{Key: w.Clocks()[keys[0]], TimeRange: tr},
+	late := func(w *writer.Writer, first, last telem.TimeStamp) []cesium.HistoryChange {
+		return []cesium.HistoryChange{
+			committed(keys[0], first, last),
+			committed(w.Clocks()[keys[0]], first, last),
 		}
 	}
 
@@ -125,5 +134,67 @@ var _ = Describe("OnLateCommit", func() {
 		Expect(high.Close()).To(Succeed())
 		MustCommit(low)
 		Expect(commits).To(ConsistOf(late(low, 91, 92)))
+	})
+
+	It("Should report the samples of a writer that loses its channel to another one",
+		func(ctx SpecContext) {
+			low := open(ctx, "low", 1, false)
+			Expect(low.Write(clockedFrame(low, keys, 91, 92))).To(BeTrue())
+			want := late(low, 91, 92)
+			high := open(ctx, "high", 2, true)
+			Expect(commits).To(BeEmpty())
+			Expect(high.Write(clockedFrame(high, keys, 95))).To(BeTrue())
+			Expect(commits).To(ConsistOf(want))
+			Expect(low.Close()).To(Succeed())
+			Expect(commits).To(ConsistOf(want))
+		})
+
+	It("Should report the samples that a writer that only stores puts on the stored "+
+		"time of another channel", func(ctx SpecContext) {
+		source := open(ctx, "source", 1, true)
+		Expect(source.Write(clockedFrame(source, keys, 90, 91, 92))).To(BeTrue())
+		derived := channel.Key(db.createStored(ctx, telem.Int64T))
+		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
+			ControlSubject:   control.Subject{Key: "derived", Name: "derived"},
+			Keys:             channel.Keys{derived},
+			Start:            90 * telem.SecondTS,
+			Mode:             writer.ModePersistOnly,
+			TimeOf:           keys[0],
+			EnableAutoCommit: new(false),
+		})))
+		Expect(w.Write(clockedFrame(w, channel.Keys{derived}, 90, 91))).To(BeTrue())
+		Expect(commits).To(BeEmpty())
+		MustCommit(w)
+		Expect(commits).To(ConsistOf(committed(derived, 90, 91)))
+	})
+
+	It("Should report only the time groups whose samples are old", func(
+		ctx SpecContext,
+	) {
+		other := channel.Key(db.createStored(ctx, telem.Int64T))
+		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
+			ControlSubject:   control.Subject{Key: "manual", Name: "manual"},
+			Keys:             channel.Keys{keys[0], other},
+			TimeGroups:       []channel.Keys{keys, {other}},
+			Start:            90 * telem.SecondTS,
+			EnableAutoCommit: new(false),
+		})))
+		Expect(w.Write(clockedFrame(w, keys, 91, 92))).To(BeTrue())
+		Expect(w.Write(clockedFrame(w, channel.Keys{other}, 100))).To(BeTrue())
+		MustCommit(w)
+		Expect(commits).To(ConsistOf(late(w, 91, 92)))
+	})
+
+	It("Should report the uncommitted samples once a write finds the disk full", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, "manual", 1, false)
+		Expect(w.Write(clockedFrame(w, keys, 91, 92))).To(BeTrue())
+		db.full.Store(true)
+		DeferCleanup(func() { db.full.Store(false) })
+		Expect(w.Write(clockedFrame(w, keys, 93))).To(BeTrue())
+		Expect(commits).To(ConsistOf(late(w, 91, 92)))
+		MustCommit(w)
+		Expect(commits).To(ConsistOf(late(w, 91, 92)))
 	})
 })

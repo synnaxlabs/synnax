@@ -165,6 +165,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate bool
+	// ReportsLateCommits makes each commit report, as store.HistoryCommitted, the
+	// channels whose first sample in it is more than a second old. Reads missed those
+	// samples until then. Set it for a writer that does not commit each write at once.
+	//
+	// [OPTIONAL] - Defaults to false.
+	ReportsLateCommits bool
 	// Types sets the data type of each key that the writer writes, and of Clock. A key
 	// missing from Types is a validation error that names the key, and keys that the
 	// writer does not write are ignored. A key may hold segments of another type: the
@@ -258,6 +264,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Unstored = c.Unstored || other.Unstored
 	c.Streamed = c.Streamed || other.Streamed
 	c.SkipsLate = c.SkipsLate || other.SkipsLate
+	c.ReportsLateCommits = c.ReportsLateCommits || other.ReportsLateCommits
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c

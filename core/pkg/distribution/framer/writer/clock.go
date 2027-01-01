@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
@@ -187,11 +186,6 @@ type clockWriter struct {
 	lacked []cesium.ChannelKey
 	// units holds the key of the unit of each key of member that has one.
 	units map[cesium.ChannelKey]uint16
-	// uncommitted holds every sample that the session stored in the group since its
-	// last commit. It stays zero when the session auto commits.
-	uncommitted telem.TimeRange
-	// withheld holds the samples of each key that the last commit skipped.
-	withheld map[cesium.ChannelKey]telem.TimeRange
 }
 
 // readControl reads skip for each key of the session in the group under the entry's

@@ -194,11 +194,6 @@ func (s *session) exec(
 		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
 		}
-		for _, c := range s.ws {
-			if slices.Contains(req.Config.Keys, channel.Key(c.clock)) {
-				s.reportCommit(ctx, c, s.gates.lacks)
-			}
-		}
 		if err = s.maybeSync(ctx); err != nil {
 			return 0, false, err
 		}
@@ -328,13 +323,8 @@ func (s *session) checkDisk(ctx context.Context) error {
 	}
 	s.live = live
 	// The session controlled each uncommitted sample when it wrote it, so none is held.
-	if _, err = s.w.EndDomain(ctx, nil); err != nil {
-		return err
-	}
-	for _, c := range s.ws {
-		s.reportCommit(ctx, c, func(cesium.ChannelKey) bool { return false })
-	}
-	return nil
+	_, err = s.w.EndDomain(ctx, nil)
+	return err
 }
 
 // writer returns the Cesium writer that takes the running write.
@@ -351,9 +341,6 @@ func (s *session) writeFitting(
 	if err == nil {
 		if s.cfg.Mode.stream() {
 			s.addPieces(w, out)
-		}
-		if !*s.cfg.EnableAutoCommit && s.cfg.Mode != ModeStreamOnly && s.live == nil {
-			w.addUncommitted(out)
 		}
 		return out, refused, nil
 	}
@@ -454,9 +441,6 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	end, refused, err := s.commitRead(ctx)
 	if err != nil {
 		return 0, false, err
-	}
-	for _, c := range s.ws {
-		s.reportCommit(ctx, c, s.skipLacked)
 	}
 	if err = s.maybeSync(ctx); err != nil {
 		return 0, false, err

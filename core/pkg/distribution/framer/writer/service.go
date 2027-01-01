@@ -395,9 +395,7 @@ type Service struct {
 	resolver atomic.Pointer[channel.Resolver]
 	claims   *claims
 	controls *controls
-	// lateCommits receives the late commits of every session.
-	lateCommits observe.Observer[LateCommit]
-	cfg         ServiceConfig
+	cfg      ServiceConfig
 }
 
 // ControlStates returns the state of control over each channel that a writer controls.
@@ -460,10 +458,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		cfg:         cfg,
-		claims:      newClaims(),
-		controls:    newControls(cfg.Instrumentation),
-		lateCommits: observe.New[LateCommit](),
+		cfg:      cfg,
+		claims:   newClaims(),
+		controls: newControls(cfg.Instrumentation),
 		freeWriteAlignments: &freeWriteAlignments{
 			clock:    cfg.Clock,
 			counters: make(map[channel.Key]*telem.AlignmentCounter),
