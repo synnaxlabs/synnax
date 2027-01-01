@@ -13,7 +13,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
-import { CARDS, MARKS } from "@/lineplot/tooltip/aether/tooltip";
+import { tooltip } from "@/lineplot/tooltip/aether";
 import { render } from "@/testutil";
 import { Canvas } from "@/vis/canvas";
 import { canvas } from "@/vis/canvas/aether";
@@ -42,7 +42,7 @@ describe("Tooltip", () => {
     // The selector of the canvas that a pass draws on.
     const canvasOf = ({ canvas }: visRender.Pass): string => `.pluto-canvas--${canvas}`;
     const [marks, legend, cards] = await waitFor(() =>
-      [canvasOf(MARKS), ".pluto-legend", canvasOf(CARDS)].map((s) => {
+      [canvasOf(tooltip.MARKS), ".pluto-legend", canvasOf(tooltip.CARDS)].map((s) => {
         const el = container.querySelector<HTMLElement>(s);
         assert(el != null);
         return el;
