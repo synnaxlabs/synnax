@@ -124,4 +124,42 @@ describe("base styles", () => {
     expect(line("#plain")).toBe("underline");
     expect(line("#cta")).toBe("none");
   });
+
+  it("should underline a link in a table cell, a caption, and bold text", async () => {
+    const { container } = await render(
+      <main>
+        <table>
+          <tbody>
+            <tr>
+              <td>
+                {/* The table component wraps the content of each cell. */}
+                <span>
+                  See <a href="#cell">the guide</a>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <figure>
+          <figcaption>
+            From <a href="#caption">the guide</a>
+          </figcaption>
+        </figure>
+        <p>
+          <strong>
+            See <a href="#bold">the guide</a>
+          </strong>
+        </p>
+      </main>,
+    );
+    const lines = [...container.querySelectorAll("a")].map((link) => [
+      link.hash,
+      getComputedStyle(link).textDecorationLine,
+    ]);
+    expect(lines).toEqual([
+      ["#cell", "underline"],
+      ["#caption", "underline"],
+      ["#bold", "underline"],
+    ]);
+  });
 });
