@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -554,6 +554,24 @@ describe("useCreateModal", () => {
       await clickCreate();
       expect(await screen.findByText(/^Failed to create channel/)).toBeTruthy();
       expect(findButton("Create").className).not.toContain("lyra--status-error");
+    });
+  });
+
+  describe("description", () => {
+    const gapBetween = (above: HTMLElement, below: HTMLElement): number =>
+      below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+
+    it("should sit right under the name, and under an error of the name", async () => {
+      await openModal();
+      const name = screen.getByPlaceholderText("Channel name");
+      const description = screen.getByRole("textbox", { name: "Description" });
+      const gap = gapBetween(name, description);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(gapBetween(description, getKind("Data")));
+      await clickCreate();
+      const error = await screen.findByText("Name is required");
+      expect(gapBetween(name, error)).toBeGreaterThanOrEqual(0);
+      expect(gapBetween(error, description)).toBeGreaterThanOrEqual(0);
     });
   });
 

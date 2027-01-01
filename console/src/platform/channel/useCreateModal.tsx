@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,7 +26,7 @@ import { type ReactElement, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { CalculatedForm } from "@/platform/channel/CalculatedForm";
-import { DescriptionField } from "@/platform/channel/DescriptionField";
+import { DescriptionInput } from "@/platform/channel/DescriptionInput";
 import { ExpressionEditor } from "@/platform/channel/ExpressionEditor";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import {
@@ -43,7 +43,7 @@ import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 /** The height of the calculated kind in pixels, so a change of kind moves no field. */
-const FULL_HEIGHT = 732;
+const FULL_HEIGHT = 655;
 
 const path = Channel.formPath;
 const calculatedPath = Channel.calculatedFormPath;
@@ -230,6 +230,7 @@ const Create = ({
         path={path.name}
         showLabel={false}
         padHelpText={false}
+        className={CSS.BE("channel-create", "name")}
         inputProps={{
           ref: nameRef,
           autoFocus: true,
@@ -239,6 +240,14 @@ const Create = ({
           "aria-label": "Channel name",
         }}
       />
+      <Form.Field<string>
+        path={path.description}
+        showLabel={false}
+        padHelpText={false}
+        className={CSS.BE("channel-create", "description")}
+      >
+        {(p) => <DescriptionInput {...p} />}
+      </Form.Field>
       <Flex.Box x gap="large">
         <KindField
           value={isCalculated ? "calculated" : storedKind}
@@ -262,7 +271,6 @@ const Create = ({
           {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
         </Form.Field>
       )}
-      <DescriptionField />
     </>
   );
   return (

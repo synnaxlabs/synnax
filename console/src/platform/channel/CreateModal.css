@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -14,13 +14,23 @@ kind stay under the pointer when the kind changes. */
 .console-channel-create {
     width: 145rem;
 
+    /* The name and its description read as one block, and the fields follow it. The error
+    of a name keeps its gap. */
+    .console-channel-create__name:not(:has([aria-invalid="true"])) {
+        margin-bottom: calc(1rem - var(--pluto-field-gap));
+    }
+
+    .console-channel-create__description {
+        margin-bottom: calc(var(--pluto-section-gap) - var(--pluto-field-gap));
+    }
+
     /* The body is shorter than its content while the dialog grows. A line that shrank to
     fit would move the lines below it a second time. In a short window, the expression
     gives up its height before the body scrolls: all else, with the margins of the dialog,
-    takes 98rem. */
+    takes 85rem. */
     .console-channel-create__expression {
         flex-shrink: 0;
-        height: clamp(18rem, 100vh - 98rem, 30rem);
+        height: clamp(20rem, 100vh - 85rem, 30rem);
     }
 
     /* A help text that always shows fills the gap below its field. This adds 2rem between

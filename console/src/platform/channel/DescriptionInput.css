@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -9,6 +9,11 @@
  * included in the file licenses/APL.txt.
  */
 
+/* The text of the input starts at its inset, so pull it to the edge of the name above. */
+.console-channel__description {
+    margin-left: -1.5rem;
+}
+
 /* A description is prose: it wraps, and a long word breaks. Its text never sets the
    width of the form. The field grows with its text and scrolls past the cap. A short
    window lowers the cap, so an error under the field stays in view. */
@@ -16,7 +21,7 @@
     contain: inline-size;
     width: 100%;
     height: auto;
-    min-height: 12rem;
+    min-height: 0;
     max-height: min(40rem, 40vh);
     white-space: pre-wrap;
     overflow-wrap: anywhere;

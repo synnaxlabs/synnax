@@ -10,6 +10,9 @@
 - A modal that creates a named object starts with a title field: a bare heading input
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
+- A description follows the title as plain text, 6 px (1 rem) below it, with no label
+  and the placeholder "Add a description". The other fields start 24 px (4 rem) below
+  it. An error of the title shows between the two and moves the description down.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
   that creates an item, a text button that imports the item instead (Import folder in
