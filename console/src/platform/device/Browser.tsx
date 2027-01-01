@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -201,7 +201,8 @@ export const Browser = <N extends BrowserNode>({
   const [failure, setFailure] = useState<status.Status | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
-  // The nodes that came with their children, so opening one loads nothing.
+  // The nodes whose children loaded. Opening one again loads nothing, since a new load
+  // would drop the nodes under its children while they stay open.
   const loadedRef = useRef<ReadonlySet<string>>(new Set());
   // Counts the refreshes, so a reply to a browse from before the last one is dropped.
   const refreshesRef = useRef(0);
@@ -253,6 +254,11 @@ export const Browser = <N extends BrowserNode>({
         setTreeNodes(additions);
         return;
       }
+      loadedRef.current = new Set([
+        ...loadedRef.current,
+        parent.key,
+        ...(result.children?.keys() ?? []),
+      ]);
       // A new load of a node above can drop the parent before its children load.
       const tree = Tree.setNode({
         tree: treeNodesRef.current,
