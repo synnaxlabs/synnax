@@ -665,22 +665,18 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
-    it("should save new operations of a calculated channel and leave its name and description", async () => {
+    it("should save new operations of a calculated channel and leave its name", async () => {
       const reset = await newVirtualBoolChannel(client);
       const { source, calc, result } = await openCalculation();
-      const { name, description } = result.current.form.value();
+      const { name } = result.current.form.value();
       const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
         result.current.form.set(cpath.name, id.create());
-        result.current.form.set(cpath.description, "The mean");
         result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
       });
       expect(await save(result)).toBe(true);
       expect(result.current.variant).toEqual("success");
-      expect(await createTestClient().channels.retrieve(calc.output)).toMatchObject({
-        name,
-        description,
-      });
+      expect((await client.channels.retrieve(calc.output)).name).toEqual(name);
       const stored = await storedOf(calc.key);
       expect(stored.expression).toEqual(`return ${source.name}`);
       expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);
@@ -903,6 +899,20 @@ describe("queries", () => {
       expect(result.current.status.message).toEqual(
         "Failed to create calculated channel",
       );
+    });
+
+    it("should leave the description of an existing calculated channel", async () => {
+      const { source, calc, result } = await openCalculation();
+      const { description } = await client.channels.retrieve(calc.output);
+      const edited = `return ${source.name} * 3`;
+      act(() => {
+        result.current.form.set(cpath.description, "Three times the source");
+        result.current.form.set(cpath.expression, edited);
+      });
+      expect(await save(result)).toBe(true);
+      const stored = await createTestClient().channels.retrieve(calc.output);
+      expect(stored.description).toEqual(description);
+      expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
     it.each([
