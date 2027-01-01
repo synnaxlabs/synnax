@@ -112,7 +112,7 @@ var _ = Describe("Manager", func() {
 			for _, alias := range []string{"f", "e", "d", "c", "b", "a"} {
 				mgr.AddInternal(alias, "core/pkg/user")
 			}
-			var aliases []string
+			aliases := make([]string, 0, len(mgr.NonStdImports()))
 			for _, imp := range mgr.NonStdImports() {
 				aliases = append(aliases, imp.Alias)
 			}
