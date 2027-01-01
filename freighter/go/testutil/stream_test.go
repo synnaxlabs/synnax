@@ -322,7 +322,7 @@ var _ = Describe("Receive", func() {
 		)
 		DescribeTable("Should unblock a call when its context ends",
 			func(ctx SpecContext, c call) {
-				client, server := testutil.NewStreams[rq, rs](ctx)
+				client, server := testutil.NewStreams[rq, rs](ctx, 0)
 				callCtx, cancel := context.WithCancel(ctx)
 				errs := make(chan error, 1)
 				go func() {

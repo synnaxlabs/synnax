@@ -137,7 +137,9 @@ type serverStream[RQ, RQT, RS, RST freighter.Payload] struct {
 	// recvErr is returned again by every later Receive.
 	recvErr  error
 	sendOnce sync.Once
-	sendReq  chan RST
+	// sendReq buffers one message. The loop is idle when a Send starts, so the handoff
+	// never blocks.
+	sendReq chan RST
 	// sendRes buffers one result so the loop never blocks on a Send that gave up.
 	sendRes chan error
 	// sendErr is the cause of a Send that gave up on its result, which every later Send
@@ -236,20 +238,16 @@ func (s *serverStream[RQ, RQT, RS, RST]) Send(ctx context.Context, res RS) error
 		return err
 	}
 	s.sendOnce.Do(func() {
-		s.sendReq = make(chan RST)
+		s.sendReq = make(chan RST, 1)
 		s.sendRes = make(chan error, 1)
 		go s.sendLoop()
 	})
-	select {
-	case s.sendReq <- tRes:
-	case <-s.done:
-		return context.Canceled
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
+	s.sendReq <- tRes
 	select {
 	case err := <-s.sendRes:
 		return translateGRPCError(s.errs, err)
+	case <-s.done:
+		return context.Canceled
 	case <-ctx.Done():
 		s.sendErr = context.Cause(ctx)
 		return s.sendErr

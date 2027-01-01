@@ -123,7 +123,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 	}
 	// count counts the samples of ch that the stream receives from now on, and records
 	// a missed marker.
-	count := func(ch channel.Channel) *tally {
+	count := func(ctx SpecContext, ch channel.Channel) *tally {
 		var t tally
 		// Nothing joins the goroutine, and a later spec replaces client, so it reads
 		// only the stream that it was started on.
@@ -239,7 +239,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			case <-ctx.Done():
 				Fail("the stream sent no next frame before the spec timed out")
 			}
-			count(ch)
+			count(ctx, ch)
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(ctx, done).Should(Receive(BeNil()))
 		},
@@ -306,7 +306,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
 		}
-		accounted(ctx, count(ch), creates)
+		accounted(ctx, count(ctx, ch), creates)
 	}, SpecTimeout(2*time.Minute))
 
 	DescribeTable(
@@ -321,7 +321,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			for i := range edits {
 				edit(ctx, c, times(in, i+3))
 			}
-			accounted(ctx, count(ch), edits)
+			accounted(ctx, count(ctx, ch), edits)
 		},
 		Entry("a calculation set", "sy_calculation_set", SpecTimeout(2*time.Minute)),
 		Entry(

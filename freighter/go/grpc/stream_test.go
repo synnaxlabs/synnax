@@ -100,6 +100,19 @@ func startPair() (
 	return server, client, addr
 }
 
+// heldStream is a discardStream whose Send closes entered, then blocks until release
+// closes. It takes one Send.
+type heldStream struct {
+	discardStream
+	entered, release chan struct{}
+}
+
+func (s heldStream) Send(*v1.Response) error {
+	close(s.entered)
+	<-s.release
+	return nil
+}
+
 var _ = Describe("Stream", Ordered, Serial, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
@@ -316,6 +329,27 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		Expect(kept).To(Receive(&ended))
 		Expect(ended.Receive(ctx)).Error().To(MatchError(context.Canceled))
 		Expect(ended.Send(ctx, testutil.Response{})).To(MatchError(context.Canceled))
+	})
+
+	It("Should end a Send in flight when the handler returns", func(ctx SpecContext) {
+		held := heldStream{
+			discardStream: discardStream{ctx: ctx},
+			entered:       make(chan struct{}),
+			release:       make(chan struct{}),
+		}
+		DeferCleanup(func() { close(held.release) })
+		sendErr := make(chan error, 1)
+		server := newStreamServer()
+		server.BindHandler(func(
+			_ context.Context,
+			stream freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			go func() { sendErr <- stream.Send(ctx, testutil.Response{ID: 1}) }()
+			<-held.entered
+			return nil
+		})
+		Expect(server.Handler(ctx, held)).To(Succeed())
+		Eventually(sendErr).Should(Receive(MatchError(context.Canceled)))
 	})
 
 	It("Should release the stream when a server middleware rejects it", func() {
