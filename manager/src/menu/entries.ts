@@ -53,10 +53,10 @@ const describeState = (core: Core.Snapshot, now: TimeStamp): Native.MenuEntry[] 
   if (reason.length > 0) note(reason, variant === "error");
   // A menu shows plain text only.
   if (Core.isDiskFull(core)) note(detail.replaceAll("`", ""));
-  Core.listProcesses(core).forEach(({ progress, failure }) => {
+  for (const { progress, failure } of Core.listProcesses(core)) {
     if (failure != null) note(failure, true);
     if (progress != null) entries.push({ type: "progress", ...progress });
-  });
+  }
   if (request?.error != null) note(Core.describeFailure(request.change), true);
   return entries;
 };
@@ -71,10 +71,10 @@ const listRecordings = (core: Core.Snapshot, now: TimeStamp): Native.MenuEntry[]
   // One line more costs the same height as the line that counts it.
   const count =
     recordings.length > MAX_RECORDINGS ? MAX_RECORDINGS - 1 : recordings.length;
-  recordings.slice(0, count).forEach(({ name, started }) => {
+  for (const { name, started } of recordings.slice(0, count)) {
     const end = now.span(started).toString("semantic");
     entries.push({ type: "recording", text: name, end });
-  });
+  }
   const left = recordings.length - count;
   if (left > 0) entries.push({ type: "recording", text: `and ${left} more` });
   return entries;

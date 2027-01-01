@@ -14,7 +14,8 @@ import { Native } from "@/native";
 
 /**
  * @returns a function that does what a person picked from the icon. Only a restart that
- * interrupts a recording asks first: the system asks for an administrator before a stop.
+ * interrupts a recording asks first. Before a stop, the system asks for an
+ * administrator.
  */
 export const usePick = (): ((key: Core.ActionKey) => void) => {
   const bridge = Native.useBridge();

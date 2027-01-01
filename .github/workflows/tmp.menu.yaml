@@ -28,6 +28,15 @@ jobs:
       - if: always()
         working-directory: manager
         run: pnpm exec vitest run
+      - if: always()
+        working-directory: manager
+        run: |
+          mkdir -p ../native_shots/shots
+          (pnpm dev-vite > /tmp/vite.log 2>&1 &) ; for i in $(seq 40); do curl -sf http://127.0.0.1:5180/ > /dev/null && break; sleep 1; done
+          node ../native_shots/windows.mjs || { cat /tmp/vite.log; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: windows-panel, path: native_shots/shots, retention-days: 3 }
   shell:
     strategy:
       fail-fast: false

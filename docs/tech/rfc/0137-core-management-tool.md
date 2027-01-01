@@ -55,7 +55,8 @@ depends on the tool; and no internet need except for the license key.
 
 - **Tool**: The Core management tool. Its name on screen is "Synnax Core Manager". The
   Core, its service, and the installed product are "Synnax Core".
-- **Panel**: What opens from the icon.
+- **Menu**: What opens from the icon on macOS.
+- **Panel**: What opens from the icon on Windows.
 - **State folder**: The folder of §4.0, which local users read and only administrators
   write.
 - **Hold**: A stop by an administrator that also blocks a start, until an administrator
@@ -324,6 +325,13 @@ would bring the bundle, the login, and the update path of the Console to a windo
 five buttons. Two native programs, Win32 and AppKit, were rejected: they double the work
 and cannot share the look.
 
+The menu on macOS is the one part that the system draws. A panel in its place looked
+foreign there: every other icon of the menu bar opens a real menu, which also brings the
+keyboard, VoiceOver, and a press that drags to an item. A page with no window decides
+what the menu holds and does what a person picks, so the menu and the panel share one
+list of actions, and the Rust side only draws it. Tauri's own menu was rejected: it has
+no second line, no section, and no place for the state.
+
 `Mark` moves from the Console to Lyra, because two programs now draw it. Windows draws
 the title bar of the window, and the border and corners of the panel, in the colors of
 the theme.
@@ -332,7 +340,10 @@ the theme.
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
 Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
-image or effect. A question, such as a stop, takes over the window.
+image or effect. A question from the window takes over the window. A question from the
+icon is a small dialog of the system, so it opens no window: only a restart that
+interrupts a recording needs one. A stop from the icon asks nothing, because its item
+names what it interrupts and the system asks for an administrator.
 
 | State               | Icon badge | Main button                               |
 | ------------------- | ---------- | ----------------------------------------- |
@@ -353,8 +364,8 @@ image or effect. A question, such as a stop, takes over the window.
   version of the Core. The window then shows the recordings, the address, the
   certificate code, and the data: its size, the free space, and its folder. Actions that
   a person rarely uses, such as a copy button, show on hover and keep their space.
-- The panel removes the icon with "Remove from Menu Bar", or "Remove from system tray"
-  on Windows, which are the names that each system uses.
+- "Remove from Menu Bar" in the menu, and "Remove from system tray" in the panel,
+  remove the icon. Each system uses those names.
 - A stop or restart names what it interrupts. It also names the tasks that will not
   start again by themselves, which are those with **Auto start** off.
 - The icon can be hidden by the user or the system, so the window also opens from the

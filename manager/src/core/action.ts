@@ -40,7 +40,7 @@ export interface Action {
   /** What the action interrupts, or what it applies to. */
   note?: string;
   disabled?: boolean;
-  /** What the action asks of the system. Absent when it only opens or shows something. */
+  /** What the action asks of the system, when it does more than open something. */
   change?: Change;
 }
 

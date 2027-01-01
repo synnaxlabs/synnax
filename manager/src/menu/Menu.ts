@@ -18,7 +18,7 @@ import { Native } from "@/native";
 
 const nextSecond = (now: TimeStamp): TimeStamp => now.add(TimeSpan.SECOND);
 
-/** What a click on the icon opens on macOS. The system draws it, so the page is empty. */
+/** What a click on the icon opens on macOS. The system draws it, not this page. */
 export const Menu = (): null => {
   const { showMenu, watchMenu } = Native.useBridge();
   const core = Native.useCore();

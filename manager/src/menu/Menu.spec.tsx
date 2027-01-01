@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, render } from "@testing-library/react";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
@@ -172,7 +172,9 @@ describe("Menu", () => {
       const { showMenu, setCore } = renderMenu(quiet());
       const count = showMenu.mock.calls.length;
       setCore(quiet());
-      act(() => vi.advanceTimersByTime(3000));
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
       expect(showMenu).toHaveBeenCalledTimes(count);
       setCore(pretendSnapshot("stopped"));
       expect(showMenu).toHaveBeenCalledTimes(count + 1);

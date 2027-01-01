@@ -64,7 +64,7 @@ export interface HomeProps {
 }
 
 interface InterruptProps
-  extends Omit<Button.ButtonProps, "onClick">, Pick<HomeProps, "onAsk"> {
+  extends Omit<Button.ButtonProps, "onClick" | "type">, Pick<HomeProps, "onAsk"> {
   type: "restart" | "stop";
 }
 

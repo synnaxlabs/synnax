@@ -13,25 +13,44 @@ too. This file holds what is only here.
   one. macOS has no mark at all. On Windows, a shield stands before the label of a
   button that itself opens the prompt, and on no other. Rejected: a lock on every button
   for administrators, because locks on most buttons say nothing.
-- A stop, a restart, an update, and a save that restarts the Core name the recordings
-  they interrupt, and ask first. With no recording, a restart for new settings does not
-  ask.
+- A restart, an update, and a save that restarts the Core name the recordings they
+  interrupt, and ask first. With no recording, a restart does not ask.
+- A stop from the icon asks nothing: its item names what it interrupts, and the system
+  asks for an administrator. Rejected: a question in the window, because a person who
+  picks Stop then gets a window that they did not ask for. Stop in the window asks in
+  its place while something records.
 
 ## Words
 
 - The tool is "Synnax Core Manager" in the Start menu, in Applications, and in its title
-  bar, and "Core Manager" in the panel. The program that it controls is the "Synnax
+  bar, and "Core Manager" in the menu and the panel. The program that it controls is the "Synnax
   Core", or "the Core" in a sentence.
 - "Remove from Menu Bar" and "Add to Menu Bar" on macOS. "Remove from system tray" and
   "Add to system tray" on Windows.
 - A label ends with "…" only when the person must choose something next, as in "Update
   from a file…". A question before an action is no reason for one.
 
-## Panel
+## Menu on macOS
+
+- A click on the icon opens a real menu of macOS, never a drawing of one. Every other
+  icon of the menu bar opens one, and a person can press, drag, and release on an item.
+- The items have no icons, and their labels are in title case, as in every menu of
+  macOS. The words are those of the panel.
+- The state, the version, and the recordings stand above the actions as plain lines,
+  with the time at the right. The dot beside the state and a failure are the only color.
+- It names at most five recordings, and then counts the rest. With no recording, it has
+  no such section.
+- What an action interrupts or copies is a small second line under its label. Before
+  macOS 14.4 it stands in parentheses after the label.
+- Nothing but Open Core Manager, an update, and a fix opens the window. A question and a
+  failure are small dialogs of the system.
+
+## Panel on Windows
 
 - 280 px wide. The first line has the name with the version and the state, and the
   second has the address and the time since the start. Then come the recordings, and the
-  actions as menu items.
+  actions as menu items. A note such as "Interrupts 3 recordings" stands at the right of
+  its item, before the shield.
 - The copy button of the address shows on hover.
 
 ## Window
@@ -51,7 +70,7 @@ too. This file holds what is only here.
 
 ## A move of the data
 
-- Home, the Folder setting, and the panel show the same bar with the same line under it:
+- Home, the Folder setting, the menu, and the panel show the same bar with the same line under it:
   "12 GB of 48 GB copied, about 9min left". It guesses no time in the first 10 s. On
   Home it takes the place of the data card.
 - The Core works on, so its state stays "Running", and Stop stays. What the Core refuses

@@ -21,6 +21,7 @@ for dark in true false; do
 done
 theme true
 ./state pretend $CORE recording; sleep 2.2
+./shoot; sleep 1; ./shoot; sleep 1; snap second-click; close
 ./shoot; sleep 1; ./shoot type Restart; sleep 2; snap ask-restart; close
 ./shoot; sleep 1; snap after-cancel; close
 ./shoot; sleep 1; ./shoot type Stop; sleep 2.5; snap tell-stop

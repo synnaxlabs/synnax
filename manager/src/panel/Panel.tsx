@@ -190,7 +190,7 @@ const Item = ({ action, onPick }: ActionProps): ReactElement => {
   );
 };
 
-/** What a click on the icon opens on Windows: the state of the Core, and its actions. */
+/** What a click on the icon opens on Windows: the state of the Core and its actions. */
 export const Panel = (): ReactElement => {
   const { closePanel, resizePanel } = Native.useBridge();
   const core = Native.useCore();
