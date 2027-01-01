@@ -140,7 +140,7 @@ type unitCheck struct {
 	status  *status.Service
 }
 
-// check returns a UnitTasksError for an edit that makes c from prev in three cases:
+// check returns a UnitTasksError for an edit that makes c from prev in four cases:
 //
 //   - A task that writes c states another unit. A deploy goes on, since its task states
 //     the unit too, and the last deploy decides.
@@ -149,6 +149,8 @@ type unitCheck struct {
 //     converts no sample.
 //   - c left a unit, which moved reports, and a task that sends its values out states no
 //     unit that the new one converts to.
+//   - c got a first unit or another label, and a task that sends its values out states a
+//     unit that it does not convert to. The task would skip every later command.
 //
 // deploys is the task whose deploy gives c the unit that it states, or zero.
 func (u unitCheck) check(
@@ -175,7 +177,7 @@ func (u unitCheck) check(
 		}
 		id, ok := u.holders.TaskOf(use.Holder)
 		reads := use.Direction == channel.DirectionRead
-		if !ok || id == deploys || reads && !moved {
+		if !ok || id == deploys {
 			continue
 		}
 		key, err := uuid.Parse(id.Key)
@@ -188,7 +190,9 @@ func (u unitCheck) check(
 		}
 		switch {
 		case reads:
-			if stated == "" || !unit.Converts(c.UnitText(), stated) {
+			takes := stated != "" && unit.Converts(c.UnitText(), stated)
+			skips := stated != "" && c.UnitText() != ""
+			if !takes && (moved || skips) {
 				refused.Outputs = append(refused.Outputs, id)
 			}
 		case stated != "":

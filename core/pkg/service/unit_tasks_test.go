@@ -270,40 +270,46 @@ var _ = Describe("Units and tasks", func() {
 		}))
 	})
 
-	It("Should change the unit under an output that states one", func(
-		ctx SpecContext,
-	) {
-		sent := create(ctx, true)
+	// createOutput creates an output that takes psi from the channel with key.
+	createOutput := func(ctx context.Context, key channel.Key) resource.ID {
+		GinkgoHelper()
 		pressure := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
 		Expect(scaletestutil.Set(
 			ctx, node.DB, l.Scale, pressure, "psi", "scaled_unit",
 		)).To(Succeed())
 		dev := labjackdevice.Device{
 			Rack:       l.Rack.EmbeddedKey,
-			Name:       "T7",
-			Serial:     7110,
+			Name:       "T7 " + key.String(),
+			Serial:     uint32(key),
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,
-			Identifier: "t7",
+			Identifier: "t7_" + key.String(),
+		}
+		output := task.Task{
+			Name: "output_" + key.String(),
+			Type: "labjack_write",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
-		})
-		output := task.Task{
-			Name: "output",
-			Type: "labjack_write",
-			Config: msgpack.EncodedJSON{
+			if err := l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			output.Config = msgpack.EncodedJSON{
 				"device": dev.Key,
 				"channels": []any{map[string]any{
 					"type": "analog", "key": "a", "port": "DAC0",
-					"cmd_channel": sent.Key(), "scale": pressure,
+					"cmd_channel": key, "scale": pressure,
 				}},
-			},
-		}
-		inTx(ctx, func(tx gorp.Tx) error {
+			}
 			return l.Task.NewWriter(tx).Create(ctx, &output)
 		})
-		writes := output.ResourceID()
+		return output.ResourceID()
+	}
+
+	It("Should change the unit under an output that states one", func(
+		ctx SpecContext,
+	) {
+		sent := create(ctx, true)
+		writes := createOutput(ctx, sent.Key())
 		Expect(apply(ctx, sent.Key(), set("psi"))).To(Succeed())
 		setRunning(ctx, writes, true)
 		Expect(apply(ctx, sent.Key(), set("bar"))).To(Succeed())
@@ -313,6 +319,30 @@ var _ = Describe("Units and tasks", func() {
 			service.UnitTasksError{Outputs: []resource.ID{writes}},
 		))
 		Expect(unit(ctx, sent.Key())).To(Equal("bar"))
+	})
+
+	It("Should refuse a label that an output cannot convert", func(ctx SpecContext) {
+		key := create(ctx, true).Key()
+		refused := service.UnitTasksError{
+			Outputs: []resource.ID{createOutput(ctx, key)},
+		}
+		By("Giving the channel its first unit")
+		err := apply(ctx, key, set("V"))
+		Expect(MustBeOK(errors.AsType[service.UnitTasksError](err))).To(Equal(refused))
+		Expect(unit(ctx, key)).To(BeEmpty())
+		Expect(apply(ctx, key, set("bar"))).To(Succeed())
+		By("Correcting the label")
+		relabel := func(text string) error {
+			return apply(ctx, key, channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: stored(ctx, key).Unit, Unit: text,
+			}))
+		}
+		err = relabel("turns")
+		Expect(MustBeOK(errors.AsType[service.UnitTasksError](err))).To(Equal(refused))
+		Expect(unit(ctx, key)).To(Equal("bar"))
+		Expect(relabel("kPa")).To(Succeed())
+		By("Taking the label off")
+		Expect(relabel("")).To(Succeed())
 	})
 
 	DescribeTable("Should keep a channel in the unit that a task sets",
