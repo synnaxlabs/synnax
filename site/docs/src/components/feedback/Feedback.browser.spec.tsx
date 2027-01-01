@@ -55,6 +55,12 @@ describe("feedback", () => {
     expect(screen.getByRole("dialog", { name: "Feedback" })).toBeDefined();
   });
 
+  it("underlines the link in its text", () => {
+    open();
+    const link = screen.getByRole("link", { name: "Formspree" });
+    expect(getComputedStyle(link).textDecorationLine).toBe("underline");
+  });
+
   it("disables send until every field is filled", () => {
     const send = open();
     expect(disabled(send)).toBe(true);
