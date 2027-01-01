@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import {
 import { telem } from "@/telem/aether";
 import type { sparkline } from "@/vis/sparkline/aether";
 
-/** The most channels that a sparkline draws beside the channel of its value. */
+/** The most channels that a sparkline draws beside the channel of its readout. */
 export const MAX_SPARKLINE_CHANNELS = 4;
 
 export interface SparklineSourceArgs {
@@ -34,7 +34,7 @@ export interface SparklineSourceArgs {
   units?: string;
 }
 
-/** sparklineSources builds what the sparkline of a value channel reads. */
+/** sparklineSources builds what the sparkline of a readout reads. */
 export const sparklineSources = ({
   channel = 0,
   others = [],

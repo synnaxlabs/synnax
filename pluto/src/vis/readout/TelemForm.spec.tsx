@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const schema = z.object({ precision: z.number().optional() }).loose();
 const path = deep.path<z.infer<typeof schema>>();
@@ -33,19 +33,19 @@ const typePrecision = (value: string): void => {
 
 const renderTelemForm = () =>
   renderForm(
-    <Value.TelemForm />,
+    <Readout.TelemForm />,
     { precision: 2, units: "" },
     schema,
     createSynnaxWrapper({ client: null }),
   );
 
-describe("Value.TelemForm", () => {
+describe("Readout.TelemForm", () => {
   it.each([
     ["2 places when the precision is absent", undefined, "2"],
     ["an explicit precision of 0", 0, "0"],
   ])("should show %s", (_, precision, want) => {
     renderForm(
-      <Value.TelemForm />,
+      <Readout.TelemForm />,
       { precision, units: "" },
       schema,
       createSynnaxWrapper({ client: null }),
@@ -70,7 +70,7 @@ describe("Value.TelemForm", () => {
   });
 });
 
-describe("Value.TelemForm channel", () => {
+describe("Readout.TelemForm channel", () => {
   const client = createTestClient();
   const valuePath = deep.path<schematic.ReadoutNodeConfig>();
   let wrapper: FC<PropsWithChildren>;
@@ -86,7 +86,7 @@ describe("Value.TelemForm channel", () => {
 
   it("should store 0 when the channel is cleared", async () => {
     const { findByLabelText, value } = renderForm(
-      <Value.TelemForm />,
+      <Readout.TelemForm />,
       schematic.readoutNodeConfigZ.parse({ variant: "readout", channel: ch.key }),
       schematic.readoutNodeConfigZ,
       wrapper,

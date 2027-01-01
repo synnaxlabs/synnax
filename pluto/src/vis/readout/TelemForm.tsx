@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,7 @@ type ValueTelemFormT = vis.NumericTelemConfig & Unit.Settings;
 
 const path = deep.path<ValueTelemFormT>();
 
-/** AveragingField edits how many samples a value averages. */
+/** AveragingField edits how many samples a readout averages. */
 export const AveragingField = (): ReactElement => {
   const { value, onChange } = Form.useField(path.rollingAverage);
   return (
@@ -37,7 +37,7 @@ export const AveragingField = (): ReactElement => {
   );
 };
 
-/** FormatSection edits how a value writes its number. */
+/** FormatSection edits how a readout writes its number. */
 export const FormatSection = (): ReactElement => {
   const { value, onChange } = Form.useField(path);
   return (
@@ -61,7 +61,7 @@ export const FormatSection = (): ReactElement => {
   );
 };
 
-/** Finds the channels that a value can show. */
+/** Finds the channels that a readout can show. */
 export const CHANNEL_QUERY: Channel.ListQuery = {
   where: { not: { dataType: { eq: DataType.VIDEO } } },
 };

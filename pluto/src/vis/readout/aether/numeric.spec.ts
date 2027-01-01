@@ -31,8 +31,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { fade } from "@/vis/fade/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
@@ -61,7 +61,7 @@ const setup = ({
 }: SetupOptions = {}) => {
   const source = telemTest.source<number>(initialValue);
   const recorder = canvasTest.record();
-  const parsed = value.Value.z.parse({
+  const parsed = readout.Numeric.z.parse({
     box: BOX,
     telem: telemTest.numberSourceSpec(source),
     precision: decimals(initialValue),
@@ -71,12 +71,12 @@ const setup = ({
     state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme, fontURLs: [] },
     render: render ?? recorder,
-    registry: value.REGISTRY,
-    children: { v: { type: value.Value.TYPE, state: parsed } },
+    registry: readout.REGISTRY,
+    children: { v: { type: readout.Numeric.TYPE, state: parsed } },
   });
   return {
     h,
-    component: h.child<value.Value>("v"),
+    component: h.child<readout.Numeric>("v"),
     source,
     recorder,
     draw: (): void => {
@@ -112,7 +112,7 @@ const fillTextAt = (
 
 const TELEM = telem.streamChannelValue({ channel: 0 });
 
-const LAYOUT_CTX: Parameters<value.Value["layout"]>[0] = {
+const LAYOUT_CTX: Parameters<readout.Numeric["layout"]>[0] = {
   region: REGION,
   canvases: ["upper2d"],
   pointer: null,
@@ -122,7 +122,7 @@ const LAYOUT_CTX: Parameters<value.Value["layout"]>[0] = {
 describe("value/aether/Value", () => {
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
-      const parsed = value.Value.z.parse({ box: BOX, telem: TELEM });
+      const parsed = readout.Numeric.z.parse({ box: BOX, telem: TELEM });
       expect(parsed.precision).toBe(2);
       expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
       expect(parsed.minWidth).toBe(60);
@@ -133,7 +133,7 @@ describe("value/aether/Value", () => {
     });
 
     it("should accept explicit overrides", () => {
-      const parsed = value.Value.z.parse({
+      const parsed = readout.Numeric.z.parse({
         box: BOX,
         telem: TELEM,
         precision: 4,
@@ -425,7 +425,7 @@ describe("value/aether/Value", () => {
       });
       draw();
       expect(component.state.gutter).toBeGreaterThan(0);
-      h.setChildState("v", value.Value.TYPE, {
+      h.setChildState("v", readout.Numeric.TYPE, {
         ...component.state,
         sparkline: undefined,
       });
@@ -471,8 +471,8 @@ describe("value/aether/Value", () => {
       });
       draw();
       expect(drawCalls(recorder, "stroke")).not.toHaveLength(0);
-      const { state } = h.child<value.Value>("v");
-      h.setChildState("v", value.Value.TYPE, { ...state, sparkline: undefined });
+      const { state } = h.child<readout.Numeric>("v");
+      h.setChildState("v", readout.Numeric.TYPE, { ...state, sparkline: undefined });
       recorder.clear();
       draw();
       expect(drawCalls(recorder, "stroke")).toHaveLength(0);
@@ -685,7 +685,7 @@ describe("value/aether/Value", () => {
 
     it("should follow the fill when it changes", () => {
       const { h, component, recorder, draw } = setup({ value: 1 });
-      h.setChildState("v", value.Value.TYPE, { ...component.state, fill: l11 });
+      h.setChildState("v", readout.Numeric.TYPE, { ...component.state, fill: l11 });
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(l0));
@@ -841,7 +841,7 @@ describe("value/aether/Value", () => {
       vi.advanceTimersByTime(4_000);
       expect(recorder.loopCalls).toHaveLength(1);
       frame();
-      // Passes the frame that the value asks for when it goes stale.
+      // Passes the frame that the readout asks for when it goes stale.
       vi.advanceTimersByTime(1_500);
       recorder.clear();
       vi.advanceTimersByTime(600);
@@ -1187,7 +1187,7 @@ describe("value/aether/Value", () => {
     const setupAsked = ({ asked, state, reported }: AskedOptions) => {
       const s = setup({ value: reported, state: { asked, precision: 1, ...state } });
       const setState = (next: Record<string, unknown>): void =>
-        s.h.setChildState("v", value.Value.TYPE, { ...s.component.state, ...next });
+        s.h.setChildState("v", readout.Numeric.TYPE, { ...s.component.state, ...next });
       const layout = () => s.component.layout(LAYOUT_CTX);
       return { ...s, setState, layout, hasCheck: () => layout()?.check != null };
     };
@@ -1272,7 +1272,7 @@ describe("value/aether/Value", () => {
     const setupSent = (reported: number, state: Record<string, unknown> = {}) => {
       const s = setup({ value: reported, state: { sent: NOTHING, ...state } });
       const setState = (next: Record<string, unknown>): void =>
-        s.h.setChildState("v", value.Value.TYPE, { ...s.component.state, ...next });
+        s.h.setChildState("v", readout.Numeric.TYPE, { ...s.component.state, ...next });
       return {
         ...s,
         setState,

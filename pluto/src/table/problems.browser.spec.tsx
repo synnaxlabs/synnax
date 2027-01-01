@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,11 +39,10 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { fade } from "@/vis/fade/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -154,7 +153,7 @@ const setup = async (
     },
   };
   const fadedValues = new Map<string, boolean>();
-  class ValueProbe extends value.Value {
+  class ValueProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       fadedValues.set(this.key, this.state.faded);
@@ -166,8 +165,8 @@ const setup = async (
     connectionStatus: CONNECTED,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      [value.Value.TYPE]: ValueProbe,
-      ...stringValue.REGISTRY,
+      [readout.Numeric.TYPE]: ValueProbe,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...setpoint.REGISTRY,

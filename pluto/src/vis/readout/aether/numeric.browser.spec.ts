@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 const WIDTH = 240;
 const HEIGHT = 120;
@@ -36,11 +36,11 @@ afterEach(() => {
 });
 
 // Mounts a value in a diagram on a canvas of WIDTH by HEIGHT CSS pixels at a device
-// pixel ratio. The diagram draws the value through its viewport scale, which zooms by
+// pixel ratio. The diagram draws the readout through its viewport scale, which zooms by
 // zoom and then pans by pan.
 const mount = (dpr: number, b: box.Box, zoom = 1, pan: xy.XY = xy.ZERO): Mounted => {
   const stack = buildStack({
-    registry: { ...canvas.REGISTRY, ...diagram.REGISTRY, ...value.REGISTRY },
+    registry: { ...canvas.REGISTRY, ...diagram.REGISTRY, ...readout.REGISTRY },
   });
   const canvasPath = [...stack.basePath, "canvas"];
   const surface = new OffscreenCanvas(0, 0);
@@ -60,7 +60,7 @@ const mount = (dpr: number, b: box.Box, zoom = 1, pan: xy.XY = xy.ZERO): Mounted
     region: box.construct(0, 0, WIDTH, HEIGHT),
     visible: true,
   });
-  stack.driver.update([...diagramPath, "value"], value.Value.TYPE, {
+  stack.driver.update([...diagramPath, "value"], readout.Numeric.TYPE, {
     box: b,
     look: { size: 27, weight: 400 },
     telem: telemTest.numberSourceSpec(telemTest.source(Number(TEXT))),

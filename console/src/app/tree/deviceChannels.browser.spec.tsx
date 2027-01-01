@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,11 +92,11 @@ const renderRecordsFor = async (client: Client, ...records: Tree.Resource[]) => 
       <Haul.Provider>
         <Task.Context>
           <App.Context>
-            <Channel.Values visible>
+            <Channel.Readouts visible>
               <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
                 <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
               </div>
-            </Channel.Values>
+            </Channel.Readouts>
             <Target onDrop={onDrop} />
           </App.Context>
         </Task.Context>

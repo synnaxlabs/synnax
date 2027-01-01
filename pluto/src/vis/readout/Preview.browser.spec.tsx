@@ -17,8 +17,8 @@ import { createSynnaxWrapper } from "@/testutil";
 import { Canvas } from "@/vis/canvas";
 import { canvas } from "@/vis/canvas/aether";
 import { latestSample } from "@/vis/latestSample/aether";
-import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
+import { Readout } from "@/vis/readout";
+import { readout } from "@/vis/readout/aether";
 
 const SIZE = { width: 400, height: 200 };
 // The lines draw under the number.
@@ -51,7 +51,7 @@ const setup = async ({ written, stopped, nan = false, unit }: SetupParams) => {
     additionalRegistry: {
       ...canvas.REGISTRY,
       ...latestSample.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
     },
     telemFactories: [telemTest.createRemoteFactory(core)],
   });
@@ -59,7 +59,7 @@ const setup = async ({ written, stopped, nan = false, unit }: SetupParams) => {
     <Wrapper>
       <div data-testid="parent" style={SIZE}>
         <Canvas.Canvas webgl={false} style={{ width: "100%", height: "100%" }}>
-          <Value.Preview channel={key} />
+          <Readout.Preview channel={key} />
         </Canvas.Canvas>
       </div>
     </Wrapper>,
@@ -94,7 +94,7 @@ const drawnBetween = (top: number, bottom: number, right: number): number[][] =>
 
 const isGray = (rgb: number[]): boolean => Math.max(...rgb) - Math.min(...rgb) < 40;
 
-describe("Value.Preview", () => {
+describe("Readout.Preview", () => {
   it("should draw the number over a line that starts at its left edge", async () => {
     const { screen } = await setup({ written: TimeSpan.minutes(5) });
     await vi.waitFor(() => {
@@ -161,7 +161,7 @@ describe("Value.Preview", () => {
   it("should show only the number of a channel with no unit", async () => {
     const { screen, parent } = await setup({ written: TimeSpan.minutes(5) });
     await expect.element(screen.getByText("Live")).toBeInTheDocument();
-    expect(parent.querySelector(".pluto-value-preview__units")).toBeNull();
+    expect(parent.querySelector(".pluto-readout-preview__units")).toBeNull();
   });
 
   it("should call a channel that still writes live, and name the ends of the line", async () => {
@@ -186,7 +186,7 @@ describe("Value.Preview", () => {
       .toBeInTheDocument();
     const last = core.now().sub(TimeSpan.minutes(10));
     const clock = /^\d{2}:\d{2}:\d{2}$/;
-    const times = document.querySelector(".pluto-value-preview__times");
+    const times = document.querySelector(".pluto-readout-preview__times");
     const [start, end] = Array.from(times?.children ?? []).map((c) => c.textContent);
     expect(start).toMatch(clock);
     expect(end).toMatch(clock);
@@ -231,7 +231,7 @@ describe("Value.Preview", () => {
     await expect.element(screen.getByText("Live")).toBeInTheDocument();
     const outer = parent.getBoundingClientRect();
     const live = document
-      .querySelector(".pluto-value-preview__freshness")!
+      .querySelector(".pluto-readout-preview__freshness")!
       .getBoundingClientRect();
     // The marks of the line keep the last time off the side of the text.
     await vi.waitFor(() =>

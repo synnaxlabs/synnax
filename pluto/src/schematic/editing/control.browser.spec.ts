@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,8 +34,8 @@ import {
 import { createControl, type TestControl } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { diagram } from "@/vis/diagram/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const createChannel = async (): Promise<channel.Key> => {
   const { key } = await client.channels.create({
@@ -462,7 +462,7 @@ describe("Schematic editing", () => {
         node: (rate: channel.Key) => NewNode["config"],
       ): Promise<Late> => {
         const draws = new Map<string, () => void>();
-        class LateValue extends value.Value {
+        class LateValue extends readout.Numeric {
           override afterUpdate(ctx: aether.Context): void {
             super.afterUpdate(ctx);
             draws.set(this.key, () =>
@@ -483,7 +483,7 @@ describe("Schematic editing", () => {
             position: { x: 300, y: 200 },
             config: node(await createChannel()),
           },
-          options: { registry: { [value.Value.TYPE]: LateValue } },
+          options: { registry: { [readout.Numeric.TYPE]: LateValue } },
           release: () => {
             for (const draw of draws.values()) draw();
           },

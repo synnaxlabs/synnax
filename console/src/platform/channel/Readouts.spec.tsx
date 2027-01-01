@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,13 +54,13 @@ interface SurfaceProps {
 /** A surface with one line for each entry of channels. */
 const Surface = ({ channels, visible = true }: SurfaceProps): ReactElement => (
   <Synnax.TestProvider client={client} status={CONNECTED}>
-    <Channel.Values visible={visible}>
+    <Channel.Readouts visible={visible}>
       {channels.map((ch, i) => (
         <Counted key={i} id={String(ch.key)}>
-          <Channel.Value channel={ch} />
+          <Channel.Readout channel={ch} />
         </Counted>
       ))}
-    </Channel.Values>
+    </Channel.Readouts>
   </Synnax.TestProvider>
 );
 
@@ -72,7 +72,7 @@ const renderSurface = async (props: SurfaceProps) => {
   return { read, show: (next: SurfaceProps) => rerender(<Surface {...next} />) };
 };
 
-describe("Values", () => {
+describe("Readouts", () => {
   it("should read nothing while hidden, and read once it shows", async () => {
     const channels = [await createSampled(42.25)];
     const { read, show } = await renderSurface({ channels, visible: false });

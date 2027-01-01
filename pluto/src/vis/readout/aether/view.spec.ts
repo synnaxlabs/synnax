@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,12 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas } from "@/testutil/internal";
+import { readout } from "@/vis/readout/aether";
 import type { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const CANVAS = box.construct(0, 0, 400, 300);
 const REGION = box.construct(40, 60, 200, 100);
-const KEY = `${value.View.TYPE}-view`;
+const KEY = `${readout.View.TYPE}-view`;
 
 type Calls = canvasTest.Recorder["upper2d"]["calls"];
 
@@ -34,13 +34,13 @@ const textAt = (calls: Calls): xy.XY | null => {
 
 // Draws a view of one value in REGION, then clears the stats of its first frame.
 const mount = () => {
-  const m = mountCanvas({ region: CANVAS, registry: value.REGISTRY });
+  const m = mountCanvas({ region: CANVAS, registry: readout.REGISTRY });
   const path = [...m.path, "view"];
   const setRegion = (region: box.Box): void =>
-    m.stack.driver.update(path, value.View.TYPE, { region });
+    m.stack.driver.update(path, readout.View.TYPE, { region });
   setRegion(REGION);
   const source = telemTest.source<number>(0);
-  m.stack.driver.update([...path, "value"], value.Value.TYPE, {
+  m.stack.driver.update([...path, "value"], readout.Numeric.TYPE, {
     box: box.construct(0, 0, box.width(REGION), box.height(REGION)),
     telem: telemTest.numberSourceSpec(source),
     clip: true,
@@ -54,7 +54,7 @@ const mount = () => {
     text,
     source,
     setRegion,
-    value: m.stack.driver.find<value.Value>([...path, "value"]),
+    value: m.stack.driver.find<readout.Numeric>([...path, "value"]),
     remove: () => m.stack.driver.delete(path),
   };
 };
@@ -70,7 +70,7 @@ describe("View", () => {
     vi.useRealTimers();
   });
 
-  it("should draw a value inside its region of the canvas", () => {
+  it("should draw a readout inside its region of the canvas", () => {
     const { text } = mount();
     assertDefined(text);
     expect(box.contains(REGION, text)).toBe(true);
@@ -103,7 +103,7 @@ describe("View", () => {
     expect(textAt(m.recorder.upper2d.calls)).toBeNull();
   });
 
-  it("should report a value that fails to draw", () => {
+  it("should report a readout that fails to draw", () => {
     const m = mount();
     vi.spyOn(m.value, "draw").mockImplementation(() => {
       throw new Error("no ink");
@@ -111,7 +111,7 @@ describe("View", () => {
     m.source.setValue(1);
     expect(() => m.frame()).not.toThrow();
     expect(m.stack.providers.status?.state.statuses.at(-1)?.message).toBe(
-      "Failed to render value",
+      "Failed to render readout",
     );
   });
 });

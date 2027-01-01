@@ -17,8 +17,8 @@ import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
@@ -30,11 +30,11 @@ const { GLYPH_WIDTH } = canvasTest;
 // The look of a value that sets none.
 const LOOK = { size: 14, weight: 400 };
 
-type State = z.infer<typeof stringValue.stateZ>;
+type State = z.infer<typeof readout.Text.z>;
 
 interface SetupOptions {
   value?: string;
-  state?: Partial<z.input<typeof stringValue.stateZ>>;
+  state?: Partial<z.input<typeof readout.Text.z>>;
 }
 
 // Mounts a StringValue in a Diagram under the real provider stack with a recording
@@ -47,11 +47,11 @@ const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
     state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
     render: recorder,
-    registry: stringValue.REGISTRY,
+    registry: readout.REGISTRY,
     children: {
       s: {
-        type: stringValue.StringValue.TYPE,
-        state: stringValue.stateZ.parse({
+        type: readout.Text.TYPE,
+        state: readout.Text.z.parse({
           box: BOX,
           telem: telemTest.stringSourceSpec(source),
           ...state,
@@ -59,17 +59,17 @@ const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
       },
     },
   });
-  const component = h.child<stringValue.StringValue>("s");
+  const component = h.child<readout.Text>("s");
   const draw = (): void => {
     h.component.render();
   };
   const setState = (next: (prev: State) => State): void =>
-    h.setChildState("s", stringValue.StringValue.TYPE, next(component.state));
+    h.setChildState("s", readout.Text.TYPE, next(component.state));
   draw();
   return { h, component, source, recorder, draw, setState };
 };
 
-const LAYOUT_CTX: Parameters<stringValue.StringValue["layout"]>[0] = {
+const LAYOUT_CTX: Parameters<readout.Text["layout"]>[0] = {
   region: REGION,
   canvases: ["upper2d"],
   pointer: null,
@@ -88,9 +88,9 @@ const fades = (recorder: canvasTest.Recorder): draw2d.FillTextOptions["fade"][] 
 const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
-describe("stringValue.StringValue", () => {
+describe("readout.Text", () => {
   describe("asked", () => {
-    const checkOf = (component: stringValue.StringValue): box.Box | null | undefined =>
+    const checkOf = (component: readout.Text): box.Box | null | undefined =>
       component.layout(LAYOUT_CTX)?.check;
 
     it("should draw a check after a text that is what was asked", () => {
@@ -177,7 +177,7 @@ describe("stringValue.StringValue", () => {
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
-      expect(stringValue.stateZ.parse({ box: BOX })).not.toHaveProperty("value");
+      expect(readout.Text.z.parse({ box: BOX })).not.toHaveProperty("value");
     });
   });
 

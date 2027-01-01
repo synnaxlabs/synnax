@@ -256,7 +256,7 @@ const Lines = ({
     onOpenChange(key, open);
   };
   return (
-    <Channel.Values visible={visible}>
+    <Channel.Readouts visible={visible}>
       <View.SelectAllKeys />
       <View.Items<EntryKey>
         ref={ref}
@@ -289,7 +289,7 @@ const Lines = ({
           )
         }
       </View.Items>
-    </Channel.Values>
+    </Channel.Readouts>
   );
 };
 

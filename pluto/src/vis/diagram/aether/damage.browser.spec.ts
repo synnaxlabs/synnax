@@ -18,9 +18,8 @@ import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { render } from "@/vis/render";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const WIDTH = 240;
 const HEIGHT = 160;
@@ -28,8 +27,7 @@ const REGION = box.construct(0, 0, WIDTH, HEIGHT);
 const REGISTRY: aether.ComponentRegistry = {
   ...canvas.REGISTRY,
   ...diagram.REGISTRY,
-  ...value.REGISTRY,
-  ...stringValue.REGISTRY,
+  ...readout.REGISTRY,
   ...gauge.REGISTRY,
   ...level.REGISTRY,
 };
@@ -146,7 +144,7 @@ const valueChild = (
   extra: record.Unknown = {},
 ): Child => ({
   key,
-  type: value.Value.TYPE,
+  type: readout.Numeric.TYPE,
   state: { box: b, level: "h2", telem: telemTest.numberSourceSpec(source), ...extra },
 });
 
@@ -235,7 +233,7 @@ const ALONE: Alone[] = [
     name: "a string value that overflows",
     child: () => ({
       key: "string",
-      type: stringValue.StringValue.TYPE,
+      type: readout.Text.TYPE,
       state: {
         box: box.construct(20, 16, 60, 24),
         level: "p",
@@ -312,7 +310,7 @@ describe("Diagram damage", () => {
   ];
 
   for (const { dpr, zoom, pan } of VIEWS)
-    it(`should leave what a full draw leaves when a value shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
+    it(`should leave what a full draw leaves when a readout shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
       const children = (changed: telemTest.TestSource<number>): Child[] => [
         valueChild("changed", changed, CHANGED),
         valueChild("neighbor", telemTest.source(88), NEIGHBOR),

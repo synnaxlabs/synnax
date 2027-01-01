@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import "@/feature/channel/overview/Overview.css";
 import { channel, framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PlutoPanel, Readout } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { Open } from "@/feature/channel/open";
@@ -40,7 +40,7 @@ const Newest = ({ ch }: ChannelProps): ReactElement | null => {
   return (
     <div className={CSS.BE("channel-overview", "newest")}>
       <Vis.InlineCanvas>
-        <Value.Preview channel={ch.key} />
+        <Readout.Preview channel={ch.key} />
       </Vis.InlineCanvas>
     </div>
   );

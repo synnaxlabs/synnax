@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,20 +15,20 @@ import * as z from "zod";
 
 import { Color } from "@/color";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const client = createTestClient();
 
 const schema = z.object({ redline: color.scaleZ });
 const path = deep.path<z.infer<typeof schema>>();
 
-describe("Value.RedlineForm", () => {
+describe("Readout.RedlineForm", () => {
   it("should color the band after warning and error with the first series color", async () => {
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => Color.useSeriesValues(), { wrapper });
     await waitFor(() => expect(result.current.length).toBeGreaterThan(0));
     const { value } = renderForm(
-      <Value.RedlineForm path={path.redline} />,
+      <Readout.RedlineForm path={path.redline} />,
       { redline: { bands: [], smooth: false } },
       schema,
       wrapper,
@@ -44,7 +44,7 @@ describe("Value.RedlineForm", () => {
 
   it("should mark a band as normal", () => {
     const { value } = renderForm(
-      <Value.RedlineForm path={path.redline} />,
+      <Readout.RedlineForm path={path.redline} />,
       { redline: { bands: [], smooth: false } },
       schema,
       createSynnaxWrapper({ client: null }),

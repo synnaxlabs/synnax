@@ -21,7 +21,7 @@ import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/gauge/Gauge";
 import type { ColorFallbacks, FormProps as NodeFormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const path = deep.path<Config>();
 
@@ -99,7 +99,7 @@ const TargetField = (): ReactElement => {
     <Input.Item label="Channel" padHelpText={false}>
       <Channel.SelectSingle
         value={value}
-        query={Value.NUMBER_CHANNEL_QUERY}
+        query={Readout.NUMBER_CHANNEL_QUERY}
         onChange={(key: channel.Key | null) => onChange(key ?? 0)}
         allowNone
       />
@@ -116,7 +116,7 @@ export interface TelemFormProps {
  * target. */
 export const TelemForm = ({ targetVisible = true }: TelemFormProps): ReactElement => (
   <Base.Sections x>
-    <Value.TelemForm>
+    <Readout.TelemForm>
       <Base.Section title="Range">
         <NodeForm.RangeField path={path.bounds} unordered />
       </Base.Section>
@@ -125,7 +125,7 @@ export const TelemForm = ({ targetVisible = true }: TelemFormProps): ReactElemen
           <TargetField />
         </Base.Section>
       )}
-    </Value.TelemForm>
+    </Readout.TelemForm>
   </Base.Sections>
 );
 
@@ -169,7 +169,7 @@ export const Form = ({
       <TelemForm />
     </Tabs.Content>
     <Tabs.Content itemKey="redline">
-      <Value.RedlineForm path={path.redline} />
+      <Readout.RedlineForm path={path.redline} />
     </Tabs.Content>
   </Properties.Tabs>
 );

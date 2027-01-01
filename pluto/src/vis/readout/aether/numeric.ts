@@ -29,10 +29,10 @@ import { command } from "@/vis/command/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
+import { RecentWidth } from "@/vis/readout/aether/recentWidth";
+import { unitsLook } from "@/vis/readout/aether/sizes";
 import { render } from "@/vis/render";
 import { sparkline } from "@/vis/sparkline/aether";
-import { RecentWidth } from "@/vis/value/aether/recentWidth";
-import { unitsLook } from "@/vis/value/aether/sizes";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
@@ -52,7 +52,7 @@ const missingZ = z.enum(["samples", "numbers"]);
 
 export type Missing = z.infer<typeof missingZ>;
 
-const valueState = live.stateZ.extend(command.waitStateZ(z.number()).shape).extend({
+const stateZ = live.stateZ.extend(command.waitStateZ(z.number()).shape).extend({
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
@@ -121,7 +121,7 @@ const valueState = live.stateZ.extend(command.waitStateZ(z.number()).shape).exte
   gutter: z.number().default(0),
 });
 
-type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
+type GroupState = NonNullable<z.infer<typeof stateZ>["group"]>;
 
 /** Where a group draws its number, from the left of its host. */
 interface Group {
@@ -178,8 +178,8 @@ export const textOf = (
     : notation
         .stringifyNumber(
           value,
-          precision ?? valueState.shape.precision.parse(undefined),
-          n ?? valueState.shape.notation.parse(undefined),
+          precision ?? stateZ.shape.precision.parse(undefined),
+          n ?? stateZ.shape.notation.parse(undefined),
         )
         .replace("ᴇ", "E");
 
@@ -253,9 +253,9 @@ const NUMBER_PARTS = /^([^.ᴇ]*)([^ᴇ]*)(.*)$/;
 
 const unsigned = (text: string): string => (text[0] === "-" ? text.slice(1) : text);
 
-/** What a view gives a value to lay out. */
+/** What a view gives a readout to lay out. */
 interface LayoutContext extends render.LayoutContext {
-  /** Maps the coordinates of the value's box to canvas pixels. */
+  /** Maps the coordinates of the readout's box to canvas pixels. */
   viewportScale: scale.XY;
 }
 
@@ -271,7 +271,7 @@ interface Layout extends render.BoxedLayout {
   /** Where the check draws. Null while the value is not what was asked for. */
   check: box.Box | null;
   sparkline: sparkline.Layout | null;
-  /** The width that the value asks main for after this frame. */
+  /** The width that the readout asks main for after this frame. */
   width: number;
   groupWidth?: number;
   units?: string;
@@ -282,8 +282,8 @@ interface Layout extends render.BoxedLayout {
   gutter: number;
 }
 
-// nextWidth returns the width that a value needs to hold required. It grows at once and
-// shrinks only when it is a line too wide, so a changing value does not resize its
+// nextWidth returns the width that a readout needs to hold required. It grows at once
+// and shrinks only when it is a line too wide, so a changing value does not resize its
 // symbol in each frame.
 const nextWidth = (
   current: number | undefined,
@@ -324,13 +324,13 @@ interface InternalState {
   release?: ReturnType<typeof setTimeout>;
 }
 
-export class Value
-  extends aether.Leaf<typeof valueState, InternalState>
+export class Numeric
+  extends aether.Leaf<typeof stateZ, InternalState>
   implements render.Element<LayoutContext, Layout | null>
 {
-  static readonly TYPE = "value";
-  static readonly z = valueState;
-  override schema = Value.z;
+  static readonly TYPE = "readout-numeric";
+  static readonly z = stateZ;
+  override schema = Numeric.z;
   readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
@@ -652,7 +652,7 @@ export class Value
   }
 
   // drawnBox returns a box that holds every pixel that draw paints, in the units of the
-  // value's box.
+  // readout's box.
   private drawnBox({
     text,
     negative,
@@ -677,7 +677,7 @@ export class Value
     return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
 
-  /** The text style that a draw sets, so a parent can set it once for many values. */
+  /** The text style that a draw sets, so a parent can set it once for many. */
   textStyle(): draw2d.TextStyle {
     return {
       font: this.internal.fontString,

@@ -48,7 +48,6 @@ import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { Value } from "@/vis/value";
 
 const NONE: channel.Key[] = [];
 
@@ -516,10 +515,10 @@ const useNumberState = ({
   asked,
   sent,
   hidden = false,
-}: NumberStateProps): Value.UseReturn => {
+}: NumberStateProps): Readout.UseNumericReturn => {
   const t = Theming.use();
   const stateIn = hidden ? box.ZERO : stateBox(b, steps);
-  return Value.use({
+  return Readout.useNumeric({
     aetherKey: stateKey(cellKey),
     box: stateIn,
     telem: telem.streamChannelValue({ channel: stateChannel, units }),
@@ -546,7 +545,7 @@ interface NumberStateViewProps extends Pick<
   "cellKey" | "box" | "fill" | "level" | "stateChannel" | "steps"
 > {
   /** What the number on the canvas reports. */
-  number: Value.UseReturn;
+  number: Readout.UseNumericReturn;
 }
 
 // NumberState shows what belongs beside the number on the canvas.

@@ -1149,7 +1149,7 @@ describe("channel explorer", () => {
     });
   });
 
-  describe("value", () => {
+  describe("readout", () => {
     /** Creates a stored channel whose newest sample is the value. */
     const createSampled = async (value: number): Promise<channel.Channel> => {
       const ch = await newStoredChannel(client);
