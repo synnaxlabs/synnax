@@ -10,11 +10,14 @@
 import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { deep, id, map, primitive, verbs, type xy } from "@synnaxlabs/x";
+import { useEffect } from "react";
 
 import { Flux } from "@/flux";
+import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { marksOf } from "@/table/merge/merge";
 import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
@@ -182,6 +185,29 @@ const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
 export const useReadoutGroups = Scope.bindHook(
   createSelector<ReadoutGroup[], KeyParams>(readoutGroupsIn, deep.equal),
 );
+
+const ROW_READERS = [layoutOf, formatOf, marksOf, keptOf, rowGroupsOf];
+
+const usePrepareBase = ({ key }: KeyParams): void => {
+  const client = Synnax.use();
+  useEffect(
+    () =>
+      client?.tables.onPrepare(async ({ rows }, slicer) => {
+        for (const row of rows)
+          for (const read of ROW_READERS) {
+            read({ rows: [row] });
+            await slicer.pause();
+          }
+      }, key),
+    [client, key],
+  );
+};
+
+/**
+ * Reads the rows of a large edit from another client a few at a time, before the edit
+ * shows. The task that shows the edit then reads no row.
+ */
+export const usePrepare = Scope.bindHook(usePrepareBase);
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),

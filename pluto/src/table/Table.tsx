@@ -60,6 +60,7 @@ import {
   useFormats,
   useGridlines,
   useKept,
+  usePrepare,
   useRead,
   useRows,
 } from "@/table/queries";
@@ -215,6 +216,7 @@ export const Table = ({
   ref,
   ...rest
 }: TableProps): ReactElement => {
+  usePrepare();
   const rows = useRows();
   const columns = useColumns();
   const formats = useFormats();
