@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -118,12 +118,17 @@ interface CertificateProblem {
   rejection?: string;
 }
 
-class CertificateError extends Error {
+class CertificateError extends Error implements status.Custom {
   readonly problem: CertificateProblem;
 
   constructor(message: string, problem: CertificateProblem) {
     super(message);
     this.problem = problem;
+  }
+
+  // The Security section explains the problem, so the message needs no description.
+  toStatus() {
+    return { message: this.message, description: "" };
   }
 }
 
@@ -306,14 +311,12 @@ const TimeoutField = ({ path: fieldPath, label, lower }: TimeoutFieldProps) => {
     span.lessThan(lower) ? `${label} must be ${lower.toString()} or more` : null;
   return (
     <Form.Field<number> path={fieldPath} label={label} padHelpText={false}>
-      {({ value, onChange, ...rest }) => (
+      {(props) => (
         <Input.TimeSpan
-          {...rest}
+          {...props}
           inline
           unit={TimeSpan.SECOND}
           precision={TimeSpan.NANOSECOND}
-          value={value}
-          onChange={onChange}
           check={check}
         />
       )}

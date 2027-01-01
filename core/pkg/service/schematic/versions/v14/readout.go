@@ -88,12 +88,7 @@ func setValue(
 	n *ReadoutNodeConfig,
 	v v13.ValueNodeConfig,
 ) (err error) {
-	if n.NumericTelemConfig, err = autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
-		ctx,
-		v.NumericTelemConfig,
-	); err != nil {
-		return err
-	}
+	n.NumericTelemConfig = migrateNumeric(v.NumericTelemConfig)
 	if n.Redline, err = color.MigrateScale(ctx, v.Redline); err != nil {
 		return err
 	}

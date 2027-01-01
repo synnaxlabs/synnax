@@ -950,9 +950,20 @@ const Entries: FC<EntriesProps> = ({
   const handleError = Status.useErrorHandler();
   const discover = useDiscoverModal();
   const formats = ICD.useFormats();
-  const { push } = PForm.useFieldList(root.config.entries);
+  const { push } = PForm.useFieldListUtils(root.config.entries);
+  const inheritFolder = Task.useInheritFolder();
   const entries = PForm.useFieldValue(root.config.entries);
   const treeRef = useRef<HTMLDivElement>(null);
+  const tagMove = (key: string): ICD.Move => {
+    const path = deep.variant(root.config.entries[key], "type", "sparkplug");
+    return {
+      channels: [ctx.get(path.channel).value],
+      onRename: (inFolder) => {
+        const { channel, name } = ctx.get(path).value;
+        if (channel === 0) ctx.set(path.name, inFolder(name));
+      },
+    };
+  };
   const {
     tree,
     handleSelect,
@@ -963,11 +974,13 @@ const Entries: FC<EntriesProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     sources: root.config.entries,
     sourceOf: (e) => (isPlain(e) ? e : null),
     pathOf: plainPath,
     SourceItem,
+    sourceMove: tagMove,
     messageName: (entry, held) =>
       nextMessageName(ctx.get(plainPath(entry)).value, held),
     made,
@@ -977,6 +990,22 @@ const Entries: FC<EntriesProps> = ({
     onExpand,
     treeRef,
   });
+  /** @returns the channel of the selected field or tag, or else of the last tag. */
+  const channelToCopy = (): Pick<icd.ReadBinding, "channel" | "name"> | undefined => {
+    const all = ctx.get(root.config.entries).value;
+    const entry = all.find(({ key }) => key === current?.source);
+    if (current?.kind === "field" && entry?.type === "plain") {
+      const { bindings, disabledBindings } = entry.messages[current.read];
+      const binding = [...bindings, ...disabledBindings].find(
+        ({ field }) => field === current.field.key,
+      );
+      if (binding != null) return binding;
+    }
+    return Task.channelToCopy(
+      all.filter((e) => e.type === "sparkplug"),
+      current?.source,
+    );
+  };
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
   const addDisabledReason = (additions: Addition[]): string | undefined =>
@@ -1035,7 +1064,12 @@ const Entries: FC<EntriesProps> = ({
             entries: plain,
             drafts,
           });
-    push([...added, ...tags]);
+    const copied = channelToCopy();
+    const named = tags.map((tag) => {
+      const { channel, name } = tag;
+      return { ...tag, name: inheritFolder({ channel, name }, copied).name };
+    });
+    push([...added, ...named]);
     // A held message that the add starts to read stays in its ICD when the read goes.
     const reused = new Set(
       drafts.flatMap(({ target }) => target?.fit?.message.key ?? []),
@@ -1055,19 +1089,13 @@ const Entries: FC<EntriesProps> = ({
       // The time field and bindings of a deleted message name fields it no longer has.
       if (message != null)
         ctx.set(read, icd.readMessageZ.parse({ message, time, bindings }));
-      else {
-        const { value } = ctx.get(read);
-        ctx.set(
-          read,
-          bindings.reduce<icd.ReadMessage>(
-            (r, { field }) => ICD.withRead(r, field, true),
-            {
-              ...value,
-              time: time ?? value.time,
-            },
-          ),
+      else
+        readFields(
+          key,
+          position,
+          bindings.map(({ field }) => field),
+          time,
         );
-      }
     });
     const firstAddition = additions[0];
     const firstKey = isDraft(firstAddition)

@@ -1618,11 +1618,13 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(rb.Name)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
+	var err error
 	if _, err := r.Read(rb.Field[:]); err != nil {
 		return err
 	}
@@ -1675,6 +1677,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 			}
 			rb.Raw = &hv
 		}
+	}
+	if rb.Name, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2112,6 +2117,7 @@ func (wb WriteBinding) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		w.String(v.Name)
 	case ValueWriteBinding:
 		w.String("value")
 		if err := v.WriteBaseBinding.EncodeOrc(w); err != nil {
@@ -2161,6 +2167,9 @@ func (wb *WriteBinding) DecodeOrc(r *orc.Reader) error {
 				}
 				v.DataType = &hv
 			}
+		}
+		if v.Name, err = r.String(); err != nil {
+			return err
 		}
 		wb.Variant = v
 	case "value":

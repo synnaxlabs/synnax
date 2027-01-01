@@ -120,6 +120,20 @@ describe("device Configure", () => {
     expect(unchanged.identifier).toBeUndefined();
   });
 
+  it("should keep a space at an end while a person types and save without it", async () => {
+    const { dev } = await setup();
+    const name = uniqueName("renamed");
+    fireEvent.change(nameInput(), { target: { value: ` ${name} ` } });
+    expect(nameInput().value).toBe(` ${name} `);
+    fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
+    await save();
+    await waitFor(async () => {
+      const saved = await client.ni.devices.retrieve(dev.key);
+      expect(saved.name).toBe(name);
+      expect(saved.identifier).toBe("sensor_1");
+    });
+  });
+
   it("should leave the device unconfigured when the identifier is invalid", async () => {
     const { dev } = await setup();
     fireEvent.change(identifierInput(), { target: { value: "1x" } });

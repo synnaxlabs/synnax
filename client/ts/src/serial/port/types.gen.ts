@@ -121,7 +121,7 @@ const cursorZSchema = z.object({
   /** key is the key of the port at the position. */
   key: keyZ,
   /** name is the name of the port at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -157,7 +157,7 @@ const portZSchema = z.object({
   /** rack is the key of the rack whose Driver opens the port. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the port. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** path is the path that opens the port, such as /dev/ttyUSB0 or COM3. */
   path: z.string().min(1, "Path is required"),
   /** line is the framing and speed of the characters on the port. */

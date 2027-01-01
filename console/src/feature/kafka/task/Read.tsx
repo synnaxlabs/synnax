@@ -439,6 +439,7 @@ const Records: FC<RecordsProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     groups: {
       path: root.config.topics,
@@ -609,12 +610,8 @@ const Records: FC<RecordsProps> = ({
         const bound = (key: icd.FieldKey, time?: icd.FieldKey) =>
           ICD.boundKey(now, fields, time, key);
         for (const { record, read, fields: keys } of bindings) {
-          const path = pathOf(record).messages[read];
           const added = keys.flatMap((key) => bound(key) ?? []);
-          ctx.set(
-            path,
-            added.reduce((r, key) => ICD.withRead(r, key, true), ctx.get(path).value),
-          );
+          readFields(record, read, added);
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;

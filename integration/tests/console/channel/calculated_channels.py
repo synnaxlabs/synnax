@@ -65,7 +65,7 @@ class CalculatedChannels(ConsoleCase):
         self.test_erroneous_calculated_channel()
 
     def test_edit_calculated_channel(self) -> None:
-        """Test editing a calculated channel's calculation via context menu."""
+        """Test editing a channel's calculation on the page of the channel."""
         self.log("Testing edit calculated channel")
 
         console = self.console
