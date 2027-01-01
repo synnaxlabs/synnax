@@ -88,6 +88,7 @@ export abstract class Retriever<
    * to a transaction. The callback gets the actions that the edit applied, once the
    * cached record holds them. An undo, a redo, an unrecorded or refused dispatch, and a
    * change from another writer are not edits. Returns a destructor that unsubscribes.
+   * @internal
    */
   onEdit(callback: (actions: A[]) => void, key: K): destructor.Destructor {
     return this.dispatcher.onEdit(callback, key);
