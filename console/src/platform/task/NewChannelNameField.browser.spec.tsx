@@ -11,7 +11,7 @@ import { project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -21,7 +21,7 @@ import { planChannelNames, renderInTaskFormWithClient } from "@/platform/task/te
 
 const client = createTestClient();
 
-const path = deep.path<{ config: { channel: number } }>();
+const path = deep.path<{ config: { channel: number; name: string } }>();
 
 const schema = z.looseObject({ project: project.keyZ.optional() });
 
@@ -30,6 +30,7 @@ const Harness = ({ initial }: { initial: string }): ReactElement => {
   return (
     <Task.NewChannelNameField
       path={path.config.channel}
+      namePath={path.config.name}
       value={value}
       onChange={setValue}
     />
@@ -48,35 +49,78 @@ const renderField = async (
   return await screen.findByLabelText("Channel name");
 };
 
+/** Renders the field with a function that answers for a typed name as the Core does. */
+const renderAnswered = async () => {
+  const key = planChannelNames(client, []);
+  const input = await renderField("", { key });
+  const answer = (name: string, planned: string): void => {
+    planChannelNames(client, [[path.config.channel, planned]], {
+      key,
+      config: { name },
+    });
+  };
+  return { input, answer };
+};
+
 const type = (input: HTMLElement, value: string): void => {
   fireEvent.change(input, { target: { value } });
 };
 
 describe("NewChannelNameField", () => {
-  it("should say when a deploy numbers the typed name", async () => {
-    const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
-    const input = await renderField("tank", { key });
+  it("should say what a deploy saves the typed name as", async () => {
+    const { input, answer } = await renderAnswered();
+    answer("tank", "tank_2");
+    type(input, "tank");
     expect(await screen.findByText("Saves as tank_2")).toBeTruthy();
     type(input, "oil");
-    await waitFor(() => expect(screen.queryByText("Saves as tank_2")).toBeNull());
-    type(input, "Tank");
-    expect(await screen.findByText("Saves as tank_2")).toBeTruthy();
-  });
-
-  it("should say what a deploy saves a name that is no handle as", async () => {
-    const key = planChannelNames(client, [[path.config.channel, "pressure_bar_2"]]);
-    const input = await renderField("Pressure (bar)", { key });
-    expect(await screen.findByText("Saves as pressure_bar_2")).toBeTruthy();
-    type(input, "Pressure (bar).");
     await waitFor(() => expect(screen.queryByText(/^Saves as/)).toBeNull());
+    act(() => answer("oil", "oil"));
+    expect(screen.queryByText(/^Saves as/)).toBeNull();
   });
 
-  it("should name no new folder before the Core says where its text leads", async () => {
-    const input = await renderField("");
-    type(input, "Fuel tank.level");
+  it.each([
+    ["text that is no handle", "Pressure (bar)", "pressure_bar"],
+    ["capitals", "Tank", "tank"],
+    ["a reserved word", "class", "_class"],
+  ])("should say the handle that the Core makes of %s", async (_, typed, planned) => {
+    const { input, answer } = await renderAnswered();
+    answer(typed, planned);
+    type(input, typed);
+    expect(await screen.findByText(`Saves as ${planned}`)).toBeTruthy();
+  });
+
+  it("should say nothing of an answer for another text", async () => {
+    const { input, answer } = await renderAnswered();
+    answer("Fuel tank", "fuel_tank");
+    type(input, "Fuel tank");
+    expect(await screen.findByText("Saves as fuel_tank")).toBeTruthy();
+    type(input, "Fuel tank.");
+    await waitFor(() => expect(screen.queryByText(/^Saves as/)).toBeNull());
     expect(screen.queryByText(/^Creates folder/)).toBeNull();
+    type(input, "Fuel tank.level");
+    expect(screen.queryByText(/^(Saves as|Creates folder)/)).toBeNull();
+  });
+
+  it("should name the new folder by the handle that the Core makes of its text", async () => {
+    const { input, answer } = await renderAnswered();
     type(input, "fuel.level");
     expect(await screen.findByText("Creates folder fuel")).toBeTruthy();
+    type(input, "Fuel tank.level");
+    await waitFor(() => expect(screen.queryByText(/^Creates folder/)).toBeNull());
+    act(() => answer("Fuel tank.level", "fuel_tank.level"));
+    expect(await screen.findByText("Creates folder fuel_tank")).toBeTruthy();
+  });
+
+  it("should leave the name of a path that ends at a folder to the input", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("engine"),
+      scope: "channel",
+    });
+    const { input, answer } = await renderAnswered();
+    answer(`${folder.handle}.`, `${folder.handle}.daq_ain0`);
+    type(input, `${folder.handle}.`);
+    expect(await screen.findByText("daq_ain0")).toBeTruthy();
+    expect(screen.queryByText(/^Saves as/)).toBeNull();
   });
 
   it("should show the default name while the user typed none", async () => {
@@ -107,14 +151,13 @@ describe("NewChannelNameField", () => {
       name: `Fuel ${suffix}`,
       scope: "channel",
     });
-    const key = planChannelNames(client, [
-      [path.config.channel, `${folder.handle}.level`],
-    ]);
-    const input = await renderField("", { key });
-    type(input, `Fuel ${suffix}.level`);
-    await waitFor(() => expect(screen.queryByText(/^Creates folder/)).toBeNull());
-    type(input, `oil.level`);
+    const { input, answer } = await renderAnswered();
+    type(input, "oil.level");
     expect(await screen.findByText("Creates folder oil")).toBeTruthy();
+    answer(`Fuel ${suffix}.level`, `${folder.handle}.level`);
+    type(input, `Fuel ${suffix}.level`);
+    expect(await screen.findByText(`Saves as ${folder.handle}.level`)).toBeTruthy();
+    expect(screen.queryByText(/^Creates folder/)).toBeNull();
   });
 
   it("should offer the folders of the project and of the Core, not another project's", async () => {

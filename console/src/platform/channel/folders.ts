@@ -75,9 +75,9 @@ export const isHandlePath = (path: string): boolean =>
 
 /**
  * @returns the folder of the path of a new channel that does not exist yet, if any.
- * planned is the path that the Core gives the channel. The Core finds a folder by its
- * handle, in any case. Undefined too while only the Core can tell and has not
- * answered.
+ * planned is the path that the Core gives the channel, or "" until it answers for this
+ * path. The Core finds a folder by its handle, in any case. Undefined too while only
+ * the Core can tell and has not answered.
  */
 export const newFolder = (
   folders: string[] | undefined,
@@ -86,13 +86,11 @@ export const newFolder = (
 ): string | undefined => {
   const { folder } = splitPath(path);
   if (folder === "" || folders == null) return undefined;
-  const text = folder.slice(0, -1);
-  const isHandles = isHandlePath(text);
-  if (!isHandles && planned === "") return undefined;
-  const sought = (
-    isHandles ? text : splitPath(planned).folder.slice(0, -1)
-  ).toLowerCase();
-  return folders.some((f) => f.toLowerCase() === sought) ? undefined : text;
+  const typed = folder.slice(0, -1);
+  if (planned === "" && !isHandlePath(typed)) return undefined;
+  const made = planned === "" ? typed : splitPath(planned).folder.slice(0, -1);
+  const sought = made.toLowerCase();
+  return folders.some((f) => f.toLowerCase() === sought) ? undefined : made;
 };
 
 /** @returns the folder, then each folder above it, nearest first. */

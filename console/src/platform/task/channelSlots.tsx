@@ -15,7 +15,6 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
-import { Channel } from "@/platform/channel";
 import { formPath } from "@/platform/task/types";
 import { useKey } from "@/platform/task/useKey";
 
@@ -174,18 +173,19 @@ export const usePlannedChannelName = (
   return primitive.isNonZero(name) ? name : undefined;
 };
 
-const NUMBER = /^_\d+$/;
-
 /**
- * @returns the help text of a typed name that a deploy saves as another handle: text
- * that is no handle, or a name whose handle another channel has, in any case. A planned
- * name for an earlier handle says nothing about this one.
+ * @returns the name that a deploy gives the new channel at the path, or undefined while
+ * the last answer of the Core is not about the typed name, which namePath holds.
  */
-export const savedHelpText = (typed: string, planned = ""): string | undefined => {
-  if (typed === "" || planned === "") return undefined;
-  const isOther = Channel.isHandlePath(typed)
-    ? planned.toLowerCase().startsWith(typed.toLowerCase()) &&
-      NUMBER.test(planned.slice(typed.length))
-    : !typed.endsWith(Channel.SEPARATOR);
-  return isOther ? `Saves as ${planned}` : undefined;
+export const useSavedChannelName = (
+  path: deep.Target<channel.Key>,
+  namePath: deep.Target<string | undefined>,
+  typed: string,
+): string | undefined => {
+  const planned = usePlannedChannelName(path);
+  const isCurrent = useAnswer(
+    (answer) =>
+      (deep.get({ config: answer?.config }, String(namePath)) ?? "") === typed,
+  );
+  return isCurrent ? planned : undefined;
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,6 +129,7 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
         ) : (
           <Task.NewChannelNameField
             path={channelPath}
+            namePath={deep.variant(path.command, "type", "create").name}
             value={channelOf(command).name}
             onChange={handleNameChange}
           />
