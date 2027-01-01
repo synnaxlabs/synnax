@@ -167,7 +167,7 @@ const createFrame = (): Frame => {
     requested = false;
     const run = [...queued];
     queued.clear();
-    run.forEach((callback) => callback());
+    for (const callback of run) callback();
   };
   return {
     queue: (callback) => {
@@ -345,12 +345,14 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   const membersByWindow = useInitializerRef(
     () => new WeakMap<query.list.Window<E, unknown>, Map<K, E>>(),
   );
-  const notifyReaders = () => readers.current.forEach((_, read) => read());
+  const notifyReaders = () => {
+    for (const read of readers.current.keys()) read();
+  };
   useEffect(() => {
     if (list == null) return;
-    return list.onChange(() =>
-      readers.current.forEach((_, read) => frame.current.queue(read)),
-    );
+    return list.onChange(() => {
+      for (const read of readers.current.keys()) frame.current.queue(read);
+    });
   }, [list]);
   // Readers read the values of the last commit, so a new value makes them read again.
   useLayoutEffect(notifyReaders, [list, shown, retriever, filter, itemQuery]);

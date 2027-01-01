@@ -32,9 +32,7 @@ const ListItem = (props: List.ItemRenderProps<ni.device.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("ni-device-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
+        <Select.ItemName itemKey={itemKey}>{name}</Select.ItemName>
         <Text.Text el="span" level="small" color={9} overflow="fade">
           {model}
         </Text.Text>

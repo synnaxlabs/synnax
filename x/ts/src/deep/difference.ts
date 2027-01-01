@@ -31,9 +31,8 @@ export const difference = (
     }
     if (narrow.isPlainObject(a) && narrow.isPlainObject(b)) {
       const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-      keys.forEach((key) =>
-        compare(a[key], b[key], currentPath !== "" ? `${currentPath}.${key}` : key),
-      );
+      for (const key of keys)
+        compare(a[key], b[key], currentPath !== "" ? `${currentPath}.${key}` : key);
       return;
     }
     if (!equal(a, b)) diffMap[currentPath] = [a, b];
