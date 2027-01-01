@@ -93,11 +93,9 @@ var _ = Describe("GenerateConstants", func() {
 			Names const string[] = ["a"]
 		`, "words", loader)
 		err := errors.New("render failed")
-		resp, genErr := common.GenerateConstants(
+		Expect(common.GenerateConstants(
 			req, "go", "constants.gen.go",
 			func(string, []resolution.Constant) ([]byte, error) { return nil, err },
-		)
-		Expect(genErr).To(MatchError(err))
-		Expect(resp).To(BeNil())
+		)).Error().To(MatchError(err))
 	})
 })
