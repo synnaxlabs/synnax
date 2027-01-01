@@ -34,14 +34,12 @@
     left: var(--pluto-value-preview-side);
 }
 
-/* The canvas draws the number and leaves room for the units after it. */
+/* It starts where the number on the canvas ends, and their middles are level. */
 .pluto-value-preview__units {
     position: absolute;
     padding-left: 1rem;
+    white-space: nowrap;
     transform: translateY(-50%);
-
-    /* The canvas leaves room for each space in the units too. */
-    white-space: pre;
 }
 
 .pluto-value-preview__dot {

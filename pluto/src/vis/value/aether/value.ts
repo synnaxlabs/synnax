@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -116,7 +116,7 @@ const valueState = live.stateZ.extend({
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
   // units is the text that belongs after the number, as the last sample says it. Absent
-  // before a sample arrives.
+  // before a sample arrives, and while an empty value has no placeholder.
   units: z.string().optional(),
   // unitsRequired is true when the number is not in the unit of its channel, so a host
   // with little room still shows the units.
@@ -640,7 +640,7 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
-      units,
+      units: text.length === 0 ? undefined : units,
       unitsRequired,
       missing: this.missing,
       gutter: plot?.gutter ?? 0,

@@ -131,6 +131,33 @@ describe("Value.Preview", () => {
     });
   });
 
+  it("should keep the unit beside the number when the channel stopped", async () => {
+    const { screen } = await setup({
+      written: TimeSpan.minutes(5),
+      stopped: TimeSpan.minutes(1),
+      unit: "psi",
+    });
+    await expect.element(screen.getByText(/Last sample/)).toBeInTheDocument();
+    await expect.element(screen.getByText("psi", { exact: true })).toBeInTheDocument();
+  });
+
+  it("should show no unit while the newest sample is NaN", async () => {
+    const { core, screen, key } = await setup({
+      written: TimeSpan.minutes(5),
+      unit: "psi",
+    });
+    const unit = screen.getByText("psi", { exact: true });
+    await expect.element(unit).toBeInTheDocument();
+    await vi.waitFor(() => expect(core.streams(key)).toBe(true));
+    core.rewrite(key, core.now().spanRange(TimeSpan.minutes(1)), NaN);
+    core.advance(TimeSpan.seconds(1));
+    await vi.waitFor(() =>
+      expect(drawnBetween(0, NUMBER_HEIGHT, NUMBER_WIDTH)).toHaveLength(0),
+    );
+    await expect.element(unit).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Live")).toBeInTheDocument();
+  });
+
   it("should show only the number of a channel with no unit", async () => {
     const { screen, parent } = await setup({ written: TimeSpan.minutes(5) });
     await expect.element(screen.getByText("Live")).toBeInTheDocument();
