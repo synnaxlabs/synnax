@@ -148,6 +148,10 @@ projects/stand_3/panels/operations.json
   deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
   is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
   wire.
+- **Units of channels**: The file of an Arc or a calculation lists the unit of each
+  channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
+  channel that the file does not name keeps the unit of the stored record. In a new
+  record, it gets its first unit.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
