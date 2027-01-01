@@ -10,5 +10,5 @@
 import type { tls } from "@synnaxlabs/client";
 
 /** @returns a transport of the type with no certificates picked. */
-export const zeroTransport = (type: tls.TransportType): tls.Transport =>
+export const createTransport = (type: tls.TransportType): tls.Transport =>
   type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type };

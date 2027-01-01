@@ -16,7 +16,7 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Certificate } from "@/platform/certificate";
-import { zeroTransport } from "@/platform/tls/transport";
+import { createTransport } from "@/platform/tls/transport";
 
 export interface EncryptionFieldProps {
   /** The path to the transport in the form values. */
@@ -51,7 +51,7 @@ export const EncryptionField = ({
         <Form.Halves>
           <Select.Buttons<tls.TransportType>
             value={transport.type}
-            onChange={(type: tls.TransportType) => set(path, zeroTransport(type))}
+            onChange={(type: tls.TransportType) => set(path, createTransport(type))}
           >
             <Select.Item<tls.TransportType> itemKey="plaintext">None</Select.Item>
             <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>

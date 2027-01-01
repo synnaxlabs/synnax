@@ -9,15 +9,16 @@
 
 import type { tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { deep, net } from "@synnaxlabs/x";
+import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Address } from "@/platform/address";
-import { zeroTransport } from "@/platform/tls/transport";
+import { createTransport } from "@/platform/tls/transport";
 
-export interface AddressFieldProps extends Pick<Address.FieldProps, "urlPath"> {
-  /** The path to the address in the form values. */
-  path: deep.Path<net.Address>;
+export interface AddressFieldProps extends Pick<
+  Address.FieldProps,
+  "path" | "urlPath"
+> {
   /** The path to the transport in the form values. */
   transport: deep.Path<tls.Transport>;
   /** The default port of a connection without and with TLS. */
@@ -42,7 +43,7 @@ export const AddressField = ({
   const handleScheme = (scheme: string) => {
     const next = scheme === schemes.tls ? "tls" : "plaintext";
     // The same type keeps the certificates that the user picked.
-    if (next !== type) set(transport, zeroTransport(next));
+    if (next !== type) set(transport, createTransport(next));
   };
   return (
     <Address.Field
