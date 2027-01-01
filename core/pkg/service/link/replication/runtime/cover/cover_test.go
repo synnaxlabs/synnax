@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,7 +29,7 @@ var _ = Describe("Coverage", func() {
 	)
 	BeforeEach(func() {
 		deletes = engine.NewDeletes()
-		c = cover.New(deletes)
+		c = cover.New(deletes, cover.Commits{})
 		deletes.Track(both)
 		c.Track(both)
 	})
@@ -40,12 +40,31 @@ var _ = Describe("Coverage", func() {
 		Expect(c.Lose(key, tr, 5, crosses)).To(BeTrue())
 		return deletes.All()[before:]
 	}
-	// read makes the policies cover keys, as of the commit with number seq.
-	read := func(seq uint64, keys ...channel.Key) {
-		c.Set(cover.Policies{Seq: seq, Covered: set.New(keys...)})
+	// read makes the policies cover keys, as of the commit with number seq, which was
+	// delivered. It returns true when a delete that waited crosses.
+	read := func(seq uint64, keys ...channel.Key) (crosses bool) {
+		GinkgoHelper()
+		Expect(c.Deliver(seq, false)).To(BeFalse())
+		return c.Set(cover.Policies{Seq: seq, Covered: set.New(keys...)})
 	}
 	crossed := HaveExactElements(HaveField("Kept", false))
 	kept := HaveExactElements(HaveField("Kept", true))
+
+	Describe("New", func() {
+		It("Should keep there what is deleted after a change from before it", func() {
+			var commits cover.Commits
+			commits.Deliver(5, true)
+			commits.Deliver(6, false)
+			c = cover.New(deletes, commits)
+			c.Track(both)
+			Expect(c.Set(cover.Policies{Seq: 4, Covered: set.New(covered)})).
+				To(BeFalse())
+			Expect(lose(covered, true)).To(kept)
+			Expect(c.Set(cover.Policies{Seq: 6, Covered: set.New(covered)})).
+				To(BeTrue())
+			Expect(deletes.All()).To(ContainElement(HaveField("Kept", false)))
+		})
+	})
 
 	Describe("Lose", func() {
 		BeforeEach(func() { read(4, covered) })
@@ -87,29 +106,79 @@ var _ = Describe("Coverage", func() {
 			c.Track(channel.Keys{covered})
 			Expect(c.TakeEnds()).To(BeEmpty())
 		})
+
+		It("Should drop a delete that waits, also when the channel comes back", func() {
+			Expect(lose(covered, true)).To(BeEmpty())
+			c.Track(channel.Keys{uncovered})
+			c.Track(both)
+			Expect(read(4, covered)).To(BeFalse())
+			Expect(deletes.All()).To(BeEmpty())
+		})
 	})
 
-	Describe("Doubt", func() {
-		It("Should keep there what is deleted right after a policy changed", func() {
+	Describe("Deliver of a change", func() {
+		It(
+			"Should keep there what is deleted right after a policy changed, until a set "+
+				"has read the change",
+			func() {
+				read(4, covered)
+				c.Deliver(5, true)
+				Expect(lose(covered, true)).To(kept)
+				Expect(read(5, covered)).To(BeTrue())
+				Expect(deletes.All()).To(HaveExactElements(
+					HaveField("Kept", true),
+					engine.Delete{Channels: channel.Keys{covered}, TimeRange: tr},
+				))
+				Expect(deletes.Ends()).To(HaveKeyWithValue(covered, telem.TimeStamp(5)))
+				Expect(read(6, covered)).To(BeFalse())
+			},
+		)
+
+		It("Should never let samples cross that no person deleted", func() {
 			read(4, covered)
-			c.Doubt(5)
-			Expect(lose(covered, true)).To(kept)
-			read(5, covered)
-			Expect(lose(covered, true)).To(crossed)
+			c.Deliver(5, true)
+			Expect(lose(covered, false)).To(kept)
+			Expect(read(5, covered)).To(BeFalse())
+			Expect(deletes.All()).To(kept)
+		})
+
+		It("Should go on waiting after a set that did not read the change", func() {
+			c.Deliver(5, true)
+			Expect(lose(covered, true)).To(BeEmpty())
+			Expect(read(4, covered)).To(BeFalse())
+			Expect(read(5, covered)).To(BeTrue())
+			Expect(deletes.All()).To(crossed)
 		})
 
 		It("Should change nothing once a set has read its commit", func() {
 			read(5, covered)
-			c.Doubt(5)
+			c.Deliver(5, true)
 			Expect(lose(covered, true)).To(crossed)
 		})
 	})
 
 	Describe("Set", func() {
-		It("Should let nothing cross before the first one", func() {
+		It("Should let nothing cross before the first one, which then decides", func() {
+			Expect(lose(covered, true)).To(BeEmpty())
 			Expect(lose(uncovered, true)).To(BeEmpty())
-			read(0, uncovered)
-			Expect(lose(uncovered, true)).To(crossed)
+			Expect(read(0, covered)).To(BeTrue())
+			Expect(deletes.All()).To(HaveExactElements(
+				engine.Delete{Channels: channel.Keys{covered}, TimeRange: tr},
+			))
+			Expect(c.TakeEnds()).To(HaveLen(2))
+			Expect(lose(covered, true)).To(BeEmpty())
+			Expect(deletes.All()).To(crossed)
+		})
+
+		It("Should keep there what waited when the other Core keeps deletes", func() {
+			c.Deliver(5, true)
+			Expect(lose(covered, true)).To(BeEmpty())
+			c.Deliver(6, false)
+			Expect(c.Set(cover.Policies{
+				Seq: 5, Covered: set.New(covered), KeepsDeleted: true,
+			})).To(BeFalse())
+			Expect(read(6, covered)).To(BeFalse())
+			Expect(deletes.All()).To(BeEmpty())
 		})
 
 		It(
@@ -125,13 +194,13 @@ var _ = Describe("Coverage", func() {
 		)
 
 		It("Should not end the doubt of a commit that it did not read", func() {
-			c.Doubt(5)
+			c.Deliver(5, true)
 			read(4, covered)
 			Expect(lose(covered, true)).To(kept)
 		})
 
 		It("Should ignore a snapshot older than the last one", func() {
-			c.Doubt(5)
+			c.Deliver(5, true)
 			read(5, covered)
 			read(4, uncovered)
 			Expect(lose(uncovered, true)).To(BeEmpty())
@@ -140,14 +209,45 @@ var _ = Describe("Coverage", func() {
 	})
 
 	Describe("Forget", func() {
+		It("Should drop a delete that waits, as the next set can be of another link",
+			func() {
+				Expect(lose(covered, true)).To(BeEmpty())
+				c.Forget()
+				Expect(read(4, covered)).To(BeFalse())
+				Expect(deletes.All()).To(BeEmpty())
+			},
+		)
+
 		It(
 			"Should cover no channel until the next set, also of an older commit",
 			func() {
 				read(5, covered)
 				c.Forget()
 				Expect(lose(covered, true)).To(BeEmpty())
-				read(4, covered)
-				Expect(lose(covered, true)).To(crossed)
+				Expect(read(4, covered)).To(BeTrue())
+				Expect(deletes.All()).To(crossed)
+			},
+		)
+	})
+
+	Describe("Deliver", func() {
+		set7 := func() bool {
+			return c.Set(cover.Policies{Seq: 7, Covered: set.New(covered)})
+		}
+		BeforeEach(func() {
+			read(4, covered)
+			c.Deliver(5, true)
+			Expect(lose(covered, true)).To(kept)
+		})
+
+		It("Should let what waited cross once it reaches the commit that a set read",
+			func() {
+				Expect(set7()).To(BeFalse())
+				Expect(c.Deliver(6, false)).To(BeFalse())
+				Expect(deletes.All()).To(kept)
+				Expect(c.Deliver(7, false)).To(BeTrue())
+				Expect(deletes.All()).To(HaveLen(2))
+				Expect(c.Deliver(8, false)).To(BeFalse())
 			},
 		)
 	})

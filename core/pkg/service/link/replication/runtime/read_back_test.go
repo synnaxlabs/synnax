@@ -591,7 +591,6 @@ var _ = Describe("Read back", func() {
 			here.restore(to)
 			here.regain(ctx, keys, 1, 2, 3, 6)
 			if kept {
-				here.awaitDeletes(ctx, other)
 				// This delete crosses, so the one before it would have too.
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).SpanRange(1),
