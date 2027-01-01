@@ -211,6 +211,16 @@ class TestScratch:
         run(home)
         assert not folder.exists()
 
+    def test_order(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """Should trim the caches before it deletes a folder, which can be slow."""
+        folder = home / "go-build1"
+        folder.mkdir()
+        age(folder, DAY)
+        run(home)
+        first, second = capsys.readouterr().out.splitlines()
+        assert first.startswith("0 caches: ")
+        assert second.startswith(f"deleted {folder}: ")
+
     @pytest.mark.parametrize("name", ["go-build", "go-build1.bak", "photos.deleting"])
     def test_other_name(self, home: Path, name: str) -> None:
         """Should keep a folder that no go command made."""
