@@ -176,7 +176,7 @@ describe("Button.Symbol", () => {
       await waitFor(() => expect(stateColor()).toBe(PRIMARY));
     });
 
-    it("should take the color of an entry, and the primary color for an on without one", async () => {
+    it("should take the color of an entry, and leave the strip empty for one without", async () => {
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Closed", 0),
         createEntry("Opening", 1, {
@@ -192,8 +192,6 @@ describe("Button.Symbol", () => {
       await send(stateChannel, 1);
       await waitFor(() => expect(stateColor()).toBe("#ffaa00"));
       await send(stateChannel, 2);
-      await waitFor(() => expect(stateColor()).toBe(PRIMARY));
-      await send(stateChannel, 0);
       await waitFor(() => expect(stateColor()).toBe(""));
       expect(getByTestId("unmatched").textContent).toBe("");
       await send(stateChannel, 9);

@@ -468,7 +468,9 @@ export const itemsOf = (
     });
   const commands = commandChannelsOf(config);
   const disabled = "disabled" in config && config.disabled;
-  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
+  // A button still works without its state.
+  const states = config.variant === "button" ? [] : channelsOf(config);
+  const isDeleted = [...states, ...commands].some((k) => deleted.has(k));
   const hidden = "control" in config && config.control?.hidden === true;
   if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
     const control = { itemKey: "control", location: "bottom", floating: true } as const;

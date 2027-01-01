@@ -87,33 +87,41 @@ interface SetpointWidths {
    * a person types it beside Set.
    */
   state: number;
+  /** The width of a step button without its digits. */
+  stepSides: number;
+  /** The width of one digit of a step button. */
+  stepDigit: number;
 }
 
-/** The least widths in px of a setpoint with no steps, by the size of its text. */
+/**
+ * The widths in px of the parts of a setpoint, by the size of its text. The least
+ * widths are those of a setpoint with no steps.
+ */
 export const SETPOINT_WIDTHS: Record<text.Level, SetpointWidths> = {
-  tiny: { number: 110, units: 140, state: 230 },
-  small: { number: 110, units: 140, state: 230 },
-  p: { number: 130, units: 170, state: 240 },
-  h5: { number: 130, units: 170, state: 240 },
-  h4: { number: 140, units: 180, state: 270 },
-  h3: { number: 160, units: 210, state: 320 },
-  h2: { number: 190, units: 240, state: 370 },
-  h1: { number: 210, units: 270, state: 420 },
+  tiny: { number: 160, units: 140, state: 230, stepSides: 28, stepDigit: 8 },
+  small: { number: 165, units: 140, state: 230, stepSides: 28, stepDigit: 8 },
+  p: { number: 170, units: 170, state: 240, stepSides: 28, stepDigit: 8 },
+  h5: { number: 175, units: 170, state: 240, stepSides: 29, stepDigit: 8 },
+  h4: { number: 190, units: 180, state: 270, stepSides: 30, stepDigit: 9 },
+  h3: { number: 215, units: 210, state: 320, stepSides: 33.5, stepDigit: 11.5 },
+  h2: { number: 245, units: 240, state: 370, stepSides: 38, stepDigit: 14.5 },
+  h1: { number: 275, units: 270, state: 420, stepSides: 42.5, stepDigit: 17.5 },
 };
 
-const STEP_SIDES = 27;
-const STEP_DIGIT = 7.5;
-
 // The width in px that the two step buttons take. The page sizes each to its number.
-const stepsWidth = (step?: number): number =>
-  step == null ? 0 : 2 * (STEP_SIDES + STEP_DIGIT * step.toString().length);
-
-/** @returns the least width in px that shows every part of a setpoint. */
-export const setpointWidth = ({
+const stepsWidth = ({
   level,
   step,
-}: Pick<table.SetpointCellConfig, "level" | "step">): number =>
-  SETPOINT_WIDTHS[level].state + stepsWidth(step);
+}: Pick<table.SetpointCellConfig, "level" | "step">): number => {
+  if (step == null) return 0;
+  const { stepSides, stepDigit } = SETPOINT_WIDTHS[level];
+  return 2 * (stepSides + stepDigit * step.toString().length);
+};
+
+/** @returns the least width in px that shows every part of a setpoint. */
+export const setpointWidth = (
+  config: Pick<table.SetpointCellConfig, "level" | "step">,
+): number => SETPOINT_WIDTHS[config.level].state + stepsWidth(config);
 
 const COLOR = CSS.variable("symbol-color");
 
@@ -540,8 +548,8 @@ export const Setpoint = (
   const draft = Command.useDraft(value);
   const widths = SETPOINT_WIDTHS[level];
   const width = box.width(props.box);
-  const hasSteps = step != null && width >= widths.number + stepsWidth(step);
-  const steps = hasSteps ? stepsWidth(step) : 0;
+  const hasSteps = step != null && width >= widths.number + stepsWidth(props);
+  const steps = hasSteps ? stepsWidth(props) : 0;
   const hasState = showsState(props, setpointWidth(props));
   // Without its units, a converted number reads as one in the unit of the channel.
   const hasUnits = conversion != null || width - steps >= widths.units;

@@ -436,15 +436,50 @@ describe("Cell.Button with a state", () => {
   });
 
   it("should take the color of the entry that the device reports", async () => {
-    const [stateChannel] = await createChannels(1);
+    const [stateChannel, commandChannel] = await createChannels(2);
     const fixed = { type: "fixed", value: color.construct("#ffaa00") } as const;
     const { key: enumeration } = await createEnumeration(client, [
       createEntry("Closed", 0),
       createEntry("Opening", 1, { color: fixed }),
     ]);
-    const s = await setup({ ...BUTTON, stateChannel, enumeration }, { client });
+    const s = await setup(
+      { ...BUTTON, stateChannel, commandChannel, enumeration },
+      { client },
+    );
     await s.receive(stateChannel, 1);
     await expect.poll(() => barOf(s)).toBe(resolve("#ffaa00"));
+  });
+
+  it("should leave the bar empty for an entry with no color beside one with a color", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const fixed = { type: "fixed", value: color.construct("#ffaa00") } as const;
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Closed", 0),
+      createEntry("Opening", 1),
+      createEntry("Open", 2, { color: fixed }),
+    ]);
+    const s = await setup(
+      { ...BUTTON, stateChannel, commandChannel, enumeration },
+      { client },
+    );
+    await s.receive(stateChannel, 2);
+    await expect.poll(() => barOf(s)).toBe(resolve("#ffaa00"));
+    await s.receive(stateChannel, 1);
+    await expect.poll(() => barOf(s)).toBe(EMPTY);
+  });
+
+  it("should show an entry other than zero in the primary color when none has a color", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Closed", 0),
+      createEntry("Open", 1),
+    ]);
+    const s = await setup(
+      { ...BUTTON, stateChannel, commandChannel, enumeration },
+      { client },
+    );
+    await s.receive(stateChannel, 1);
+    await expect.poll(() => barOf(s)).toBe(resolve("var(--pluto-primary-z)"));
   });
 
   it("should still send when the Core deletes only its state channel", async () => {
@@ -589,6 +624,27 @@ describe("Cell.Setpoint", () => {
       await expect.poll(() => input.value).toBe("1000.5");
       expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
       expect(s.queryByText("psi")).not.toBeNull();
+    },
+  );
+
+  it.each(LEVELS.flatMap((level) => [5, 888, 12.5].map((step) => ({ level, step }))))(
+    "should show a typed number whole beside steps of $step in size $level",
+    async ({ level, step }) => {
+      const config = { ...SETPOINT, level, step } as const;
+      const { number, state } = Cell.SETPOINT_WIDTHS[level];
+      const width = Cell.setpointWidth(config);
+      // The narrowest cell with the state, and the narrowest one with the steps alone.
+      for (const narrowest of [width, width - state + number]) {
+        const s = await setup(config, {
+          values: { [COMMAND]: 70, [STATE]: 68 },
+          width: narrowest,
+        });
+        await typeAndPressSet(s, "1000.5");
+        const { scrollWidth, clientWidth } = s.getByRole("textbox");
+        expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+        expect(s.getByRole("button", { name: `Increase by ${step}` })).toBeDefined();
+        await s.unmount();
+      }
     },
   );
 
@@ -767,14 +823,14 @@ describe("Cell.Select", () => {
   });
 
   it("should draw a bar in the color of the state once an entry has one", async () => {
-    const [stateChannel] = await createChannels(1);
+    const [stateChannel, commandChannel] = await createChannels(2);
     const fixed = { type: "fixed", value: color.construct("#ffaa00") } as const;
     const { key } = await createEnumeration(client, [
       createEntry("Slow", 1),
       createEntry("Fast", 2, { color: fixed }),
     ]);
     const s = await setup(
-      { variant: "select", stateChannel, enumeration: key },
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
       { client },
     );
     await expect.poll(() => barOf(s)).toBe(EMPTY);
@@ -837,11 +893,11 @@ describe("Cell.Select", () => {
   });
 
   it("should show the dashes in the quiet color of its fill", async () => {
-    const [stateChannel] = await createChannels(1);
+    const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
     const fill = color.construct("#1a1a1a");
     const s = await setup(
-      { variant: "select", stateChannel, enumeration: key },
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
       { client, fill },
     );
     const dashes = getComputedStyle(await s.findByText("--"));
