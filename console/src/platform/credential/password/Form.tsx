@@ -21,7 +21,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
-import { type ReactElement, type SubmitEvent, useEffect, useState } from "react";
+import { type ReactElement, type SubmitEvent, useEffect, useId, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { findProblem, RULE } from "@/platform/credential/password/rule";
@@ -60,11 +60,12 @@ const useUsernameError = (): FieldError =>
   );
 
 interface PasswordHelpProps {
+  id: string;
   problem?: string;
 }
 
-const PasswordHelp = ({ problem }: PasswordHelpProps): ReactElement => (
-  <Input.HelpText variant={problem == null ? undefined : "error"}>
+const PasswordHelp = ({ id, problem }: PasswordHelpProps): ReactElement => (
+  <Input.HelpText id={id} variant={problem == null ? undefined : "error"}>
     {problem ?? RULE}
   </Input.HelpText>
 );
@@ -90,6 +91,7 @@ const CreateForm = ({
   onCreate,
   onMessage,
 }: CreateFormProps): ReactElement => {
+  const helpID = useId();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const usernameError = useUsernameError();
@@ -136,8 +138,6 @@ const CreateForm = ({
         <Input.Item
           label="Password"
           required
-          showHelpText={false}
-          helpText={problem}
           status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
@@ -147,6 +147,8 @@ const CreateForm = ({
             type="password"
             name="password"
             autoComplete="new-password"
+            status={problem == null ? undefined : "error"}
+            aria-describedby={helpID}
           />
         </Input.Item>
         <Button.Button
@@ -159,7 +161,7 @@ const CreateForm = ({
           Create password
         </Button.Button>
       </Flex.Box>
-      <PasswordHelp problem={problem} />
+      <PasswordHelp id={helpID} problem={problem} />
     </Flex.Box>
   );
 };
@@ -181,6 +183,7 @@ const RenameForm = ({
   onRename,
   onMessage,
 }: RenameFormProps): ReactElement => {
+  const helpID = useId();
   const [username, setUsername] = useState(saved);
   const usernameError = useUsernameError();
   const setCoreUsername = Core.useSetUsername();
@@ -204,12 +207,15 @@ const RenameForm = ({
         <Input.Item
           label="Username"
           required
-          showHelpText={false}
-          helpText={usernameError.message}
           status={usernameError.message == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
-          <Input.Text value={username} onChange={handleUsername} />
+          <Input.Text
+            value={username}
+            onChange={handleUsername}
+            status={usernameError.message == null ? undefined : "error"}
+            aria-describedby={helpID}
+          />
         </Input.Item>
         <Button.Button
           className={CSS.BE("credential", "action")}
@@ -221,7 +227,9 @@ const RenameForm = ({
           Set username
         </Button.Button>
       </Flex.Box>
-      <Input.HelpText variant="error">{usernameError.message}</Input.HelpText>
+      <Input.HelpText id={helpID} variant="error">
+        {usernameError.message}
+      </Input.HelpText>
     </Flex.Box>
   );
 };
@@ -237,6 +245,7 @@ interface SetFormProps {
  * change their own.
  */
 const SetForm = ({ subject, username, onMessage }: SetFormProps): ReactElement => {
+  const helpID = useId();
   const { data: currentKey } = User.useResultKey({});
   const own = currentKey === subject.key;
   const [password, setPassword] = useState("");
@@ -309,8 +318,6 @@ const SetForm = ({ subject, username, onMessage }: SetFormProps): ReactElement =
         <Input.Item
           label="New password"
           required
-          showHelpText={false}
-          helpText={problem}
           status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
@@ -320,6 +327,8 @@ const SetForm = ({ subject, username, onMessage }: SetFormProps): ReactElement =
             type="password"
             name="new-password"
             autoComplete="new-password"
+            status={problem == null ? undefined : "error"}
+            aria-describedby={helpID}
           />
         </Input.Item>
         <Button.Button
@@ -332,7 +341,7 @@ const SetForm = ({ subject, username, onMessage }: SetFormProps): ReactElement =
           Set password
         </Button.Button>
       </Flex.Box>
-      <PasswordHelp problem={problem} />
+      <PasswordHelp id={helpID} problem={problem} />
     </Flex.Box>
   );
 };

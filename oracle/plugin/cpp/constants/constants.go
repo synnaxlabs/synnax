@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,12 +14,12 @@ package constants
 import (
 	"bytes"
 	"cmp"
-	"slices"
 	"text/template"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/plugin"
+	"github.com/synnaxlabs/oracle/plugin/common"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/defaults"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/includes"
 	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
@@ -58,35 +58,33 @@ func (p *Plugin) Requires() []string { return []string{"cpp/types"} }
 
 // Generate emits one header for each C++ output path that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	resp := &plugin.Response{}
-	byPath := lo.GroupBy(
-		req.Resolutions.Constants,
-		func(k resolution.Constant) string { return k.OutputPath("cpp") },
+	return common.GenerateConstants(
+		req,
+		"cpp",
+		p.Options.FilenamePattern,
+		func(path string, constants []resolution.Constant) ([]byte, error) {
+			f := file{
+				path:     path,
+				table:    req.Resolutions,
+				includes: includes.NewManager(),
+			}
+			data := templateData{
+				Namespace: naming.Namespace(path),
+				Constants: lo.Map(
+					constants,
+					func(k resolution.Constant, _ int) constantData { return f.constant(k) },
+				),
+				Manager: f.includes,
+			}
+			// A direct Execute lets the exports check see that the template calls the
+			// include methods, which plugin.Render hides behind any.
+			var buf bytes.Buffer
+			if err := fileTemplate.Execute(&buf, data); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
+		},
 	)
-	delete(byPath, "")
-	for path, constants := range byPath {
-		f := file{path: path, table: req.Resolutions, includes: includes.NewManager()}
-		data := templateData{
-			Namespace: naming.Namespace(path),
-			Constants: lo.Map(
-				constants,
-				func(k resolution.Constant, _ int) constantData { return f.constant(k) },
-			),
-			Manager: f.includes,
-		}
-		var buf bytes.Buffer
-		if err := fileTemplate.Execute(&buf, data); err != nil {
-			return nil, err
-		}
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    path + "/" + p.Options.FilenamePattern,
-			Content: buf.Bytes(),
-		})
-	}
-	slices.SortFunc(resp.Files, func(a, b plugin.File) int {
-		return cmp.Compare(a.Path, b.Path)
-	})
-	return resp, nil
 }
 
 // file is the header under generation.

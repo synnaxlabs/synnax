@@ -9,6 +9,7 @@ import { Hero } from "@synnaxlabs/site-common/hero";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 
 export const components = mdxOverrides;
 
@@ -38,9 +39,9 @@ Some client calls, Arc unit rules, and Console features changed. Read the
 <Video id="releases/0-62-0/ranges" label="Start a range and step through its phases" />
 
 Every test now has a home in the ranges toolbar. Click **Start range**, type
-`Coldflow 12`, and press Enter: the range starts at the click, and it grows on each plot
-as the data comes in. The strip above a plot shows the running range with its
-`T+0:42:07` time.
+`Coldflow 12`, and press <Keys keys="Enter" />: the range starts at the click, and it
+grows on each plot as the data comes in. The strip above a plot shows the running range
+with its `T+0:42:07` time.
 
 Step through the phases of the test as you run them. **Start child range** opens the
 first phase, and **Next** ends one phase and starts the next at the same nanosecond.

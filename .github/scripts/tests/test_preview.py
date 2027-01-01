@@ -28,7 +28,9 @@ AT = "2026-11-22T10:00:00Z"
 # the file "ready" exists, and ps lists the file "containers". lego writes a new
 # certificate when the file "renews" exists. A devices image has the simulator label in
 # the file "devices_label". A simulator container has the state and limits in the file
-# "sim", and ps lists the simulator containers in the file "sims".
+# "sim", and ps lists the simulator containers in the file "sims". A Core logs its
+# secrets, and Docker restarted it once the file "core_stopped" exists. The sample and
+# the seed stop it when the file "sample_stops_core" or "seed_stops_core" exists.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
 if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
@@ -36,10 +38,20 @@ if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
 fi
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
+    "events "*)
+        [[ ! -f "$FAKE_DIR/core_stopped" ]] || printf '%s\\n' \\
+            "1798731243000000001 oom " "1798731243000000002 die 137" \\
+            "1798731249000000003 die 2"
+        ;;
+    "logs "*) echo "panic: $SYNNAX_PASSWORD $SYNNAX_LICENSE_KEY" >&2 ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
     "image inspect") cat "$FAKE_DIR/devices_label" ;;
     "inspect "*)
-        if [[ $* == *preview-sim* ]]; then
+        if [[ $* == *synnax-pr-* ]]; then
+            [[ -f "$FAKE_DIR/core_stopped" ]] && count=2 || count=0
+            [[ $* != *.Created* ]] || echo -n "2026-12-31T15:00:00.5Z "
+            echo "$count"
+        elif [[ $* == *preview-sim* ]]; then
             cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
         else
             cat "$FAKE_DIR/caddy_container" 2> /dev/null || exit 1
@@ -47,8 +59,10 @@ case "$1 $2" in
         ;;
     "run --rm")
         if [[ $* == *devices/seed.py* ]]; then
+            [[ ! -f "$FAKE_DIR/seed_stops_core" ]] || touch "$FAKE_DIR/core_stopped"
             [[ ! -f "$FAKE_DIR/seed_fails" ]] || exit 1
         elif [[ $* != *goacme/lego* ]]; then
+            [[ ! -f "$FAKE_DIR/sample_stops_core" ]] || touch "$FAKE_DIR/core_stopped"
             [[ ! -f "$FAKE_DIR/sample_fails" ]] || exit 1
             exit 0
         fi
@@ -210,6 +224,17 @@ def host(tmp_path: Path) -> Host:
     return Host(tmp_path)
 
 
+# The last command of each up that started a Core.
+UPDATE = "docker update --cpu-shares 2 synnax-pr-12"
+# The report of a Core that stopped twice.
+STOPS = """Core for pull request 12: 2 restarts. Stops (time, event, exit code):
+1798731243000000001 oom 
+1798731243000000002 die 137
+1798731249000000003 die 2
+panic: *** ***
+"""
+
+
 class TestUp:
     """Tests for starting or replacing the Core for a pull request."""
 
@@ -234,12 +259,13 @@ class TestUp:
             "--no-driver"
         )
         assert docker[3] == "docker image prune --all --force"
-        assert docker[-3:] == [
+        assert docker[-4:] == [
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
             "--env SYNNAX_PASSWORD "
             "registry/sample:pr-12 http://synnax-pr-12:9090",
-            "docker update --cpu-shares 2 synnax-pr-12",
+            "docker inspect -f {{.RestartCount}} synnax-pr-12",
+            UPDATE,
         ]
         cert = host.path / "acme" / "certificates" / "_.preview.example.com"
         assert host.site(12).read_text() == (
@@ -382,13 +408,59 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.site(12).exists()
-        assert host.docker()[-1] == "docker update --cpu-shares 2 synnax-pr-12"
+        assert "panic: " in result.stdout
+        assert host.docker()[-1] == UPDATE
+
+    @pytest.mark.parametrize("sample_fails", [False, True])
+    def test_should_keep_restarts_on_during_the_whole_deploy(
+        self, host: Host, sample_fails: bool
+    ) -> None:
+        host.ready()
+        if sample_fails:
+            (host.path / "sample_fails").touch()
+        host.run("up", "12", "image", "sample")
+        run = next(c for c in host.docker() if c.startswith("docker run --detach"))
+        assert "--restart unless-stopped " in run
+        assert [c for c in host.docker() if c.startswith("docker update")] == [UPDATE]
+
+    @pytest.mark.parametrize("sample_fails", [False, True])
+    def test_should_show_why_the_core_stopped_during_the_sample(
+        self, host: Host, sample_fails: bool
+    ) -> None:
+        host.ready()
+        (host.path / "sample_stops_core").touch()
+        if sample_fails:
+            (host.path / "sample_fails").touch()
+        result = host.run("up", "12", "image", "sample")
+        assert result.returncode == 1
+        assert STOPS in result.stdout
+        # A restart adds its own lines after the ones of the stop.
+        assert host.docker()[-2:] == [
+            "docker logs --until 1798731243.000000002 synnax-pr-12",
+            UPDATE,
+        ]
+
+    def test_should_not_print_the_core_log_when_the_deploy_passes(
+        self, host: Host
+    ) -> None:
+        host.ready()
+        assert "panic: " not in host.run("up", "12", "image", "sample").stdout
+
+    def test_should_stop_waiting_for_a_core_that_stopped(self, host: Host) -> None:
+        (host.path / "core_stopped").touch()
+        result = host.run("up", "12", "image", "sample")
+        assert result.returncode == 1
+        assert "did not start" in result.stderr
+        assert "panic: " in result.stdout
+        assert len([c for c in host.docker() if "connectivity/check" in c]) == 1
 
     def test_should_fail_when_the_core_never_starts(self, host: Host) -> None:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode == 1
         assert "did not start" in result.stderr
-        assert "docker logs --tail 100 synnax-pr-12" in host.docker()
+        assert "0 restarts" in result.stdout
+        assert "none\npanic: *** ***" in result.stdout
+        assert "docker logs synnax-pr-12" in host.docker()
         assert not host.site(12).exists()
 
 
@@ -520,7 +592,7 @@ class TestDevices:
     def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
         assert self.up(host).returncode == 0
         assert host.passwords() == [host.password(12).read_text()] * 3
-        assert host.docker()[-3:-1] == [
+        assert host.docker()[-4:-2] == [
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
             "--env SYNNAX_PASSWORD sample "
             "http://synnax-pr-12:9090",
@@ -534,6 +606,12 @@ class TestDevices:
         result = self.up(host)
         assert result.returncode != 0
         assert host.site(12).exists()
+
+    def test_should_fail_when_the_core_stops_during_the_seed(self, host: Host) -> None:
+        (host.path / "seed_stops_core").touch()
+        result = self.up(host)
+        assert result.returncode == 1
+        assert STOPS in result.stdout
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
@@ -756,6 +834,43 @@ def tf_default(name: str) -> str:
     )
     assert match is not None
     return match.group(1)
+
+
+class TestWorkflowMark:
+    """Tests for the events that update the review mark of a preview."""
+
+    @pytest.fixture
+    def workflow(self) -> dict[Any, Any]:
+        workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text())
+        return workflow
+
+    def test_should_run_when_sedosaur_edits_the_body(
+        self, workflow: dict[Any, Any]
+    ) -> None:
+        # YAML 1.1 reads the key "on" as true.
+        assert "edited" in workflow[True]["pull_request"]["types"]
+        condition = " ".join(workflow["jobs"]["mark"]["if"].split())
+        assert (
+            "(github.event.action == 'edited' && github.event.sender.login == "
+            "'sedosaur[bot]' && "
+        ) in condition
+
+    def test_should_not_deploy_on_an_edit(self, workflow: dict[Any, Any]) -> None:
+        condition = " ".join(workflow["jobs"]["build"]["if"].split())
+        assert "&& github.event.action != 'edited' &&" in condition
+
+    def test_should_not_cancel_a_deploy_on_an_edit(
+        self, workflow: dict[Any, Any]
+    ) -> None:
+        group = " ".join(workflow["concurrency"]["group"].split())
+        assert "${{ (github.event.action == 'edited' ||" in group
+        assert "format('-{0}', github.run_id)" in group
+
+    @pytest.mark.parametrize("job", ["deploy", "mark"])
+    def test_should_let_the_mark_read_the_score(
+        self, workflow: dict[Any, Any], job: str
+    ) -> None:
+        assert workflow["jobs"][job]["permissions"]["checks"] == "read"
 
 
 class TestHostEnv:

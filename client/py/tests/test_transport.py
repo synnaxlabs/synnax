@@ -16,13 +16,23 @@ import sys
 import threading
 import warnings
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from ipaddress import ip_address
 from pathlib import Path
 from typing import override
 
 import pytest
 import trustme
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+)
+from cryptography.x509.oid import NameOID
 from urllib3 import HTTPConnectionPool
 from urllib3.connection import HTTPConnection
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
@@ -127,6 +137,86 @@ def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ctx.load_cert_chain(certs[1])
     return ctx
+
+
+def _sign(
+    subject: str,
+    key: ec.EllipticCurvePrivateKey,
+    issuer_key: ec.EllipticCurvePrivateKey,
+    *,
+    ca: bool,
+) -> bytes:
+    """Signs a certificate for the key as the CA of a Core does, and returns its PEM
+    text."""
+
+    def name(text: str) -> x509.Name:
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text)])
+
+    now = datetime.now(UTC)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(name(subject))
+        .issuer_name(name("Synnax CA"))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(
+            x509.BasicConstraints(ca=ca, path_length=1 if ca else None), critical=True
+        )
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=ca,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=True,
+                key_cert_sign=ca,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+        )
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
+            critical=False,
+        )
+    )
+    if not ca:
+        hosts = x509.SubjectAlternativeName([x509.IPAddress(ip_address(_HOST))])
+        builder = builder.add_extension(hosts, critical=False)
+    return builder.sign(issuer_key, SHA256()).public_bytes(Encoding.PEM)
+
+
+@pytest.fixture(scope="module")
+def replaced_ca(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Writes the files of a Core whose CA a new one replaces. Both CAs have the same
+    name. The chain is the certificate of the Core, the key of the new CA signed by the
+    old one, the old CA, and the new CA."""
+    old_key, new_key, key = (ec.generate_private_key(ec.SECP256R1()) for _ in range(3))
+    old = _sign("Synnax CA", old_key, old_key, ca=True)
+    new = _sign("Synnax CA", new_key, new_key, ca=True)
+    cross = _sign("Synnax CA", new_key, old_key, ca=True)
+    key_pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    leaf = _sign("Synnax Node", key, new_key, ca=False)
+    old_leaf = _sign("Synnax Node", key, old_key, ca=False)
+    directory = tmp_path_factory.mktemp("replaced")
+    paths: dict[str, Path] = {}
+    for name, blocks in {
+        "old": [old],
+        "new": [new],
+        "both": [old, new],
+        "chain": [key_pem, leaf, cross, old, new],
+        "old_chain": [key_pem, old_leaf, old],
+        "new_chain": [key_pem, leaf, new],
+    }.items():
+        paths[name] = directory / f"{name}.pem"
+        paths[name].write_bytes(b"".join(blocks))
+    return paths
 
 
 @pytest.fixture
@@ -281,6 +371,40 @@ class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
+
+    @pytest.mark.parametrize(
+        ("trusted", "chain"),
+        [
+            ("both", "old_chain"),
+            ("both", "new_chain"),
+            ("old", "chain"),
+            ("new", "chain"),
+        ],
+    )
+    async def test_replaced_ca(
+        self,
+        server_ctx: ssl.SSLContext,
+        tls_endpoints: tuple[URL, URL],
+        replaced_ca: dict[str, Path],
+        trusted: str,
+        chain: str,
+    ) -> None:
+        """Should trust a file with two CAs, and a new CA that a trusted one signed."""
+        server_ctx.load_cert_chain(replaced_ca[chain])
+        await _connect(tls_endpoints, str(replaced_ca[trusted]))
+
+    async def test_replaced_ca_not_signed(
+        self,
+        server_ctx: ssl.SSLContext,
+        tls_endpoints: tuple[URL, URL],
+        replaced_ca: dict[str, Path],
+    ) -> None:
+        """Should refuse a new CA that the trusted one did not sign."""
+        server_ctx.load_cert_chain(replaced_ca["new_chain"])
+        with pytest.raises(Unreachable):
+            _transport(tls_endpoints[0], str(replaced_ca["old"])).unary.send(
+                "/", Empty(), Empty
+            )
 
     async def test_no_resend_after_send(
         self, server_ctx: ssl.SSLContext, ca_cert: str

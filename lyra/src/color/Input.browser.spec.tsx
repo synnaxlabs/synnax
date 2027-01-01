@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { assert, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
@@ -120,9 +121,11 @@ describe("Input", () => {
       "disabled",
       true,
     );
-    const [off, on] = c.container.querySelectorAll<HTMLElement>(
+    const swatches = c.container.querySelectorAll<HTMLElement>(
       `button.${CSS.B("color-swatch")}`,
     );
+    const off = mustAt(swatches, 0);
+    const on = mustAt(swatches, 1);
     const pickers = () => page.getByLabelText("Hex").elements();
     off.click();
     await expect.poll(pickers).toHaveLength(0);

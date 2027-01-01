@@ -68,7 +68,8 @@ type carried struct {
 
 // Export retrieves the ICD identified by id from snap and serializes it with each
 // enumeration that its fields link, stamping versions.Latest. The file leaves out the
-// project of each record. Export returns query.ErrNotFound if no ICD has id.Key.
+// project and the handle of each record. Export returns query.ErrNotFound if no ICD has
+// id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -92,7 +93,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	for i := range f.Enumerations {
-		f.Enumerations[i].Project = nil
+		f.Enumerations[i].Project, f.Enumerations[i].Handle = nil, ""
 	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
@@ -190,7 +191,7 @@ func (s *Service) noteImport(name string) func(path, change string) {
 }
 
 // decodeEnumerations returns the enumerations that env carries, lifted to the current
-// shape.
+// shape, with clean names.
 func decodeEnumerations(
 	ctx context.Context,
 	env imex.Envelope,
@@ -216,6 +217,7 @@ func decodeEnumerations(
 		); err != nil {
 			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
 		}
+		out[i].Name = enumeration.CleanName(out[i].Name)
 	}
 	return out, nil
 }

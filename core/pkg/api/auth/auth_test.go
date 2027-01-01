@@ -269,7 +269,53 @@ var _ = Describe("Middleware", func() {
 	})
 	It("Should reject a request without a token", func(ctx SpecContext) {
 		Expect(mw.Exec(requestCtx(ctx), passthrough)).Error().
-			To(MatchError(auth.ErrAuth))
+			To(MatchError(auth.ErrMissingCredentials))
+	})
+	It("Should accept the lowercase header that gRPC sends", func(ctx SpecContext) {
+		fctx := requestCtx(ctx)
+		fctx.Set("authorization", "Bearer "+token)
+		Expect(exec(fctx, passthrough)).To(Succeed())
+	})
+	DescribeTable(
+		"Should run no handler for a header that it refuses",
+		func(ctx SpecContext, header any, expected error, message string) {
+			fctx := requestCtx(ctx)
+			fctx.Set("Authorization", header)
+			ran := false
+			Expect(exec(fctx, freighter.FinalizerFunc(
+				func(c freighter.Context) (freighter.Context, error) {
+					ran = true
+					return c, nil
+				},
+			))).To(SatisfyAll(
+				MatchError(expected),
+				MatchError(ContainSubstring(message)),
+			))
+			Expect(ran).To(BeFalse())
+		},
+		Entry("another scheme", "Basic abc", auth.ErrAuth, "authorization token"),
+		Entry("not text", 12, auth.ErrMissingCredentials, "no authentication token"),
+		Entry("an unknown token", "Bearer nope", auth.ErrInvalidToken, "invalid token"),
+	)
+	It("Should refuse the next request after a revocation in the middle of one", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(authSvc.Authenticate(ctx, token)).Key
+		Expect(exec(
+			withToken(ctx, freighter.VariantUnary),
+			freighter.FinalizerFunc(
+				func(c freighter.Context) (freighter.Context, error) {
+					return c, db.WithTx(c, func(tx gorp.Tx) error {
+						return authSvc.NewWriter(tx).
+							Revoke(c, auth.EndReasonRevoked, key)
+					})
+				},
+			),
+		)).To(Succeed())
+		Expect(exec(withToken(ctx, freighter.VariantUnary), passthrough)).To(SatisfyAll(
+			MatchError(auth.ErrInvalidToken),
+			MatchError(ContainSubstring("session revoked")),
+		))
 	})
 	It("Should close a stream when its session ends", func(ctx SpecContext) {
 		key := MustSucceed(authSvc.Authenticate(ctx, token)).Key

@@ -20,6 +20,12 @@ export interface FormProps extends Properties.SelectionProps {
   accessories?: ReactElement;
   /** places is the section that places the items around the symbol. */
   places?: ReactElement;
+  /** arrange is the section that turns the parts of a group. */
+  arrange?: ReactElement;
+  /** pinned is whether a lock holds the element in place. */
+  pinned?: boolean;
+  /** partCount is how many parts of a group a layout places. */
+  partCount?: number;
   /** Changes a symbol node to the built-in symbol with the name. */
   onBuiltinChange?: (name: string) => void;
 }
@@ -49,7 +55,7 @@ export type Node<Config extends object = object> = FC<NodeProps<Config>>;
 export type ColorFallback = (theme: theme.Theme, series: color.Color[]) => color.Color;
 
 /** A color field that element forms edit with a per-variant fallback. */
-export type ColorKey = "fillColor" | "strokeColor" | "textColor";
+export type ColorKey = "barColor" | "fillColor" | "strokeColor" | "textColor";
 
 /** Maps a color field to the color the element paints while the field is absent. */
 export type ColorFallbacks = Partial<Record<ColorKey, ColorFallback>>;

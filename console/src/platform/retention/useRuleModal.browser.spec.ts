@@ -49,6 +49,7 @@ import {
   type Grants,
   pickOption,
   resizePage,
+  uniqueToken,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -677,15 +678,21 @@ describe("useRuleModal", () => {
       name: uniqueName("edge"),
       dataType: DataType.FLOAT64,
     });
-    // A new rule starts in a day, and the Core rounds its limit down to a full day.
-    const limit = TimeStamp.now().sub(TimeSpan.days(29)).truncate(TimeSpan.DAY);
+    const target = targetOf(ch);
+    const keep = TimeSpan.days(30);
+    await createRule(target, { keep, keepLonger: [] });
+    // The Core rounds the limit of the rule down to a full day on its own clock.
+    const { starts } = await client.retentionRules.preview({
+      target: target.id,
+      keep,
+      keepLonger: [],
+    });
+    const limit = starts.sub(keep).truncate(TimeSpan.DAY);
     const time = [1, 2].map((second) => limit.add(TimeSpan.seconds(second)));
     await client.write(time[0], { time, [ch.key]: [1, 2] });
     await createTestRange(client, {
       timeRange: new TimeRange(limit, limit.add(TimeSpan.seconds(3))),
     });
-    const target = targetOf(ch);
-    await createRule(target, { keep: TimeSpan.days(30), keepLonger: [] });
     await open(target);
     expect(await screen.findByText("Nothing to delete")).toBeTruthy();
     expect(screen.getByText("No range loses data.")).toBeTruthy();
@@ -787,6 +794,9 @@ describe("useRuleModal", () => {
   });
 
   it("should not save an exception until its label is picked", async () => {
+    const { name } = await createTestLabel(client, {
+      name: `any range ${uniqueToken()}`,
+    });
     const { ch } = await createTestSavedData(client);
     const target = targetOf(ch);
     await createRule(target, {
@@ -806,11 +816,9 @@ describe("useRuleModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Search labels..."), {
       target: { value: "any range" },
     });
-    await waitFor(() =>
-      expect(within(screen.getByRole("listbox")).queryAllByRole("option")).toHaveLength(
-        0,
-      ),
-    );
+    const list = within(screen.getByRole("listbox"));
+    expect(await list.findByRole("option", { name })).toBeTruthy();
+    expect(list.queryByRole("option", { name: "Any range" })).toBeNull();
   });
 
   it("should change the rule of the target, and only when the user changes it", async () => {
@@ -874,6 +882,33 @@ describe("useRuleModal", () => {
     ).toBeTruthy();
     await press("Create rule");
     expect((await findRule(target)).keep).toBeUndefined();
+  });
+
+  it("should go to the rule of the folder that the channel follows", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    fireEvent.click(await screen.findByText(`Open the rule of ${folder.name}`));
+    expect(await screen.findByText("Applies to 2 channels.")).toBeTruthy();
+    expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull();
+    await pick(AGE, "1 year");
+    await press("Save");
+    expect((await findRule(folder)).keep).toEqual(TimeSpan.days(365));
+    expect(await rulesOf(targetOf(ch))).toEqual([]);
+  });
+
+  it("should not leave a change behind for the rule of the folder", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    await screen.findByText(`Open the rule of ${folder.name}`);
+    await pick(AGE, "1 year");
+    await waitFor(() =>
+      expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull(),
+    );
   });
 
   it("should follow the rule of the project that holds the channel", async () => {

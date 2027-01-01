@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -98,6 +99,17 @@ describe("text.Client", () => {
       );
     });
 
+    it("should retrieve a text style by its handle", async () => {
+      const style = await client.textStyles.create({
+        name: `Banner ${id.create()}`,
+        size: 14,
+        weight: 400,
+      });
+      expect(await client.textStyles.retrieve({ handle: style.handle })).toEqual([
+        style,
+      ]);
+    });
+
     it("should retrieve text styles by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
@@ -183,7 +195,7 @@ describe("text.Client", () => {
     });
 
     it("should refuse to delete a built-in text style, and keep it", async () => {
-      const [{ key, name }] = await client.textStyles.retrieveBuiltins();
+      const { key, name } = mustAt(await client.textStyles.retrieveBuiltins(), 0);
       const err = await client.textStyles.delete(key).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ValidationError);
       expect(err).toMatchObject({

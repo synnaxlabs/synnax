@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"fmt"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,12 +34,14 @@ import (
 )
 
 // A read task writes daq_time, so the upgrade keeps it as a channel of its own, and its
-// samples are also the times of the old samples of ai_0 and ai_1.
+// samples are also the times of the old samples of ai_0 and ai_1. The upgrade also
+// keeps lone_time, as ai_2, the one channel that it timed, has no samples.
 var _ = Describe("Time channels that the upgrade keeps", func() {
 	var (
 		n    testutil.Node
 		l    *service.Layer
 		kept channel.Key
+		lone channel.Key
 		data channel.Keys
 		old  = []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS}
 	)
@@ -48,7 +52,7 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
-		names := []string{"daq_time", "ai_0", "ai_1"}
+		names := []string{"daq_time", "ai_0", "ai_1", "lone_time", "ai_2"}
 		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
 			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
@@ -60,10 +64,12 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			}
 		})
 		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
+		stored[3].DataType, stored[3].IsIndex = telem.TimestampT, true
+		stored[3].LocalIndex, stored[4].LocalIndex = 4, 4
 		storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
 			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
-		kept = stored[0].Key()
+		kept, lone = stored[0].Key(), stored[3].Key()
 		data = channel.Keys{stored[1].Key(), stored[2].Key()}
 		keys := []cesium.ChannelKey{uint32(kept), uint32(data[0]), uint32(data[1])}
 		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -81,6 +87,19 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			telem.NewSeriesV[float32](1, 2, 3),
 			telem.NewSeriesV[float32](1, 2, 3),
 		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		w = MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{uint32(lone)},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				uint32(lone): telem.TimestampT,
+			},
+			Clock: uint32(lone),
+			Start: 20 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			uint32(lone), telem.NewSeriesSecondsTSV(20, 21),
+		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
@@ -167,6 +186,66 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			Expect(timesOf(ctx, l, data[0])).To(Equal(old[:1]))
 		}),
 	)
+
+	Describe("In a delete of more than 500 channels", func() {
+		// size is the most channels that a delete takes from at once.
+		const size = 500
+		var others channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			chs := make([]channel.Channel, size)
+			for i := range chs {
+				chs[i] = channel.Channel{
+					Name: fmt.Sprintf("other_%d", i), DataType: telem.Float32T,
+				}
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			others = channel.KeysFromChannels(chs)
+		})
+
+		It("Should lose their samples with those that they timed", func(
+			ctx SpecContext,
+		) {
+			keys := slices.Concat(channel.Keys{kept}, others, data)
+			Expect(l.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+				To(Succeed())
+			for _, key := range slices.Concat(channel.Keys{kept}, data) {
+				Expect(timesOf(ctx, l, key)).To(BeEmpty())
+			}
+		})
+
+		It("Should lose their samples with those of one on the stamps of another", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{lone},
+				TimeOf:         data[0],
+				Start:          telem.SecondTS,
+				ControlSubject: control.Subject{Name: "person"},
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[lone], lone},
+				[]telem.Series{
+					telem.NewSeriesV(old...), telem.NewSeriesSecondsTSV(101, 102, 103),
+				},
+			))).To(BeTrue())
+			MustSucceed2(w.Commit())
+			Expect(w.Close()).To(Succeed())
+			Expect(timesOf(ctx, l, lone)).To(Equal(slices.Concat(
+				old, []telem.TimeStamp{20 * telem.SecondTS, 21 * telem.SecondTS},
+			)))
+			// The channels that are no clock leave room for one key in the first chunk.
+			keys := slices.Concat(
+				data, others[:size-1-len(data)], channel.Keys{kept, lone},
+			)
+			Expect(l.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+				To(Succeed())
+			for _, key := range slices.Concat(channel.Keys{kept, lone}, data) {
+				Expect(timesOf(ctx, l, key)).To(BeEmpty())
+			}
+		})
+	})
 
 	It("Should take the samples that a task writes to them", func(ctx SpecContext) {
 		reopen(ctx)

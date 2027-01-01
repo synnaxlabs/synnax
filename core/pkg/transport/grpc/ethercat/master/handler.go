@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,7 @@ package master
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
@@ -107,30 +105,20 @@ func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (master.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return master.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svcmaster.Action](req.Actions)
-	if err != nil {
-		return master.DispatchRequest{}, err
-	}
-	return master.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svcmaster.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (master.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (svcmaster.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return master.DeleteRequest{}, common.Invalid(err, "keys")
+		return master.DeleteRequest{}, err
 	}
 	return master.DeleteRequest{Keys: keys}, nil
 }

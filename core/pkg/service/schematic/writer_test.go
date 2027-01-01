@@ -174,6 +174,11 @@ var _ = Describe("Writer", func() {
 				"nodes.0.config.scale: must be greater than 0",
 			),
 			Entry(
+				"with a step that changes nothing",
+				`{"variant":"setpoint","step":0}`,
+				"nodes.0.config.step: must be greater than 0",
+			),
+			Entry(
 				"with supports that no vessel stands on",
 				`{"variant":"tank","supports":"stilts"}`,
 				"nodes.0.config.supports: invalid supports: stilts",

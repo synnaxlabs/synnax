@@ -14,9 +14,13 @@ package framer
 
 import (
 	"context"
+	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
@@ -353,16 +357,23 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
+// deleteSize is the most channels that DeleteTimeRange deletes from at once, so that a
+// delete never holds up a writer for long.
+const deleteSize = 500
+
 // DeleteTimeRange deletes all samples stored for the given channels within tr and
 // outside each of keep, except the newest saved sample of a channel that a writer
 // records. It returns an error if a persist only writer holds part of the time to
 // delete, and one that wraps validate.ErrValidation if that time holds both samples
 // that a writer records and stored samples that are newer than them. It also fails as
-// channel.Service.CheckOwedTimes does.
+// channel.Service.CheckOwedTimes does, and for a channel that does not exist. Both of
+// these checks run before it deletes anything.
 //
-// It deletes the times between keep in as few steps as storage can, from the newest to
-// the oldest. A step deletes all of its times or none, and a step that fails ends the
-// call. The same call again deletes the rest.
+// It deletes from one chunk of SplitDelete after another. For each chunk, it deletes
+// the times between keep in as few steps as storage can, from the newest to the oldest.
+// A step deletes all of its times or none, and a step that fails ends the call. So a
+// call that fails can leave part of the data deleted, and the same call again deletes
+// the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
@@ -372,7 +383,66 @@ func (s *Service) DeleteTimeRange(
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
+	chunks, err := s.SplitDelete(ctx, keys)
+	if err != nil {
+		return err
+	}
+	if len(chunks) > 1 {
+		if err = s.checkExist(ctx, keys); err != nil {
+			return err
+		}
+	}
+	times := deleted(tr, keep)
+	for _, chunk := range chunks {
+		if err = s.cfg.Framer.DeleteTimeRange(ctx, chunk, times...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkExist returns an error for a key of keys that is not free and has no channel, as
+// a delete from the key does.
+func (s *Service) checkExist(ctx context.Context, keys channel.Keys) error {
+	stored := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(stored...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return err
+	}
+	missing, _ := lo.Difference(stored, channel.KeysFromChannels(channels))
+	if len(missing) > 0 {
+		return distchannel.Error{Key: missing[0], Err: cesium.ErrChannelNotFound}
+	}
+	return nil
+}
+
+// SplitDelete splits keys into chunks of at most 500 channels, for a delete from one
+// chunk after another. The time channels of v0.62 come last, in chunks of their own,
+// because storage refuses to delete stamps that the samples of a later chunk need. For
+// 500 keys or fewer, it returns one chunk of them all.
+func (s *Service) SplitDelete(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	if len(keys) <= deleteSize {
+		return []channel.Keys{keys}, nil
+	}
+	clocks, err := channel.RetiredClocks(ctx, s.cfg.DB)
+	if err != nil {
+		return nil, err
+	}
+	timing, others := lo.FilterReject(keys, func(k channel.Key, _ int) bool {
+		_, ok := clocks[k]
+		return ok
+	})
+	return slices.Concat(
+		lo.Chunk(others, deleteSize),
+		lo.Chunk(timing, deleteSize),
+	), nil
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep

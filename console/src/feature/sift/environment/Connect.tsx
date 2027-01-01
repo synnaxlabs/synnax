@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sift } from "@synnaxlabs/client";
+import { sift, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep } from "@synnaxlabs/x";
@@ -19,14 +19,17 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/sift/environment/queries";
 import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
-import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
 const DEFAULT_NAME = "Sift";
 
-const DEFAULT_PORT = 443;
+const PORTS = { plaintext: 443, tls: 443 } as const;
+
+const SCHEMES = { plaintext: "http", tls: "https" } as const;
+
+const URL_PORTS = { plaintext: 80 } as const;
 
 const path = deep.path<FormValues>();
 
@@ -51,11 +54,36 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
+// The Core gives the test at most 10 s.
+const TEST_TIMEOUT = TimeSpan.seconds(12);
+
+const test = async (
+  client: Synnax,
+  { key: _, handle: __, status: ___, ...environment }: FormValues,
+): Promise<void> => {
+  const { rack, apiKey, transport } = environment;
+  await Device.testConnection(
+    client,
+    { type: sift.SCAN_TYPE, rack },
+    {
+      timeout: TEST_TIMEOUT,
+      args: { environment },
+      sources: {
+        secrets: [apiKey],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION,
   name: "Sift",
   initialValues: ZERO_FORM_VALUES,
+  test,
 });
 
 export const Connect = (props: Device.ConnectProps): ReactElement => {
@@ -71,7 +99,13 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION} />
-        <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
+        <TLS.AddressField
+          path={path.address}
+          transport={path.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPorts={URL_PORTS}
+        />
       </Form.Section>
       <Form.Section title="Security">
         <APIKeyField />

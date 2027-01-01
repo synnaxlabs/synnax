@@ -11,6 +11,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/enumeration"
@@ -52,12 +53,30 @@ Enumeration struct {
         @doc value "is the key of the enumeration."
         @key
     }
-    name    string         {
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the enumeration in files, links, and scripts. It is unique in its
+            project.
+        """
+        @index sibling project
+        @patch
+        @search
+    }
+    name    resource.Name  {
         @doc value     "is the name of the enumeration."
         @index sibling project
         @index sorted
         @patch
         @search
+    }
+    project project.Key?   {
+        @cpp omit
+        @doc value     "is the project that holds the enumeration. Absent when global."
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
     entries Entry[] = [] {
         @doc value "are the states of the enumeration."
@@ -70,15 +89,6 @@ Enumeration struct {
         """
         @go marshal omit
         @include
-    }
-    project project.Key?   {
-        @cpp omit
-        @doc value     "is the project that holds the enumeration. Absent when global."
-        @patch
-        @pb omit
-        @ref kind      place
-        @ref on_delete cascade
-        @ref owner
     }
 
     action Create {
@@ -113,6 +123,7 @@ Enumeration struct {
 
 Where filter Enumeration {
     key
+    handle
     name
     projects project.Key[] {
         @cpp omit

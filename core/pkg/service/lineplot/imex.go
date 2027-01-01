@@ -89,6 +89,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		// A link that the import drops decodes as 0, which the channels reference
 		// does not target.
 		detachChannel(&lp, 0)
+		if err = s.prepareImport(ctx, tx, &lp); err != nil {
+			return resource.ID{}, err
+		}
 		lp.Group, lp.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if env.Version < versions.Latest {

@@ -7,15 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/color/v2"
+import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
 
 Named struct extends v0.Named {
+    key
+    handle  handle.Handle = "" {
+        @doc value """
+            names the color in files, links, and scripts. It is unique in its folder.
+        """
+    }
+    name    resource.Name {
+        @doc value           "is the name of the color."
+        @validate min_length 1
+    }
     group
-    project project.Key? {
+    project project.Key?  {
         @doc value "is the project that holds the color. Absent when global."
     }
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,7 @@ package slave
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -107,30 +105,20 @@ func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (slave.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return slave.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svcslave.Action](req.Actions)
-	if err != nil {
-		return slave.DispatchRequest{}, err
-	}
-	return slave.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svcslave.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (slave.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (svcslave.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return slave.DeleteRequest{}, common.Invalid(err, "keys")
+		return slave.DeleteRequest{}, err
 	}
 	return slave.DeleteRequest{Keys: keys}, nil
 }

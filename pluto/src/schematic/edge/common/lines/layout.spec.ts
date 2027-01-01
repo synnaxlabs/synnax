@@ -606,13 +606,13 @@ describe("Lines.layout", () => {
     expect(lines.get("ab")!.points).toContainEqual({ x: 300, y: 225 });
     const routed = lines.get("cd")!.points;
     const clear = Lines.tubeWidth(2) + Route.DEFAULT_OPTIONS.gap;
-    routed.slice(1).forEach((q, i) => {
+    for (const [i, q] of routed.slice(1).entries()) {
       const p = routed[i];
-      if (Math.abs(p.y - q.y) > 0.01) return;
+      if (Math.abs(p.y - q.y) > 0.01) continue;
       if (Math.max(p.x, q.x) <= 100 - clear || Math.min(p.x, q.x) >= 300 + clear)
-        return;
+        continue;
       expect(Math.abs(p.y - 225)).toBeGreaterThanOrEqual(clear);
-    });
+    }
   });
 
   it("should meet lines at the center of a junction as one straight tee", () => {

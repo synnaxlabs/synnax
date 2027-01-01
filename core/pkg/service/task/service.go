@@ -54,7 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use.
+	// Channel creates the channels that tasks use, and gives the data types and the
+	// units that the config hash of a task covers. With none, the hash covers neither.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
@@ -203,8 +204,15 @@ func OpenService(
 				return s.NewWriter(tx).syncConfig(ctx, key)
 			},
 			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				_, err := s.NewWriter(tx).targetSet(ctx, key)
-				return err
+				// SyncConfigs does this for every task after the migrations, and says
+				// on a status what it removed.
+				if gorp.IsMigrating(tx) {
+					return nil
+				}
+				return gorp.Derive(tx, func() error {
+					_, err := s.NewWriter(tx).targetSet(ctx, key)
+					return err
+				})
 			},
 		})
 	}
@@ -216,17 +224,10 @@ func OpenService(
 	return s, nil
 }
 
-// sendRewrite attaches to tx the fields of t that the delete of a folder or a channel
-// can change, because that delete rewrites t outside any task write.
+// sendRewrite attaches to tx the tares of t, because the delete of a channel rewrites
+// them outside any task write.
 func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
-	folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
-	if t.ChannelGroup != nil {
-		folder = NewSetAction(SetPayload{
-			Path:  []string{"channel_group"},
-			Value: *t.ChannelGroup,
-		})
-	}
-	s.state.Dispatcher().Attach(tx, t.Key, folder, NewSetAction(
+	s.state.Dispatcher().Attach(tx, t.Key, NewSetAction(
 		SetPayload{Path: []string{"tares"}, Value: t.Tares},
 	))
 	return nil
@@ -373,11 +374,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		configs:    s.cfg.Configs,
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
 		rackOf:     s.cfg.RackOf,
+		channels:   s.cfg.Channel,
 	}
 }
 
@@ -388,6 +391,11 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored task with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of tasks.

@@ -12,7 +12,7 @@
 package v0
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -23,6 +23,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (e Environment) EncodeOrc(w *orc.Writer) error {
 	w.Write(e.Key[:])
+	w.String(e.Handle)
 	w.Uint32(uint32(e.Rack))
 	w.String(e.Name)
 	if err := e.Address.EncodeOrc(w); err != nil {
@@ -56,6 +57,9 @@ func (e Environment) EncodeOrc(w *orc.Writer) error {
 func (e *Environment) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(e.Key[:]); err != nil {
+		return err
+	}
+	if e.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
