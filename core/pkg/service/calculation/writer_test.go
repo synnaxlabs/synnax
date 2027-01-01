@@ -1173,14 +1173,22 @@ var _ = Describe("Writer", func() {
 					Message: `the calculation of channel "written" gives its results in ` +
 						"psi, which does not convert to V. Change the calculation, or " +
 						"correct the unit",
-					Refused: true,
+					Blocking: true,
 				}))
 				Expect(changesTo("bar")).To(ConsistOf(SatisfyAll(
 					HaveField("Message", ContainSubstring(
 						"gives whole numbers in psi, and in bar they have a fraction",
 					)),
-					HaveField("Refused", BeTrue()),
+					HaveField("Blocking", BeTrue()),
 				)))
+				By("Only stopping the calculation after a correction")
+				effects, _ := affected(ctx, true, MustSucceed(
+					channel.LabelUnitPayload{Key: out.Unit, Unit: "V"}.Handle(out),
+				))
+				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Blocking", BeFalse()),
+				)))))
 				By("Leaving out a calculation whose results convert")
 				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
 				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())

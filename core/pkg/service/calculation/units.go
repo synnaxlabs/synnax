@@ -136,7 +136,7 @@ func outputRefusal(
 	if err == nil {
 		return nil
 	}
-	return []channel.ProgramChange{{Message: err.Error(), Refused: true}}
+	return []channel.ProgramChange{{Message: err.Error(), Blocking: true}}
 }
 
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a

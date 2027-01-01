@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -126,22 +126,25 @@ var _ = Describe("AffectedPrograms", func() {
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
 			resource.ID{Type: resource.TypeCalculation})
 		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
-			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{
-				{
-					Record: a.ResourceID(),
-					Name:   "unit_changes_label",
-					Changes: []channel.ProgramChange{
-						{Line: 1, Message: "50psi is 3.44738 bar"},
+			To(Equal(apiarc.AffectedProgramsResponse{
+				UnitMoves: []apiarc.UnitMove{},
+				Programs: []channel.AffectedProgram{
+					{
+						Record: a.ResourceID(),
+						Name:   "unit_changes_label",
+						Changes: []channel.ProgramChange{
+							{Line: 1, Message: "50psi is 3.44738 bar"},
+						},
+					},
+					{
+						Record: out.ResourceID(),
+						Name:   out.Handle,
+						Changes: []channel.ProgramChange{
+							{Message: "the calculation gives other numbers"},
+						},
 					},
 				},
-				{
-					Record: out.ResourceID(),
-					Name:   out.Handle,
-					Changes: []channel.ProgramChange{
-						{Message: "the calculation gives other numbers"},
-					},
-				},
-			}}))
+			}))
 	})
 
 	It("Should return what a corrected label changes when the unit changes too", func(
@@ -163,8 +166,9 @@ var _ = Describe("AffectedPrograms", func() {
 		both.Actions = append(both.Actions, channel.NewSetUnitAction(
 			channel.SetUnitPayload{Unit: "kPa"},
 		))
-		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), both)).
-			To(Equal(corrected))
+		Expect(MustSucceed(
+			apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), both),
+		).Programs).To(Equal(corrected.Programs))
 	})
 
 	It("Should return the Arcs and the calculations that a new unit changes", func(
@@ -193,14 +197,15 @@ var _ = Describe("AffectedPrograms", func() {
 			{Message: "skips each new sample, since V does not convert to psi"},
 		}
 		Expect(to("V")).
-			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{
+			To(Equal(apiarc.AffectedProgramsResponse{UnitMoves: []apiarc.UnitMove{{
+				Channel: pressure.Key(), Name: pressure.Handle, Old: "psi", New: "V",
+			}}, Programs: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(), Name: "unit_changes_move", Changes: skips,
 				},
 				{Record: out.ResourceID(), Name: out.Handle, Changes: skips},
 			}}))
-		Expect(to("bar")).
-			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{}}))
+		Expect(MustSucceed(to("bar")).Programs).To(BeEmpty())
 		Expect(to("p\nsi")).Error().To(MatchError(validate.ErrValidation))
 	})
 
@@ -257,7 +262,7 @@ var _ = Describe("AffectedPrograms", func() {
 			Expect(apiSvc.AffectedPrograms(
 				AuthedCtx(ctx, reader), retype(telem.Int16T),
 			)).To(Equal(apiarc.AffectedProgramsResponse{
-				Programs: []channel.AffectedProgram{},
+				Programs: []channel.AffectedProgram{}, UnitMoves: []apiarc.UnitMove{},
 			}))
 		})
 
@@ -319,6 +324,66 @@ var _ = Describe("AffectedPrograms", func() {
 				)).Programs).To(refuses(copier))
 			})
 
+			It(
+				"Should return the channels that get another unit",
+				func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).
+							ForDeploy(task.ResourceID(uuid.New())).
+							Apply(ctx, whole.Key(), channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: "psi"},
+							))
+						return err
+					})).To(Succeed())
+					moves := func(u user.User, correct bool) []apiarc.UnitMove {
+						GinkgoHelper()
+						req := request()
+						req.CorrectUnits = correct
+						return MustSucceed(
+							apiSvc.AffectedPrograms(AuthedCtx(ctx, u), req),
+						).UnitMoves
+					}
+					other := CreateUser(ctx, db, svc)
+					for _, u := range []user.User{reader, other} {
+						grantOn(ctx, u.ResourceID(), access.ActionRetrieve,
+							task.ResourceID(read.Key))
+					}
+					Expect(moves(reader, false)).To(Equal([]apiarc.UnitMove{{
+						Channel: whole.Key(), Name: whole.Handle, Old: "psi", New: "V",
+					}}))
+					Expect(moves(reader, true)).To(BeEmpty())
+					Expect(moves(other, false)).To(BeEmpty())
+				},
+			)
+
+			It("Should return the Arcs that skip samples in the new unit", func(
+				ctx SpecContext,
+			) {
+				name := newName()
+				a := program(ctx, name)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := taskSvc.NewWriter(tx).Apply(ctx, read.Key,
+						task.NewSetAction(task.SetPayload{
+							Path:  []string{"config", "channels", "a", "channel"},
+							Value: pressure.Key(),
+						}),
+					)
+					return err
+				})).To(Succeed())
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key), pressure.ResourceID(), a.ResourceID())
+				Expect(MustSucceed(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Programs).To(Equal([]channel.AffectedProgram{{
+					Record: a.ResourceID(), Name: name,
+					Changes: []channel.ProgramChange{
+						{
+							Message: "skips each new sample, since V does not convert to psi",
+						},
+					},
+				}}))
+			})
+
 			It("Should refuse a subject that cannot retrieve the task", func(
 				ctx SpecContext,
 			) {
@@ -337,6 +402,7 @@ var _ = Describe("AffectedPrograms", func() {
 		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
 			To(Equal(apiarc.AffectedProgramsResponse{
 				Programs: []channel.AffectedProgram{}, Hidden: 1,
+				UnitMoves: []apiarc.UnitMove{},
 			}))
 	})
 
@@ -351,6 +417,7 @@ var _ = Describe("AffectedPrograms", func() {
 			Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
 				To(Equal(apiarc.AffectedProgramsResponse{
 					Programs: []channel.AffectedProgram{}, Hidden: 1,
+					UnitMoves: []apiarc.UnitMove{},
 				}))
 		},
 		Entry("with its output", channel.Channel.ResourceID),
@@ -385,7 +452,9 @@ var _ = Describe("AffectedPrograms", func() {
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, a.ResourceID())
 		Expect(apiSvc.AffectedPrograms(
 			AuthedCtx(ctx, reader), apiarc.AffectedProgramsRequest{Arc: a.Base().Key},
-		)).To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{}}))
+		)).To(Equal(apiarc.AffectedProgramsResponse{
+			Programs: []channel.AffectedProgram{}, UnitMoves: []apiarc.UnitMove{},
+		}))
 	})
 
 	It("Should refuse a subject that cannot retrieve the channel", func(
@@ -436,6 +505,11 @@ var _ = Describe("AffectedPrograms", func() {
 			req.Arc, req.Channel = uuid.New(), 0
 			return req
 		}, "must be empty for no channel"),
+		Entry("a correction with no tasks", func() apiarc.AffectedProgramsRequest {
+			req := label("bar")
+			req.CorrectUnits = true
+			return req
+		}, "must be false for no tasks"),
 		Entry("a label of two lines", func() apiarc.AffectedProgramsRequest {
 			return label("p\nsi")
 		}, "must be one line of text"),

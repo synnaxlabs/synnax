@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -71,6 +72,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
@@ -820,8 +822,21 @@ var _ = Describe("Service", func() {
 			})),
 		)
 
-		It("Should keep with a rename", func(ctx SpecContext) {
-			before, after := hashes(ctx, set("name", "Pad Camera"))
+		DescribeTable("Should keep with an edit that leaves the connection",
+			func(ctx SpecContext, a camera.Action) {
+				before, after := hashes(ctx, a)
+				Expect(after).To(Equal(before))
+			},
+			Entry("a rename", set("name", "Pad Camera")),
+			Entry("a new handle", set("handle", "pad_camera")),
+		)
+
+		It("Should keep when the camera moves to a project", func(ctx SpecContext) {
+			p := project.Project{Key: uuid.New(), Name: "Plant"}
+			Expect(gorp.NewCreate[project.Key, *project.Project]().
+				Entry(&p).
+				Exec(ctx, tx)).To(Succeed())
+			before, after := hashes(ctx, set("project", p.Key))
 			Expect(after).To(Equal(before))
 		})
 

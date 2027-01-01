@@ -129,7 +129,7 @@ func (g *aliasFileGenerator) GenerateFile(
 	if _, ok := g.pathMap[ctx.OutputPath]; !ok {
 		return "", nil
 	}
-	content, err := renderResolved(
+	content, err := RenderResolved(
 		ctx.OutputPath, ctx.RepoRoot,
 		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
 			return g.render(ctx, aliasOverrides)

@@ -9,18 +9,13 @@
 
 import "@/platform/scale/Section.css";
 
-import {
-  type channel,
-  channel as clientChannel,
-  resource,
-  type scale,
-  task,
-} from "@synnaxlabs/client";
+import { channel, resource, type scale, status, task } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
+import { Access, Channel, Scale, Synnax } from "@synnaxlabs/pluto";
 import { type closedBounds, curve, DataType, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -82,6 +77,44 @@ const Facts = ({ scale: s, otherChannels }: FactsProps): ReactElement | null => 
 /** @returns whether nothing uses a scale and nobody edited it since its create. */
 const isStray = ({ uses, ...now }: scale.Scale, created: scale.Scale): boolean =>
   uses?.length === 0 && deep.equal(now, created);
+
+interface RemoveUnitProps {
+  channel: channel.Channel;
+}
+
+/**
+ * Offers to take the unit off a channel. A deploy keeps it, since it cannot know that
+ * the unit came from a scale that the user removed.
+ */
+const RemoveUnit = ({ channel: ch }: RemoveUnitProps): ReactElement | null => {
+  const taskKey = Task.useKey();
+  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
+  const { update, variant } = Channel.useEdit({
+    // The Core refuses the change until it holds the edit that drops the scale.
+    beforeUpdate: async ({ client, data }) => {
+      if (taskKey != null) await client.tasks.settled(taskKey);
+      return data;
+    },
+  });
+  if (!canEdit || ch.unit === "") return null;
+  return (
+    <Input.Item label="Unit" padHelpText={false}>
+      <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "unit")}>
+        <Text.Text level="small" color={9}>
+          New samples are still in {ch.unit}
+        </Text.Text>
+        <Button.Button
+          size="small"
+          variant="outlined"
+          status={status.keepVariants(variant, "loading")}
+          onClick={() => update({ key: ch.key, unit: "" })}
+        >
+          Remove unit
+        </Button.Button>
+      </Flex.Box>
+    </Input.Item>
+  );
+};
 
 interface DiscardProps {
   /** The scale, as it was created. */
@@ -199,22 +232,26 @@ export const Section = ({
   const client = Synnax.use();
   const taskKey = Task.useKey();
   const { set, remove } = Form.useContext();
-  const channel = Form.useFieldValue(channelPath);
+  const channelKey = Form.useFieldValue(channelPath);
   const planned = Task.usePlannedChannelName(channelPath);
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
   const isDrifted = Task.useDrifted();
   const tare = Form.useFieldValue(Task.formPath.tares).find(
-    (t) => t.channel === channel,
+    (t) => t.channel === channelKey,
   );
-  const { data: main } = Channel.useResult(channel === 0 ? null : { key: channel });
+  const { data: main } = Channel.useResult(
+    channelKey === 0 ? null : { key: channelKey },
+  );
   const result = Scale.useResult(
     picked == null ? null : { key: picked, includeUses: true },
   );
   // The scale that the user created here, as it was created.
   const [created, setCreated] = useState<scale.Scale>();
   const [discarded, setDiscarded] = useState<scale.Scale>();
+  // The channel whose scale the user removed here.
+  const [cleared, setCleared] = useState<channel.Key>();
   const current = picked == null ? undefined : result.data;
   // The Core refuses to delete a scale until it holds the edit that drops it.
   const discard = async (s: scale.Scale): Promise<void> => {
@@ -223,6 +260,7 @@ export const Section = ({
     setDiscarded(s);
   };
   const handleChange = (next?: scale.Key): void => {
+    setCleared(next == null ? channelKey : undefined);
     if (next == null) remove(path);
     else {
       set(path, next);
@@ -238,7 +276,7 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const mainName = main == null ? "" : clientChannel.displayName(main);
+    const mainName = main == null ? "" : channel.displayName(main);
     const source = term || mainName || planned || "";
     const name = strings.trimSpace(source) || "Untitled";
     create(Scale.createDraft(name, unit, range));
@@ -266,7 +304,7 @@ export const Section = ({
     const { data } = curve.curveZ.safeParse(current.curve);
     if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
-  const shown = stateChannel ?? channel;
+  const shown = stateChannel ?? channelKey;
   const live = { channel: shown, ...units };
   return (
     <Form.Section
@@ -305,6 +343,9 @@ export const Section = ({
           />
         )}
       </Input.Item>
+      {cleared === channelKey && picked == null && unit === "" && main != null && (
+        <RemoveUnit channel={main} />
+      )}
       {current != null && (
         <Editor
           key={current.key}
@@ -316,7 +357,7 @@ export const Section = ({
       {tareable && main?.dataType.isFloat === true && (
         <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
       )}
-      {rawPath != null && <RawReadings key={channel} rawPath={rawPath} />}
+      {rawPath != null && <RawReadings key={channelKey} rawPath={rawPath} />}
       {discarded != null && (
         <Discard
           key={discarded.key}

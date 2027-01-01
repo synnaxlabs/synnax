@@ -63,11 +63,10 @@ const programChangeZSchema = z.object({
   line: z.uint32().default(0),
   /** message is what changes, such as that 50psi is 3.44738 bar. */
   message: z.string(),
-  /**
-   * refused is true when the program does not compile with the change, or when the Core
-   * refuses the change because of the program.
-   */
+  /** refused is true when the program does not compile with the change. */
   refused: z.boolean().default(false),
+  /** blocking is true when the Core refuses the change because of the program. */
+  blocking: z.boolean().default(false),
 });
 type ProgramChangeZSchema = typeof programChangeZSchema;
 export interface ProgramChangeZ extends ProgramChangeZSchema {}
@@ -202,7 +201,10 @@ export const handleZ = handle.textZ
   );
 export type Handle = z.infer<typeof handleZ>;
 const affectedProgramZSchema = z.object({
-  /** record is the Arc, or the channel that the calculation writes. */
+  /**
+   * record is the Arc, the channel that the calculation writes, or the task that sends
+   * out commands.
+   */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
@@ -212,8 +214,8 @@ const affectedProgramZSchema = z.object({
 type AffectedProgramZSchema = typeof affectedProgramZSchema;
 export interface AffectedProgramZ extends AffectedProgramZSchema {}
 /**
- * AffectedProgram is a record whose program takes other numbers, loses samples, or does
- * not compile, after a change of a channel.
+ * AffectedProgram is a record that takes other numbers, loses samples or commands, or
+ * does not compile, after a change of a channel.
  */
 export const affectedProgramZ: AffectedProgramZ = affectedProgramZSchema;
 export interface AffectedProgram extends z.infer<typeof affectedProgramZ> {}

@@ -541,30 +541,14 @@ func generateRetrieveFile(
 	targets refdomain.Targets,
 	repoRoot string,
 ) ([]byte, error) {
-	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, targets, repoRoot, nil,
+	return types.RenderResolved(
+		outputPath, repoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return renderRetrieveFile(
+				outputPath, structs, roots, table, targets, repoRoot, aliasOverrides,
+			)
+		},
 	)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
-	}
-	// Two packages with one name derive the same alias. Rebind them and render again.
-	var conflicted []string
-	for _, paths := range conflicts {
-		conflicted = append(conflicted, paths...)
-	}
-	overrides := naming.ImportAliases(
-		conflicted,
-		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
-	)
-	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, targets, repoRoot, overrides,
-	)
-	if err == nil && len(conflicts) > 0 {
-		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
-		)
-	}
-	return content, err
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path

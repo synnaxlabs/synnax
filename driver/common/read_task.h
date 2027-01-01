@@ -324,6 +324,7 @@ class ReadTask final : public driver::task::Task {
             name_data_types(cfg, channels);
             name_units(cfg, channels);
             add_raw_channels(cfg, inputs);
+            state_units(cfg.units, cfg.channels, this->p.state.task);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;

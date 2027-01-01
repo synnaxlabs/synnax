@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -252,6 +252,58 @@ var _ = Describe("WriteTask", func() {
 		It("Should reject a command it does not support", func(ctx SpecContext) {
 			Expect(open().Exec(ctx, task.Command{Type: "tare"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
+		})
+	})
+
+	Describe("Units", func() {
+		// in gives the command channel the unit text.
+		in := func(ctx context.Context, text string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx, cmdCh.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+				)
+				return err
+			})).To(Succeed())
+		}
+		start := func(ctx context.Context) {
+			GinkgoHelper()
+			t.ChannelSlots = []task.ChannelSlot{
+				{Channel: new(cmdCh.Key()), Unit: "bar"},
+			}
+			Expect(open().Start(ctx, driver.NoCommand)).To(Succeed())
+		}
+
+		It("Should send each command in the unit that the task states", func(
+			ctx SpecContext,
+		) {
+			in(ctx, "kPa")
+			start(ctx)
+			command(ctx, 200, func(g Gomega) {
+				g.Expect(sink.received()).To(Equal([]float32{2}))
+			})
+		})
+
+		It("Should skip a command whose unit does not convert", func(ctx SpecContext) {
+			in(ctx, "V")
+			start(ctx)
+			command(ctx, 200, func(g Gomega) {
+				stat := retrieve(ctx)
+				g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
+				g.Expect(stat.Description).To(Equal(fmt.Sprintf(
+					"channel %s (%d) has samples in V, which do not convert to bar",
+					cmdCh.Handle, cmdCh.Key(),
+				)))
+			})
+			Expect(sink.received()).To(BeEmpty())
+		})
+
+		It("Should send a command with no unit as it is", func(ctx SpecContext) {
+			start(ctx)
+			command(ctx, 200, func(g Gomega) {
+				g.Expect(sink.received()).To(Equal([]float32{200}))
+			})
 		})
 	})
 

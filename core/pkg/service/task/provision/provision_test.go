@@ -30,10 +30,12 @@ import (
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -151,6 +153,14 @@ func retrieveChannel(ctx SpecContext, key channel.Key) (ch channel.Channel) {
 	return ch
 }
 
+// inUnit returns ch once new samples of it are in unit.
+func inUnit(ch channel.Channel, unit string) channel.Channel {
+	GinkgoHelper()
+	return MustSucceed(channel.Reduce(
+		ch, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}),
+	))
+}
+
 func countNamed(ctx SpecContext, names ...string) int {
 	GinkgoHelper()
 	return MustSucceed(channels.NewRetrieve().
@@ -222,11 +232,7 @@ func apply(
 
 func plan(ctx SpecContext, t task.Task) (slots []task.ChannelSlot, err error) {
 	err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		planned, err := svc.Plan(ctx, snap, t)
-		slots = lo.Map(
-			planned,
-			func(p provision.PlannedSlot, _ int) task.ChannelSlot { return p.Slot },
-		)
+		slots, err = svc.Slots(ctx, snap, t)
 		return err
 	})
 	return slots, err
@@ -257,6 +263,17 @@ func setDataType(ctx SpecContext, key channel.Key, dt telem.DataType) {
 			channel.NewSetAction(channel.SetPayload{
 				Path: []string{"data_type"}, Value: string(dt),
 			}),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// setUnit gives the new samples of the channel with the given key the unit with text.
+func setUnit(ctx SpecContext, key channel.Key, text string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := channels.NewWriter(tx).Apply(
+			ctx, key, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
 		)
 		return err
 	})).To(Succeed())
@@ -309,7 +326,7 @@ var _ = Describe("Service", func() {
 			field string, unset func(*provision.ServiceConfig),
 		) {
 			cfg := provision.ServiceConfig{
-				Task: tasks, Channel: channels, Configs: configs,
+				Task: tasks, Channel: channels, Scale: scales, Configs: configs,
 			}
 			unset(&cfg)
 			Expect(provision.NewService(cfg)).Error().
@@ -320,6 +337,9 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("channel service", "channel", func(c *provision.ServiceConfig) {
 				c.Channel = nil
+			}),
+			Entry("scale service", "scale", func(c *provision.ServiceConfig) {
+				c.Scale = nil
 			}),
 		)
 	})
@@ -647,7 +667,7 @@ var _ = Describe("Service", func() {
 			ch := createChannel(ctx, channel.Channel{DataType: telem.Float64T})
 			t := readTask(dev, analog("a", "AIN0", entry{"channel": ch.Key()}))
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
+			Expect(retrieveChannel(ctx, ch.Key())).To(Equal(inUnit(ch, "V")))
 		})
 
 		It("Should number a name that another channel has, and leave that one", func(
@@ -753,6 +773,23 @@ var _ = Describe("Service", func() {
 					)
 				}),
 			)
+
+			It("Should give another config hash for a unit after the first", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					createDevice(ctx, newIdentifier()),
+					digital("a", "DIO4", entry{"channel": ch.Key()}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				setUnit(ctx, ch.Key(), "psi")
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+				setUnit(ctx, ch.Key(), "bar")
+				Expect(hashOf(ctx, t.Key)).ToNot(Equal(t.ConfigHash))
+				setUnit(ctx, ch.Key(), "psi")
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+			})
 
 			It("Should keep the config hash when only the name changes", func(
 				ctx SpecContext,
@@ -1001,6 +1038,7 @@ var _ = Describe("Service", func() {
 			t := readTask(dev, analog("a", "AIN0", entry{"channel": held.Key()}))
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "channel")).To(Equal(held.Key()))
+			held = inUnit(held, "V")
 			held.DataType = expected
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 			Expect(MustSucceed(apply(ctx, t.Key)).Config).To(Equal(t.Config))
@@ -1018,7 +1056,8 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 			dataType telem.DataType,
 			build func(dev device.Key, held, other channel.Key) task.Task,
-			path []string,
+			unit string,
+			path ...string,
 		) {
 			held := createChannel(
 				ctx,
@@ -1029,6 +1068,9 @@ var _ = Describe("Service", func() {
 			t := build(dev, held.Key(), other.Key())
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", path...)).To(Equal(held.Key()))
+			if unit != "" {
+				held = inUnit(held, unit)
+			}
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 			Expect(channels.NewRetrieve().Count(ctx, db)).To(Equal(before))
 		},
@@ -1040,7 +1082,8 @@ var _ = Describe("Service", func() {
 						"a", "DIO4", entry{"cmd_channel": held, "state_channel": other},
 					))
 				},
-				[]string{"cmd_channel"},
+				"",
+				"cmd_channel",
 			),
 			Entry(
 				"state",
@@ -1050,7 +1093,8 @@ var _ = Describe("Service", func() {
 						"a", "DIO4", entry{"cmd_channel": other, "state_channel": held},
 					))
 				},
-				[]string{"state_channel"},
+				"",
+				"state_channel",
 			),
 			Entry(
 				"read",
@@ -1058,7 +1102,8 @@ var _ = Describe("Service", func() {
 				func(dev device.Key, held, _ channel.Key) task.Task {
 					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
 				},
-				[]string{"channel"},
+				"V",
+				"channel",
 			),
 			Entry(
 				"analog command of digital values",
@@ -1068,7 +1113,8 @@ var _ = Describe("Service", func() {
 						"a", "DAC0", entry{"cmd_channel": held, "state_channel": other},
 					))
 				},
-				[]string{"cmd_channel"},
+				"V",
+				"cmd_channel",
 			),
 			Entry(
 				"raw",
@@ -1078,7 +1124,8 @@ var _ = Describe("Service", func() {
 						"channel": other, "raw": entry{"channel": held},
 					}))
 				},
-				[]string{"raw", "channel"},
+				"V",
+				"raw", "channel",
 			),
 		)
 
@@ -1094,6 +1141,7 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
+			raw = inUnit(raw, "V")
 			raw.DataType = telem.Float32T
 			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
 		})
@@ -1142,8 +1190,9 @@ var _ = Describe("Service", func() {
 				Expect(create(ctx, &t)).To(Succeed())
 				volts := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
 				MustSucceed(apply(ctx, t.Key, setAt(volts, "channels", "a", "scale")))
-				Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
-				Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+				Expect(retrieveChannel(ctx, command.Key())).
+					To(Equal(inUnit(command, "V")))
+				Expect(retrieveChannel(ctx, state.Key())).To(Equal(inUnit(state, "V")))
 			},
 			Entry("LabJack, int16", telem.Int16T, labjackOutput),
 			Entry("LabJack, uint8", telem.Uint8T, labjackOutput),
@@ -1289,6 +1338,508 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Units", func() {
+		var dev device.Key
+		BeforeEach(func(ctx SpecContext) {
+			dev = createDevice(ctx, newIdentifier())
+		})
+		// pressure creates a scale from volts to unit.
+		pressure := func(ctx SpecContext, unit string) scale.Key {
+			GinkgoHelper()
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+			Expect(scaletestutil.Set(ctx, db, scales, key, unit, "scaled_unit")).
+				To(Succeed())
+			return key
+		}
+		unitAt := func(ctx SpecContext, t task.Task, path ...string) string {
+			GinkgoHelper()
+			return retrieveChannel(ctx, keyAt(t, "a", path...)).UnitText()
+		}
+		in := func(ctx SpecContext, unit string) channel.Channel {
+			GinkgoHelper()
+			return createChannel(ctx, inUnit(channel.Channel{}, unit))
+		}
+		stated := func(
+			ctx SpecContext, key task.Key, ch channel.Key,
+		) (unit string, err error) {
+			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				unit, err = svc.StatedUnit(ctx, snap, key, ch)
+				return err
+			})
+			return unit, err
+		}
+
+		It("Should make the channels in the units of the port and the scale", func(
+			ctx SpecContext,
+		) {
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"scale": pressure(ctx, "bar"), "raw": entry{"channel": 0},
+			}), analog("b", "AIN1"))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(unitAt(ctx, t, "channel")).To(Equal("bar"))
+			Expect(unitAt(ctx, t, "raw", "channel")).To(Equal("V"))
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).UnitText()).
+				To(Equal("V"))
+		})
+
+		It("Should state the unit of the port for raw readings", func(ctx SpecContext) {
+			sc := pressure(ctx, "bar")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).Apply(ctx, sc, scale.NewSetAction(
+					scale.SetPayload{Path: []string{"raw_unit"}, Value: "signal"},
+				))
+			})).To(Succeed())
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"scale": sc, "raw": entry{"channel": 0},
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(unitAt(ctx, t, "raw", "channel")).To(Equal("V"))
+		})
+
+		It("Should move a channel, and keep the unit of its old samples", func(
+			ctx SpecContext,
+		) {
+			held := in(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": held.Key(), "scale": pressure(ctx, "bar"),
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			moved := retrieveChannel(ctx, held.Key())
+			Expect(moved.UnitText()).To(Equal("bar"))
+			Expect(moved.Units).To(HaveLen(2))
+			Expect(moved.Units).To(HaveKeyWithValue(held.Unit, "psi"))
+			By("Deploying again")
+			MustSucceed(apply(ctx, t.Key))
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(moved))
+		})
+
+		It("Should follow the scale at the next deploy only", func(ctx SpecContext) {
+			sc := pressure(ctx, "bar")
+			t := readTask(dev, analog("a", "AIN0", entry{"scale": sc}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(scaletestutil.Set(ctx, db, scales, sc, "kPa", "scaled_unit")).
+				To(Succeed())
+			Expect(unitAt(ctx, t, "channel")).To(Equal("bar"))
+			MustSucceed(apply(ctx, t.Key))
+			Expect(unitAt(ctx, t, "channel")).To(Equal("kPa"))
+		})
+
+		It("Should correct the unit of the old samples when asked to", func(
+			ctx SpecContext,
+		) {
+			sc := pressure(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{"scale": sc}))
+			Expect(create(ctx, &t)).To(Succeed())
+			held := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(scaletestutil.Set(ctx, db, scales, sc, "bar", "scaled_unit")).
+				To(Succeed())
+			changes := func(correct bool) channel.Changes {
+				GinkgoHelper()
+				var changes channel.Changes
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					changes, err = svc.Changes(ctx, snap, []task.Key{t.Key}, correct)
+					return err
+				})).To(Succeed())
+				Expect(changes).To(HaveLen(1))
+				return changes
+			}
+			Expect(changes(false)[0].Moves()).To(BeTrue())
+			Expect(changes(true)[0].Moves()).To(BeFalse())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).CorrectUnits().Apply(ctx, t.Key)
+				return err
+			})).To(Succeed())
+			corrected := retrieveChannel(ctx, held.Key())
+			Expect(corrected.Unit).To(Equal(held.Unit))
+			Expect(corrected.Units).To(Equal(map[channel.UnitKey]string{
+				held.Unit: "bar",
+			}))
+		})
+
+		DescribeTable("Should keep the unit of a channel", func(
+			ctx SpecContext,
+			build func(ctx SpecContext, held channel.Key) task.Task,
+		) {
+			held := in(ctx, "psi")
+			t := build(ctx, held.Key())
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+			Expect(stated(ctx, t.Key, held.Key())).To(BeEmpty())
+		},
+			Entry("of an input with no unit", func(
+				ctx SpecContext, held channel.Key,
+			) task.Task {
+				return newTask(
+					"modbus_read",
+					createServer(ctx, uuid.New().String()),
+					[]entry{{
+						"key": "a", "type": "holding_register", "data_type": "float32",
+						"channel": held,
+					}},
+				)
+			}),
+			Entry("of a scale with no unit", func(
+				ctx SpecContext, held channel.Key,
+			) task.Task {
+				return readTask(createDevice(ctx, newIdentifier()), analog(
+					"a", "AIN0", entry{"channel": held, "scale": pressure(ctx, "")},
+				))
+			}),
+			Entry("that two outputs use in two units", func(
+				ctx SpecContext, held channel.Key,
+			) task.Task {
+				return writeTask(
+					createDevice(ctx, newIdentifier()),
+					analog("a", "DAC0", entry{
+						"cmd_channel": held, "scale": pressure(ctx, "bar"),
+					}),
+					analog("b", "DAC1", entry{"state_channel": held}),
+				)
+			}),
+		)
+
+		It("Should keep the unit of a channel that the task skips", func(
+			ctx SpecContext,
+		) {
+			held := in(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": held.Key(), "disabled": true,
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+		})
+
+		It("Should convert the commands of an output, and move its state", func(
+			ctx SpecContext,
+		) {
+			command, state := in(ctx, "psi"), in(ctx, "psi")
+			t := writeTask(dev, analog("a", "DAC0", entry{
+				"cmd_channel": command.Key(), "state_channel": state.Key(),
+				"scale": pressure(ctx, "bar"),
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+			Expect(retrieveChannel(ctx, state.Key()).UnitText()).To(Equal("bar"))
+			Expect(stated(ctx, t.Key, command.Key())).To(Equal("bar"))
+		})
+
+		It("Should give a command channel its first unit", func(ctx SpecContext) {
+			command := createChannel(ctx, channel.Channel{})
+			t := writeTask(dev, analog(
+				"a", "DAC0", entry{"cmd_channel": command.Key()},
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(unitAt(ctx, t, "cmd_channel")).To(Equal("V"))
+		})
+
+		It("Should refuse commands that do not convert to the output", func(
+			ctx SpecContext,
+		) {
+			command := in(ctx, "psi")
+			t := writeTask(dev, analog(
+				"a", "DAC0", entry{"cmd_channel": command.Key()},
+			))
+			err := create(ctx, &t)
+			Expect(err).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel "+command.Handle+" is in psi, but DAC0 takes V",
+				)),
+			))
+			Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
+				To(Equal([]string{"config", "channels", "0", "cmd_channel"}))
+		})
+
+		It("Should give the unit of each slot in a plan", func(ctx SpecContext) {
+			held, known, own := in(ctx, "psi"), in(ctx, "bar"), in(ctx, "kPa")
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": held.Key(), "scale": pressure(ctx, "bar"),
+				"raw": entry{"channel": 0},
+			}), analog("b", "AIN1", entry{
+				"channel": known.Key(), "scale": pressure(ctx, "bar"),
+			}), analog("c", "AIN2", entry{
+				"channel": own.Key(), "scale": pressure(ctx, ""),
+			}))
+			store(ctx, &t)
+			slots := MustSucceed(plan(ctx, t))
+			Expect(slots).To(HaveLen(4))
+			Expect(slots[0].Unit).To(Equal("bar"))
+			// The channel never had the unit, so it has no key for it.
+			Expect(slots[0].UnitKey).To(BeNil())
+			Expect(slots[0].Channel).To(HaveValue(Equal(held.Key())))
+			Expect(slots[1].Unit).To(Equal("V"))
+			Expect(slots[1].Channel).To(BeNil())
+			Expect(slots[2].Unit).To(Equal("bar"))
+			Expect(slots[2].UnitKey).To(HaveValue(Equal(known.Unit)))
+			// The task states no unit, so it writes in the one that the channel has.
+			Expect(slots[3].Unit).To(BeEmpty())
+			Expect(slots[3].UnitKey).To(HaveValue(Equal(own.Unit)))
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+		})
+
+		It("Should state no unit when a channel cannot take its text", func(
+			ctx SpecContext,
+		) {
+			ch := in(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": ch.Key(), "scale": pressure(ctx, "bar\nabsolute"),
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(stated(ctx, t.Key, ch.Key())).To(BeEmpty())
+			Expect(unitAt(ctx, t, "channel")).To(Equal("psi"))
+		})
+
+		It("Should give one key to a new unit of a command and state channel", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, channel.Channel{})
+			t := writeTask(dev, analog("a", "DAC0", entry{
+				"cmd_channel": ch.Key(), "state_channel": ch.Key(),
+			}))
+			store(ctx, &t)
+			for _, slot := range MustSucceed(plan(ctx, t)) {
+				Expect(slot.Unit).To(Equal("V"))
+				Expect(slot.UnitKey).To(BeNil())
+			}
+		})
+
+		Describe("AffectedBy", func() {
+			// output returns a task that takes commands of ch in bar.
+			output := func(ctx SpecContext, ch channel.Channel) task.Task {
+				t := writeTask(dev, analog("a", "DAC0", entry{
+					"cmd_channel": ch.Key(), "scale": pressure(ctx, "bar"),
+				}))
+				store(ctx, &t)
+				return t
+			}
+			affected := func(
+				ctx SpecContext, changes ...channel.Change,
+			) (programs []channel.AffectedProgram) {
+				GinkgoHelper()
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					programs, err = svc.AffectedBy(ctx, snap, changes)
+					return err
+				})).To(Succeed())
+				return programs
+			}
+			correct := func(ch channel.Channel, unit string) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(channel.Reduce(ch, channel.NewLabelUnitAction(
+					channel.LabelUnitPayload{Key: ch.Unit, Unit: unit},
+				)))
+			}
+
+			const needsBar = "takes commands in bar, so its channel needs a unit that " +
+				"converts to bar"
+
+			DescribeTable("Should return an output whose commands change", func(
+				ctx SpecContext, was, is, message string,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				if was != "" {
+					ch = in(ctx, was)
+				}
+				next := inUnit(ch, is)
+				if was != "" {
+					next = correct(ch, is)
+				}
+				t := output(ctx, ch)
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: next}),
+				).To(Equal([]channel.AffectedProgram{{
+					Record:  task.ResourceID(t.Key),
+					Name:    t.Name,
+					Changes: []channel.ProgramChange{{Message: message}},
+				}}))
+			},
+				Entry("with the first unit", "", "psi",
+					"converts each command from psi to bar"),
+				Entry("with a corrected unit", "psi", "kPa",
+					"converts each command from kPa to bar"),
+				Entry("with the unit of the output", "psi", "bar",
+					"converts each command from psi to bar until this change"),
+				Entry("with a corrected unit that did not convert", "°C", "bar",
+					"skips each command, since °C does not convert to bar until this "+
+						"change"),
+			)
+
+			DescribeTable("Should return an output that makes the Core refuse a unit",
+				func(
+					ctx SpecContext,
+					was string,
+					edit func(channel.Channel) channel.Channel,
+					states bool,
+					message string,
+				) {
+					ch := createChannel(ctx, channel.Channel{})
+					if was != "" {
+						ch = in(ctx, was)
+					}
+					t := writeTask(
+						dev, digital("a", "DIO4", entry{"cmd_channel": ch.Key()}),
+					)
+					if states {
+						t = output(ctx, ch)
+					} else {
+						store(ctx, &t)
+					}
+					Expect(
+						affected(ctx, channel.Change{Prev: ch, Next: edit(ch)}),
+					).To(Equal([]channel.AffectedProgram{{
+						Record: task.ResourceID(t.Key),
+						Name:   t.Name,
+						Changes: []channel.ProgramChange{{
+							Message: message, Blocking: true,
+						}},
+					}}))
+				},
+				Entry(
+					"with a first unit",
+					"",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a corrected unit",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return correct(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a later unit",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a later unit that it cannot convert to",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "bar") },
+					false,
+					"sends the numbers as they are, so its channel must stay in psi",
+				),
+			)
+
+			It("Should return an output with several channels once", func(
+				ctx SpecContext,
+			) {
+				a, b, c := in(ctx, "psi"), in(ctx, "psi"), in(ctx, "psi")
+				scale := pressure(ctx, "bar")
+				t := writeTask(
+					dev,
+					analog("a", "DAC0", entry{"cmd_channel": a.Key(), "scale": scale}),
+					analog("b", "DAC1", entry{"cmd_channel": b.Key(), "scale": scale}),
+					analog("c", "DAC2", entry{"cmd_channel": c.Key(), "scale": scale}),
+				)
+				store(ctx, &t)
+				Expect(affected(ctx,
+					channel.Change{Prev: a, Next: correct(a, "kPa")},
+					channel.Change{Prev: b, Next: correct(b, "kPa")},
+					channel.Change{Prev: c, Next: correct(c, "°C")},
+				)).To(Equal([]channel.AffectedProgram{{
+					Record: task.ResourceID(t.Key),
+					Name:   t.Name,
+					Changes: []channel.ProgramChange{
+						{Message: "converts each command from kPa to bar"},
+						{Message: needsBar, Blocking: true},
+					},
+				}}))
+			})
+
+			It("Should not return an output whose commands convert", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				output(ctx, ch)
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: inUnit(ch, "kPa")}),
+				).
+					To(BeEmpty())
+			})
+
+			It("Should not return an output that states no unit", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				t := writeTask(
+					dev,
+					digital("a", "DIO4", entry{"cmd_channel": ch.Key()}),
+				)
+				store(ctx, &t)
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: correct(ch, "bar")}),
+				).
+					To(BeEmpty())
+			})
+
+			It("Should not return a task that writes the channel", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				t := readTask(dev, analog("a", "AIN0", entry{
+					"channel": ch.Key(), "scale": pressure(ctx, "bar"),
+				}))
+				store(ctx, &t)
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: correct(ch, "kPa")}),
+				).
+					To(BeEmpty())
+			})
+		})
+
+		Describe("StatedUnit", func() {
+			It("Should return no unit for a channel that the task does not have", func(
+				ctx SpecContext,
+			) {
+				t := readTask(dev, analog("a", "AIN0"))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(stated(ctx, t.Key, in(ctx, "psi").Key())).To(BeEmpty())
+			})
+
+			It("Should return the unit of an input only while it is enabled", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi").Key()
+				t := readTask(dev, analog("a", "AIN0", entry{"channel": ch}))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(stated(ctx, t.Key, ch)).To(Equal("V"))
+				Expect(apply(ctx, t.Key, setAt(true, "channels", "a", "disabled"))).
+					Error().ToNot(HaveOccurred())
+				Expect(stated(ctx, t.Key, ch)).To(BeEmpty())
+			})
+
+			It("Should return no unit for a task that cannot deploy yet", func(
+				ctx SpecContext,
+			) {
+				t := readTask(dev, analog("a", "AIN0"))
+				delete(t.Config, "device")
+				store(ctx, &t)
+				Expect(stated(ctx, t.Key, 0)).To(BeEmpty())
+			})
+
+			It("Should fail for a task that does not exist", func(ctx SpecContext) {
+				Expect(stated(ctx, uuid.New(), 0)).Error().
+					To(MatchError(query.ErrNotFound))
+			})
+		})
+	})
+
+	DescribeTable("TakesUnit",
+		func(stated, text string, moved, takes bool) {
+			Expect(provision.TakesUnit(stated, text, moved)).To(Equal(takes))
+		},
+		Entry("Should take a unit that converts", "bar", "psi", true, true),
+		Entry("Should take a first unit that converts", "bar", "psi", false, true),
+		Entry("Should refuse a unit that does not convert", "bar", "°C", true, false),
+		Entry("Should refuse a label that does not convert", "bar", "°C", false, false),
+		Entry("Should take commands with no unit", "bar", "", false, true),
+		Entry("Should refuse a later unit when it states none", "", "psi", true, false),
+		Entry("Should take a label when it states none", "", "psi", false, true),
+	)
+
 	Describe("Raw readings", func() {
 		var (
 			id  string
@@ -1374,6 +1925,7 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
+			raw = inUnit(raw, "V")
 			raw.DataType = telem.Float32T
 			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
 		})
@@ -1429,7 +1981,7 @@ var _ = Describe("Service", func() {
 			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			Expect(made.Group).To(Equal(folder))
 			Expect(made.Project).To(Equal(p))
-			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(kept))
+			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(inUnit(kept, "V")))
 		})
 
 		It(
@@ -1870,7 +2422,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext, keys ...task.Key,
 		) (changes channel.Changes, err error) {
 			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-				changes, err = svc.Changes(ctx, snap, keys)
+				changes, err = svc.Changes(ctx, snap, keys, false)
 				return err
 			})
 			return changes, err
@@ -1893,7 +2445,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			first, second := whole(ctx), whole(ctx)
-			kept := createChannel(ctx, channel.Channel{})
+			kept := createChannel(ctx, inUnit(channel.Channel{}, "V"))
 			got := MustSucceed(changes(ctx,
 				input(ctx, first, analog("b", "AIN1", entry{"channel": kept.Key()}),
 					analog("c", "AIN2")).Key,
@@ -1920,7 +2472,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Plan", func() {
+	Describe("Slots", func() {
+		It(
+			"Should return none for a task that cannot deploy yet",
+			func(ctx SpecContext) {
+				t := readTask(createDevice(ctx, newIdentifier()), analog("a", "AIN0"))
+				delete(t.Config, "device")
+				store(ctx, &t)
+				Expect(plan(ctx, t)).To(BeEmpty())
+			},
+		)
+
 		It("Should give the names that the next deploy takes, and write nothing", func(
 			ctx SpecContext,
 		) {
@@ -2120,12 +2682,12 @@ var _ = Describe("Service", func() {
 				var edited task.Task
 				Expect(tasks.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&edited).
 					Exec(ctx, tx)).To(Succeed())
-				planned := MustSucceed(svc.Plan(ctx, tx, edited))
+				planned := MustSucceed(svc.Slots(ctx, tx, edited))
 				Expect(planned).To(HaveLen(2))
-				Expect(planned[0].Channel).To(Equal(held))
-				Expect(planned[0].Slot.Name).To(BeEmpty())
-				Expect(planned[1].Channel).To(BeZero())
-				Expect(planned[1].Slot.Name).To(Equal(id + "_ain1"))
+				Expect(planned[0].Channel).To(HaveValue(Equal(held)))
+				Expect(planned[0].Name).To(BeEmpty())
+				Expect(planned[1].Channel).To(BeNil())
+				Expect(planned[1].Name).To(Equal(id + "_ain1"))
 				return nil
 			})).To(Succeed())
 		})

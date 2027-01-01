@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,6 +43,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
+	// deploys is the task of ForDeploy, or zero.
+	deploys resource.ID
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -56,6 +58,14 @@ func (w Writer) Announce(key Key, acts ...Action) uint64 {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// ForDeploy returns a copy of the writer for a deploy of task, which opens its writers
+// again after the edits and names the units that it states. A unit then changes while a
+// writer that names none has the channel open, and CheckUnit gets task.
+func (w Writer) ForDeploy(task resource.ID) Writer {
+	w.deploys = task
 	return w
 }
 
@@ -159,7 +169,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, handleTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit {
+	if next.Unit != prev.Unit && w.deploys.IsZero() {
 		w.claimUnit(next)
 	}
 	if typed && !setsField(acts, "data_type") {
@@ -206,10 +216,11 @@ func (w Writer) unitsEdited(
 		moved = moved || left
 		prev = step
 	}
-	if f := w.svc.cfg.CheckUnit; f != nil && next.Unit != first.Unit {
-		return validate.PathedError(f(ctx, w.tx, next, moved), "unit")
+	f := w.svc.cfg.CheckUnit
+	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+		return nil
 	}
-	return nil
+	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it

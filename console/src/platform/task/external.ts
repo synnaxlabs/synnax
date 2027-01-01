@@ -13,8 +13,10 @@ export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
 export * from "@/platform/task/ChannelSelectButton";
 export {
+  type StatedUnit,
   useNewChannelCount,
   usePlannedChannelName,
+  useStatedUnit,
 } from "@/platform/task/channelSlots";
 export * from "@/platform/task/check";
 export * from "@/platform/task/controls";

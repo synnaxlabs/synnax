@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,8 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use, and gives the data types that the
-	// config hash of a task covers. With none, the hash covers no data types.
+	// Channel creates the channels that tasks use, and gives the data types and the
+	// units that the config hash of a task covers. With none, the hash covers neither.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service

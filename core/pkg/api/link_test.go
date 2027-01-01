@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ import (
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -391,7 +392,7 @@ var _ = Describe("Restrict", func() {
 				})).To(Succeed())
 				Expect(setUnit(token, "psi")).To(Succeed())
 				const refused = "Remove the channel from each task that sends it out, " +
-					"since the task would send the numbers of the new unit: "
+					"since the task cannot use the new unit: "
 				Expect(setUnit(token, "bar")).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -400,6 +401,26 @@ var _ = Describe("Restrict", func() {
 				))
 				Expect(setUnit(rootToken, "bar")).
 					To(MatchError(ContainSubstring(refused + "Valve Write.")))
+				pressure := MustSucceed(scaletestutil.Create(ctx, db, svc.Scale, "V"))
+				Expect(scaletestutil.Set(
+					ctx, db, svc.Scale, pressure, "psi", "scaled_unit",
+				)).To(Succeed())
+				reads := modbustestutil.NewReadTask(dev.Key, ch.Key())
+				reads.Name = "Tank Read"
+				reads.Config["channels"] = []any{map[string]any{
+					"type": "holding_register", "data_type": "float32", "key": "a",
+					"address": 0, "channel": ch.Key(), "scale": pressure,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &reads)
+				})).To(Succeed())
+				const sets = "Change the unit in the scale or the input of each task " +
+					"that sets it, then deploy the task: "
+				Expect(setUnit(token, "bar")).To(MatchError(ContainSubstring(
+					sets + "a task that is not visible to you.",
+				)))
+				Expect(setUnit(rootToken, "bar")).
+					To(MatchError(ContainSubstring(sets + "Tank Read.")))
 			})
 		deleteOf := func() apiimpact.Change {
 			return apiimpact.Change{

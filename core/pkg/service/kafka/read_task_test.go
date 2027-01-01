@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,12 +79,14 @@ var _ = Describe("Read task", func() {
 	configure := func(
 		ctx context.Context,
 		cfg kafka.ReadConfig,
+		slots ...task.ChannelSlot,
 	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		if cfg.StartOffset == "" {
 			cfg.StartOffset = kafka.StartOffsetEarliest
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
+		t.ChannelSlots = slots
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
@@ -620,6 +622,7 @@ var _ = Describe("Read task", func() {
 			ctx context.Context,
 			partitions int32,
 			records func(context.Context, channel.Channel) []kafka.ReadRecord,
+			slots ...task.ChannelSlot,
 		) reading {
 			GinkgoHelper()
 			r := reading{data: createChannel(ctx, telem.Float64T), topic: uniqueTopic()}
@@ -627,11 +630,14 @@ var _ = Describe("Read task", func() {
 			r.group = "group-" + r.topic
 			dev := createCluster(ctx, clusterProperties())
 			r.cluster = dev.Key
+			for i := range slots {
+				slots[i].Channel = new(r.data.Key())
+			}
 			r.Task, r.task = configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key),
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
-			})
+			}, slots...)
 			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
@@ -757,6 +763,33 @@ var _ = Describe("Read task", func() {
 				sendScaled(13)
 				expectValues(ctx, r, 1250, 1375, 1500, 1625)
 			},
+		)
+
+		DescribeTable("Should write every record in one unit",
+			func(ctx SpecContext, slot task.ChannelSlot) {
+				r := openWith(ctx, 1, stampedRecords, slot)
+				apply := func(act channel.Action) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, r.data.Key(), act)
+						return err
+					})).To(Succeed())
+				}
+				apply(channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "bar"}))
+				start(ctx, r.Task, r.task)
+				apply(channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+				// The stream keeps the unit that it started with.
+				send(ctx, r, 10)
+				setFull(true)
+				send(ctx, r, 11, 12)
+				setFull(false)
+				send(ctx, r, 13)
+				expectValues(ctx, r, 1000, 1100, 1200, 1300)
+			},
+			Entry("Should keep the unit that the task states",
+				task.ChannelSlot{Unit: "bar"}),
+			Entry("Should keep the unit that the channel had at the start",
+				task.ChannelSlot{UnitKey: new(channel.UnlabeledUnit)}),
 		)
 
 		It("Should store the records after a restart on the full disk", func(

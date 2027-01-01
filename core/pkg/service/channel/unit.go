@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,7 +96,7 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 // validate.ErrValidation when c has no entry left for the unit, and when text is not
 // one short line.
 func setUnit(c Channel, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -145,7 +145,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	}
 	labels := make(map[Key]UnitLabel)
 	for _, c := range channels {
-		text, err := parseUnit(units[c.Key()])
+		text, err := ParseUnit(units[c.Key()])
 		if err != nil {
 			return validate.PathedError(err, c.Key().String())
 		}
@@ -311,17 +311,17 @@ func (s *Service) UnitTexts(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
-}
-
-// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
-func (s *Service) AllUnitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.Match(
-		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
-	))
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	units := make(map[Key]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[c.Key()] = text
+		}
+	}
+	return units, nil
 }
 
 // UnitMoves returns the move of each channel of keys from its first unit to the one of
@@ -333,11 +333,8 @@ func (s *Service) UnitMoves(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]UnitMove, error) {
-	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys(), &channels).
-		Exec(ctx, snap); err != nil {
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
 		return nil, err
 	}
 	moves := make(map[Key]UnitMove)
@@ -351,25 +348,18 @@ func (s *Service) UnitMoves(
 	return moves, nil
 }
 
-func (s *Service) unitTexts(
+// existing returns the channels of keys that snap holds.
+func (s *Service) existing(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	filter gorp.Filter[Key, *Channel],
-) (map[Key]string, error) {
+	keys []Key,
+) ([]Channel, error) {
 	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(filter).
+	err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		SkipMissingKeys(), &channels).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	units := make(map[Key]string)
-	for _, c := range channels {
-		if text := unitText(c); text != "" {
-			units[c.Key()] = text
-		}
-	}
-	return units, nil
+		Exec(ctx, snap)
+	return channels, err
 }
 
 // unitText returns the text of the unitEntry of c, or empty text for none.
@@ -390,7 +380,7 @@ func unitEntry(c Channel) UnitKey {
 // returns an error wrapping validate.ErrValidation when c has no such entry, or when
 // text is not one short line.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -407,10 +397,10 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	return c, nil
 }
 
-// parseUnit returns the form of text that the Core stores. It returns an error wrapping
+// ParseUnit returns the form of text that the Core stores. It returns an error wrapping
 // validate.ErrValidation when text is not one line of valid UTF-8 with at most
 // maxUnitLength characters.
-func parseUnit(text string) (string, error) {
+func ParseUnit(text string) (string, error) {
 	text = unit.Normalize(text)
 	v := validate.New()
 	v.Ternary("unit", !utf8.ValidString(text), "must be valid UTF-8")
@@ -420,7 +410,10 @@ func parseUnit(text string) (string, error) {
 		"must be one line of text",
 	)
 	v.MaxLength("unit", text, maxUnitLength)
-	return text, v.Error()
+	if err := v.Error(); err != nil {
+		return "", err
+	}
+	return text, nil
 }
 
 // nextUnit returns the key of a new entry of units for text, and false when none is

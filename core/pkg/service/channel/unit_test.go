@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -53,6 +54,29 @@ var _ = Describe("Unit", func() {
 		// laterNone is the key of the first stretch with no unit after a unit.
 		laterNone channel.UnitKey = 41535
 	)
+
+	Describe("ParseUnit", func() {
+		DescribeTable("Should return the form that the Core stores",
+			func(text, expected string) {
+				Expect(channel.ParseUnit(text)).To(Equal(expected))
+			},
+			Entry("the symbol of a known unit", "PSI", "psi"),
+			Entry("the text of another one", " widgets ", "widgets"),
+			Entry("no unit", " ", ""),
+		)
+
+		DescribeTable("Should refuse a text that is no unit",
+			func(text, message string) {
+				Expect(channel.ParseUnit(text)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("two lines", "a\nb", "must be one line of text"),
+			Entry("bytes that are no text", "\xff", "must be valid UTF-8"),
+			Entry("a long text", strings.Repeat("a", 129), "128"),
+		)
+	})
 
 	Describe("Set", func() {
 		number := channel.Channel{Handle: "pt_1", DataType: telem.Float32T}
@@ -313,6 +337,21 @@ var _ = Describe("Unit", func() {
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.UnitText()).To(BeEmpty())
 				Expect(stored.Units).To(BeEmpty())
+			})
+
+			It("Should set the unit in a deploy", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				open(ctx, ch)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).
+						ForDeploy(resource.ID{Type: resource.TypeTask, Key: "1"}).
+						Apply(ctx, ch.Key(), set("psi"))
+					return err
+				})).To(Succeed())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
 			})
 
 			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
@@ -783,12 +822,6 @@ var _ = Describe("Unit", func() {
 					svc.UnitTexts(ctx, db, none, old, written, cleared, both, missing),
 				).
 					To(Equal(expected))
-				all := MustSucceed(svc.AllUnitTexts(ctx, db))
-				for key, text := range expected {
-					Expect(all).To(HaveKeyWithValue(key, text))
-				}
-				Expect(all).ToNot(HaveKey(none))
-				Expect(all).ToNot(HaveKey(cleared))
 			},
 		)
 

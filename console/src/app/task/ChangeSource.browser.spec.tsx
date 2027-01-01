@@ -519,6 +519,30 @@ describe("ChangeSource", () => {
     expect(dataType.isFloat).toBe(true);
   });
 
+  it("should correct the unit of the channel when the answer says so", async () => {
+    const on = await createRack();
+    onTestFinished(await startRackHeartbeat(client, on));
+    const ch = await client.channels.create({
+      name: uniqueName("inlet").replaceAll("-", "_"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const read = await createRead(on, await createLabJack(on), { AIN0: ch });
+    await setRunning(read);
+    const { dialog, pickPort, press } = await openDialog(ch);
+    await pickPort(ch.name, /^AIN3$/);
+    await press(/^Change and deploy$/);
+    const question = within(await screen.findByRole("dialog", { name: /unit/ }));
+    fireEvent.click(question.getByText("It was always V"));
+    const { answered } = await answerNextCommand(client, read, { type: "start" });
+    fireEvent.click(question.getByRole("button", { name: /^Deploy/ }));
+    await answered;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const { units } = await createTestClient().channels.retrieve(ch.key);
+    expect(Object.values(units ?? {})).toEqual(["V"]);
+  });
+
   it("should start the task that takes the channel of a running one", async () => {
     const on = await createRack();
     onTestFinished(await startRackHeartbeat(client, on));

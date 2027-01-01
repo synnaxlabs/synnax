@@ -98,12 +98,21 @@ class ChannelSlot(BaseModel):
         data_type: Is the data type of the channel of the slot after the next deploy.
             Absent when the slot then has no channel.
         accepts: Holds the data types that a channel of the slot may have.
+        channel: Is the channel in the slot. Absent when it holds none.
+        unit: Is the unit that the task gives the samples of the channel in, or takes
+            them in. Empty when the task does not know it.
+        unit_key: Is the key of unit on the channel, or of the unit that the channel has
+            now when unit is empty. Absent when the channel never had the unit, or has
+            none.
     """
 
     path: list[str] = Field(default_factory=list)
     name: str = ""
     data_type: telem.DataType | None = None
     accepts: list[telem.DataType] = Field(default_factory=list)
+    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    unit: str = ""
+    unit_key: channel_.UnitKey | None = Field(default=None, ge=0, le=65535)
 
 
 class KeyedConfig(BaseModel):
