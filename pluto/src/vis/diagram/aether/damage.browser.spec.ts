@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, type record, scale as xScale, xy } from "@synnaxlabs/x";
+import { box, color, type record, scale, xy } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -17,8 +17,8 @@ import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
-import { render } from "@/vis/render";
 import { level } from "@/vis/level/aether";
+import { render } from "@/vis/render";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -36,7 +36,7 @@ const REGISTRY: aether.ComponentRegistry = {
 
 // What a diagram gives each element to lay out.
 interface LayoutContext extends render.LayoutContext {
-  viewportScale: xScale.XY;
+  viewportScale: scale.XY;
 }
 
 type Layout = render.BoxedLayout | null;
@@ -269,7 +269,7 @@ describe("Diagram damage", () => {
             region: REGION,
             canvases: ["upper2d"],
             pointer: null,
-            viewportScale: xScale.XY.magnify(xy.construct(zoom)).translate(pan),
+            viewportScale: scale.XY.magnify(xy.construct(zoom)).translate(pan),
           });
           if (layout == null) throw new Error(`${name} laid out nothing`);
           expect(inked(pixels(m.surface))).toBeGreaterThan(20);

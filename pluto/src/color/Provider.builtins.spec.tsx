@@ -18,9 +18,9 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { Color } from "@/color";
 import { createAsyncSynnaxWrapper } from "@/testutil";
-import { canvasTest } from "@/vis/render/testutil";
 import { Level } from "@/vis/level";
 import { level } from "@/vis/level/aether";
+import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 

@@ -20,10 +20,10 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
 import type { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
-import { level } from "@/vis/level/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 

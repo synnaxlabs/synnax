@@ -14,8 +14,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas, specTextRedraws } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
-import { canvasTest } from "@/vis/render/testutil";
 import { level } from "@/vis/level/aether";
+import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 

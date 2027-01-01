@@ -8,15 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, scale as xScale, xy } from "@synnaxlabs/x";
+import { box, color, scale, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { backdrop } from "@/vis/backdrop/aether";
 import { diagram } from "@/vis/diagram/aether";
-import { canvasTest } from "@/vis/render/testutil";
 import { level } from "@/vis/level/aether";
+import { canvasTest } from "@/vis/render/testutil";
 
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 const LEVEL = color.construct("#0080ff");
@@ -129,7 +129,7 @@ describe("Backdrop", () => {
       region: REGION,
       canvases: ["lower2d"],
       pointer: null,
-      viewportScale: xScale.XY.magnify(xy.construct(1)),
+      viewportScale: scale.XY.magnify(xy.construct(1)),
     });
     expect(box.left(laid)).toBe(6);
     expect(box.top(laid)).toBe(7);

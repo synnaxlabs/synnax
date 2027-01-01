@@ -31,8 +31,8 @@ import { userEvent } from "vitest/browser";
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Readout } from "@/schematic/node/general/readout";
 import { Primitive } from "@/schematic/node/common/readout/primitive";
+import { Readout } from "@/schematic/node/general/readout";
 import { Diagram } from "@/vis/diagram";
 
 const LEFT = "1";

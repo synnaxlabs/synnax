@@ -15,8 +15,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
-import { canvasTest } from "@/vis/render/testutil";
 import { level } from "@/vis/level/aether";
+import { canvasTest } from "@/vis/render/testutil";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });

@@ -78,8 +78,8 @@ const stateZ = live.stateZ
   .extend(bands.stateZ.shape)
   .extend(trackZ.shape)
   .extend({
-    // position is the top left of the gauge. For an attached track, it is the top of the
-    // edge by its body.
+    // position is the top left of the gauge. For an attached track, it is the top of
+    // the edge by its body.
     position: xy.xyZ,
     telem: telem.numberSourceSpecZ,
     // target serves the value that the user asked for.

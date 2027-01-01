@@ -22,8 +22,8 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Readout } from "@/schematic/node/common/readout";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Readout } from "@/schematic/node/common/readout";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
@@ -517,7 +517,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       {readout != null && (
         <Readout.Item
           nodeKey={nodeKey}
-          // Each drawing has its actuator at its top, so the readout starts away from it.
+          // Each drawing has its actuator at its top, so the readout starts away
+          // from it.
           start={Handle.smart("bottom", orientation)}
           channel={readout.channel}
           name={names.name}
