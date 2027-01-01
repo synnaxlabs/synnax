@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe } from "vitest";
 
 import { rack } from "@/rack";
@@ -32,7 +33,8 @@ describe("Where", () => {
             integrations: r.integrations,
           })),
         );
-        for (const [i, [, r]] of creatable.entries()) keys.set(r.key, created[i].key);
+        for (const [i, [, r]] of creatable.entries())
+          keys.set(r.key, mustAt(created, i).key);
         return {
           keys: new Map(creatable.map(([alias, r]) => [alias, keys.get(r.key) ?? 0])),
           values: new Map<unknown, unknown>(keys),

@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { serial } from "@synnaxlabs/client";
+import { type rack, serial, type task } from "@synnaxlabs/client";
 import {
   createListPortsReply,
   createRunningRack,
-  createSerialScanDriver,
   createTestClient,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -20,11 +19,26 @@ import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
-import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
+import {
+  answerCommandsUntil,
+  commitFieldInput,
+  selectFromDropdown,
+} from "@/platform/task/testutil";
 import { findDialogTriggerByText, resizePage } from "@/testutil";
 
 const client = createTestClient();
+
+const TEST_CONNECTION = Device.TEST_CONNECTION_COMMAND_TYPE;
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: serial.SCAN_TYPE, rack }),
+  );
 
 const LINE: serial.port.Line = {
   baudRate: 115200,
@@ -87,7 +101,10 @@ describe("Serial.Port.useConnectModal", () => {
     await selectFromDropdown("None", "Even");
     await selectFromDropdown("1", "2");
     fireEvent.click(screen.getByRole("button", { name: "RTS/CTS" }));
-    pressSubmit();
+    const { args } = await submitAndPass(rack.key);
+    expect(args).toEqual({
+      device: { name, rack: rack.key, path: "/dev/ttyUSB3", line: LINE },
+    });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a port");
     expect(await client.serial.ports.retrieve({ key })).toMatchObject({
@@ -106,11 +123,13 @@ describe("Serial.Port.useConnectModal", () => {
   it("should create a port at a path that the Driver finds", async () => {
     const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     const path = "/dev/ttyUSB7";
-    const { answered } = await createSerialScanDriver(
-      client,
-      rack,
-      createListPortsReply([{ path, description: "FT232R USB UART" }]),
-    );
+    const scan = await createScanTask(client, {
+      type: serial.SCAN_TYPE,
+      rack: rack.key,
+    });
+    const { answered } = await answerCommandsUntil(client, [scan], TEST_CONNECTION, {
+      list_ports: createListPortsReply([{ path, description: "FT232R USB UART" }]),
+    });
     const { result } = await renderModalOpener(
       Serial.Port.useConnectModal,
       [{ rack: rack.key }],
@@ -122,10 +141,13 @@ describe("Serial.Port.useConnectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find ports" }));
     fireEvent.mouseDown(await screen.findByText(path));
     pressSubmit();
+    expect((await answered).map(({ type }) => type)).toEqual([
+      "list_ports",
+      TEST_CONNECTION,
+    ]);
     const key = await result();
     if (key == null) throw new Error("the modal closed without a port");
     expect(await client.serial.ports.retrieve({ key })).toMatchObject({ path });
-    await answered;
   });
 
   it("should write only the changed fields of an existing port", async () => {
@@ -139,7 +161,7 @@ describe("Serial.Port.useConnectModal", () => {
       await screen.findByDisplayValue<HTMLInputElement>("115200"),
       "9600",
     );
-    pressSubmit();
+    await submitAndPass(port.rack);
     expect(await result()).toBe(port.key);
     const stored = await client.serial.ports.retrieve({ key: port.key });
     expect(stored).toMatchObject({
@@ -165,7 +187,7 @@ describe("Serial.Port.useConnectModal", () => {
       serial.port.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(port.rack);
     expect(await result()).toBe(port.key);
     const stored = await client.serial.ports.retrieve({ key: port.key });
     expect(stored).toMatchObject({ name: renamed, path: "/dev/ttyUSB4" });

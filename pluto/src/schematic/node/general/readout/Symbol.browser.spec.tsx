@@ -654,7 +654,7 @@ describe("Readout", () => {
         s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
       const fill = (): string => getComputedStyle(s.reading()).backgroundColor;
       const strip = (): HTMLElement => s.find(".pluto-readout__strip");
-      const state = (): HTMLElement => s.find(".pluto-readout__state");
+      const state = (): HTMLElement => s.find(".pluto-symbol-strip__state");
       const stateColor = (): string => getComputedStyle(state()).backgroundColor;
       expect(color.construct(stateColor())).toEqual(ORANGE);
       expect(state().offsetWidth).toBe(strip().clientWidth);

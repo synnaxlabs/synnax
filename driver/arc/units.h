@@ -87,7 +87,7 @@ inline void name_units(
         if (keys.contains(use.channel)) used.insert(use.channel);
     for (const auto &ch: channels) {
         if (!used.contains(ch.key)) continue;
-        const auto unit = common::written_unit_of(ch);
+        const auto unit = common::unit_of(ch);
         // The entry of key 0 stays when it loses its text. A channel that never had one
         // is not named, so that the Core refuses a first unit while the writer is open.
         const bool lost = !unit.first_text.empty() && ch.units.has_value() &&

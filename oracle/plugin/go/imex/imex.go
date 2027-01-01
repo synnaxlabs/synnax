@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,10 +19,13 @@
 // shapes older than the first export builds the first exported shape and calls
 // liftFirst, so a version bump never edits it. A resource whose file carries more than
 // its record declares `@go imex hand` and gets all of this but Export, which it writes
-// by hand. A type another resource exports declares `@go imex body` and gets an
-// exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
-// Export. A field at any depth that declares `@go imex omit` stays in the Core: Export
-// leaves it out, and a ladder names it in Omit.
+// by hand. A resource whose record changes before it is encoded, such as a table that
+// names the units of its numbers, declares `@go imex prepare`: Export calls
+// prepareExport of its service. A type another resource exports declares
+// `@go imex body` and gets an exported <Type>Ladder over body blobs instead of the
+// envelope ladder, liftFirst, and Export. A field at any depth that declares
+// `@go imex omit` stays in the Core: Export leaves it out, and a ladder names it in
+// Omit.
 package imex
 
 import (
@@ -92,7 +95,8 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, and Service.Export; `@go imex hand` adds all of these but Service.Export;
+// liftFirst, and Service.Export; `@go imex prepare` adds a call of prepareExport to
+// Service.Export; `@go imex hand` adds all of these but Service.Export;
 // `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
 // file in a Go output package that this run does not emit, such as Version constants
 // below the earliest exported version or all files of a type that dropped @go imex. It
@@ -199,7 +203,10 @@ type target struct {
 	// body is true for `@go imex body`: another resource exports the type.
 	body bool
 	// hand is true for `@go imex hand`: the service writes Export by hand.
-	hand     bool
+	hand bool
+	// prepare is true for `@go imex prepare`: Export calls prepareExport of the
+	// service.
+	prepare  bool
 	livePath string
 	current  int
 	floor    int
@@ -266,6 +273,7 @@ func newTarget(
 		links:    links,
 		body:     marker == bodyMarker,
 		hand:     marker == handMarker,
+		prepare:  marker == prepareMarker,
 		livePath: livePath,
 		current:  current,
 		floor:    floor,
@@ -361,6 +369,9 @@ const (
 	// handMarker is the @go imex argument that marks a type whose Export is
 	// hand-written.
 	handMarker = "hand"
+	// prepareMarker is the @go imex argument that marks a type whose service changes
+	// the record before Export encodes it.
+	prepareMarker = "prepare"
 	// decodesMarker is the @go migrate argument of a version whose step decodes an
 	// opaque payload, so the ladder passes it the decode options of an import.
 	decodesMarker = "decodes"
@@ -430,18 +441,18 @@ func (p *Plugin) generateVersion(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := versionTemplate.Execute(&buf, &versionData{
+	content, err := plugin.Render(versionTemplate, &versionData{
 		Package: naming.DerivePackageName(dir),
 		Subject: subject,
 		Version: k,
 		Runtime: p.options.RuntimeImportPath,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    dir + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -457,8 +468,7 @@ func (p *Plugin) generateExport(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := exportTemplate.Execute(&buf, &exportData{
+	content, err := plugin.Render(exportTemplate, &exportData{
 		Package: naming.DerivePackageName(outputPath),
 		Type:    t.goName,
 		Name:    name,
@@ -473,12 +483,14 @@ func (p *Plugin) generateExport(
 		Runtime:  p.options.RuntimeImportPath,
 		Resource: p.options.ResourceImportPath,
 		Omit:     t.omit,
-	}); err != nil {
+		Prepare:  t.prepare,
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -572,6 +584,8 @@ type exportData struct {
 	Runtime  string
 	Resource string
 	Omit     []string
+	// Prepare is true when Export calls prepareExport.
+	Prepare bool
 }
 
 var exportTemplate = template.Must(
@@ -607,6 +621,11 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+{{- if .Prepare}}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
+{{- end}}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: {{.Name}},
 	}

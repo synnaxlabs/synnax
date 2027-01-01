@@ -452,7 +452,9 @@ func (ChannelWriteCommand) isWriteCommandVariant() {}
 // CreateWriteCommand names a command channel that does not exist yet. A deploy creates
 // it and stores its key in a channel command.
 type CreateWriteCommand struct {
-	// Name is the name of the command channel to create.
+	// Name is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot
+	// gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 }
 
@@ -851,7 +853,9 @@ func (ChannelEdgeCommand) isEdgeCommandVariant() {}
 // CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
 // it and stores its key in a channel command.
 type CreateEdgeCommand struct {
-	// Name is the name of the command channel to create.
+	// Name is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot
+	// gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 }
 

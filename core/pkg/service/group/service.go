@@ -609,8 +609,7 @@ func checkScope(g Group, parentScope resource.Type) error {
 // Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
 // scope of the groups. The commit sends no action batch on the deleted groups. It
 // returns a validation error when a group still holds a member or a group that keys
-// does not name. A record that only uses a group, such as a task that puts its new
-// channels there, is no member: the delete rule of its reference applies.
+// does not name.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err := w.deleteMembers(ctx, keys); err != nil {
 		return err

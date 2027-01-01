@@ -37,10 +37,7 @@ func ResetEncryptionKey(
 	k EncryptionKey,
 	dataKeyKeys ...string,
 ) error {
-	outer, err := newAEAD(k)
-	if err != nil {
-		return err
-	}
+	outer := k.Cipher()
 	keys := append([]string{dataKeyName}, dataKeyKeys...)
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
 		mismatch := false

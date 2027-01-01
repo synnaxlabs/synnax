@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -46,9 +47,9 @@ Master struct {
     rack         rack.Key      {
         @doc value "is the key of the rack the master runs on."
     }
-    name         string        {
-        @doc value         "is a human-readable name for the master."
-        @validate required
+    name         resource.Name {
+        @doc value           "is a human-readable name for the master."
+        @validate min_length 1
     }
     interface    string        {
         @doc value         """

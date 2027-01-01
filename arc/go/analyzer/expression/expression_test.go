@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1894,7 +1894,7 @@ var _ = Describe("Expressions", func() {
 			`))
 			aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(nil))
 			analyzer.AnalyzeProgram(aCtx)
-			Expect(*aCtx.Diagnostics).To(BeEmpty(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("rejected boolean conversions",

@@ -191,7 +191,7 @@ func (s *Service) noteImport(name string) func(path, change string) {
 }
 
 // decodeEnumerations returns the enumerations that env carries, lifted to the current
-// shape.
+// shape, with clean names.
 func decodeEnumerations(
 	ctx context.Context,
 	env imex.Envelope,
@@ -217,6 +217,7 @@ func decodeEnumerations(
 		); err != nil {
 			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
 		}
+		out[i].Name = enumeration.CleanName(out[i].Name)
 	}
 	return out, nil
 }

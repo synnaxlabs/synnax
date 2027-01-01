@@ -668,6 +668,38 @@ describe("Panel.Mosaic flash", () => {
   });
 });
 
+describe("Panel.Mosaic mark", () => {
+  const held = () => document.querySelectorAll(".pluto-panel-mosaic__flash--held");
+
+  it("should hold a mark on the tab of the marked resource until it clears", async () => {
+    const project = await createPanelProject(client);
+    const plot = await client.linePlots.create({ project, name: uniqueName("plot") });
+    const id = lineplot.resourceID(plot.key);
+    const other = lineplot.resourceID(
+      (await client.linePlots.create({ project, name: uniqueName("other") })).key,
+    );
+    const { key } = await createServerPanel(
+      client,
+      {
+        variant: "leaf",
+        tabs: [{ variant: "resource", key: uuid.create(), resource: id }],
+      },
+      project,
+    );
+    const { wrapper, store } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    await screen.findByText(`content-${key}`);
+    act(() => void store.dispatch(Session.Panel.mark({ id: other })));
+    expect(held()).toHaveLength(0);
+    act(() => void store.dispatch(Session.Panel.mark({ id })));
+    await waitFor(() => expect(held()).toHaveLength(2));
+    act(() => void store.dispatch(Session.Panel.clearMarked({ id })));
+    expect(held()).toHaveLength(0);
+  });
+});
+
 describe("Panel.Mosaic key area", () => {
   beforeEach(() => {
     commandRuns.length = 0;

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeRange, TimeStamp } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -21,8 +22,13 @@ import { type ReactElement, Suspense } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
+import { Color } from "@/color";
+import { Enumeration } from "@/enumeration";
+import { ICD } from "@/icd";
 import { Item } from "@/item";
 import { Label } from "@/label";
+import { Ranger } from "@/ranger";
+import { Scale } from "@/scale";
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -48,11 +54,46 @@ const useTaskForm = Task.createForm({
 });
 
 const CASES: Record<string, Case> = {
+  color: {
+    target: "/color/dispatch",
+    create: async (c, name) => await c.colors.create({ name, light: "#00FF00" }),
+    retrieve: async (c, key) => await c.colors.retrieve(key),
+    useForm: Color.useForm,
+  },
   label: {
     target: "/label/dispatch",
     create: async (c, name) => await c.labels.create({ name, color: FIXED }),
     retrieve: async (c, key) => await c.labels.retrieve(key),
     useForm: Label.useForm,
+  },
+  enumeration: {
+    target: "/enumeration/dispatch",
+    create: async (c, name) => await c.enumerations.create({ name, entries: [] }),
+    retrieve: async (c, key) => await c.enumerations.retrieve(key),
+    useForm: Enumeration.useForm,
+  },
+  ICD: {
+    target: "/icd/dispatch",
+    create: async (c, name) => await c.icds.create({ name, messages: [] }),
+    retrieve: async (c, key) => await c.icds.retrieve(key),
+    useForm: ICD.useForm,
+  },
+  range: {
+    target: "/range/dispatch",
+    create: async (c, name) =>
+      await c.ranges.create({
+        name,
+        timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+      }),
+    retrieve: async (c, key) => await c.ranges.retrieve(key),
+    useForm: Ranger.useForm,
+  },
+  scale: {
+    target: "/scale/dispatch",
+    create: async (c, name) =>
+      await c.scales.create(Scale.createDraft(name, "V", { lower: 0, upper: 10 })),
+    retrieve: async (c, key) => await c.scales.retrieve(key),
+    useForm: Scale.useForm,
   },
   task: {
     target: "/task/dispatch",

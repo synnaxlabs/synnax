@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,19 +13,14 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // PathVersion is the first version of an Arc file whose text reads a channel in a
@@ -42,17 +37,13 @@ func DecodeImExEnvelope(
 	env imex.Envelope,
 ) (Arc, error) {
 	var (
-		a     Arc
-		units []channel.UnitUse
-		err   error
+		a   Arc
+		err error
 	)
 	if env.Version > legacy.LastVersion {
 		var typed imex.Envelope
 		if typed, err = withVariantType(env); err == nil {
 			a, err = autoDecodeEnvelope(ctx, typed)
-		}
-		if err == nil {
-			units, err = decodeUnits(env)
 		}
 	} else {
 		var doc legacy.Document
@@ -89,40 +80,22 @@ func DecodeImExEnvelope(
 	// fallback the imex service applies. Console-era decodes drop it, so it is stamped
 	// here for every path.
 	b.Name = env.Name
-	b.Units = units
 	a.SetBase(b)
 	return a, nil
 }
 
-// decodeUnits returns the units in the file env. It leaves out one whose channel has no
-// match here.
-func decodeUnits(env imex.Envelope) ([]channel.UnitUse, error) {
+// DecodeUnits returns the units that the file env names. A file from an older version
+// names none.
+func DecodeUnits(env imex.Envelope) ([]v5.FileUnit, error) {
+	if env.Version <= legacy.LastVersion {
+		return nil, nil
+	}
 	file, err := env.Decode[v5.FileUnits]()
-	if err != nil {
-		return nil, err
-	}
-	var units []channel.UnitUse
-	for i, u := range file.Units {
-		if u.Unit != "" {
-			return nil, validate.PathedError(
-				errors.Wrapf(
-					validate.ErrValidation,
-					"unit %q needs a newer version of Synnax", u.Unit,
-				),
-				"units", strconv.Itoa(i), "unit",
-			)
-		}
-		if u.Channel != 0 {
-			units = append(units, channel.UnitUse{
-				Channel: u.Channel, Unit: channel.UnitKey(telem.UnknownUnit),
-			})
-		}
-	}
-	return units, nil
+	return file.Units, err
 }
 
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none, and removes the units, which decodeUnits reads.
+// with automation when it names none, and removes the units, which DecodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {

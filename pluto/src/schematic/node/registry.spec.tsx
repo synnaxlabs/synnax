@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -300,6 +300,22 @@ describe("Schematic.Node.itemsOf", () => {
     expect(keysOf({ commandChannel }, { name: "" })).toEqual(["control"]);
   });
 
+  it.each([
+    ["button", "state", ["control"]],
+    ["button", "command", []],
+    ["setpoint", "state", []],
+  ] as const)(
+    "should give the control icon of a %s whose %s was deleted only if it works",
+    (variant, slot, expected) => {
+      const channels = { state: 4, command: 5 };
+      const config = Node.bind(Node.createConfig({ variant }), channels);
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      const deleted = new Set([channels[slot]]);
+      const items = Node.itemsOf(config, context({ name: "", deleted }));
+      expect(items.map((i) => i.itemKey)).toEqual(expected);
+    },
+  );
+
   it.each(["button", "off_page_reference", "text_box"] as const)(
     "should leave out the label of a %s, which is its face",
     (variant) => {
@@ -310,6 +326,43 @@ describe("Schematic.Node.itemsOf", () => {
       );
     },
   );
+});
+
+describe("Schematic.Node.iconRoomOf", () => {
+  const commandChannel = 9;
+
+  it.each([
+    ["a command", { commandChannel }, true],
+    ["no command", {}, false],
+    ["a hidden control icon", { commandChannel, control: { hidden: true } }, false],
+    ["no use of its command", { commandChannel, disabled: true }, false],
+  ])("should keep room for an icon that a node with %s draws", (_, input, draws) => {
+    const config = createSetpoint(input);
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const context = { specOf: () => undefined, name: "", deleted: new Set<number>() };
+    const items = Node.itemsOf(config, context).map((i) => i.itemKey);
+    expect(items.includes("control")).toBe(draws);
+    expect(Node.iconRoomOf(config)).toBe(draws ? "bottom" : undefined);
+  });
+
+  it("should keep the room above a node with its label below", () => {
+    const config = createSetpoint({ commandChannel });
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const places = Node.moveLabel(config, "bottom");
+    expect(Node.iconRoomOf({ ...config, places })).toBe("top");
+  });
+
+  it("should keep no room beside a readout", () => {
+    const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      commands: [{ key: "active", channel: commandChannel }],
+      states,
+    });
+    expect(Node.iconRoomOf(config)).toBeUndefined();
+    expect(Node.iconRoomOf({ ...config, states: [] })).toBe("bottom");
+  });
 });
 
 describe("Schematic.Node.withReadoutShown", () => {
@@ -450,6 +503,16 @@ describe("Schematic.Node.channelsOf", () => {
       Node.channelsOf(Node.createConfig({ variant: "readout", channel: 12 })),
     ).toEqual([12]);
   });
+
+  it.each(["gauge", "scale"] as const)(
+    "should return the target of a %s after its value",
+    (variant) => {
+      const channelsOf = (targetChannel: number) =>
+        Node.channelsOf(Node.createConfig({ variant, channel: 12, targetChannel }));
+      expect(channelsOf(9)).toEqual([12, 9]);
+      expect(channelsOf(0)).toEqual([12]);
+    },
+  );
 
   it("should return the state channel and leave out the command channel", () => {
     expect(
@@ -719,8 +782,11 @@ describe("Schematic.Node.slotsIn", () => {
     expect(Node.slotsIn(Node.createConfig({ variant: "readout" }))).toEqual(["state"]);
   });
 
-  it("should give a button a command slot only", () => {
-    expect(Node.slotsIn(Node.createConfig({ variant: "button" }))).toEqual(["command"]);
+  it("should give a button a state and a command slot", () => {
+    expect(Node.slotsIn(Node.createConfig({ variant: "button" }))).toEqual([
+      "state",
+      "command",
+    ]);
   });
 
   it("should give a valve a state and a command slot", () => {
@@ -745,12 +811,16 @@ describe("Schematic.Node.bind", () => {
     expect(config).toMatchObject({ variant: "readout", channel: 4 });
   });
 
-  it("should bind the state and command channels of a setpoint", () => {
-    expect(Node.bind(createSetpoint(), { state: 4, command: 5 })).toMatchObject({
-      stateChannel: 4,
-      commandChannel: 5,
-    });
-  });
+  it.each(["button", "setpoint"] as const)(
+    "should bind the state and command channels of a %s",
+    (variant) => {
+      const config = Node.createConfig({ variant });
+      expect(Node.bind(config, { state: 4, command: 5 })).toMatchObject({
+        stateChannel: 4,
+        commandChannel: 5,
+      });
+    },
+  );
 
   it("should leave out a slot the config lacks", () => {
     const config = Node.bind(Node.createConfig({ variant: "readout" }), { command: 5 });

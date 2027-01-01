@@ -42,6 +42,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -272,16 +273,17 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-// A calculation has no page, so its editor opens.
+// A calculation has no page of its own, so the page of the channel it writes opens.
 const useOpenCalculation = () => {
   const client = PSynnax.use();
   const handleError = Status.useErrorHandler();
-  const openCalculated = Channel.useCalculatedModal();
+  const openInProject = Panel.useOpenInProject();
   return ({ id: { key }, name }: Tree.Resource) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const { output } = await client.calculations.retrieve({ key });
-      openCalculated({ channelKey: output });
+      const { project } = await client.channels.retrieve(output);
+      openInProject({ resource: channel.resourceID(output), project });
     }, `Failed to open ${name}`);
 };
 

@@ -140,8 +140,16 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  folders, then its visualizations in no folder. It never lists panels: the panel strip
-  does.
+  folders, then its visualizations in no folder. No panel is an item of it: the panel
+  strip lists them.
+- A gray panel icon at the right end of a visualization shows that a panel the user sees
+  holds it. A hover, or the arrow keys, opens its card on the range card's frame: the
+  type icon, the name, and the first holding panel in the strip's order with " +N", or
+  "Not open". Under the divider are the facts of the search palette, without the
+  project. While the pointer or the arrow keys rest on the item, each tab that holds the
+  visualization is marked, and so is the pill of each other panel that holds it.
+  Rejected: pictures, one-word labels, channel lists on the item, two-line items, "Go
+  to" items, and a tree selection that follows the focused tab.
 - Its "+" opens a picker of visualizations only, "Create visualization".
 - A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
@@ -166,8 +174,8 @@
   happen, and the dialog says "A global record can use only global records." or "A
   project cannot use another project's records."
 - A channel or folder that a user creates with no folder picked goes at the top of the
-  open project. One created in a folder goes in the folder's tier. A task's channels
-  stay global.
+  open project. One created in a folder goes in the folder's tier. A new channel of a
+  task goes in the folder that its name gives, and with none it is global.
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
@@ -215,8 +223,8 @@
 - Enter does what a click does. Cmd+Enter opens the result in a new place: beside the
   focused tab, or for a channel, in a new plot, log, or video view. Alt+Enter is the
   most used other action of the type, and a type can have none. Cmd+E renames the
-  result, and on a calculated channel it edits the calculation. Cmd+K opens the menu of
-  the result with these actions first. A right-click opens the same menu.
+  result. Cmd+K opens the menu of the result with these actions first. A right-click
+  opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual

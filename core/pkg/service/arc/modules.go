@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,9 +101,9 @@ func (s *Service) modulePaths(
 			if !ok {
 				continue
 			}
-			segments := []string{a.Base().Name}
+			segments := []string{a.Base().Handle}
 			for p := a.Base().Folder; p != nil && *p != s.root; p = byKey[*p].Parent {
-				segments = append(segments, byKey[*p].Name)
+				segments = append(segments, byKey[*p].Handle)
 			}
 			slices.Reverse(segments)
 			paths = append(paths, strings.Join(segments, "."))
@@ -141,13 +141,18 @@ func (s *Service) checkedModuleSource(
 }
 
 // StoredModules returns a source of the text of each module in tx that a program of the
-// project reader sees.
+// project reader sees. During an upgrade, a module or a folder can have no handle yet.
+// Its name then stands for the handle, as in the import paths of a v0.62 Core.
 func (s *Service) StoredModules(
 	tx gorp.Tx,
 	reader *project.Key,
 ) channelv1.ModuleSource {
 	return func(ctx context.Context, path string) (string, error) {
-		m, err := s.retrieveModuleText(ctx, tx, reader, path)
+		a, err := s.retrieveEntry(ctx, tx, reader, path, byHandleOrName)
+		if err != nil {
+			return "", err
+		}
+		m, err := textOfModule(a, path)
 		return m.text.Raw, err
 	}
 }
@@ -159,9 +164,20 @@ func (s *Service) retrieveModuleText(
 	path string,
 	filters ...Filter,
 ) (moduleText, error) {
-	a, err := s.retrieveModule(ctx, snap, reader, path, filters...)
+	a, err := s.retrieveArc(ctx, snap, reader, path, filters...)
 	if err != nil {
 		return moduleText{}, err
+	}
+	return textOfModule(a, path)
+}
+
+// textOfModule returns the text of a, or an error when a program cannot import it from
+// path.
+func textOfModule(a Arc, path string) (moduleText, error) {
+	if a.Type() != TypeModule {
+		return moduleText{}, errors.Newf(
+			"%q is an automation and cannot be imported", path,
+		)
 	}
 	src, ok := a.Base().Source.Variant.(TextSource)
 	if !ok {
@@ -172,28 +188,37 @@ func (s *Service) retrieveModuleText(
 	return moduleText{text: src.Text.Materialize(), units: a.Base().Units}, nil
 }
 
-// retrieveModule returns the module that a program of the project reader sees at an
-// import path and that every filter matches.
-func (s *Service) retrieveModule(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	reader *project.Key,
-	path string,
-	filters ...Filter,
-) (Arc, error) {
-	a, err := s.retrieveArc(ctx, snap, reader, path, filters...)
-	if err != nil {
-		return Arc{}, err
-	}
-	if a.Type() != TypeModule {
-		return Arc{}, errors.Newf("%q is an automation and cannot be imported", path)
-	}
-	return a, nil
+// segmentFilters returns the folders and the Arcs that a segment of an import path
+// names.
+type segmentFilters = func(segment string) (folder.Filter, Filter)
+
+func byHandle(segment string) (folder.Filter, Filter) {
+	return folder.MatchHandles(segment), MatchHandles(segment)
+}
+
+// byHandleOrName is byHandle that also takes the name of a folder or a module with no
+// handle. FillHandles gives such a name to the module before an automation.
+func byHandleOrName(segment string) (folder.Filter, Filter) {
+	folders := folder.Or(
+		folder.MatchHandles(segment),
+		folder.And(folder.MatchHandles(""), folder.MatchNames(segment)),
+	)
+	arcs := Or(
+		MatchHandles(segment),
+		And(
+			MatchHandles(""),
+			MatchNames(segment),
+			Match(func(_ gorp.Context, _ Retrieve, a *Arc) (bool, error) {
+				return a.Type() == TypeModule, nil
+			}),
+		),
+	)
+	return folders, arcs
 }
 
 // retrieveArc returns the Arc of either type that a program of the project reader sees
 // at an import path and that every filter matches. Directly below the root, two
-// projects can hold one name, and reader sees at most one entry of it.
+// projects can hold one handle, and reader sees at most one entry of it.
 func (s *Service) retrieveArc(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -201,16 +226,25 @@ func (s *Service) retrieveArc(
 	path string,
 	filters ...Filter,
 ) (Arc, error) {
+	return s.retrieveEntry(ctx, snap, reader, path, byHandle, filters...)
+}
+
+func (s *Service) retrieveEntry(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	reader *project.Key,
+	path string,
+	named segmentFilters,
+	filters ...Filter,
+) (Arc, error) {
 	notFound := errors.Wrapf(symbol.ErrModuleNotFound, "unknown module %q", path)
 	segments := strings.Split(path, ".")
 	parent := s.root
-	for _, name := range segments[:len(segments)-1] {
+	for _, segment := range segments[:len(segments)-1] {
 		var folders []folder.Folder
+		match, _ := named(segment)
 		if err := s.folders.NewRetrieve().
-			Where(folder.And(
-				folder.MatchParents(parent),
-				folder.MatchNames(name),
-			)).
+			Where(folder.And(folder.MatchParents(parent), match)).
 			Entries(&folders).
 			Exec(ctx, snap); err != nil {
 			return Arc{}, err
@@ -224,10 +258,8 @@ func (s *Service) retrieveArc(
 		parent = d.Key
 	}
 	var arcs []Arc
-	q := s.NewRetrieve().Where(And(
-		MatchFolders(parent),
-		MatchNames(segments[len(segments)-1]),
-	))
+	_, match := named(segments[len(segments)-1])
+	q := s.NewRetrieve().Where(And(MatchFolders(parent), match))
 	for _, f := range filters {
 		q = q.Where(f)
 	}

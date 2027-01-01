@@ -114,6 +114,33 @@ type ServiceConfig struct {
 		labels map[Key]UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
+	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
+	// given key into another unit, so each record with such a number and no unit of its
+	// own gets the one that the channel had. A heal also runs it, before it moves the
+	// links of a deleted channel that had a unit. A holder that keep accepts does not
+	// change. Nil keep accepts none.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	UnitMoved func(
+		ctx context.Context,
+		tx gorp.Tx,
+		key Key,
+		move UnitMove,
+		keep func(holder gorp.Target) bool,
+	) error
+	// CheckUnit runs in tx after Apply gives the new samples of prev another unit, or
+	// corrects the text of their unit, which makes c. An error refuses the change.
+	// moved is false when no unit was left, as for the first unit of c. deploys is the
+	// task that states the unit in a deploy, or zero.
+	//
+	// [OPTIONAL] - Defaults to refusing nothing.
+	CheckUnit func(
+		ctx context.Context,
+		tx gorp.Tx,
+		prev, c Channel,
+		moved bool,
+		deploys resource.ID,
+	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
@@ -159,6 +186,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
+	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
+	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c

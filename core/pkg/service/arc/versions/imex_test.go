@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,12 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("DecodeImExEnvelope", func() {
@@ -278,33 +276,27 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			return env
 		}
 
-		It("Should read a channel whose unit the Arc is older than", func(
-			ctx SpecContext,
-		) {
-			a := MustSucceed(versions.DecodeImExEnvelope(
-				ctx, envelope(`[{"channel": 7, "unit": ""}]`),
-			))
-			Expect(a.Base().Units).To(ConsistOf(channel.UnitUse{
-				Channel: 7, Unit: channel.UnitKey(telem.UnknownUnit),
+		It("Should return each unit that the file names", func(ctx SpecContext) {
+			env := envelope(
+				`[{"channel": 7, "unit": "psi"}, {"channel": 8, "unit": ""}]`,
+			)
+			Expect(versions.DecodeUnits(env)).To(Equal([]v5.FileUnit{
+				{Channel: 7, Unit: "psi"}, {Channel: 8},
 			}))
-		})
-
-		It("Should leave out a channel with no match", func(ctx SpecContext) {
-			a := MustSucceed(versions.DecodeImExEnvelope(
-				ctx, envelope(`[{"channel": 0, "unit": ""}]`),
-			))
+			a := MustSucceed(versions.DecodeImExEnvelope(ctx, env))
 			Expect(a.Base().Units).To(BeEmpty())
 		})
 
-		It("Should refuse the text of a unit", func(ctx SpecContext) {
-			Expect(versions.DecodeImExEnvelope(
-				ctx, envelope(`[{"channel": 7, "unit": "psi"}]`),
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					`unit "psi" needs a newer version of Synnax`,
-				)),
-			))
+		It("Should return none for a file from an older version", func() {
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v0_state.json"))).
+				To(BeEmpty())
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v4.json"))).
+				To(BeEmpty())
+		})
+
+		It("Should refuse units of another shape", func() {
+			Expect(versions.DecodeUnits(envelope(`{"psi": 7}`))).Error().
+				To(MatchError(ContainSubstring("units")))
 		})
 	})
 
