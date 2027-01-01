@@ -1769,7 +1769,7 @@ func typeParamElementConversion(name string) (toPB, fromPB func(string) string) 
             x::json::Parser parser(v);
             auto value = parser.field<%s>();
             if (parser.error()) return {{}, parser.error()};
-            %spush_back(std::move(value));`, name, dst)
+            `, name) + dst + "push_back(std::move(value));"
 	}
 	return toPB, fromPB
 }
