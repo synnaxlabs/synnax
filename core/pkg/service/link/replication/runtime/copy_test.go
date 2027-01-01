@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -180,6 +180,29 @@ func (s *sender) awaitPolicies(ctx context.Context) {
 	s.apply(ctx, policies{Link: spare})
 	s.loseStatus(ctx, spare)
 	s.deleteLink(ctx, spare)
+}
+
+// awaitDeletes waits until a delete here goes to the copies on to, which a policy of
+// the whole Core must copy. After a change of a policy, no delete crosses until the
+// runtime has read it. awaitPolicies does not wait for that: the link that it deletes
+// last takes a destination with it, which is such a change too.
+func (s *sender) awaitDeletes(ctx context.Context, to testutil.Core) {
+	GinkgoHelper()
+	seconds := lo.RangeFrom(int64(1), 200)
+	spare := s.channels(ctx, nil, "spare_"+uuid.New().String())
+	s.store(ctx, spare, seconds...)
+	s.arrive(ctx, to, spare, seconds...)
+	held := MustSucceed(s.copyOf(ctx, to, spare[0])).Key()
+	next := telem.SecondTS
+	Eventually(func() []int64 {
+		GinkgoHelper()
+		Expect(s.Framer.DeleteTimeRange(ctx, spare, next.SpanRange(telem.Second))).
+			To(Succeed())
+		next += telem.SecondTS
+		return to.Stored(ctx, held)
+	}).WithTimeout(10 * time.Second).
+		WithPolling(100 * time.Millisecond).
+		ShouldNot(HaveLen(len(seconds)))
 }
 
 // stopCopies stores to, deletes the policies of its link, and waits until nothing
@@ -2307,6 +2330,7 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
 				)).To(Succeed())
@@ -2339,6 +2363,7 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
 				By("Making a later delete cross, which an earlier one would do first")
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
@@ -2365,6 +2390,7 @@ var _ = Describe("Copy", func() {
 				Eventually(here.writerOf).WithArguments(ctx, other, keys[0]).
 					WithTimeout(10 * time.Second).
 					Should(BeEmpty())
+				here.awaitDeletes(ctx, other)
 				lose(ctx, keys)
 				here.arrive(ctx, other, keys[1:], 1)
 				if restarts {
@@ -2374,6 +2400,7 @@ var _ = Describe("Copy", func() {
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys[1:], 1, 9)
 				here.arrive(ctx, other, keys[:1], 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
 				By("Making a later delete cross, which an earlier one would do first")
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, telem.SecondTS.Range(2*telem.SecondTS),
