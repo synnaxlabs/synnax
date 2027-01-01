@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -603,6 +603,8 @@ func (w *worker) follow(ctx context.Context, there *there, to *target) bool {
 	if err != nil {
 		return true
 	}
+	// The Runtime can look at a change before the progress exists.
+	to.progress.cover(p)
 	if !p.isSame(to.placement) {
 		return true
 	}
