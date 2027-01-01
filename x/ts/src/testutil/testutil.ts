@@ -66,8 +66,8 @@ export const mustAt = <T>(items: ArrayLike<T>, index: number): T => {
 
 /**
  * Generates a unique, Core-safe resource name: letters, digits, and underscores only,
- * prefixed so failures are traceable back to tests. With a lowercase prefix, the name is
- * also the handle that the Core makes of it.
+ * prefixed so failures are traceable back to tests. With a lowercase prefix, the name
+ * is also the handle that the Core makes of it.
  */
 export const uniqueName = (prefix: string = "test"): string =>
   `${prefix}_${id.create().toLowerCase()}`;
