@@ -20,6 +20,7 @@ import { type ReactElement, useRef } from "react";
 import { CSS } from "@/css";
 import type { Frozen } from "@/table/frozen";
 import { transform } from "@/table/shift";
+import type { Lane } from "@/table/window";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -50,6 +51,8 @@ export interface ColumnsProps extends Pick<
   onSelectAll: () => void;
   /** How far each column slides while a move previews where it lands. */
   shifts?: number[];
+  /** The columns that are on the page. All of them when absent. */
+  lanes?: Lane[];
   /** Where each column stays in view, if it does. */
   lefts?: Frozen.Places;
 }
@@ -65,15 +68,12 @@ export const Columns = ({
   onFit,
   onMovePress,
   shifts,
+  lanes,
   lefts,
-}: ColumnsProps): ReactElement => (
-  <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
-    <td
-      className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
-      onClick={onSelectAll}
-      onContextMenu={onSelectAll}
-    />
-    {columns.map((col, i) => (
+}: ColumnsProps): ReactElement => {
+  const renderItem = (i: number): ReactElement => {
+    const col = columns[i];
+    return (
       <Item
         key={col.key}
         direction="x"
@@ -89,10 +89,29 @@ export const Columns = ({
         shift={shifts?.[i]}
         stay={lefts?.[i]}
       />
-    ))}
-  </tr>
-);
+    );
+  };
+  return (
+    <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
+      <td
+        className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
+        onClick={onSelectAll}
+        onContextMenu={onSelectAll}
+      />
+      {lanes == null
+        ? columns.map((_, i) => renderItem(i))
+        : lanes.map(({ kind, index }, at) =>
+            kind === "shown" ? renderItem(index) : <Gap key={`gap-${at}`} />,
+          )}
+    </tr>
+  );
+};
 Columns.displayName = "Indicator.Columns";
+
+/** Fills the place of rows or columns that are not on the page. */
+export const Gap = ({ span }: { span?: number }): ReactElement => (
+  <td className={CSS.BE("table", "gap")} colSpan={span} aria-hidden />
+);
 
 /** A drag of the edge of a row or column. */
 export interface Resize {
@@ -103,6 +122,10 @@ export interface Resize {
   /** Goes back to the sizes from before the drag. */
   cancel: () => void;
 }
+
+/** @returns the DOM id of the letter of a column or the number of a row. */
+export const idOf = (dir: direction.Direction, key: string): string =>
+  `resizer-${dir}-${key}`;
 
 export interface ItemProps {
   direction: direction.Direction;
@@ -161,7 +184,7 @@ export const Item = ({
   const label = dir === "x" ? getCellColumn(index) : index + 1;
   return (
     <td
-      id={`resizer-${dir}-${itemKey}`}
+      id={idOf(dir, itemKey)}
       className={CSS.cls(
         CSS.BE("table", "resizer"),
         CSS.dir(dir),

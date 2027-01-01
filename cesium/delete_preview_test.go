@@ -202,7 +202,16 @@ var _ = Describe("PreviewDelete", func() {
 		It(fmt.Sprintf("Should agree with random deletes over parts, key %d", key),
 			func(ctx SpecContext) {
 				var (
-					start       = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+					start = time.Date(
+						2026,
+						time.November,
+						1,
+						0,
+						0,
+						0,
+						0,
+						time.UTC,
+					)
 					clock       = timetestutil.NewClock(start)
 					watch, head = watchHeads()
 				)
@@ -285,7 +294,9 @@ var _ = Describe("PreviewDelete", func() {
 		ctx SpecContext,
 	) {
 		// A rewrite waits for clock, which never moves, to keep to its rate.
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		r = createUsageRoot(ctx, xfs.NewMem(), cesium.WithClock(clock))
 		r.write(ctx, 0, 4*blockSamples, usageAlone)
 		r.write(ctx, farAhead, 1, usageAlone)

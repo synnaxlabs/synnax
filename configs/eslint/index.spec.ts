@@ -10,13 +10,13 @@
 import { Linter } from "eslint";
 import { describe, expect, it } from "vitest";
 
-import { reactCompiled } from "./index";
+import { forOf, reactCompiled } from "./index";
 
 const VOID_ASYNC = "Do not void an async function that you call at once";
 
-const lint = (code: string): string[] =>
+const lint = (code: string, configs: Linter.Config[] = [reactCompiled]): string[] =>
   new Linter()
-    .verify(code, [{ files: ["**/*.js"] }, reactCompiled], "file.js")
+    .verify(code, [{ files: ["**/*.js"] }, ...configs], "file.js")
     .map(({ message }) => message);
 
 describe("restricted syntax", () => {
@@ -46,5 +46,38 @@ describe("restricted syntax", () => {
     it("should allow a voided sync function that is called at once", () => {
       expect(lint("void (() => {})();")).toEqual([]);
     });
+  });
+});
+
+describe("forOf", () => {
+  const FOR_EACH = "Use for...of.";
+  const MEMO = "The React Compiler caches values and functions";
+
+  it("should report a forEach call", () => {
+    expect(lint("[1].forEach(console.log);", [forOf])).toEqual([
+      expect.stringContaining(FOR_EACH),
+    ]);
+  });
+
+  it("should report an optional forEach call", () => {
+    expect(lint("const f = (a) => a?.forEach(console.log); f();", [forOf])).toEqual([
+      expect.stringContaining(FOR_EACH),
+    ]);
+  });
+
+  it("should allow a for...of loop", () => {
+    expect(lint("for (const v of [1]) console.log(v);", [forOf])).toEqual([]);
+  });
+
+  it.each([
+    { order: "before", configs: [forOf, reactCompiled] },
+    { order: "after", configs: [reactCompiled, forOf] },
+  ])("should keep every ban when it comes $order reactCompiled", ({ configs }) => {
+    const code = "[1].forEach(f); useMemo(f); void (async () => {})();";
+    expect(lint(code, configs)).toEqual([
+      expect.stringContaining(FOR_EACH),
+      expect.stringContaining(MEMO),
+      expect.stringContaining(VOID_ASYNC),
+    ]);
   });
 });

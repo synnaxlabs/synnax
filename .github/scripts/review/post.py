@@ -768,4 +768,22 @@ def rescore(t: Target, gh: GH, found: list[Thread], key: str, can: Authority) ->
         "output": output,
     }
     write(gh, "POST", f"repos/{t.repo}/check-runs", payload)
+    announce(t, gh)
     return True
+
+
+def announce(t: Target, gh: GH) -> None:
+    """Edits the bot's summary in the pull request body once the head scores 5/5
+    without a new summary. The preview workflow reads a new score only on an edit of
+    the body by the bot. The head has its score, so a failure only warns."""
+    try:
+        path = f"repos/{t.repo}/pulls/{t.pr}"
+        body = gh("api", path, "--jq", '.body // ""').removesuffix("\n")
+        # The body can hold an old summary after an edit by a person, and a summary that
+        # the bot writes counts as its newest.
+        block = next(iter(summaries(t, gh)), None)
+        if block is not None:
+            body = render.splice(body, render.passed(block, t.head))
+            write(gh, "PATCH", path, {"body": body})
+    except subprocess.CalledProcessError as e:
+        print(f"::warning::Could not announce the score: {e}", file=sys.stderr)
