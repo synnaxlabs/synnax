@@ -2050,7 +2050,7 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			keys := here.channels(ctx, nil, "p_01")
-			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8)
+			here.store(ctx, keys, lo.RangeFrom[int64](1, 21)...)
 			here.apply(ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)))
 			Eventually(func() []int64 {
 				held, err := here.copyOf(ctx, other, keys[0])
@@ -2058,15 +2058,16 @@ var _ = Describe("Copy", func() {
 					return nil
 				}
 				return other.Stored(ctx, held.Key())
-			}).WithTimeout(20 * time.Second).ShouldNot(BeEmpty())
-			here.store(ctx, keys, 9)
+			}).WithTimeout(20 * time.Second).Should(HaveLen(5))
+			here.store(ctx, keys, 22)
 			here.apply(ctx, everything())
-			here.store(ctx, keys, 21, 22)
-			here.settle(ctx, keys, 22)
+			here.store(ctx, keys, 31, 32)
+			here.settle(ctx, keys, 32)
 			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
-			here.store(ctx, keys, 31)
-			here.settle(ctx, keys, 31)
-			here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 21, 22, 31)
+			here.store(ctx, keys, 41)
+			here.settle(ctx, keys, 41)
+			here.arrive(ctx, other, keys,
+				append(lo.RangeFrom[int64](1, 22), 31, 32, 41)...)
 		})
 
 		It("Should copy the first sample of each group of text", func(
