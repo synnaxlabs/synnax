@@ -1211,6 +1211,13 @@ var _ = Describe("Text", func() {
 				"'last' has no unit and cannot take a value in s",
 				"sequence main() {\nlast i64 s := 0\nstage s1 {\n5s -> last\n}\n}",
 				"sequence main() {\nlast i64 := 0\nstage s1 {\ni64(5s) -> last\n}\n}"),
+			Entry(
+				"a flow to a variable with no type",
+				"sequence main() {\nlast := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"'last' has no unit and cannot take a value in psi",
+				"sequence main() {\nlast f64 psi := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"sequence main() {\nlast := 0.0\nstage s1 {\nf64(5.0psi) -> last\n}\n}",
+			),
 			Entry("a flow of a variable",
 				"sequence main() {\nlast i64 := 0\nspan := 5s\n"+
 					"stage s1 {\nspan -> last\n}\n}",
