@@ -9,8 +9,9 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -157,3 +158,33 @@ const Rename = ({
 };
 
 export const useRename = createPrompt<string, RenameParams>(Rename);
+
+const RENAME_ICON = <Icon.Rename />;
+
+/** Saves a new name, and resolves to whether it did. An edit in place gives no opts. */
+export interface SaveName {
+  (name: string, opts?: Flux.UpdateOptions): Promise<boolean>;
+}
+
+/**
+ * Renames a resource where its name shows, or in a dialog where no name can be edited.
+ * The dialog shows a name that the Core refuses, and stays open.
+ * @param typeName - What the title of the dialog calls the resource, such as "Range".
+ * @param editName - The edit that the menu got from the surface it opened over.
+ * @returns a function that takes the current name and saves the new one.
+ */
+export const useEditName = (
+  typeName: string,
+  editName?: Menu.EditName,
+): ((name: string, save: SaveName) => Promise<void>) => {
+  const prompt = useRename();
+  return async (name, save) => {
+    if (editName != null) return await editName(save);
+    await prompt({
+      initialValue: name,
+      title: `${typeName}.Rename`,
+      icon: RENAME_ICON,
+      save: async (next, opts) => next === name || (await save(next, opts)),
+    });
+  };
+};

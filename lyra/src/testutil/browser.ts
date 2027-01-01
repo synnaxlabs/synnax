@@ -10,11 +10,12 @@
 import "zod/compile";
 import "@/theming/base.css";
 
-import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { failOnConsoleOutput, reportBigInts } from "@synnaxlabs/x/testutil";
 
 import { setupBrowser } from "@/styletest";
 
 failOnConsoleOutput();
+reportBigInts();
 setupBrowser();
 
 declare module "vitest/browser" {

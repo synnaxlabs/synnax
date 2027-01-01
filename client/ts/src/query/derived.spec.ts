@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { record } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { query } from "@/query";
@@ -193,7 +194,7 @@ describe("derived", () => {
     composed.subscribeBatch(batches);
     tables.tasks.set([task("t1", "one"), task("t2", "two"), task("t3", "three")]);
     expect(batches).toHaveBeenCalledTimes(1);
-    expect(batches.mock.calls[0][0]).toHaveLength(3);
+    expect(mustAt(batches.mock.calls, 0)[0]).toHaveLength(3);
   });
 
   it("recomposes once for a bulk write to a watched table", () => {
@@ -207,7 +208,7 @@ describe("derived", () => {
       { key: "s2", task: "t2", message: "done" },
     ]);
     expect(batches).toHaveBeenCalledTimes(1);
-    expect(batches.mock.calls[0][0]).toHaveLength(2);
+    expect(mustAt(batches.mock.calls, 0)[0]).toHaveLength(2);
     expect(composed.get("t1")?.status).toEqual("running");
     expect(composed.get("t2")?.status).toEqual("done");
   });

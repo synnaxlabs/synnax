@@ -20,7 +20,7 @@ import { ENDS, insert } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import { place } from "@/table/place";
-import { drawnOf } from "@/table/testutil";
+import { drawnOf, lanesOf } from "@/table/testutil";
 
 const LETTERS = "ABCDEFGH";
 
@@ -794,7 +794,7 @@ describe("merged cells", () => {
       expect(next.rows[0].cells[3].borders.left?.width).toBe(width);
       const merges = Merge.mergesOf(next);
       const options = { gridlines: true, indicators: true, merges };
-      const drawn = Borders.construct(next.rows, options).y[3][0];
+      const drawn = Borders.construct(next.rows, options).at("y", 3, 0);
       expect(drawn).toEqual({ ...LINE, width: shown, grid: false });
       const { lines } = Borders.summarize(next.rows, merges, TITLE);
       const widths = lines.filter(({ edge }) => edge === "y-3-0");
@@ -1053,8 +1053,8 @@ describe("merged cells", () => {
             );
         if (move != null) {
           const { strokes, formats } = drawnOf(t, move);
-          expect({ strokes, formats }).toEqual({
-            strokes: drawnOf(next).strokes,
+          expect({ strokes: lanesOf(strokes), formats }).toEqual({
+            strokes: lanesOf(drawnOf(next).strokes),
             formats: formatOf(next),
           });
         }

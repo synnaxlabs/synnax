@@ -38,9 +38,8 @@ export const buildQueryString = (
   prefix: string = "",
 ): string => {
   const params = new URLSearchParams();
-  Object.entries(request).forEach(([key, value]) => {
+  for (const [key, value] of Object.entries(request))
     if (value != null) params.append(`${prefix}${key}`, value);
-  });
   return `?${params.toString()}`;
 };
 

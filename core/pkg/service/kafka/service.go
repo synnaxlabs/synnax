@@ -227,7 +227,7 @@ func (s *Service) writeServiceConfig(
 		HashReferences:   s.writes.hash,
 		CheckReferences:  s.writes.checkReferences,
 		DetachReferences: s.writes.detachReferences,
-		HashedTables:     hashedTables(),
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.writes.resolve,
 		InlineReads:      inlineReads,
 		ValidateEntry:    (*WriteConfig).Validate,
@@ -255,7 +255,7 @@ func (s *Service) readServiceConfig(
 		CheckReferences:  s.resolver.checkReferences,
 		CheckUnits:       s.resolver.checkUnits,
 		DetachReferences: s.resolver.detachReferences,
-		HashedTables:     hashedTables(),
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -286,7 +286,3 @@ func inlineReads(c *WriteConfig) []*channel.Key {
 func scanRates(c *ScanConfig) []*telem.Rate {
 	return []*telem.Rate{&c.Rate}
 }
-
-// hashedTables returns the tables of the records that the hash of a config depends on:
-// those of its ICD messages, and the channels whose data types it binds.
-func hashedTables() []string { return append(icd.HashedTables(), "channel") }

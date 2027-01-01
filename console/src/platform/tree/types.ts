@@ -11,8 +11,9 @@ import type { resource, Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 
+import type { Modals } from "@/platform/modals";
 import type { Panel } from "@/platform/panel";
 import type { Store } from "@/platform/tree/store";
 import type { Session } from "@/session";
@@ -85,6 +86,23 @@ export interface ContextMenuProps extends BaseProps {
 }
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
+
+/** Edits the name of a resource, and saves what the user commits. */
+export interface EditName {
+  (name: string, save: Modals.SaveName): Promise<void>;
+}
+
+export interface MenuProps {
+  /** The records that the menu acts on. There is at least one. */
+  resources: Resource[];
+  /** Renames the record. Without it, Rename is absent. */
+  onRename?: (resource: Resource) => void;
+  /** Items that the surface adds, such as Move to new folder in a tree. */
+  editMenuItems?: ReactNode;
+}
+
+/** The menu of the records of one type, on every surface that shows them. */
+export interface Menu extends FC<MenuProps> {}
 
 export interface RootContextMenuProps {
   root: resource.ID;

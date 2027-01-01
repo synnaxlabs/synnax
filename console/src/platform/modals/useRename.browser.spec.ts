@@ -233,3 +233,66 @@ describe("Rename", () => {
     expect(screen.getByText("Range name")).toBeTruthy();
   });
 });
+
+describe("useEditName", () => {
+  type Edit = ReturnType<typeof Modals.useEditName>;
+
+  const open = async (
+    save: Modals.SaveName,
+  ): Promise<ModalOpenerHandle<Promise<void>>> =>
+    await renderModalOpener(
+      (): Edit => Modals.useEditName("Range"),
+      ["original", save],
+    );
+
+  const commit = async (value: string): Promise<void> => {
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue("original");
+    fireEvent.change(input, { target: { value } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+  };
+
+  it("should save the new name and close the dialog", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await open(save);
+    await commit("renamed");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await handle.result();
+    expect(save).toHaveBeenCalledExactlyOnceWith("renamed", expect.anything());
+  });
+
+  it("should close without a save when the name stays the same", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await open(save);
+    await commit("original");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await handle.result();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("should stay open and show a name that the Core refuses", async () => {
+    await open(async (_, opts) => {
+      opts?.showError?.(new PathError("name", new ValidationError("is taken")));
+      return false;
+    });
+    await commit("taken");
+    await screen.findByText("Name is taken");
+    expect(getInput().value).toEqual("taken");
+  });
+
+  it("should save through the edit of the surface and open no dialog", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await renderModalOpener(
+      (): Edit =>
+        Modals.useEditName("Range", async (save) => {
+          await save("in place");
+        }),
+      ["original", save],
+    );
+    await handle.result();
+    expect(save).toHaveBeenCalledExactlyOnceWith("in place");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
