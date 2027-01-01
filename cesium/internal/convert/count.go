@@ -246,6 +246,10 @@ func (s *splitter) after(
 	if err != nil || !ok {
 		return pointer{}, false, err
 	}
+	if p := s.c.ptrs[k]; p.end < d.end && (k+1 == len(s.c.ptrs) ||
+		s.c.ptrs[k+1].start >= d.end || !s.c.joined(k+1)) {
+		return pointer{}, false, nil
+	}
 	m, ok := s.c.distance(low.k, low.pos, k, pos)
 	if !ok {
 		return pointer{}, false, nil

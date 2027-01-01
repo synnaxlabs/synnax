@@ -15,9 +15,69 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (bv Base) EncodeOrc(w *orc.Writer) error {
+	w.Write(bv.Key[:])
+	w.String(bv.Name)
+	if bv.Icon != nil {
+		w.Bool(true)
+		w.String(*bv.Icon)
+	} else {
+		w.Bool(false)
+	}
+	if bv.Color != nil {
+		w.Bool(true)
+		if err := bv.Color.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bv *Base) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(bv.Key[:]); err != nil {
+		return err
+	}
+	if bv.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			bv.Icon = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Color
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			bv.Color = &hv
+		}
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (vv View) EncodeOrc(w *orc.Writer) error {

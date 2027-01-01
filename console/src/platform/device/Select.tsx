@@ -26,6 +26,7 @@ import {
   type RetrieveSelected,
   useHandleChange,
 } from "@/platform/device/useHandleChange";
+import { useSelectMenu } from "@/platform/device/useSelectMenu";
 
 const root = deep.path<{ config: { device: string } }>();
 
@@ -69,6 +70,8 @@ export interface SelectListProps extends Pick<
   | "emptyContent"
   | "icon"
   | "triggerProps"
+  | "menu"
+  | "closeOnMenuItem"
 > {
   /** What the select calls a device, such as "connection". */
   resourceName?: string;
@@ -78,6 +81,8 @@ export interface SelectListProps extends Pick<
 export interface SelectSource {
   /** Lists the devices to select from. */
   List: ComponentType<SelectListProps>;
+  /** Returns the ID of a device, whose type gives the select its menu. */
+  resourceID: (key: string) => resource.ID;
   /** Reads the rack and configured state of the selected device. */
   retrieve: RetrieveSelected;
 }
@@ -119,6 +124,7 @@ export const Select = ({
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(connect?.resource ?? SCOPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, path, source.retrieve);
+  const menu = useSelectMenu(source.resourceID);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
@@ -151,7 +157,9 @@ export const Select = ({
           emptyContent,
           resourceName,
           icon,
-          triggerProps: { variant },
+          triggerProps: { variant, menu },
+          menu,
+          closeOnMenuItem: true,
         };
         return <source.List {...shared} />;
       }}

@@ -30,4 +30,5 @@ var Migrations = []gorp.Migration{
 	v2.RangeAliasMigration,
 	v2.ArcDirectoryMigration,
 	v3.Migration,
+	v3.NameMigration,
 }

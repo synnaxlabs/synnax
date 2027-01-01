@@ -94,6 +94,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "CAN",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, can.SCAN_TYPE, values),
 });
 
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
@@ -110,8 +112,8 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
-        <InterfaceField blocked={result.reason} />
         <BackendField />
+        <InterfaceField blocked={result.reason} />
       </Form.Section>
       <Form.Section title="Bus">
         <Form.NumericField

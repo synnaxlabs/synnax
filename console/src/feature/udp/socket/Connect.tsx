@@ -12,10 +12,10 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ClipboardEvent, type ReactElement, useState } from "react";
 
-import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
-import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
+import { formPath, INITIAL_VALUES, toSocket, useForm } from "@/feature/udp/socket/form";
+import { INTEGRATION_KEY, SCAN_TYPE } from "@/feature/udp/socket/types";
 import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 
@@ -47,6 +47,12 @@ const RemoteFields = (): ReactElement => {
     host === "" && next === 0
       ? remove(remotePath)
       : set(remotePath, { host, port: next });
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = Address.splitPaste(e);
+    if (pasted == null) return;
+    const { host, port = 0 } = pasted.address;
+    set(remotePath, { host, port });
+  };
   return (
     <Flex.Box x>
       <Input.Item
@@ -58,6 +64,7 @@ const RemoteFields = (): ReactElement => {
         <Input.Text
           value={host}
           onChange={handleHostChange}
+          onPaste={handlePaste}
           placeholder="Receive only"
         />
       </Input.Item>
@@ -78,11 +85,23 @@ const useConnectForm = Device.createUseConnectForm({
   integration: INTEGRATION_KEY,
   name: "UDP",
   initialValues: INITIAL_VALUES,
+  test: async (client, values) =>
+    await Device.testDevice(client, SCAN_TYPE, {
+      key: values.key,
+      ...toSocket(values),
+    }),
 });
 
 /** The connect form of a typed UDP socket. Closes with the key of the socket. */
 export const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = Address.splitPaste(e);
+    if (pasted == null) return;
+    const { host, port = 0 } = pasted.address;
+    result.form.set(formPath.localAddress, host);
+    result.form.set(formPath.localPort, port);
+  };
   return (
     <Device.ConnectForm
       {...result}
@@ -100,7 +119,7 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
             label="Listen on"
             padHelpText={false}
             grow
-            inputProps={LOCAL_ADDRESS_INPUT_PROPS}
+            inputProps={{ placeholder: "All interfaces", onPaste: handlePaste }}
           />
           <Form.Field<number>
             path={formPath.localPort}
@@ -117,5 +136,3 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
 };
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
-
-const LOCAL_ADDRESS_INPUT_PROPS = { placeholder: "All interfaces" } as const;

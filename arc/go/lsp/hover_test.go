@@ -1108,6 +1108,29 @@ func add() {a i32, b i32} i32 {
 			},
 		)
 
+		It("Should show an output in the unit of its input", func(ctx SpecContext) {
+			constraint := types.NumericConstraint()
+			input := types.Variable("T", &constraint)
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
+				return NewRoot(nil, symbol.Symbol{
+					Name: "smooth",
+					Kind: symbol.KindFunction,
+					Exec: symbol.ExecFlow,
+					Type: types.Function(types.FunctionProperties{
+						Inputs: types.Params{{Name: "input", Type: input}},
+						Outputs: types.Params{{
+							Name: "output", Type: types.WithUnitOf(types.F64(), input),
+						}},
+					}),
+					Trigger: symbol.TriggerInput("input"),
+				})
+			}})
+			OpenArcDocument(server, ctx, uri, "sensor -> smooth() -> output")
+			Expect(HoverContents(Hover(server, ctx, uri, 0, 12))).To(ContainSubstring(
+				"func smooth() {input numeric} f64 in the unit of the input",
+			))
+		})
+
 		Describe("Dashed names", func() {
 			newServer := func() *lsp.Server {
 				GinkgoHelper()

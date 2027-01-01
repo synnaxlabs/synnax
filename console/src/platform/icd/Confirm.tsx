@@ -18,7 +18,7 @@ import { Modals } from "@/platform/modals";
 import { UsedBy } from "@/platform/used-by";
 
 export interface ConfirmParams extends Modals.ConfirmParams {
-  /** The ICD that the edit changes. */
+  /** The ICD that the edit changes, by its saved name. */
   icd: Pick<icd.ICD, "key" | "name">;
 }
 
@@ -41,7 +41,7 @@ const Confirm = ({
       {tasks.length > 0 && (
         <Flex.Box y gap="small">
           <Text.Text level="small" color={9}>
-            Tasks that use {name.trim() === "" ? "this ICD" : name}
+            Tasks that use {name}
           </Text.Text>
           <UsedBy.List
             kind="ICD"

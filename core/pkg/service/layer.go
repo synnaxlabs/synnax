@@ -13,11 +13,8 @@ package service
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
@@ -654,32 +651,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l = &Layer{}
-	if l.IdempotencySecret, err = hkdf.Key(
-		sha256.New,
-		cfg.SecretsKey[:],
-		nil,
-		"synnax idempotency",
-		sha256.Size,
-	); err != nil {
-		return nil, err
-	}
-	sealKey, err := hkdf.Key(
-		sha256.New,
-		cfg.SecretsKey[:],
-		nil,
-		"synnax idempotency seal",
-		32,
-	)
-	if err != nil {
-		return nil, err
-	}
-	sealBlock, err := aes.NewCipher(sealKey)
-	if err != nil {
-		return nil, err
-	}
-	if l.IdempotencySeal, err = cipher.NewGCMWithRandomNonce(sealBlock); err != nil {
-		return nil, err
-	}
+	idempotencyKey := cfg.SecretsKey.Derive("synnax idempotency")
+	l.IdempotencySecret = idempotencyKey[:]
+	l.IdempotencySeal = cfg.SecretsKey.Derive("synnax idempotency seal").Cipher()
 	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{
 		Instrumentation: cfg.Child("idempotency"),
 		DB:              cfg.Distribution.DB,
@@ -848,6 +822,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					l.Calculation,
 				)
 			})
+		},
+		UnitMoved: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			move channel.UnitMove,
+			keep func(holder gorp.Target) bool,
+		) error {
+			return gorp.Derive(tx, func() error {
+				return keepUnits(
+					ctx, tx, key, move, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					l.Calculation,
+				)
+			})
+		},
+		CheckUnit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			c channel.Channel,
+			moved bool,
+		) error {
+			return unitCheck{
+				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
+			}.check(ctx, tx, c, moved)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -1444,7 +1442,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
-		Units:           l.Channel.UnitTexts,
+		Units:           l.Channel,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1526,7 +1524,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
-		Units:           l.Channel.UnitTexts,
+		Units:           l.Channel,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}
@@ -2157,6 +2155,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.WebSocket.Servers,
 				l.RTSP.Cameras,
 				l.Logix.Controllers,
+				l.Arc,
 			),
 			newArcListMigration(l.Arc),
 		),
@@ -2460,6 +2459,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
 			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
+			{Table: "schematic", Name: "nodes.config.target_channel"}:        retarget,
 			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
 			{Table: "schematic", Name: "edges.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "edges.config.states.source.key"}:     retarget,
@@ -2526,6 +2526,7 @@ var streamedChannels = gorp.ReferenceID{
 var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.channel"},
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.state_channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.target_channel"},
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
