@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -354,21 +354,9 @@ describe("distribute", () => {
   describe("distribute vertical", () => {
     it("should distribute three nodes with equal spacing", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 0, y: 150 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 0, y: 400 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+        createLayout("n2", { x: 0, y: 150 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 0, y: 400 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "y");
       // Total space: 400 - 100 = 300 Middle height: 100 Gap size: (300 - 100) / 2 = 100
@@ -381,21 +369,9 @@ describe("distribute", () => {
 
     it("should distribute nodes with different heights", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 50 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 0, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 0, y: 300 }, { width: 100, height: 50 }),
-          [],
-        ),
+        createLayout("n1", xy.ZERO, { width: 100, height: 50 }),
+        createLayout("n2", { x: 0, y: 100 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 0, y: 300 }, { width: 100, height: 50 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "y");
       // Total space: 300 - 50 = 250 Middle height: 100 Gap size: (250 - 100) / 2 = 75
@@ -408,21 +384,9 @@ describe("distribute", () => {
 
     it("should preserve x positions", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 50, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 100, y: 150 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 25, y: 400 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 50, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 100, y: 150 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 25, y: 400 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "y");
       expect(outputs.map((o) => box.left(o.box))).toEqual([50, 100, 25]);
@@ -431,21 +395,9 @@ describe("distribute", () => {
     it("should distribute evenly even when nodes would overlap", () => {
       // Nodes are bunched together - distribution results in overlapping
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 0, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 0, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+        createLayout("n2", { x: 0, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 0, y: 100 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "y");
       // Total space: 100 - 100 = 0 Middle height: 100 Gap: (0 - 100) / 2 = -50 Middle
@@ -470,13 +422,7 @@ describe("edge cases", () => {
   });
 
   it("should keep single element in place for alignment operations", () => {
-    const layouts = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 50, y: 50 }, { width: 100, height: 100 }),
-        [],
-      ),
-    ];
+    const layouts = [createLayout("n1", { x: 50, y: 50 }, { width: 100, height: 100 })];
 
     const alignedLeft = Diagram.alignNodesToLocation(layouts, "left");
     expect(box.topLeft(alignedLeft[0].box)).toEqual({ x: 50, y: 50 });
@@ -493,16 +439,8 @@ describe("edge cases", () => {
 
   it("should keep two elements at start and end for distribution", () => {
     const layouts = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 500, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+      createLayout("n2", { x: 500, y: 0 }, { width: 100, height: 100 }),
     ];
 
     const distributed = Diagram.distributeNodes(layouts, "x");
@@ -519,13 +457,7 @@ describe("rotateNodesAroundCenter", () => {
   });
 
   it("should rotate a single node around itself (stays in place)", () => {
-    const inputs = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 100, y: 100 }, { width: 50, height: 50 }),
-        [],
-      ),
-    ];
+    const inputs = [createLayout("n1", { x: 100, y: 100 }, { width: 50, height: 50 })];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "clockwise");
 
     // Single node's center is the group center, so it stays at same position
@@ -534,16 +466,8 @@ describe("rotateNodesAroundCenter", () => {
 
   it("should rotate two nodes 90 degrees clockwise around their center", () => {
     const inputs = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 200, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+      createLayout("n2", { x: 200, y: 0 }, { width: 100, height: 100 }),
     ];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "clockwise");
 
@@ -559,16 +483,8 @@ describe("rotateNodesAroundCenter", () => {
 
   it("should rotate two nodes 90 degrees counterclockwise around their center", () => {
     const inputs = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 200, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+      createLayout("n2", { x: 200, y: 0 }, { width: 100, height: 100 }),
     ];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "counterclockwise");
 
@@ -583,16 +499,8 @@ describe("rotateNodesAroundCenter", () => {
 
   it("should preserve node dimensions after rotation", () => {
     const inputs = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 0, y: 0 }, { width: 150, height: 80 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 200, y: 0 }, { width: 100, height: 120 }),
-        [],
-      ),
+      createLayout("n1", xy.ZERO, { width: 150, height: 80 }),
+      createLayout("n2", { x: 200, y: 0 }, { width: 100, height: 120 }),
     ];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "clockwise");
 
@@ -602,21 +510,9 @@ describe("rotateNodesAroundCenter", () => {
 
   it("should handle three nodes in L-shape", () => {
     const inputs = [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-        [],
-      ),
-      new Diagram.NodeLayout(
-        "n3",
-        box.construct({ x: 0, y: 100 }, { width: 100, height: 100 }),
-        [],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }),
+      createLayout("n2", { x: 100, y: 0 }, { width: 100, height: 100 }),
+      createLayout("n3", { x: 0, y: 100 }, { width: 100, height: 100 }),
     ];
     const outputs = Diagram.rotateNodesAroundCenter(inputs, "clockwise");
 
@@ -1162,16 +1058,8 @@ describe("straightenLines", () => {
 
 describe("flipNodesAcrossCenter", () => {
   const createLayouts = (): Diagram.NodeLayout[] => [
-    new Diagram.NodeLayout(
-      "n1",
-      box.construct({ x: 0, y: 0 }, { width: 100, height: 40 }),
-      [],
-    ),
-    new Diagram.NodeLayout(
-      "n2",
-      box.construct({ x: 300, y: 100 }, { width: 50, height: 60 }),
-      [],
-    ),
+    createLayout("n1", xy.ZERO, { width: 100, height: 40 }),
+    createLayout("n2", { x: 300, y: 100 }, { width: 50, height: 60 }),
   ];
 
   it("should return an empty array for empty input", () => {
