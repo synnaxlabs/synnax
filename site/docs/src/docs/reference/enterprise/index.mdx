@@ -15,6 +15,7 @@ import MoveCommand from "@/components/core/MoveCommand.astro";
 import VersionOutput from "@/components/core/VersionOutput.astro";
 import Step from "@synnaxlabs/site-common/text/Step.astro";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 
 export const components = mdxOverrides;
 
@@ -266,8 +267,8 @@ command, and writes its logs to the terminal. It listens on port 9090 of every n
 interface of the computer, so other computers on your network can reach it. Your
 firewall can ask you to allow the connection.
 
-To stop the Core, press **Ctrl+C** in the terminal. For other flags, see the
-[CLI reference](/reference/enterprise/cli-reference). Before your team relies on the
+To stop the Core, press <Keys keys="Control+C" /> in the terminal. For other flags, see
+the [CLI reference](/reference/enterprise/cli-reference). Before your team relies on the
 Core, work through the
 [production checklist](/reference/enterprise/production-checklist).
 

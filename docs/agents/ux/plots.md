@@ -226,6 +226,11 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
   5min".
 - A range's T0 badge sits at the right edge, before its eye, so the badges of all ranges
   line up.
+- A right click on a channel opens the channel menu, and on a saved range the range
+  menu. The items of the plot, such as Isolate, come first. Undo and Redo are only in
+  the menu of the plot itself. In relative time, a deleted channel or a time window
+  keeps only the items of the plot. An entry that would have no items has the menu of
+  the plot: a live window, or a deleted channel in absolute time.
 - Show all is a plot menu item, shown when an item is hidden. Rejected: a "Show all (N
   hidden)" button at the end of the legend, which took a line for an action the menu
   already has.

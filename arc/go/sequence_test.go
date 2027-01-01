@@ -2923,7 +2923,7 @@ var _ = Describe("Sequence", func() {
 				    stage first_stage {
 				        flag -> select() -> {
 				            true: stage {
-				                1 -> first_out,
+				                1 -> first_out
 				                1 => second_stage
 				            }
 				        }
@@ -3285,7 +3285,7 @@ var _ = Describe("Sequence", func() {
 				sequence main() {
 				    stage first_stage {
 				        flag => stage {
-				            1 -> first_out,
+				            1 -> first_out
 				            1 => second_stage
 				        }
 				    }

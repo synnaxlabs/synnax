@@ -74,8 +74,7 @@ describe("HTTP.Server request", () => {
         const sent = icd.httpRequestZ.parse({ path: c.path, parameters });
         const { path, query } = HTTP.Server.requestOf({ http: sent }, bindings);
         expect(path).toBe(c.expected.path);
-        expect(query).toEqual(expect.arrayContaining(c.expected.query));
-        expect(query).toHaveLength(c.expected.query.length);
+        expect(query).toEqual(c.expected.query);
       },
     );
   });

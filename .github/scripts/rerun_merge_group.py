@@ -20,16 +20,15 @@ of these are true:
 - The run is a first attempt, so a run is never rerun two times.
 - The queue ref of the run still points at its commit, so the queue did not destroy
   the group.
-- No failed job is a check that gives the same result each time, such as lint, format,
-  or generated code. A job failed when its conclusion is failure or timed_out. The jobs
-  that Fail fast cancelled do not count.
+- No job failed a check in stable_checks.py, such as a build or lint, which gives the
+  same result each time. For such a failure, the script starts Relay - Queue in place of
+  the rerun, which removes the pull request at once.
 
 It prints one line that tells what it did. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -37,32 +36,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+# python3 -I leaves the folder of the script out of the path.
+sys.path.insert(0, str(Path(__file__).parent))
+
+import stable_checks
+
 FAILED = ("failure", "timed_out")
-# The jobs that fail because another job failed.
-NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
-# Checks that fail the same way on a rerun. A job name is "<job>" or "<job> / <step
-# job>", and a pattern must match one whole part, so "ESLint config / Test" is no lint.
-STABLE = re.compile(
-    r"(lint|stylelint|integration lint|format|copyright|oracle codegen|exports"
-    r"|dead code|knip|suppressions|release notes|buildifier|github actions)( \(.*\))?",
-    re.IGNORECASE,
-)
 POLL = 15
 POLLS = 120
 
 Api = Callable[..., str]
-Job = dict[str, Any]
-
-
-def flaky(jobs: list[Job]) -> bool:
-    """Returns True if no failed job of jobs is a check that fails the same way on a
-    rerun."""
-    return not any(
-        j["conclusion"] in FAILED
-        and j["name"] not in NOT_CHECKS
-        and any(STABLE.fullmatch(part) for part in j["name"].split(" / "))
-        for j in jobs
-    )
 
 
 def _wait(api: Api, path: str, sleep: Callable[[float], None]) -> dict[str, Any]:
@@ -89,9 +72,9 @@ def _queued(api: Api, repo: str, ref: str, sha: str) -> bool:
 def rerun(
     api: Api, repo: str, run_id: int, sleep: Callable[[float], None] = time.sleep
 ) -> str:
-    """Reruns the failed jobs of run run_id if the rules allow it. Returns a line that
-    tells what it did. The api argument calls `gh api` with its arguments and returns
-    the output."""
+    """Reruns the failed jobs of run run_id if the rules allow it, or starts Relay -
+    Queue after a stable failure. Returns a line that tells what it did. The api
+    argument calls `gh api` with its arguments and returns the output."""
     path = f"repos/{repo}/actions/runs/{run_id}"
     run = _wait(api, path, sleep)
     if run["event"] != "merge_group":
@@ -104,12 +87,17 @@ def rerun(
         return f"The queue destroyed the merge group of run {run_id}."
     out = api(
         f"{path}/jobs?per_page=100",
-        *("--paginate", "--jq", ".jobs[] | {name, conclusion} | tojson"),
+        *("--paginate", "--jq", stable_checks.JOBS),
     )
     jobs = [json.loads(line) for line in out.split("\n") if line]
     failed = [j["name"] for j in jobs if j["conclusion"] in FAILED]
-    if not flaky(jobs):
-        return f"Run {run_id} failed a stable check: {', '.join(failed)}."
+    if checks := stable_checks.failed(jobs):
+        api(
+            f"repos/{repo}/actions/workflows/relay.queue.yaml/dispatches",
+            *("-X", "POST", "-f", "ref=main"),
+        )
+        names = ", ".join(f"{c.job} at {c.step}" for c in checks)
+        return f"Run {run_id} failed a stable check: {names}. Started Relay - Queue."
     api(f"{path}/rerun-failed-jobs", "-X", "POST")
     return f"Reran the failed jobs of run {run_id}: {', '.join(failed) or 'none'}."
 

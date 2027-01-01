@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -92,6 +92,7 @@ from synnax import (
     tcp,
     text,
     tls,
+    tree,
     udp,
     video,
     vis,
@@ -133,11 +134,13 @@ from synnax.exceptions import (
     MissingLicense,
     MultipleFoundError,
     NotFoundError,
+    PasswordChanged,
     PathError,
     ProviderLinked,
     QueryError,
     RouteError,
     SessionEnded,
+    SessionRevoked,
     TooLargeError,
     UnauthorizedError,
     UnexpectedError,
@@ -276,6 +279,7 @@ __all__ = [
     "NotFoundError",
     "Options",
     "Panel",
+    "PasswordChanged",
     "PathError",
     "Policy",
     "Position",
@@ -294,6 +298,7 @@ __all__ = [
     "Schematic",
     "Series",
     "SessionEnded",
+    "SessionRevoked",
     "Size",
     "Status",
     "StreamClosed",
@@ -363,6 +368,7 @@ __all__ = [
     "tcp",
     "text",
     "tls",
+    "tree",
     "udp",
     "video",
     "vis",

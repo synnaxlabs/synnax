@@ -44,14 +44,15 @@ const iterElements = (
   paints: Paint[],
   drawing: Element,
   fn: (el: SVGElement, paint: Paint) => void,
-) =>
-  paints.forEach((paint) => {
+) => {
+  for (const paint of paints) {
     const elements =
       paint.selectors == null
         ? Region.allGraphics(drawing)
         : Region.graphics(drawing, paint.selectors);
-    elements.forEach((el) => fn(el, paint));
-  });
+    for (const el of elements) fn(el, paint);
+  }
+};
 
 // Paint colors arrive in the theme band, so the stroke takes the color as it is.
 const setStroke = (el: SVGElement, strokeColor: color.Color | undefined) => {
@@ -266,10 +267,9 @@ const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
     "path, circle, rect, line, ellipse, polygon, polyline",
   );
   if (!strokeScaled)
-    pathElements.forEach((el) =>
-      el.setAttribute("vector-effect", "non-scaling-stroke"),
-    );
-  else pathElements.forEach((el) => el.removeAttribute("vector-effect"));
+    for (const el of pathElements)
+      el.setAttribute("vector-effect", "non-scaling-stroke");
+  else for (const el of pathElements) el.removeAttribute("vector-effect");
 };
 
 const runRender = (host: Element, params: UseRenderParams, state: RenderState) => {

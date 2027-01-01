@@ -33,6 +33,7 @@ func ScaleToPB(r scale.Scale) (*Scale, error) {
 		return nil, err
 	}
 	pb := &Scale{
+		Handle:       r.Handle,
 		Name:         r.Name,
 		RawUnit:      r.RawUnit,
 		ScaledUnit:   r.ScaledUnit,
@@ -79,6 +80,7 @@ func ScaleFromPB(pb *Scale) (scale.Scale, error) {
 			return scale.Scale{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	r.RawUnit = pb.RawUnit
 	r.ScaledUnit = pb.ScaledUnit
@@ -231,6 +233,13 @@ func WhereToPB(r scale.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -274,6 +283,13 @@ func WhereFromPB(pb *Where) (scale.Where, error) {
 			return scale.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return scale.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

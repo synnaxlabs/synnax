@@ -10,6 +10,7 @@
 export * from "@/platform/saved-data/Card";
 export {
   type Bar,
+  isLive,
   loadBars,
   type Loaded,
   nameSize,
@@ -20,6 +21,7 @@ export {
 } from "@/platform/saved-data/data";
 export * from "@/platform/saved-data/Dialog";
 export {
+  barAt,
   CHIP_WIDTH,
   chipLeft,
   createLayout,
@@ -37,6 +39,7 @@ export {
   nameBin,
   nameTime,
   type Step,
+  timeKey,
   toTimeRange,
   union,
   type View,

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -13,15 +13,17 @@ import socket
 import ssl
 import struct
 import threading
+import time
 import uuid
 import warnings
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import override
 
 import pytest
-from urllib3 import Retry
+from urllib3 import Retry, Timeout
 from urllib3.exceptions import ProtocolError
 from urllib3.response import BaseHTTPResponse
 
@@ -125,6 +127,51 @@ class TestNoRetry:
         unreachable_client.use(record("parent"))
         assert send(once) == ["before", "copy"]
         assert send(unreachable_client) == ["before", "parent"]
+
+
+class TestWithTimeout:
+    @pytest.fixture
+    def slow_url(self) -> Iterator[URL]:
+        """The URL of a server that answers each request after 0.3 s."""
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                time.sleep(0.3)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            @override
+            def log_message(self, *_: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+        thread.start()
+        yield URL(host="127.0.0.1", port=server.server_address[1])
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+    def test_limit(self, slow_url: URL) -> None:
+        """Should limit only the requests of the new client."""
+        message = Message(id=1, message="hello")
+        parent = create_http_client(slow_url)
+        short = parent.with_timeout(Timeout(read=0.05))
+        with pytest.raises(freighter.Timeout):
+            short.send("/echo", message, Message)
+        assert parent.send("/echo", message, Message) == message
+
+    def test_no_limit(self, slow_url: URL) -> None:
+        """Should wait for a response that takes longer than the limit of the parent."""
+        message = Message(id=1, message="hello")
+        parent = create_http_client(slow_url, timeout=Timeout(read=0.05))
+        with pytest.raises(freighter.Timeout):
+            parent.send("/echo", message, Message)
+        patient = parent.with_timeout(Timeout(read=None))
+        assert patient.send("/echo", message, Message) == message
 
 
 def _reset(conn: socket.socket) -> None:

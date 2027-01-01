@@ -38,7 +38,7 @@ export const Symbol = ({
   position = xy.ZERO,
   config: { strokeColor, start, end, strokeWidth },
 }: NodeProps<schematic.LineNodeConfig>): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke] = Color.useValues([strokeColor]);
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const dragRef = useRef<Drag | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -82,7 +82,7 @@ export const Symbol = ({
     <>
       <Primitive.Line
         className={CSS.cls(Grid.DRAG_HANDLE_CLASS, Diagram.ZOOM_CLASS)}
-        strokeColor={resolve(strokeColor)}
+        strokeColor={stroke}
         start={start}
         end={end}
         strokeWidth={strokeWidth}
@@ -123,6 +123,6 @@ export const Preview = ({
   end: _end,
   ...rest
 }: schematic.LineNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return <Primitive.Line {...rest} strokeColor={resolve(strokeColor)} />;
+  const [stroke] = Color.useValues([strokeColor]);
+  return <Primitive.Line {...rest} strokeColor={stroke} />;
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { Color } from "@/color";
 import { Text } from "@/text";
 import type { Scale } from "@/vis/scale";
 
-/** Stored shape of a live scale indicator, shared by every symbol that renders one. */
+/** The stored fields of the scale that a tank draws its level against. */
 export type Config = schematic.ScaleIndicatorConfig;
 
 /** The indicator fields the vis scale draws from. */
@@ -51,15 +51,13 @@ export const useVisProps = ({
   precision,
   side,
   caretSide,
-}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
-  showScale: boolean;
-} => {
-  const resolve = Color.useResolve();
+}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box" | "outline"> => {
+  const [level, axis] = Color.useValues([levelColor, axisColor]);
   const look = Text.useLook(textStyle, textColor);
   return {
     bounds,
-    color: resolve(levelColor),
-    axisColor: resolve(axisColor),
+    color: level,
+    axisColor: axis,
     look,
     units,
     stalenessTimeout,

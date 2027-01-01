@@ -85,6 +85,27 @@ func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
 	})
 }
 
+// FillUses gives each of entries, through set, the records that use it and that the
+// subject of the request can retrieve, as Visible returns them. usesOf returns the
+// records that use the entry with a key. An entry with no readable uses gets empty
+// uses, not nil, so a response tells it apart from one whose uses were not asked for.
+func FillUses[K gorp.Key, E gorp.Entry[K]](
+	ctx context.Context,
+	snap Snapshot,
+	entries []E,
+	usesOf func(context.Context, gorp.Snapshot, K) ([]resource.ID, error),
+	set func(*E, []resource.ID),
+) error {
+	for i := range entries {
+		uses, err := usesOf(ctx, snap, entries[i].GorpKey())
+		if err != nil {
+			return err
+		}
+		set(&entries[i], snap.Visible(uses))
+	}
+	return nil
+}
+
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {

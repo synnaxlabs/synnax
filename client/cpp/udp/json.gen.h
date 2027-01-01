@@ -66,4 +66,19 @@ inline x::json::json WriteConfig::to_json() const {
     return j;
 }
 
+inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
+    ScanConfig result;
+    static_cast<::synnax::task::KeyedConfig &>(
+        result
+    ) = ::synnax::task::KeyedConfig::parse(parser);
+    return result;
+}
+
+inline x::json::json ScanConfig::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = ::synnax::task::KeyedConfig::to_json(); parent.is_object())
+        j.update(parent);
+    return j;
+}
+
 }

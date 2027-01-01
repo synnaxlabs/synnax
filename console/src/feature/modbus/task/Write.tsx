@@ -39,12 +39,7 @@ import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Server.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Server.Select />;
 
 const COLUMNS: List.Column[] = [
   { name: "Type", width: "30rem", field: true },

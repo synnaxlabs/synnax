@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import {
   cloneElement,
@@ -84,6 +85,11 @@ describe("Input", () => {
       });
     },
   );
+
+  it("should start the placeholder of a textarea where its text starts", async () => {
+    const { input } = await renderInput({ area: true });
+    expect(getComputedStyle(input, "::placeholder").paddingLeft).toBe("0px");
+  });
 
   it("should paint from the outlined rest tokens", async () => {
     const { box } = await renderInput();
@@ -168,7 +174,9 @@ describe("Input", () => {
           {cloneElement(control, { key: "marked", status })}
         </>,
       );
-      const [plain, marked] = getByRole("textbox").elements();
+      const inputs = getByRole("textbox").elements();
+      const plain = mustAt(inputs, 0);
+      const marked = mustAt(inputs, 1);
       const border = (input: Element): string =>
         computed(input.closest(`.${CSS.B("input")}`)!, "border-top-color");
       expect(computed(marked, "color")).toBe(computed(plain, "color"));

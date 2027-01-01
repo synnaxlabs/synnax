@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -141,17 +141,24 @@ var _ = Describe("Modbus cut", func() {
 			Expect(layer.Task.SyncConfigs(ctx)).To(Succeed())
 			Expect(stored()).To(Equal(upgraded))
 
+			edit := func(path []string, value any) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Modbus.Servers.NewWriter(tx).Apply(
+						ctx,
+						device.TypedKey("pump-plc"),
+						server.NewSetAction(
+							server.SetPayload{Path: path, Value: value},
+						),
+					)
+				})).To(Succeed())
+			}
+			By("Keeping the hash with a new handle of the moved server")
+			edit([]string{"handle"}, "main_pump")
+			Expect(stored()).To(Equal(upgraded))
+
 			By("Changing the hash with an edit to the connection of the moved server")
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Modbus.Servers.NewWriter(tx).Apply(
-					ctx,
-					device.TypedKey("pump-plc"),
-					server.NewSetAction(server.SetPayload{
-						Path:  []string{"connection", "address", "port"},
-						Value: 503,
-					}),
-				)
-			})).To(Succeed())
+			edit([]string{"connection", "address", "port"}, 503)
 			Expect(stored()).ToNot(Equal(upgraded))
 		},
 		Entry(

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import contextlib
 import functools
+import socket
 import ssl
 import sys
 import time
@@ -19,6 +20,7 @@ from typing import Any, Self, override
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
+from urllib3.connection import HTTPConnection
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
 from urllib3.response import BaseHTTPResponse
 
@@ -53,6 +55,15 @@ from x.net import host_port
 # long because websockets stops reading pongs while a paused reader's queue is full.
 _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
+# Probes a connection with no traffic for a minute, and ends it two minutes later when
+# nothing answers. Else a request with no read timeout waits forever on a dead network.
+# Each platform has only some of the names: macOS calls the idle time TCP_KEEPALIVE.
+_TCP_KEEP_ALIVE = (
+    ("TCP_KEEPIDLE", 60),
+    ("TCP_KEEPALIVE", 60),
+    ("TCP_KEEPINTVL", 30),
+    ("TCP_KEEPCNT", 4),
+)
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
 # The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
@@ -232,6 +243,19 @@ def _unreachable_middleware(url: URL) -> Middleware:
 _CONNECT_INTERVAL = TimeSpan.SECOND
 
 
+def _socket_options() -> list[tuple[int, int, int]]:
+    """Returns the options of each HTTP connection."""
+    return [
+        *HTTPConnection.default_socket_options,
+        (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+        *(
+            (socket.IPPROTO_TCP, getattr(socket, name), value)
+            for name, value in _TCP_KEEP_ALIVE
+            if hasattr(socket, name)
+        ),
+    ]
+
+
 class _ConnectRetry(Retry):
     """Retries only a connection that did not open, so the Core never received the
     request. Waits _CONNECT_INTERVAL through sleep before each retry, because the
@@ -327,6 +351,9 @@ class Transport:
     unary_no_retry: UnaryClient
     """Sends each request once, over the connections of unary."""
     file_transport: FileTransport
+    no_read_timeout: HTTPClient
+    """Waits for each response with no limit, over the connections of unary. It never
+    sends a request again that the Core may have received."""
 
     def __init__(
         self,
@@ -443,11 +470,15 @@ class Transport:
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
             retries=_ConnectRetry(total=max_retries, sleep=sleep),
+            socket_options=_socket_options(),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
         self.unary_no_retry = http.no_retry()
+        self.no_read_timeout = http.with_timeout(
+            Timeout(connect=open_timeout.seconds, read=None)
+        )
         if gap is not None:
             self.use(_cnsa2_middleware(gap))
             self.use_async(_async_cnsa2_middleware(gap))
@@ -457,6 +488,7 @@ class Transport:
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)
         self.unary_no_retry.use(*middleware)
+        self.no_read_timeout.use(*middleware)
         self.stream.use(*middleware)
 
     def use_async(self, *middleware: AsyncMiddleware) -> None:

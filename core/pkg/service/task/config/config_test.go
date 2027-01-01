@@ -16,6 +16,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -776,6 +778,23 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Encode", func() {
+		It("Should encode a decoded config as the export of its record does", func(
+			ctx SpecContext,
+		) {
+			key := createTask(ctx)
+			env := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
+			file := WireRoundTrip(env)
+			body := MustSucceed(file.Decode[msgpack.EncodedJSON]())
+			decoded := MustSucceed(svc.Decode(ctx, arcversions.Latest, body))
+			encoded := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(decoded.Encode(&encoded)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(encoded)))).
+				To(Equal(string(MustSucceed(json.Marshal(env)))))
+		})
+	})
+
 	Describe("Read", func() {
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(svc.Read(ctx, db, uuid.New())).Error().
@@ -1201,6 +1220,25 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should not encode an older entry that only an import can finish", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{Type: "decode_test", Name: "Tank farm"}
+			before := env
+			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
+			Expect(older.Encode(&env)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("version: a decode_test file of this "+
+					"version needs a step that only an import takes")),
+			))
+			Expect(env).To(Equal(before))
+			current := MustSucceed(decoding.Decode(
+				ctx, arcversions.Latest, msgpack.EncodedJSON{},
+			))
+			Expect(current.Encode(&env)).To(Succeed())
+			Expect(migrated).To(BeEmpty())
+		})
+
 		It("Should import an entry of the latest version as it normalizes it", func(
 			ctx SpecContext,
 		) {
@@ -1320,10 +1358,10 @@ var _ = Describe("Service", func() {
 	Describe("Format", func() {
 		It("Should report the latest version and the links of the ladder", func() {
 			Expect(svc.Format()).To(Equal(imex.Format{
-				Type:    resource.TypeTask,
-				Version: arcversions.Latest,
-				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
-				Updates: true,
+				Type:       resource.TypeTask,
+				Version:    arcversions.Latest,
+				Definition: "arc_task.Config",
+				Links:      []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
 			}))
 		})
 	})
@@ -1866,6 +1904,22 @@ var _ = Describe("With a detach reference", func() {
 				Expect(hashes).To(HaveExactElements(Not(Equal(before))))
 			},
 		)
+
+		It("Should take its hooks while a record that it uses changes", func(
+			ctx SpecContext,
+		) {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				defer GinkgoRecover()
+				setTarget(ctx, "b")
+			})
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				},
+			})
+			wg.Wait()
+		})
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
 			svc.SetHooks(config.Hooks{

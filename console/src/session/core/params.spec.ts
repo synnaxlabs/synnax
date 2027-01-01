@@ -49,7 +49,7 @@ describe("reachParamsOf", () => {
     mocks.tlsProxy = PROXY;
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true })).toEqual({
       ...ADDRESS,
-      tlsProxy: PROXY,
+      tlsProxy: `${PROXY}/cnsa2`,
     });
   });
 
@@ -69,7 +69,7 @@ describe("reachParamsOf", () => {
     mocks.tlsProxy = PROXY;
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true, ca: CA })).toEqual({
       ...ADDRESS,
-      tlsProxy: PROXY,
+      tlsProxy: `${PROXY}/cnsa2`,
     });
   });
 });

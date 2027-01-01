@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -47,7 +48,7 @@ describe("Theming.Provider", () => {
     await withMotionAsync(async () => {
       flushSync(toggle);
       expect(start).toHaveBeenCalledTimes(1);
-      const transition = start.mock.results[0].value as ViewTransition;
+      const transition = mustAt(start.mock.results, 0).value as ViewTransition;
       expect(background()).toBe(before);
       await transition.updateCallbackDone;
       expect(background()).not.toBe(before);
@@ -72,7 +73,7 @@ describe("Theming.Provider", () => {
     const start = vi.spyOn(document, "startViewTransition");
     flushSync(toggle);
     flushSync(toggle);
-    const transition = start.mock.results[0].value as ViewTransition;
+    const transition = mustAt(start.mock.results, 0).value as ViewTransition;
     await transition.updateCallbackDone;
     expect(root).toContain(before);
     await transition.finished;

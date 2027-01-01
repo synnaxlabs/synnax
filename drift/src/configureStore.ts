@@ -28,12 +28,16 @@ import {
   setWindowStage,
   SLICE_NAME,
   type StoreState,
-  ZERO_SLICE_STATE,
 } from "@/state";
 import { sugar } from "@/sugar";
 import { syncInitial } from "@/sync";
 import { validateAction } from "@/validate";
-import { MAIN_WINDOW, resetTransientState, type WindowProps } from "@/window";
+import {
+  INITIAL_MAIN_WINDOW_STATE,
+  MAIN_WINDOW,
+  resetTransientState,
+  type WindowProps,
+} from "@/window";
 
 export type Enhancers = readonly StoreEnhancer[];
 
@@ -188,7 +192,7 @@ const resetInitialState = <S extends StoreState>(
   // A close of the main window can persist the slice without it. The main window runs
   // whenever this does, and nothing shows a window missing from the slice.
   if (!(MAIN_WINDOW in drift.windows)) {
-    drift.windows[MAIN_WINDOW] = ZERO_SLICE_STATE.windows[MAIN_WINDOW];
+    drift.windows[MAIN_WINDOW] = INITIAL_MAIN_WINDOW_STATE;
     drift.labelKeys[MAIN_WINDOW] = MAIN_WINDOW;
     drift.keyLabels[MAIN_WINDOW] = MAIN_WINDOW;
   }
