@@ -23,6 +23,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	pebblekvtestutil "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -68,7 +69,7 @@ type keyHook struct {
 // New opens a DB over an in-memory Pebble DB.
 func New() *DB {
 	d := &DB{keys: set.New[*keyHook](), faults: set.New[*fault]()}
-	logger := pebblekv.NewNoopLogger()
+	logger := pebblekvtestutil.NewNoopLogger()
 	base := lo.Must(pebble.Open("", &pebble.Options{FS: vfs.NewMem(), Logger: logger}))
 	d.DB = pebblekv.Wrap(base, pebblekv.Config{
 		Logger:    logger,

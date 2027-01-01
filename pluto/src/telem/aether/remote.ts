@@ -383,6 +383,13 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
   }
 }
 
+const newestNumber = (series: Series, shortest: boolean = false): number => {
+  const { dataType } = series;
+  const isText =
+    dataType.equals(DataType.BYTES) || (shortest && dataType.equals(DataType.FLOAT32));
+  return Number(isText ? series.asString(-1, true) : series.at(-1, true));
+};
+
 const channelNumberPropsZ = streamChannelValuePropsZ.extend({
   /** How many of the last samples to average. Below 2, the newest sample shows. */
   rollingAverage: z.number().default(1),
@@ -465,11 +472,7 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   }
 
   protected convert(series: Series): number {
-    const { dataType } = series;
-    const isText =
-      dataType.equals(DataType.BYTES) ||
-      (this.props.shortest && dataType.equals(DataType.FLOAT32));
-    return Number(isText ? series.asString(-1, true) : series.at(-1, true));
+    return newestNumber(series, this.props.shortest);
   }
 
   // A rewrite of the newest sample keeps the appended count, and adds no sample.
@@ -513,6 +516,36 @@ class ChannelText extends ChannelValue<string, typeof streamChannelValuePropsZ> 
 
   protected convert(series: Series): string {
     return series.asString(-1, true);
+  }
+}
+
+const channelSamplePropsZ = streamChannelValuePropsZ.extend({
+  /** The unit to give a number in. Empty keeps the unit of the sample. */
+  units: z.string().default(""),
+});
+
+/**
+ * A source of the newest sample of a channel of any data type: text for one of variable
+ * density, and a number for any other.
+ */
+class ChannelSample extends ChannelValue<number | string, typeof channelSamplePropsZ> {
+  static readonly TYPE = "stream-channel-sample";
+  schema = channelSamplePropsZ;
+  protected readonly empty = "";
+
+  override value(): Result<number | string> {
+    const result = super.value();
+    const { newestSeries: newest } = this;
+    if (newest == null || typeof result.data === "string") return result;
+    const { conversion } = unit.show(unitOf(newest, this.labels), this.props.units);
+    if (conversion != null) result.data = conversion.value(result.data);
+    return result;
+  }
+
+  protected convert(series: Series): number | string {
+    return series.dataType.isVariable
+      ? series.asString(-1, true)
+      : newestNumber(series);
   }
 }
 
@@ -1195,6 +1228,8 @@ const REGISTRY: Record<string, Create> = {
     new ChannelNumber(client, props, options, breakerConfig),
   [ChannelText.TYPE]: (client, props, options, breakerConfig) =>
     new ChannelText(client, props, options, breakerConfig),
+  [ChannelSample.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelSample(client, props, options, breakerConfig),
   [ChannelSpacing.TYPE]: (client, props, options, breakerConfig) =>
     new ChannelSpacing(client, props, options, breakerConfig),
 };
@@ -1251,6 +1286,19 @@ export const streamChannelStringValue = (
   props,
   variant: "source",
   valueType: "string",
+});
+
+/**
+ * @returns the spec of a source of the newest sample of a channel, for a reader that
+ * does not know the data type of the channel.
+ */
+export const streamChannelSample = (
+  props: z.input<typeof channelSamplePropsZ>,
+): Spec => ({
+  type: ChannelSample.TYPE,
+  props,
+  variant: "source",
+  valueType: "sample",
 });
 
 /**

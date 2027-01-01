@@ -4264,6 +4264,22 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("throws a TooLargeError with no URL for a create that is too large", async () => {
+      const { controller } = setupStore();
+      const cause = new RequestTooLarge("[freighter] the request to http://core", {
+        size: 5,
+        limit: 4,
+      });
+      const create = controller.create(["k"], async () => {
+        throw cause;
+      });
+      await expect(create).rejects.toBeInstanceOf(TooLargeError);
+      await expect(create).rejects.toMatchObject({
+        message: "the change is larger than the Core takes in one request",
+        cause,
+      });
+    });
+
     it("skips keys whose doc is not cached", async () => {
       const { controller } = setupStore();
       const create = vi.fn(async () => "created");
@@ -4919,6 +4935,20 @@ describe("actions.Controller", () => {
         await done;
         expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
         expect(changes).toHaveBeenCalledOnce();
+      });
+
+      it("changes the doc in a task of its own", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k");
+        const pause = vi.spyOn(scheduler.Slicer.prototype, "pause");
+        onTestFinished(() => pause.mockRestore());
+        let last: unknown;
+        docs.subscribe(() => {
+          last = pause.mock.results.at(-1)?.value;
+        }, "k");
+        await receive(1, many(1));
+        // A pause that gives the thread back returns a promise.
+        expect(last).toBeInstanceOf(Promise);
       });
 
       it("reduces a few actions at a time, in order", async () => {

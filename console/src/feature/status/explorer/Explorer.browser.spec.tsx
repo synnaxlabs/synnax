@@ -28,6 +28,7 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import {
   createTabWrapper,
+  createTestView,
   expectNarrowToolbar,
   findToolbarIconButton,
   openFilterProperty,
@@ -77,7 +78,7 @@ describe("status explorer", () => {
       name: uniqueName("label"),
       color: { type: "fixed", value: "#F00000" },
     });
-    const stored = await client.views.create({
+    const stored = await createTestView(client, {
       name: uniqueName("view"),
       type: "status",
       where: { labels: [saved.key], variant: { in: ["error"] } },
@@ -148,7 +149,7 @@ describe("status explorer sort", () => {
   /** Opens a view of the three statuses of {@link createSorted}. */
   const renderView = async (as?: Synnax) => {
     const { only, ...sorted } = await createSorted();
-    const { key: viewKey } = await client.views.create({
+    const { key: viewKey } = await createTestView(client, {
       name: uniqueName("view"),
       type: "status",
       where: { labels: [only.key] },

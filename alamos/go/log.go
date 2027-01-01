@@ -209,7 +209,7 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	)
 	for i, field := range fields {
 		if field.Key == "caller" && field.Type == zapcore.StringType &&
-			len(field.String) > 0 {
+			field.String != "" {
 			entry.Caller = zapcore.EntryCaller{Defined: true, File: field.String}
 			toRemove = i
 			continue

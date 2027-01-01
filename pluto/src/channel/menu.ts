@@ -10,18 +10,23 @@
 import type { channel } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
+import type { ReactNode } from "react";
 
 export interface MenuProps {
   /** The keys of the channels the menu acts on. */
   keys: channel.Key[];
+  /** Items the surface puts first, such as the actions of a plot on its line. */
+  primaryMenuItems?: ReactNode;
+  /** Downloads channels to a file of the name. Without it, the download form opens. */
+  onDownload?: (download: { channels: channel.Key[]; name: string }) => void;
 }
 
 /** Renders the context menu of channels. */
 export type RenderMenu = Component.RenderProp<MenuProps>;
 
 /**
- * MenuProvider gives each channel select below it the context menu of a channel, on its
- * options and on its chosen channels.
+ * MenuProvider gives the context menu of a channel to what shows channels below it,
+ * such as the options and the chosen channels of a select, or the legend of a plot.
  */
 export const [MenuProvider, useMenu] = context.create<RenderMenu | null>({
   defaultValue: null,
