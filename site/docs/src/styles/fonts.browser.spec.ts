@@ -9,8 +9,12 @@
 
 import { describe, expect, it } from "vitest";
 
+// Long enough for its letters to be as frequent as in the text of the sites.
 const SAMPLE =
-  "A month ago we released the first version of Arc, a language for control systems.";
+  "Read the samples that a Core stores. A read returns the samples of one or more " +
+  "channels in a time range. An operator watches pressures and temperatures during a " +
+  "test, opens and closes valves, and compares the results with an earlier run. The " +
+  "Console plots live data, and the Driver connects the hardware to it.";
 
 const width = (font: string): number => {
   const context = document.createElement("canvas").getContext("2d");
@@ -36,6 +40,10 @@ describe("fonts", () => {
 
   it.for<[number, string]>([
     [350, "Arial"],
+    [400, "Arial"],
+    [450, "Arial"],
+    [500, "Arial"],
+    [550, "Arial Bold"],
     [600, "Arial Bold"],
   ])(
     "should keep the width of Inter at weight %i",
@@ -49,7 +57,7 @@ describe("fonts", () => {
       const ratio =
         width(`${weight} 100px "Inter Fallback"`) /
         width(`${weight} 100px "Inter Variable"`);
-      expect(Math.abs(ratio - 1)).toBeLessThan(0.02);
+      expect(Math.abs(ratio - 1)).toBeLessThan(0.012);
     },
   );
 });
