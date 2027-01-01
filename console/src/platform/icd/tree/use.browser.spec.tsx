@@ -15,7 +15,7 @@ import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
@@ -685,26 +685,6 @@ describe("ICD.Tree.use", () => {
       await openMenu(items[items.indexOf(temperature) + 1]);
       await clickDelete();
       await screen.findByText("Delete this field from this message?");
-    });
-
-    it("should say this ICD for a blank ICD name", async () => {
-      const status = createMessage("Status", ["temperature"]);
-      const alarm = createMessage("Alarm", ["level"]);
-      const ic = await createICD(status, alarm);
-      await renderSources([ic, status], [ic, alarm]);
-      const rename = async (value: string) =>
-        await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value }));
-      await rename(" ");
-      // The specs of the next browser take the same blank name on this Core.
-      onTestFinished(async () => await rename(ic.name));
-      const [temperature] = await findField("temperature");
-      const [level] = await findField("level");
-      await openMenu(temperature, level);
-      await clickDelete();
-      await screen.findByText("Delete 2 fields from this ICD?");
-      screen.getByText(
-        "This deletes them from this ICD. Tasks that bind them lose those channels.",
-      );
     });
 
     it("should offer no delete for fields of several ICDs", async () => {

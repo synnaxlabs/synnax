@@ -39,7 +39,6 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/arc/folder/where.gen";
-import { validateIdentifier } from "@/arc/identifier";
 import type { Arc, Key as ArcKey } from "@/arc/types.gen";
 import type { batch } from "@/batch";
 import { NotFoundError } from "@/errors";
@@ -54,6 +53,7 @@ const createReqZ = z.object({
   folders: z.array(
     z.object({
       key: keyZ.optional(),
+      handle: z.string().optional(),
       name: z.string(),
       parent: keyZ,
       project: project.keyZ.optional(),
@@ -77,6 +77,11 @@ export interface CreateParams {
   parent: Key;
   /** key is the key of the new folder. The Core generates one when absent. */
   key?: Key;
+  /**
+   * handle names the new folder in an import path. The Core makes one from the name
+   * when absent.
+   */
+  handle?: string;
   /** name is the name of the new folder. */
   name: string;
   /**
@@ -198,28 +203,27 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
   /**
    * Builds a request that creates a folder in the folder parent. A request with a
    * key writes the folder to the cache.
-   * @throws {ValidationError} if name is not an identifier.
    */
   createRequest({
     parent,
     key,
+    handle,
     name,
     project,
   }: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
-    validateIdentifier(name);
-    const payload = { folders: [{ key, name, parent, project }] };
+    const payload = { folders: [{ key, handle, name, parent, project }] };
     if (key == null) return { endpoint: "/arc/folder/create", payload };
     return {
       endpoint: "/arc/folder/create",
       payload,
-      apply: () => this.store.set({ key, name, parent, project }),
+      apply: () => this.store.set({ key, handle: handle ?? "", name, parent, project }),
     };
   }
 
   /**
    * Creates a folder in the folder parent. A create with a key writes the
    * folder to the cache first, and removes it if the Core rejects the create.
-   * @throws {ValidationError} if name is not an identifier.
+   * @throws {ValidationError} if another entry of parent has the name or the handle.
    */
   async create(params: CreateParams): Promise<Folder> {
     const { endpoint, payload, apply } = this.createRequest(params);
@@ -235,11 +239,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
   }
 
   /**
-   * Renames the folder with key.
-   * @throws {ValidationError} if name is not an identifier.
+   * Changes the name of the folder with key. Its handle, which import paths hold,
+   * stays.
+   * @throws {ValidationError} if another entry of its parent has the name.
    */
   async rename(key: Key, name: string): Promise<void> {
-    validateIdentifier(name);
     await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
@@ -284,7 +288,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
 
   /**
    * Moves Arcs and folders into the folder to in one transaction.
-   * @throws {ValidationError} if the folder would hold two entries with one name.
+   * @throws {ValidationError} if the folder would hold two entries with one name or
+   *   one handle.
    */
   async move(to: resource.ID, ...children: resource.ID[]): Promise<void> {
     await this.cfg.batch.send(this.moveRequests(to, ...children));

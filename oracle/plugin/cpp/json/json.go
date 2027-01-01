@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1050,7 +1050,7 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 			data.AddSystem("string")
 			return "std::string"
 		}
-		return resolved.Name
+		return data.qualifiedName(resolved)
 	}
 	if _, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
 		data.addAliasedStructInclude(typeRef)
