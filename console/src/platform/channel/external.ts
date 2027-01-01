@@ -9,28 +9,17 @@
 
 export {
   type Branch,
-  branchesOf,
-  branchKey,
-  build,
-  isPlain,
   keysIn,
   keysOf,
-  type Leaf,
-  leafKey,
   leavesOf,
   nameChoices,
-  narrow,
-  projectIDs,
-  searchIn,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
 export { DescriptionInput } from "@/platform/channel/DescriptionField";
-export { FOLDERS } from "@/platform/channel/folders";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";
-export { Search } from "@/platform/channel/Search";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";

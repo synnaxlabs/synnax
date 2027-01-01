@@ -42,19 +42,6 @@ export const selectClusterKey = (state: StoreState): string | undefined =>
   selectSelected(state)?.clusterKey;
 
 /**
- * The Core to reach the given cluster through, preferring the selected one so a link to
- * the cluster already open does not switch Cores. Undefined if none reaches it.
- */
-export const useSelectByClusterKey = (clusterKey: string): Core | undefined =>
-  useSelector((state: StoreState) => {
-    const selected = selectSelected(state);
-    if (selected?.clusterKey === clusterKey) return selected;
-    return Object.values(selectSliceState(state).cores).find(
-      (c) => c.clusterKey === clusterKey,
-    );
-  });
-
-/**
  * Whether no Core still names the cluster. Its stored state is unreachable once true.
  * Ask after the change that dropped the name, not before.
  */

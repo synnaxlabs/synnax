@@ -10,7 +10,7 @@
 import type { Notifications } from "@/platform/notifications";
 
 /** Starts the key of the status of the copies over each link. */
-export const REPLICATION_KEY_PREFIX = "replication:";
+const REPLICATION_KEY_PREFIX = "replication:";
 
 /** A copy notifies only on a problem, and on a warning only if it lasts 5 s. */
 const COPY_RULE: Notifications.Rule = {

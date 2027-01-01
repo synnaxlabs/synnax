@@ -28,7 +28,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { createCalculation } from "@/feature/channel/testutil";
-import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -423,7 +422,7 @@ describe("Notifications.useForward", () => {
 
   it("should notify the copies over a link only on an error", async () => {
     await renderForward();
-    const key = `${CoreLink.REPLICATION_KEY_PREFIX}${uniqueName("core")}`;
+    const key = `replication:${uniqueName("core")}`;
     const write = async (variant: "info" | "error"): Promise<string> => {
       const { message } = await client.statuses.set({
         key,
@@ -446,7 +445,7 @@ describe("Notifications.useForward", () => {
       shouldAdvanceTime: true,
     });
     await renderForward();
-    const key = `${CoreLink.REPLICATION_KEY_PREFIX}${uniqueName("core")}`;
+    const key = `replication:${uniqueName("core")}`;
     const message = uniqueName("Copy failed");
     const report = async (description: string): Promise<void> => {
       await client.statuses.set({
