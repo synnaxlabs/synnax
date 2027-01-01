@@ -13,13 +13,14 @@ package plumber
 
 import (
 	"context"
+	"runtime/pprof"
+	"sync"
 
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
-	"golang.org/x/sync/errgroup"
 )
 
 type Segment[I, O cfs.Value] struct {
@@ -89,6 +90,8 @@ type Pipeline struct {
 	Sinks   map[address.Address]entry
 	// sources holds the addresses of the sources routed to each stream.
 	sources map[cfs.Closable]set.Set[address.Address]
+	// feeders holds the addresses of the sources routed to each sink.
+	feeders map[address.Address]set.Set[address.Address]
 }
 
 type entry struct {
@@ -114,9 +117,13 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 	}
 }
 
-// Run runs every segment in one goroutine group and waits for each to return. The first
-// error cancels the others, and Run returns it. Each segment must implement
-// confluence.Runner. Run ignores the options of Flow.
+// Run runs every segment in its own goroutine, waits for each to return, and returns
+// the first error. An error cancels the segments that feed the failed one, and each
+// segment with no source in the pipeline. The others run until their inputs close, so
+// they deliver what they already hold. The segments must not form a cycle. Each segment
+// must implement confluence.Runner. Run ignores the options of Flow. For profiles and
+// tracebacks, it labels the goroutine of each segment with the "routine" label of ctx,
+// if any, and the address of the segment, joined with a dot.
 func (p *Pipeline) Run(ctx context.Context) error {
 	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
 	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
@@ -135,11 +142,68 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	for stream, sources := range p.sources {
 		stream.Acquire(int32(len(sources)))
 	}
-	g, gCtx := errgroup.WithContext(ctx)
-	for _, r := range runners {
-		g.Go(func() error { return r.Run(gCtx) })
+	var (
+		wg      sync.WaitGroup
+		once    sync.Once
+		first   error
+		ctxs    = make(map[address.Address]context.Context, len(runners))
+		cancels = make(map[address.Address]context.CancelFunc, len(runners))
+	)
+	pCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for addr := range runners {
+		ctxs[addr], cancels[addr] = context.WithCancel(pCtx)
 	}
-	return g.Wait()
+	parent, nested := pprof.Label(ctx, "routine")
+	if nested {
+		parent += "."
+	}
+	for addr, r := range runners {
+		wg.Go(func() {
+			var err error
+			pprof.Do(
+				ctxs[addr],
+				pprof.Labels("routine", parent+string(addr)),
+				func(ctx context.Context) { err = r.Run(ctx) },
+			)
+			if err == nil {
+				return
+			}
+			once.Do(func() { first = err })
+			p.cancelFeeders(addr, cancels)
+		})
+	}
+	wg.Wait()
+	return first
+}
+
+// cancelFeeders cancels each segment upstream of failed, which can block on a send to
+// it, and each segment with no source, which can run without end.
+func (p *Pipeline) cancelFeeders(
+	failed address.Address,
+	cancels map[address.Address]context.CancelFunc,
+) {
+	for addr, cancel := range cancels {
+		if len(p.feeders[addr]) == 0 {
+			cancel()
+		}
+	}
+	var (
+		seen  = set.New(failed)
+		queue = []address.Address{failed}
+	)
+	for len(queue) > 0 {
+		addr := queue[0]
+		queue = queue[1:]
+		for feeder := range p.feeders[addr] {
+			if seen.Contains(feeder) {
+				continue
+			}
+			seen.Add(feeder)
+			cancels[feeder]()
+			queue = append(queue, feeder)
+		}
+	}
 }
 
 // heldContext holds back the routines of a Pipeline until each of its segments has
@@ -177,6 +241,7 @@ func New() *Pipeline {
 		Sources: make(map[address.Address]entry),
 		Sinks:   make(map[address.Address]entry),
 		sources: make(map[cfs.Closable]set.Set[address.Address]),
+		feeders: make(map[address.Address]set.Set[address.Address]),
 	}
 }
 

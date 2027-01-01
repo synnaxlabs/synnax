@@ -9,7 +9,7 @@
 
 import "@/table/borders/Overlay.css";
 
-import { color, type xy } from "@synnaxlabs/x";
+import { type box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -38,6 +38,8 @@ export interface OverlayProps {
   corners: Corners;
   /** How many columns (x) and rows (y) stay in view. */
   frozen: xy.XY;
+  /** The part of the table to draw lines in, from the first cell. All when absent. */
+  zone?: box.Box;
   className?: string;
 }
 
@@ -47,6 +49,7 @@ export const Overlay = ({
   sizes,
   corners,
   frozen,
+  zone,
   className,
 }: OverlayProps): ReactElement => {
   const resolve = Color.useResolve();
@@ -82,7 +85,7 @@ export const Overlay = ({
   };
   return (
     <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
-      {segments(strokes, sizes, corners, frozen).map(renderSegment)}
+      {segments(strokes, sizes, corners, frozen, zone).map(renderSegment)}
       {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />
       ))}

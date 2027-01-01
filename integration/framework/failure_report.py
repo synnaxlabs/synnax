@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -425,14 +425,16 @@ def _code_snippet_from_traceback(tb_text: str) -> str | None:
             resolved = str(Path(raw).resolve())
         except OSError:
             resolved = raw
-        if "site-packages" in resolved or "/playwright/" in resolved:
+        # A Windows path separates its parts with backslashes.
+        posix = resolved.replace("\\", "/")
+        if "site-packages" in posix or "/playwright/" in posix:
             continue
-        if "/integration/framework/" in resolved:
+        if "/integration/framework/" in posix:
             continue
         frame = {**match.groupdict(), "file": resolved}
-        if "/integration/tests/" in resolved:
+        if "/integration/tests/" in posix:
             test_frame = frame
-        elif "/integration/" in resolved:
+        elif "/integration/" in posix:
             helper_frame = frame
         else:
             other_frame = frame

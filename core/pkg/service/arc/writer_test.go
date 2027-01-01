@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,39 @@ var _ = Describe("Writer", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, &a)).
 					To(MatchError(ContainSubstring("name: required")))
 			},
+		)
+
+		DescribeTable("Should refuse a name that breaks the rule of names",
+			func(ctx SpecContext, name string) {
+				tx := DeferClose(db.OpenTx())
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("name: Name must contain text and must "+
+							"not start or end with a space"),
+					),
+				)
+				base := arc.Base{
+					Name: name, Source: arc.Source{Variant: arc.TextSource{}},
+				}
+				bad := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &bad)).To(refused)
+				base.Name = "Pump control"
+				good := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &good)).To(Succeed())
+				Expect(svc.NewWriter(tx).Apply(
+					ctx,
+					good.Base().Key,
+					arc.NewSetAction(
+						arc.SetPayload{Path: []string{"name"}, Value: name},
+					),
+				)).To(refused)
+			},
+			Entry("only spaces", "  "),
+			Entry("a space at the start", " Pump"),
+			Entry("a space at the end", "Pump "),
+			Entry("a tab at the end", "Pump\t"),
+			Entry("a non-breaking space at the start", "\u00A0Pump"),
 		)
 
 		It("Should reject a decoded Arc whose source is null", func(ctx SpecContext) {
@@ -250,14 +283,6 @@ var _ = Describe("Writer", func() {
 				Name:   "taken",
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}), "an Arc with this name already exists"),
-			Entry("that is not an identifier", newModule(arc.Base{
-				Name:   "bad name",
-				Source: arc.Source{Variant: arc.TextSource{}},
-			}), `"bad name" must contain only letters, digits, and underscores`),
-			Entry("of a standard module", newModule(arc.Base{
-				Name:   "time",
-				Source: arc.Source{Variant: arc.TextSource{}},
-			}), `"time" is a standard module name and cannot go directly under Arcs`),
 			Entry("that is empty", newAutomation(arc.Base{
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}), "required"),

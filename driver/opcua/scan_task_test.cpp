@@ -302,10 +302,10 @@ protected:
         );
         auto cmd = command(type, endpoint, std::move(args));
         cmd.args["connection"]["read_node_timeout"] = read_node_timeout.nanoseconds();
-        const auto before = ctx->statuses.size();
+        const auto before = ctx->snapshot().size();
         EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-        EXPECT_EQ(ctx->statuses.size(), before + 1);
-        return ctx->statuses.back();
+        EXPECT_EQ(ctx->snapshot().size(), before + 1);
+        return ctx->last_status();
     }
 
     /// @brief browses the generated nodes of server, expects the browse to end within
@@ -452,8 +452,8 @@ TEST_F(TestScanTask, testBasicScan) {
 
     scan_task->exec(cmd, this->cancel);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(state.details.cmd, "scan_cmd");
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
@@ -518,15 +518,15 @@ TEST_F(TestScanTask, testConnectionPooling) {
     cmd1.key = "scan_cmd_1";
 
     scan_task->exec(cmd1, this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 
     auto cmd2 = cmd1;
     cmd2.key = "scan_cmd_2";
 
     scan_task->exec(cmd2, this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should successfully test connection to OPC UA server.
@@ -539,8 +539,8 @@ TEST_F(TestScanTask, testTestConnection) {
 
     scan_task->exec(cmd, this->cancel);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(state.details.cmd, "test_conn_cmd");
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
@@ -557,8 +557,8 @@ TEST_F(TestScanTask, testTestServerConnection) {
         .args = {{"server_connection", {{"endpoint", server->endpoint()}}}},
     };
     scan_task->exec(cmd, this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.details.cmd, "test_server_conn_cmd");
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(state.message, "Connected to server");
@@ -577,9 +577,9 @@ TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
         },
     };
     scan_task->exec(cmd, this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to parse test command");
 }
 
 /// @brief it should return error for invalid connection endpoint.
@@ -592,8 +592,8 @@ TEST_F(TestScanTask, testInvalidConnection) {
 
     scan_task->exec(cmd, this->cancel);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(state.details.cmd, "invalid_scan_cmd");
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
@@ -606,8 +606,8 @@ TEST_F(TestScanTask, testBrowsePrintsNamespaceURIs) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     auto cmd = command(BROWSE_CMD_TYPE, server->endpoint(), {{"node_id", "i=85"}});
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     ASSERT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     const x::json::json data = state.details.data.value();
     EXPECT_FALSE(data.at("truncated").get<bool>());
@@ -633,8 +633,8 @@ TEST_F(TestScanTask, testBrowsePrintsNamespaceAddedAfterConnect) {
         {{0, "Late", &UA_TYPES[UA_TYPES_FLOAT], variant, "Late"}}
     );
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto &state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto state = ctx->snapshot()[1];
     ASSERT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     const auto channels = x::json::json(state.details.data.value()).at("channels");
     const auto it = std::ranges::find_if(channels, [](const auto &ch) {
@@ -654,8 +654,8 @@ TEST_F(TestScanTask, testBrowseUnknownNamespace) {
         {{"node_id", "nsu=urn:missing;i=85"}}
     );
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(state.message, "Failed to browse nodes");
     EXPECT_EQ(state.description, "The server has no namespace urn:missing.");
@@ -668,8 +668,8 @@ TEST_F(TestScanTask, testGetEndpoints) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     auto cmd = command(GET_ENDPOINTS_CMD_TYPE, secured_server->endpoint());
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     ASSERT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     EXPECT_EQ(state.message, "Received endpoints");
     const auto endpoints = x::json::json(state.details.data.value()).at("endpoints");
@@ -700,9 +700,9 @@ TEST_F(TestScanTask, testGetEndpointsUnreachable) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     auto cmd = command(GET_ENDPOINTS_CMD_TYPE, "opc.tcp://localhost:9999");
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to get endpoints");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to get endpoints");
 }
 
 /// @brief Tests that exec() returns false for unknown commands.
@@ -798,8 +798,8 @@ TEST_F(TestScanTask, testTestConnectionUntrustedCertificate) {
         .args = {{"connection", testutil::connection_json(conn_cfg)}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto rejected = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto rejected = ctx->snapshot()[0];
     EXPECT_EQ(rejected.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(rejected.message, "Server certificate not trusted");
     EXPECT_EQ(
@@ -824,9 +824,9 @@ TEST_F(TestScanTask, testTestConnectionUntrustedCertificate) {
     cmd.key = "trusted_cmd";
     cmd.args = {{"connection", testutil::connection_json(conn_cfg)}};
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].message, "Connected to server");
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Connected to server");
 }
 
 /// @brief it should mark a reply when the server rejects the Driver certificate.
@@ -845,8 +845,8 @@ TEST_F(TestScanTask, testTestConnectionDriverCertificateRejected) {
         .args = {{"connection", testutil::connection_json(conn_cfg)}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &status = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto status = ctx->snapshot()[0];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Server rejected the Driver certificate");
     ASSERT_TRUE(status.details.data.has_value());
@@ -1142,15 +1142,15 @@ TEST_F(TestScanTask, testServerCommandsReadPassword) {
         {READ_NODE_CMD_TYPE, "NS=1;S=TestDouble", "Read node"},
     };
     for (const auto &[type, node_id, message]: cases) {
-        ctx->statuses.clear();
+        ctx->clear();
         synnax::task::Command cmd{
             .type = type,
             .key = type + "_cmd",
             .args = {{"device", server.key.to_string()}, {"node_id", node_id}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-        ASSERT_EQ(ctx->statuses.size(), 1);
-        const auto &state = ctx->statuses[0];
+        ASSERT_EQ(ctx->snapshot().size(), 1);
+        const auto state = ctx->snapshot()[0];
         EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS)
             << type << ": " << state.description;
         EXPECT_EQ(state.message, message);
@@ -1169,15 +1169,15 @@ TEST_F(TestScanTask, testServerCommandsWaitForPin) {
         {READ_NODE_CMD_TYPE, "NS=1;S=TestDouble"},
     };
     for (const auto &[type, node_id]: cases) {
-        ctx->statuses.clear();
+        ctx->clear();
         synnax::task::Command cmd{
             .type = type,
             .key = type + "_cmd",
             .args = {{"device", server.key.to_string()}, {"node_id", node_id}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-        ASSERT_EQ(ctx->statuses.size(), 1);
-        const auto &state = ctx->statuses[0];
+        ASSERT_EQ(ctx->snapshot().size(), 1);
+        const auto state = ctx->snapshot()[0];
         EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR) << type;
         EXPECT_EQ(state.message, "Failed to connect to server") << type;
         EXPECT_EQ(state.description, errors::SERVER_CERTIFICATE_UNPINNED.data())
@@ -1214,8 +1214,8 @@ TEST_F(TestScanTask, testTestConnectionSpendsGrant) {
         .args = {{"grant", grant.to_string()}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     EXPECT_EQ(state.message, "Connected to server");
     EXPECT_EQ(state.details.cmd, "carrier");
@@ -1227,15 +1227,15 @@ TEST_F(TestScanTask, testSentPasswordNeedsGrant) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto cfg = password_config(secret::testutil::create_secret(*client));
     for (const auto &type: {TEST_CONNECTION_CMD_TYPE, BROWSE_CMD_TYPE}) {
-        ctx->statuses.clear();
+        ctx->clear();
         synnax::task::Command cmd{
             .type = type,
             .key = type + "_cmd",
             .args = {{"connection", testutil::connection_json(cfg)}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-        ASSERT_EQ(ctx->statuses.size(), 1);
-        const auto &state = ctx->statuses[0];
+        ASSERT_EQ(ctx->snapshot().size(), 1);
+        const auto state = ctx->snapshot()[0];
         EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
         EXPECT_EQ(state.message, "Failed to connect to server");
         EXPECT_EQ(
@@ -1258,8 +1258,8 @@ TEST_F(TestScanTask, testSentClientCertificateNeedsGrant) {
         .args = {{"connection", testutil::connection_json(cfg)}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(
         state.description,
@@ -1281,8 +1281,8 @@ TEST_F(TestScanTask, testUnsecuredClientCertificateNeedsNoGrant) {
         .args = {{"connection", testutil::connection_json(cfg)}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     EXPECT_EQ(state.message, "Connected to server");
 }
@@ -1305,8 +1305,8 @@ TEST_F(TestScanTask, testServerCertificateWithKeyNeedsNoGrant) {
         .args = {{"connection", testutil::connection_json(cfg)}},
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &state = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto state = ctx->snapshot()[0];
     EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS) << state.description;
     EXPECT_EQ(state.message, "Connected to server");
 }
@@ -1348,7 +1348,7 @@ TEST_F(TestScanTask, testExecRejectsBadGrant) {
              " has ended or does not exist: access denied: auth error"},
     };
     for (const auto &[grant, description]: cases) {
-        ctx->statuses.clear();
+        ctx->clear();
         synnax::task::Command cmd{
             .task = task.key,
             .type = TEST_CONNECTION_CMD_TYPE,
@@ -1356,8 +1356,8 @@ TEST_F(TestScanTask, testExecRejectsBadGrant) {
             .args = {{"grant", grant}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-        ASSERT_EQ(ctx->statuses.size(), 1);
-        const auto &state = ctx->statuses[0];
+        ASSERT_EQ(ctx->snapshot().size(), 1);
+        const auto state = ctx->snapshot()[0];
         EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
         EXPECT_EQ(state.message, "Failed to spend grant");
         EXPECT_EQ(state.description, description);
@@ -1442,9 +1442,9 @@ TEST_F(TestScanTask, testGetCertificate) {
         .key = "get_cmd",
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto current = ASSERT_NIL_P(store->current());
-    const auto &status = ctx->statuses[0];
+    const auto status = ctx->snapshot()[0];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Retrieved the Driver certificate");
     EXPECT_EQ(status.details.cmd, "get_cmd");
@@ -1465,10 +1465,10 @@ TEST_F(TestScanTask, testRegenerateCertificate) {
         .key = "regenerate_cmd",
     };
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto current = ASSERT_NIL_P(store->current());
     ASSERT_NE(current.certificate, old.certificate);
-    const auto &status = ctx->statuses[0];
+    const auto status = ctx->snapshot()[0];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Regenerated the Driver certificate");
     ASSERT_TRUE(status.details.data.has_value());
@@ -1628,7 +1628,7 @@ synnax::task::Status browse_node(
         store,
         std::make_shared<secret::Reader>(ctx->client, secret::Config{})
     );
-    const auto before = ctx->statuses.size();
+    const auto before = ctx->snapshot().size();
     synnax::task::Command cmd{
         .task = task.key,
         .type = BROWSE_CMD_TYPE,
@@ -1640,8 +1640,8 @@ synnax::task::Status browse_node(
         },
     };
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), before + 1);
-    return ctx->statuses.back();
+    EXPECT_EQ(ctx->snapshot().size(), before + 1);
+    return ctx->last_status();
 }
 
 /// @brief starts a server that holds a TestMotor node, of the Motor structure type, and

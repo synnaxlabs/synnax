@@ -34,7 +34,7 @@ const createStore = async (): Promise<TestStore> => {
   const store = await createTestStore({
     preloadedState: { drift: createDriftStateWithWindow(AUX_KEY, AUX_LABEL) },
   });
-  [MAIN_WINDOW, AUX_KEY].forEach((windowKey) => {
+  for (const windowKey of [MAIN_WINDOW, AUX_KEY]) {
     store.dispatch(Session.Nav.showBottom({ windowKey }));
     store.dispatch(Session.Panel.select({ key: PANEL_KEY, windowKey }));
     store.dispatch(
@@ -43,7 +43,7 @@ const createStore = async (): Promise<TestStore> => {
     store.dispatch(Session.Log.create({ key: DOC_KEY, windowKey }));
     store.dispatch(Session.Schematic.create({ key: DOC_KEY, windowKey }));
     store.dispatch(Session.Table.create({ key: DOC_KEY, windowKey }));
-  });
+  }
   return store;
 };
 
@@ -53,15 +53,13 @@ const windowKeys = (store: TestStore, slice: (typeof SLICES)[number]): string[] 
 describe("Window.removalMiddleware", () => {
   it("should drop the closed window's state from every window-keyed slice", async () => {
     const store = await createStore();
-    SLICES.forEach((slice) =>
-      expect(windowKeys(store, slice), slice).toContain(AUX_KEY),
-    );
+    for (const slice of SLICES)
+      expect(windowKeys(store, slice), slice).toContain(AUX_KEY);
     store.dispatch(Drift.closeWindow({ key: AUX_KEY }));
     // Window keys are minted fresh per open, so an entry left behind here is one the
     // session carries forever.
-    SLICES.forEach((slice) =>
-      expect(windowKeys(store, slice), slice).not.toContain(AUX_KEY),
-    );
+    for (const slice of SLICES)
+      expect(windowKeys(store, slice), slice).not.toContain(AUX_KEY);
   });
 
   // Main's key is the one key that recurs across launches, so quitting the app must
@@ -69,17 +67,15 @@ describe("Window.removalMiddleware", () => {
   it("should keep the main window's state when the main window closes", async () => {
     const store = await createStore();
     store.dispatch(Drift.closeWindow({ key: MAIN_WINDOW }));
-    SLICES.forEach((slice) =>
-      expect(windowKeys(store, slice), slice).toContain(MAIN_WINDOW),
-    );
+    for (const slice of SLICES)
+      expect(windowKeys(store, slice), slice).toContain(MAIN_WINDOW);
   });
 
   it("should leave the windows still open untouched", async () => {
     const store = await createStore();
     store.dispatch(Drift.closeWindow({ key: AUX_KEY }));
-    SLICES.forEach((slice) =>
-      expect(windowKeys(store, slice), slice).toEqual([MAIN_WINDOW]),
-    );
+    for (const slice of SLICES)
+      expect(windowKeys(store, slice), slice).toEqual([MAIN_WINDOW]);
     expect(store.getState().panels.windows[MAIN_WINDOW].selected).toBe(PANEL_KEY);
   });
 });

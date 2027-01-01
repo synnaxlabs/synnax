@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -149,15 +149,6 @@ describe("arc useCreate", () => {
     await screen.findByText("An Arc with this name already exists");
     expect(statuses()).not.toContainEqual(
       expect.objectContaining({ variant: "error" }),
-    );
-  });
-
-  it("should reject a module name that is not an identifier", async () => {
-    const { open } = await setup();
-    await open();
-    await submit("bad name", true);
-    await waitFor(() =>
-      expect(screen.getByText(/must start with a letter or underscore/)).toBeTruthy(),
     );
   });
 });

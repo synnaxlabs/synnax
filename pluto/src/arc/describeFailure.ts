@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,12 +10,12 @@
 import { PathError, status } from "@synnaxlabs/client";
 import { strings } from "@synnaxlabs/x";
 
-const OWN_SUBJECT = /^(?:an? |")/;
+const OWN_SUBJECT = /^(?:an? |handle |")/i;
 
 /**
  * Converts the error of a request that changes Arcs or their folders into an error with
- * a text for a toast. The text of a used name, such as "an Arc with this name already
- * exists", names its own subject, so it loses its path.
+ * a text for a toast. A text that names its own subject, such as "an Arc with this name
+ * already exists" or `handle "pump" is already used`, loses its path.
  */
 export const toFailure = (e: unknown): Error => {
   const failure = status.fromException(e, "");

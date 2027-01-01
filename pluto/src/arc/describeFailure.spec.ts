@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,15 @@ describe("Arc.describeFailure", () => {
   ])("should drop the path of $name", ({ path, message }) => {
     expect(Arc.toFailure(refusal(path, message)).message).toBe(
       'An Arc with this name already exists in the folder "interlocks"',
+    );
+  });
+
+  it.each([
+    'handle "pump" is already used in this folder',
+    "Handle must hold only letters, digits, and underscores",
+  ])("should drop the path of a refused handle: %s", (message) => {
+    expect(Arc.toFailure(refusal(["requests", "1", "handle"], message)).message).toBe(
+      message.replace(/^h/, "H"),
     );
   });
 

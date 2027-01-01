@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -163,7 +163,7 @@ describe("a drop of channels on a table", () => {
         [NOTE, TEXT],
         [NOTE, TEXT],
       ]);
-      t.rows[1].cells.forEach((cell) => (cell.borders.bottom = line));
+      for (const cell of t.rows[1].cells) cell.borders.bottom = line;
       const { next } = drop(t, [PRESSURE, FLOW], null);
       const drawn = next.rows.map(({ cells }) =>
         cells.map(({ borders }) => borders.bottom != null),
@@ -189,11 +189,11 @@ describe("a drop of channels on a table", () => {
         drop(t, [VALVE_CMD, VALVE_STATE, PRESSURE], null),
         drop(t, [PRESSURE, HEATER_CMD, HEATER], "b1", ["a1", "b1"]),
       ];
-      plans.forEach(({ grown, next }) => {
+      for (const { grown, next } of plans) {
         const sizesOf = ({ rows, columns }: table.Table) =>
           [rows, columns].map((items) => items.map(({ key, size }) => [key, size]));
         expect(sizesOf(grown)).toEqual(sizesOf(next));
-      });
+      }
     });
 
     it("should clear the units of the cells that it adds and does not fill", () => {
@@ -408,6 +408,27 @@ describe("a drop of channels on a table", () => {
         expect(shown(drop(t, [PRESSURE, FLOW], "c1"))).toEqual([
           ["pressure", "readout 1", ""],
           ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should fill down from a wide one that is the whole selection", () => {
+        const t = merged([EMPTY, EMPTY], "b1", "c1");
+        expect(shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "c1"]))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should fill to the right from tall ones side by side", () => {
+        const t = merged([EMPTY, EMPTY, EMPTY], "b1", "b2");
+        for (const cell of t.rows.flatMap(({ cells }) => cells))
+          if (cell.key === "c1" || cell.key === "c2") cell.merge = "n";
+        expect(
+          shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "b2", "c1", "c2"])),
+        ).toEqual([
+          ["", "readout 1", "readout 3"],
+          ["", "", ""],
+          ["", "", ""],
         ]);
       });
 

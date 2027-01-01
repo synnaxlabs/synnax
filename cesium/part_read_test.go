@@ -45,7 +45,9 @@ var _ = Describe("Part reads", func() {
 	index := testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db = mustOpenParted(ctx, mem, clock, watch)
 		Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(

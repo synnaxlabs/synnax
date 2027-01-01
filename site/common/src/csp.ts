@@ -154,9 +154,14 @@ export const LOADER = `(function (posthog) {
   const queue = (name) => {
     posthog[name] = (...args) => posthog.push([name, ...args]);
   };
-  ["capture", "identify", "opt_in_capturing", "opt_out_capturing", "reset"].forEach(
-    queue,
-  );
+  for (const name of [
+    "capture",
+    "identify",
+    "opt_in_capturing",
+    "opt_out_capturing",
+    "reset",
+  ])
+    queue(name);
   posthog.init = (token, config) => {
     const script = document.createElement("script");
     script.async = true;

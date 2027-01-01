@@ -9,7 +9,7 @@
 
 import {
   type arc,
-  type channel,
+  channel,
   DataType,
   type group,
   type project,
@@ -19,7 +19,7 @@ import {
 import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -42,9 +42,11 @@ import {
 import { createActiveState } from "@/platform/project/testutil";
 import {
   CaptureStatuses,
+  findDialogTriggerByText,
   getBySelector,
   getInputItem,
   MONACO_TIMEOUT,
+  pickOption,
   resizePage,
 } from "@/testutil";
 
@@ -246,6 +248,85 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
+  describe("primary input", () => {
+    const createInputs = async (): Promise<[channel.Channel, channel.Channel]> => {
+      const [first, second] = await Promise.all(
+        [uniqueName("first"), uniqueName("second")].map(
+          async (name) =>
+            await client.channels.create({
+              name,
+              dataType: DataType.FLOAT32,
+              virtual: true,
+            }),
+        ),
+      );
+      return [first, second];
+    };
+
+    it("should name no primary input for a new channel, and say Auto once", async () => {
+      await openModal();
+      const trigger = await findDialogTriggerByText("Auto");
+      expect(getInputItem("Primary input").contains(trigger)).toBe(true);
+      expect(within(trigger).getAllByText(/Auto/)).toHaveLength(1);
+    });
+
+    it("should say that a new expression reads no channels", async () => {
+      await openModal();
+      fireEvent.click(await findDialogTriggerByText("Auto"));
+      expect(await screen.findByText("The expression reads no channels")).toBeDefined();
+      expect(screen.queryByText("Did not retrieve channels")).toBeNull();
+    });
+
+    it("should name no primary input for a stored calculation that has none", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+      });
+      await openModal({ channelKey: calc.output });
+      const trigger = await findDialogTriggerByText("Auto");
+      expect(getInputItem("Primary input").contains(trigger)).toBe(true);
+    });
+
+    it("should remove the stored primary input when the user clears it", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: second.key,
+      });
+      await openModal({ channelKey: calc.output });
+      fireEvent.click(await findDialogTriggerByText(second.name));
+      fireEvent.click(await screen.findByRole("option", { name: /^Auto/ }));
+      await findDialogTriggerByText("Auto");
+      await pressSave();
+      await waitFor(async () =>
+        expect(
+          (await client.calculations.retrieve({ key: calc.key })).primary,
+        ).toBeUndefined(),
+      );
+    });
+
+    it("should save the primary input that the user picks", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: first.key,
+      });
+      await openModal({ channelKey: calc.output });
+      fireEvent.click(await findDialogTriggerByText(first.name));
+      await pickOption(second.name, "Search channels...");
+      await findDialogTriggerByText(second.name);
+      await pressSave();
+      await waitFor(async () =>
+        expect((await client.calculations.retrieve({ key: calc.key })).primary).toBe(
+          second.key,
+        ),
+      );
+    });
+  });
+
   describe("validation", () => {
     it("should keep the modal open and show errors when the name and expression are empty", async () => {
       await openModal();
@@ -361,6 +442,36 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitForClose();
       // Only a create is reported.
       expect(analytics.capture).not.toHaveBeenCalled();
+    });
+
+    it("should take the numbers to be in the unit of a channel on save", async () => {
+      const input = await client.channels.create({
+        name: uniqueName("pressure"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      });
+      const ch = await newCalculatedChannel(
+        client,
+        `return ${input.name} + 50`,
+        uniqueName("calc"),
+      );
+      await client.channels.dispatch(input.key, [channel.setUnit({ unit: "bar" })]);
+      const unitsOf = async () => {
+        const { calculation: key } = (await client.channels.retrieve(ch.key)).payload;
+        if (key == null) throw new Error("expected a calculation");
+        return (await client.calculations.retrieve({ key })).units;
+      };
+      await waitFor(async () => expect(await unitsOf()).toHaveLength(1));
+      await openModal({ channelKey: ch.key });
+      await screen.findByText(
+        `Numbers for ${input.name} are in psi. The channel is in bar now.`,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Use bar" }));
+      await waitFor(() => expect(screen.queryByText(/^Numbers for/)).toBeNull());
+      expect(await unitsOf()).toHaveLength(1);
+      await pressSave();
+      await waitFor(async () => expect(await unitsOf()).toEqual([]));
     });
 
     it("should save over an expression that another client set during the edit", async () => {

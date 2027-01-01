@@ -24,11 +24,11 @@
 namespace driver::labjack {
 
 /// @brief T4 model name.
-const std::string T4 = synnax::labjack::device::MODEL_T_4;
+inline const std::string T4 = synnax::labjack::device::MODEL_T_4;
 /// @brief T7 model name.
-const std::string T7 = synnax::labjack::device::MODEL_T_7;
+inline const std::string T7 = synnax::labjack::device::MODEL_T_7;
 /// @brief T8 model name.
-const std::string T8 = synnax::labjack::device::MODEL_T_8;
+inline const std::string T8 = synnax::labjack::device::MODEL_T_8;
 
 /// @brief factory for creating and operating LabJack tasks.
 class Factory final : public task::Factory {

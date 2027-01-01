@@ -1254,6 +1254,22 @@ Symbol struct {
 			))
 		})
 
+		DescribeTable("Should error when the last version file has no current Log",
+			func(last, expected string) {
+				req := chainRequest(GinkgoT().TempDir(), liveLog, map[int]string{
+					2: logChain(true),
+					3: last,
+				})
+				Expect(p.Generate(req)).Error().
+					To(MatchError(ContainSubstring(expected)))
+			},
+			Entry("in an ended chain",
+				"// Tombstone: log stopped persisting at v3.\n",
+				"declares @go imex, but its version chain ended",
+			),
+			Entry("in a file that does not parse", "Log struct {\n", "v3"),
+		)
+
 		Describe("Hand", func() {
 			// handRequest returns the request for a chain whose v1 patch marks Log
 			// hand-written over a v0 with the bare marker.
@@ -1312,6 +1328,23 @@ Log struct {
 					"core/pkg/service/log/imex.gen.go",
 				))
 			})
+		})
+
+		It("Should prepare the record of a type that asks for it", func() {
+			root := GinkgoT().TempDir()
+			Expect(os.MkdirAll(
+				filepath.Join(root, "core/pkg/service/log/versions/v0"), 0o755,
+			)).To(Succeed())
+			const log = "Log struct {\n\tkey  uuid @key\n\tname string\n" +
+				"\t@go imex prepare\n}\n"
+			resp := MustSucceed(p.Generate(chainRequest(
+				root,
+				"@go output \"core/pkg/service/log\"\n\n"+log,
+				map[int]string{0: log},
+			)))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").ToContain(
+				"if err = s.prepareExport(ctx, snap, &v); err != nil {",
+			).ToBeValidGoSource()
 		})
 
 		Describe("Body", func() {

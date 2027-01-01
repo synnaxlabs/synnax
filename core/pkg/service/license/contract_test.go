@@ -51,8 +51,8 @@ var _ = Describe("Portal license key", func() {
 			})
 
 			It("Should decode every claim the portal signs", func() {
-				issued := time.Date(2026, 9, 17, 12, 0, 0, 0, time.UTC)
-				expires := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+				issued := time.Date(2026, time.September, 17, 12, 0, 0, 0, time.UTC)
+				expires := time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
 				Expect(license.Verify(anchors, key)).To(Equal(license.License{
 					Jti: uuid.MustParse(
 						"0f2c6a7e-6b1a-4c1d-9c3e-1f1f0b7a2d11",

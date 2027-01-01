@@ -172,7 +172,8 @@ public:
         Health health,
         std::vector<std::shared_ptr<Alert>> alerts,
         std::vector<std::shared_ptr<Alert>> notices,
-        Hold hold
+        Hold hold,
+        const x::loop::HostClock &clock
     ):
         Base(
             x::breaker::Config{
@@ -186,7 +187,7 @@ public:
         ),
         rack_key(rack.key),
         task(std::move(task)),
-        loop(x::loop::Timer(EMISSION_RATE)),
+        loop(clock.timer(EMISSION_RATE.period())),
         ctx(ctx),
         health(std::move(health)),
         alerts(std::move(alerts)),
@@ -206,9 +207,12 @@ public:
 
     void run() override {
         bool resend_pending = false;
+        size_t failures = 0;
+        x::breaker::SparseLog sparse_log;
         auto last_beat = x::telem::Timestamp::now();
-        while (breaker.running()) {
-            this->loop.wait(breaker);
+        // The first heartbeat waits for nothing. The task manager opens its command
+        // stream before it builds any task, so the Driver already takes commands.
+        for (; this->breaker.running(); this->loop.wait(this->breaker)) {
             const auto health = with_notices(
                 this->hold.update->get().value_or(with_clock_skew(
                     with_warning(
@@ -231,11 +235,14 @@ public:
             if (const auto err = this->hold.client->statuses.set(status); err) {
                 // The Driver stops, and the stop of this task comes next.
                 if (err.matches(x::errors::CANCELLED)) continue;
-                LOG(ERROR) << "[rack_status] error updating status: " << err;
+                if (sparse_log.should_log(++failures, err.type()))
+                    LOG(ERROR) << "[rack_status] error updating status, failure "
+                               << failures << " in a row: " << err;
                 // Task status writes also fail while the Core is out of reach.
                 resend_pending = true;
                 continue;
             }
+            failures = 0;
             if (this->hold.gate->closed()) {
                 resend_pending = true;
                 continue;
@@ -312,7 +319,8 @@ public:
         Health health = {},
         std::vector<std::shared_ptr<Alert>> alerts = {},
         std::vector<std::shared_ptr<Alert>> notices = {},
-        Hold hold = {}
+        Hold hold = {},
+        const x::loop::HostClock &clock = {}
     ):
         pipe(
             rack,
@@ -321,7 +329,8 @@ public:
             std::move(health),
             std::move(alerts),
             std::move(notices),
-            std::move(hold)
+            std::move(hold),
+            clock
         ) {
         this->pipe.start();
     }

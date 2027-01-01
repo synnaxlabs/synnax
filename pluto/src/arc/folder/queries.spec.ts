@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,6 +68,19 @@ describe("Arc.Folder", () => {
     expect(res.name).toBe(name);
   });
 
+  it("should create a folder with the name of a standard module", async () => {
+    const key = uuid.create();
+    const { result } = renderHook(() => Arc.Folder.useCreate(), { wrapper });
+    await act(async () => {
+      const data = { key, parent: root.key, name: "math" };
+      expect(await result.current.updateAsync(data)).not.toBe(false);
+    });
+    const [res] = await retrieveFolders(key);
+    expect(res.name).toBe("math");
+    expect(res.handle).toMatch(/^math_\d+$/);
+    await client.arcs.folders.delete(key);
+  });
+
   it("should delete a folder with useDelete", async () => {
     const d = await client.arcs.folders.create({
       parent: root.key,
@@ -130,17 +143,6 @@ describe("Arc.Folder", () => {
       });
       expect(result.current.status.description).toBe(
         "A folder with this name already exists",
-      );
-    });
-
-    it("should keep the case of a name that starts the reason", async () => {
-      const { result } = renderHook(() => Arc.Folder.useCreate(), { wrapper });
-      await act(async () => {
-        const data = { parent: root.key, name: "math" };
-        expect(await result.current.updateAsync(data)).toBe(false);
-      });
-      expect(result.current.status.description).toBe(
-        '"math" is a standard module name and cannot go directly under Arcs',
       );
     });
   });

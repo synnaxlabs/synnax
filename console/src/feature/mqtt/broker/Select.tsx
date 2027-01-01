@@ -40,6 +40,7 @@ const SelectList = Device.createTypedList<
 // A broker holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: mqtt.broker.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.mqtt.brokers.retrieve({ key });
     return { rack, configured: true };

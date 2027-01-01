@@ -140,6 +140,72 @@ describe("deepMerge", () => {
     );
   });
 
+  it("should keep the output of a transform that is not an object", () => {
+    const schema = z.object({
+      a: z.object({ b: z.number() }).transform(({ b }) => `${b}`),
+      at: z.object({ ms: z.number() }).transform(({ ms }) => new Date(ms)),
+    });
+    expect(
+      deep.overrideValidItems(
+        { a: "1", at: new Date(1) },
+        { a: { b: 5 }, at: { ms: 5 } },
+        schema,
+      ),
+    ).toEqual({ a: "5", at: new Date(5) });
+  });
+
+  it("should not read the fields of a field named def as its own", () => {
+    const schema = z.object({ def: z.object({ x: z.number() }) });
+    expect(deep.overrideValidItems({ def: { x: 1 } }, { x: 2 }, schema)).toEqual({
+      def: { x: 1 },
+    });
+  });
+
+  it("should merge the fields of each member of a nested union", () => {
+    const schema = z.object({
+      a: z.union([z.object({ x: z.number() }), z.object({ y: z.number() })]),
+    });
+    expect(
+      deep.overrideValidItems({ a: { x: 0 } }, { a: { x: 1, y: 2 } }, schema),
+    ).toEqual({ a: { x: 1, y: 2 } });
+  });
+
+  it.each([
+    {
+      name: "a transform output",
+      schema: z.object({
+        a: z.object({ b: z.number() }).transform(({ b }) => `${b}`),
+      }),
+      base: { a: "1" },
+      override: { a: { b: "bad" } },
+    },
+    {
+      name: "a number",
+      schema: z.object({ a: z.number() }),
+      base: { a: 5 },
+      override: { a: {} },
+    },
+    {
+      name: "a null",
+      schema: z.object({ a: z.object({ b: z.number() }).nullable() }),
+      base: { a: null },
+      override: { a: { b: "bad" } },
+    },
+  ])("should keep $name under an invalid nested object", (c) => {
+    expect(deep.overrideValidItems<unknown>(c.base, c.override, c.schema)).toEqual(
+      c.base,
+    );
+  });
+
+  it("should build a nested object over a null from its valid fields", () => {
+    const schema = z.object({
+      a: z.object({ b: z.number(), c: z.number() }).nullable(),
+    });
+    expect(
+      deep.overrideValidItems({ a: null }, { a: { b: 5, c: "bad" } }, schema),
+    ).toEqual({ a: { b: 5 } });
+  });
+
   it("should work correctly with refinements", () => {
     const base = {
       a: 1,

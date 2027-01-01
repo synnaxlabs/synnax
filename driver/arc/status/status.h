@@ -38,12 +38,12 @@
 namespace driver::arc::status {
 
 // Reporter text. Keep in sync with core/pkg/service/arc/status/status.go.
-const std::string SET_FAILURE_MSG = "Failed to set status";
-const std::string MULTI_MATCH_MSG = "Found duplicate status names";
+inline const std::string SET_FAILURE_MSG = "Failed to set status";
+inline const std::string MULTI_MATCH_MSG = "Found duplicate status names";
 /// @brief the message when the Core took a set, but the Driver cannot save its key.
-const std::string KEY_SAVE_FAILURE_MSG = "Failed to save status key";
+inline const std::string KEY_SAVE_FAILURE_MSG = "Failed to save status key";
 /// @brief the message when status.set nodes hold refused sets to try them again.
-const std::string HOLD_MSG = "Holding status sets";
+inline const std::string HOLD_MSG = "Holding status sets";
 
 /// @brief what queue_set does with a set the outbox refuses.
 enum class Refusal {
