@@ -33,6 +33,5 @@ var _ = svctestutil.DescribeNames(func(
 			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		AnyName:              true,
 	}
 })

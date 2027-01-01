@@ -386,6 +386,8 @@ cc_test(
     name = "socketcan_test",
     size = "small",
     srcs = ["socketcan_test.cpp"],
+    # Bazel does not see vcan0, so a cached pass can be one that skipped the specs.
+    tags = ["external"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         ":contract",

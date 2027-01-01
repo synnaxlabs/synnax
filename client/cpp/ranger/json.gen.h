@@ -18,6 +18,7 @@
 #include "client/cpp/color/json.gen.h"
 #include "client/cpp/label/json.gen.h"
 #include "client/cpp/ranger/types.gen.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/time_range.h"
@@ -29,7 +30,7 @@ namespace synnax::ranger {
 inline Range Range::parse(x::json::Parser parser) {
     Range result{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .has_children = parser.field<bool>("has_children", false),
         .time_range = parser.field<::x::telem::TimeRange>("time_range"),
         .color = parser.has("color") && !parser.field<x::json::json>("color").is_null()
@@ -121,7 +122,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
         .time_range_start = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_start"
         ),

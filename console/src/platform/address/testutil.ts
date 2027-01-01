@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { fireEvent, screen } from "@testing-library/react";
 import { expect } from "vitest";
 
 /**
@@ -20,4 +21,19 @@ export const expectNarrowPort = (input: HTMLInputElement): void => {
   expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
   expect(width).toBeGreaterThan(0);
   expect(width).toBeLessThan(18 * rem);
+};
+
+/**
+ * Pastes text into the host input.
+ * @param label - The label of the input. "Host" by default.
+ * @returns whether the input takes the text as it is, and no field splits it.
+ */
+export const pasteHost = (text: string, label: RegExp = /^Host/): boolean => {
+  // jsdom has no ClipboardEvent, and a browser builds one only from a DataTransfer.
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  const clipboardData = { getData: () => text };
+  return fireEvent(
+    screen.getByLabelText(label),
+    Object.assign(event, { clipboardData }),
+  );
 };
