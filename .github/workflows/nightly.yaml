@@ -522,7 +522,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
@@ -532,12 +532,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Studio
-        uses: ./.github/actions/setup-studio
-        timeout-minutes: 30
-
       # The Core image of CI holds neither the Console nor the Driver. This Core holds
-      # both.
+      # both. It goes first, so the job ends at once when the build left no Core.
       - name: Download the Core
         uses: ./.github/actions/download-run-artifact
         with:
@@ -545,17 +541,23 @@ jobs:
           path: ${{ runner.temp }}/core
           run-id: ${{ needs.ci.outputs.integration_build_run_id }}
 
+      - name: Set up Studio
+        uses: ./.github/actions/setup-studio
+        timeout-minutes: 30
+
       # The batch fails while any script is broken, so the next step judges the result.
-      # When no script played, the Core or the browser is at fault, not the scripts.
+      # When no script played, the Core or the browser is at fault, not the scripts. A
+      # step timeout still saves the screens below, and a job timeout saves nothing.
       - name: Rehearse
         id: rehearse
+        timeout-minutes: 80
         working-directory: studio
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: |
           core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*')
           chmod +x "$core"
-          pnpm run batch --rehearse --jobs 2 --core-bin "$core" \
+          pnpm run batch --rehearse --jobs 4 --core-bin "$core" \
             || jq --exit-status '.played != []' out/rehearsal.json
 
       - name: Find the scripts that broke

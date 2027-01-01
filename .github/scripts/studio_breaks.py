@@ -28,20 +28,20 @@ ARTIFACT = "studio-rehearsal"
 REHEARSAL = "rehearsal.json"
 
 
-def breaks(failed: list[str], before: list[str]) -> list[str]:
-    """Returns the scripts that failed now and not before."""
-    return [s for s in failed if s not in before]
-
-
 def main(argv: list[str], api: Api = gh) -> int:
     repo, run_id, file = argv
     failed = json.loads(Path(file).read_text())["failed"]
     found = last(api, repo, int(run_id), ARTIFACT, REHEARSAL)
-    broke = [] if found is None else breaks(failed, found[1]["failed"])
+    before, since = failed, ""
+    if found is not None:
+        run, rehearsal = found
+        before, since = rehearsal["failed"], run["head_sha"][:10]
+    broke = [s for s in failed if s not in before]
+    still = [s for s in failed if s in before]
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         for title, scripts in (
             ("Broke since the last run", broke),
-            ("Still broken", breaks(failed, broke)),
+            ("Still broken", still),
         ):
             if scripts:
                 print(
@@ -51,11 +51,10 @@ def main(argv: list[str], api: Api = gh) -> int:
                     sep="\n",
                     file=summary,
                 )
-    if not broke or found is None:
+    if not broke:
         return 0
     print(
-        f"::error::{len(broke)} Studio scripts broke since"
-        f" {found[0]['head_sha'][:10]}: {', '.join(broke)}"
+        f"::error::{len(broke)} Studio scripts broke since {since}: {', '.join(broke)}"
     )
     return 1
 
