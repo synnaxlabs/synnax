@@ -10,6 +10,7 @@
 package channel
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
@@ -57,6 +58,93 @@ func DataTypeIn(c Channel, key UnitKey) telem.DataType {
 	return telem.Float64T
 }
 
+// TypeOf returns the data type that a program with uses reads and writes c in, as
+// DataTypeIn does.
+func TypeOf(c Channel, uses []UnitUse) telem.DataType {
+	key, _ := UnitOf(c, uses)
+	return DataTypeIn(c, key)
+}
+
+// SampleChanges returns what changes in the samples that a program reads when its
+// channel changes from prev to next, and the units of the program from before to after.
+// The program can start to skip each new sample, because the unit does not convert to
+// the one that it reads. With a corrected text of a unit it can also convert the
+// samples in another way. The conversion to another unit that the new samples get is no
+// change, since the program keeps its numbers.
+func SampleChanges(prev, next Channel, before, after []UnitUse) []UnitChange {
+	_, _, wasSkipped := skipped(prev, before)
+	if gives, takes, skips := skipped(next, after); skips {
+		if wasSkipped {
+			return nil
+		}
+		return []UnitChange{{Message: fmt.Sprintf(
+			"skips each new sample, since %s does not convert to %s", gives, takes,
+		)}}
+	}
+	if prev.Unit != next.Unit {
+		return nil
+	}
+	from, converted := conversionOf(prev, before)
+	to, converts := conversionOf(next, after)
+	switch {
+	case converted == converts && from == to && !wasSkipped:
+		return nil
+	case converts:
+		return []UnitChange{{Message: describeConversion(next, after)}}
+	case converted:
+		return []UnitChange{{
+			Message: describeConversion(prev, before) + " until this change",
+		}}
+	default:
+		return []UnitChange{{Message: "skips each new sample until this change"}}
+	}
+}
+
+// WriteChanges returns what changes in the samples that a program writes when its
+// channel changes from prev to next, and the units of the program from before to after.
+// The program can start to write samples that no longer convert to the unit of the
+// channel. Samples that convert are no change, since each reader converts them.
+func WriteChanges(prev, next Channel, before, after []UnitUse) []UnitChange {
+	has, gives, lost := skipped(next, after)
+	if _, _, wasLost := skipped(prev, before); !lost || wasLost {
+		return nil
+	}
+	return []UnitChange{{Message: fmt.Sprintf(
+		"writes each sample in %s, which does not convert to %s", gives, has,
+	)}}
+}
+
+// conversionOf returns the conversion of the new samples of c for a program with uses,
+// and false when the program takes them as they are or skips them.
+func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
+	key, _ := UnitOf(c, uses)
+	from, okFrom := unit.Find(c.UnitText())
+	to, okTo := unit.Find(c.Units[key])
+	if !okFrom || !okTo {
+		return unit.Conversion{}, false
+	}
+	conversion, ok := unit.NewConversion(from, to)
+	if same, _ := unit.NewConversion(to, to); !ok || conversion == same {
+		return unit.Conversion{}, false
+	}
+	return conversion, true
+}
+
+func describeConversion(c Channel, uses []UnitUse) string {
+	key, _ := UnitOf(c, uses)
+	return fmt.Sprintf(
+		"converts each new sample from %s to %s", c.UnitText(), c.Units[key],
+	)
+}
+
+// skipped returns the unit of the new samples of c, the unit that a program with uses
+// takes c in, and whether the first does not convert to the second.
+func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
+	key, _ := UnitOf(c, uses)
+	gives, takes = c.UnitText(), c.Units[key]
+	return gives, takes, gives != "" && takes != "" && !unit.Converts(gives, takes)
+}
+
 // FirstUnits returns the entries of labels that give a channel its first unit.
 func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 	first := maps.Clone(labels)
@@ -70,17 +158,21 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 // first and that uses do not name. A program with these uses reads the numbers of the
 // channel as it did before the channel had a unit.
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
-	uses = slices.Clone(uses)
 	for _, k := range used {
-		named := slices.ContainsFunc(
-			uses,
-			func(u UnitUse) bool { return u.Channel == k },
-		)
-		if _, ok := first[k]; ok && !named {
-			uses = append(uses, UnitUse{Channel: k, Unit: UnitKey(telem.UnknownUnit)})
+		if _, ok := first[k]; ok {
+			uses = PinUnit(uses, k, UnitKey(telem.UnknownUnit))
 		}
 	}
 	return uses
+}
+
+// PinUnit returns uses with an entry that takes the channel with key in unit, unless
+// uses name the channel.
+func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
+	if slices.ContainsFunc(uses, func(u UnitUse) bool { return u.Channel == key }) {
+		return uses
+	}
+	return append(slices.Clone(uses), UnitUse{Channel: key, Unit: unit})
 }
 
 // FollowUnits returns uses without the entries that ignore the unit of a channel. A
@@ -91,8 +183,15 @@ func FollowUnits(uses []UnitUse) []UnitUse {
 	})
 }
 
-// KeepUnits returns the entries of uses whose channel is in used.
-func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
+// DropUnit returns uses without the entry of the channel with key.
+func DropUnit(uses []UnitUse, key Key) []UnitUse {
+	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
+		return u.Channel == key
+	})
+}
+
+// UsedUnits returns the entries of uses whose channel is in used.
+func UsedUnits(uses []UnitUse, used []Key) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
 		return !slices.Contains(used, u.Channel)
 	})

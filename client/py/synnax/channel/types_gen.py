@@ -52,14 +52,15 @@ class UnitUse(BaseModel):
 
 
 class UnitChange(BaseModel):
-    """Is one place where a program takes other numbers when the unit of a channel
-    changes.
+    """Is one place where a program takes other numbers, or loses samples, when the unit
+    of a channel changes.
 
     Attributes:
         line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
             a calculation, or the program as a whole.
         message: Is what changes, such as that 50psi is 3.44738 bar.
-        refused: Is true when the program does not compile with the change.
+        refused: Is true when the program does not compile with the change, or when the
+            Core refuses the change because of the program.
     """
 
     line: int = Field(default=0, ge=0, le=4294967295)
@@ -230,7 +231,8 @@ class Cursor(BaseModel):
 
 
 class UnitEffect(BaseModel):
-    """Is a record whose program takes other numbers when the unit of a channel changes.
+    """Is a record whose program takes other numbers, or loses samples, when the unit of
+    a channel changes.
 
     Attributes:
         record: Is the Arc, or the channel that the calculation writes.

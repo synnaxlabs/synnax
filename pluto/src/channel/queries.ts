@@ -97,6 +97,7 @@ export const calculatedFormSchema = z.object({
   group: group.keyZ.optional(),
   project: project.keyZ.optional(),
   description: descriptionZ,
+  units: channel.unitUseZ.array(),
   expression: z
     .string()
     .min(1, "Expression must not be empty")
@@ -315,6 +316,7 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   key: 0,
   name: "",
   description: "",
+  units: [],
   expression: "",
   operations: [ZERO_OPERATION],
   primary: 0,
@@ -370,6 +372,7 @@ const toCalculatedFormValues = (
   name: ch.name,
   group: ch.group,
   description: ch.description,
+  units: calc.units,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
   primary: calc.primary ?? 0,
@@ -453,6 +456,9 @@ const calculationEdits = (
   const edits: calculation.Action[] = [];
   if (stored?.expression !== values.expression)
     edits.push(calculation.setExpression({ expression: values.expression }));
+  for (const { channel } of stored?.units ?? [])
+    if (!values.units.some((u) => u.channel === channel))
+      edits.push(calculation.followUnit({ channel }));
   if (!sameOperations(stored?.operations ?? [], values.operations))
     edits.push(
       calculation.set({
@@ -641,7 +647,7 @@ export interface EditParams {
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
-  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
+  /** The unit of new samples. Stored samples keep theirs. Absent, the unit stays. */
   unit?: string;
   /** The right text of units that the channel has had, for every sample in them. */
   unitLabels?: channel.LabelUnitPayload[];

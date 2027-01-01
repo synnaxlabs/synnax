@@ -359,6 +359,20 @@ var _ = Describe("Output", func() {
 			})
 		}
 
+		// move gives ch another unit, and tells the calculations as the Core does.
+		move := func(ctx context.Context, ch channel.Channel, old, unit string) {
+			GinkgoHelper()
+			commit(ctx, func(tx gorp.Tx) error {
+				if _, err := svcs.Channel.NewWriter(tx).Apply(ctx, ch.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}),
+				); err != nil {
+					return err
+				}
+				return svcs.Calculation.KeepUnits(ctx, tx, ch.Key(),
+					channel.UnitMove{Old: old, New: unit}, nil)
+			})
+		}
+
 		// inPSI returns a channel in psi that a calculation of input writes.
 		inPSI := func(ctx context.Context, input channel.Channel) channel.Channel {
 			GinkgoHelper()
@@ -415,6 +429,57 @@ var _ = Describe("Output", func() {
 			w.writeOnce(input, floats(100))
 			out.expect(output, floats(689.4757))
 		})
+
+		It("Should keep its state and result when its channels change units", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculateWith(ctx, calctestutil.Calculation{
+				Expression: expr("return %s + 100psi", input),
+				Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+			})
+			label(ctx, output, "psi")
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(200))
+
+			By("Moving the output, with the calculation as it is")
+			move(ctx, output, "psi", "bar")
+			settle(ctx)
+			inBar := openStream(output)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(200))
+			inBar.expect(output, floats(13.789515))
+
+			By("Moving the input, with samples in its new unit")
+			move(ctx, input, "psi", "bar")
+			settle(ctx)
+			w = openSource(ctx, []channel.Channel{input})
+			w.writeOnce(input, floats(10))
+			out.expect(output, floats(245.03773))
+			inBar.expect(output, floats(16.894757))
+		})
+
+		It(
+			"Should give the unit that it was written in when it starts after its output "+
+				"gets another",
+			func(ctx SpecContext) {
+				input := virtual(ctx, telem.Float32T)
+				label(ctx, input, "psi")
+				output := calculate(ctx, "return %s", input)
+				label(ctx, output, "psi")
+				move(ctx, output, "psi", "bar")
+				settle(ctx)
+				openRequest(ctx, live, output)
+				w := openSource(ctx, []channel.Channel{input})
+				out := openStream(output)
+				w.writeOnce(input, floats(100))
+				out.expect(output, floats(6.8947573))
+			},
+		)
 
 		It("Should follow a label of an input while it runs", func(ctx SpecContext) {
 			input := virtual(ctx, telem.Float32T)

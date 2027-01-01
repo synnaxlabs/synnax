@@ -243,7 +243,7 @@ type Service struct {
 	// followCommit reads them once the transaction commits.
 	resyncs *gorp.Attachment[Key]
 	deletes *gorp.Attachment[Key]
-	// editedModules holds the modules whose text a transaction changed. followCommit
+	// editedModules holds the modules whose program a transaction changed. followCommit
 	// resyncs their importers.
 	editedModules *gorp.Attachment[Key]
 	// importerSync schedules a resync of every importer of an edited module.
@@ -280,6 +280,9 @@ func (s *Service) checkedRoot(
 	view unitView,
 ) (checkedScope, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
+		if view.relabeled != nil {
+			units = view.move.Uses(units, view.relabeled.Key())
+		}
 		r := resolver.NewChecked(
 			s.cfg.Channel, snap, base.Project, lookups, units...,
 		)

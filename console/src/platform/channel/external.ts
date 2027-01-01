@@ -20,6 +20,7 @@ export { DescriptionInput } from "@/platform/channel/DescriptionField";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";
+export { UnitUses } from "@/platform/channel/UnitUses";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";

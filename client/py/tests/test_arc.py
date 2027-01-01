@@ -565,6 +565,35 @@ class TestArcTask:
         client.arcs.update_task(arc.key, use_units=True)
         assert client.arcs.retrieve(key=arc.key).units == []
 
+    def test_follow_unit(self, client: sy.Synnax) -> None:
+        """Should take the numbers of an automation to be in the new unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            unit="psi",
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-follow-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 50 -> {high.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
+        )
+        assert len(client.arcs.retrieve(key=arc.key).units) == 1
+        client.arcs.dispatch(
+            arc.key,
+            [sy.arc.follow_unit(sy.arc.FollowUnitPayload(channel=pressure.key))],
+        )
+        assert client.arcs.retrieve(key=arc.key).units == []
+
     def test_retrieve_unit_changes_of_label(self, client: sy.Synnax) -> None:
         """Should name the automation whose numbers a corrected label changes."""
         pressure = client.channels.create(
@@ -587,6 +616,11 @@ class TestArcTask:
         changes = client.arcs.retrieve_unit_changes(channel=pressure.key, labels=labels)
         assert [e.record.key for e in changes.effects] == [str(arc.key)]
         assert changes.effects[0].changes[0].message == "60psi is 4.13685 bar"
+        changes = client.arcs.retrieve_unit_changes(channel=pressure.key, unit="V")
+        assert [e.changes[0].message for e in changes.effects] == [
+            "skips each new sample, since V does not convert to psi"
+        ]
+        assert client.channels.retrieve(pressure.key).unit == "psi"
 
     def test_retrieve_unit_changes_of_missing_arc(self, client: sy.Synnax) -> None:
         """Should raise when the Arc does not exist."""

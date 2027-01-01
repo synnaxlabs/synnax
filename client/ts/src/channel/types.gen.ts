@@ -63,14 +63,17 @@ const unitChangeZSchema = z.object({
   line: z.uint32().default(0),
   /** message is what changes, such as that 50psi is 3.44738 bar. */
   message: z.string(),
-  /** refused is true when the program does not compile with the change. */
+  /**
+   * refused is true when the program does not compile with the change, or when the Core
+   * refuses the change because of the program.
+   */
   refused: z.boolean().default(false),
 });
 type UnitChangeZSchema = typeof unitChangeZSchema;
 export interface UnitChangeZ extends UnitChangeZSchema {}
 /**
- * UnitChange is one place where a program takes other numbers when the unit of a
- * channel changes.
+ * UnitChange is one place where a program takes other numbers, or loses samples, when
+ * the unit of a channel changes.
  */
 export const unitChangeZ: UnitChangeZ = unitChangeZSchema;
 export interface UnitChange extends z.infer<typeof unitChangeZ> {}
@@ -204,8 +207,8 @@ const unitEffectZSchema = z.object({
 type UnitEffectZSchema = typeof unitEffectZSchema;
 export interface UnitEffectZ extends UnitEffectZSchema {}
 /**
- * UnitEffect is a record whose program takes other numbers when the unit of a channel
- * changes.
+ * UnitEffect is a record whose program takes other numbers, or loses samples, when the
+ * unit of a channel changes.
  */
 export const unitEffectZ: UnitEffectZ = unitEffectZSchema;
 export interface UnitEffect extends z.infer<typeof unitEffectZ> {}

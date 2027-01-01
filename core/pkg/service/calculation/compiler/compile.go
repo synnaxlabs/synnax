@@ -75,8 +75,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
-	// Relabeled is a channel with other texts of its units than the store has. The
-	// calculation compiles as if the store had them.
+	// Relabeled is a channel with other units than the store has. The calculation
+	// compiles as if the store had them, so its output has the type of the expression,
+	// as the Core then gives it.
 	//
 	// [OPTIONAL]
 	Relabeled *channel.Channel
@@ -503,6 +504,10 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
+	if cfg.Relabeled != nil && cfg.Channel.DataType != result.ChanDataType {
+		cfg.Channel.DataType = result.ChanDataType
+		symbols = resolver.Relabeled(symbols, cfg.Channel, cfg.Calculation.Units...)
+	}
 	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {

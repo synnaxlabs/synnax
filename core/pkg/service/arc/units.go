@@ -38,6 +38,9 @@ const (
 	programChange = "the program, or a module that it imports, converts other numbers"
 	// programRefusal is the message of such a refusal.
 	programRefusal = "a module that the program imports does not compile"
+	// decimalsChange is the message of a change that makes a running Arc read a channel
+	// of whole numbers in another unit.
+	decimalsChange = "cuts the fraction of each converted sample until its next deploy"
 	// moduleChange is programChange for a module.
 	moduleChange = "the module converts other numbers, or exports one in another unit"
 )
@@ -67,16 +70,47 @@ func (s *Service) AdoptUnits(
 			continue
 		}
 		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
-		if len(units) == len(b.Units) {
-			continue
-		}
-		if err := w.storeBase(ctx, b.Key, func(b *Base) {
-			b.Units = units
-		}); err != nil {
+		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// KeepUnits makes each Arc that uses the channel with key, and that names no unit for
+// it, keep the unit that move leaves. So each number in the Arc still means what it
+// did. An Arc that keep accepts does not change, and nil keep accepts none.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
+) error {
+	arcs, err := s.users(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		b := a.Base()
+		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
+			continue
+		}
+		units := move.Uses(b.Units, key)
+		if err := w.storeUnits(ctx, b, units); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// storeUnits stores units as the units of the Arc with base b, unless b has them.
+func (w Writer) storeUnits(ctx context.Context, b Base, units []channel.UnitUse) error {
+	if slices.Equal(units, b.Units) {
+		return nil
+	}
+	return w.storeBase(ctx, b.Key, func(b *Base) { b.Units = units })
 }
 
 // settle sets b.followed when the Arc of b ignores the unit of a channel and gets the
@@ -128,8 +162,10 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 
 // unitView is how an analysis reads the units of channels.
 type unitView struct {
-	// relabeled is a channel with other texts of its units than the store has, or nil.
+	// relabeled is a channel with other units than the store has, or nil.
 	relabeled *channel.Channel
+	// move is the move of the numbers beside relabeled. The zero value moves none.
+	move channel.UnitMove
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
 }
@@ -148,18 +184,29 @@ func (s *Service) compileUnits(
 	if err != nil {
 		return arc.Program{}, false, err
 	}
-	var compileErr error
+	program, compiled = s.compileArc(ctx, scope.root, a)
+	return program, compiled, nil
+}
+
+// compileArc compiles a with root, a module on its own. It returns false when a does
+// not compile.
+func (s *Service) compileArc(
+	ctx context.Context,
+	root *symbol.Symbol,
+	a Arc,
+) (program arc.Program, compiled bool) {
+	var err error
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		program, compileErr = s.compileWith(ctx, scope.root, v)
+		program, err = s.compileWith(ctx, root, v)
 	case ModuleArc:
 		src, ok := v.Source.Variant.(TextSource)
 		if !ok {
-			return arc.Program{}, false, nil
+			return arc.Program{}, false
 		}
-		program, compileErr = arc.CompileModule(ctx, src.Text.Materialize(), scope.root)
+		program, err = arc.CompileModule(ctx, src.Text.Materialize(), root)
 	}
-	return program, compileErr == nil, nil
+	return program, err == nil
 }
 
 // sameProgram returns whether a and b do the same.
@@ -286,28 +333,126 @@ func (s *Service) UnitChanges(
 	ctx context.Context,
 	key Key,
 ) ([]channel.UnitEffect, error) {
-	return s.changesOf(ctx, key, nil)
+	effect, err := s.changesOf(ctx, key, unitView{})
+	if err != nil || len(effect.Changes) == 0 {
+		return nil, err
+	}
+	return []channel.UnitEffect{effect}, nil
 }
 
-// LabelChanges returns the Arcs that take other numbers when the units of ch have the
-// texts that ch holds, in place of the ones that the channel has.
-func (s *Service) LabelChanges(
+// ChannelChanges returns the Arcs that take other numbers when a corrected unit gives
+// the channel of next the units that next holds. With another unit for its new samples,
+// it returns the Arcs that cannot take the channel as they did. The others convert
+// those samples, or keep the unit that they had. It changes nothing.
+func (s *Service) ChannelChanges(
 	ctx context.Context,
-	ch channel.Channel,
+	next channel.Channel,
 ) ([]channel.UnitEffect, error) {
-	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())
+	stored, err := s.retrieveChannels(ctx, s.cfg.DB, []channel.Key{next.Key()})
+	if err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	arcs, err := s.users(ctx, s.cfg.DB, next.Key())
 	if err != nil {
 		return nil, err
 	}
 	var effects []channel.UnitEffect
 	for _, a := range arcs {
-		effect, err := s.changesOf(ctx, a.Base().Key, &ch)
-		if err != nil && !errors.Is(err, query.ErrNotFound) {
+		changes, err := s.channelChanges(ctx, a, stored[0], next)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
-		effects = append(effects, effect...)
+		if base := a.Base(); len(changes) > 0 {
+			effects = append(effects, channel.UnitEffect{
+				Record: ResourceID(base.Key), Name: base.Name, Changes: changes,
+			})
+		}
 	}
 	return effects, nil
+}
+
+// channelChanges returns what changes in a when its channel changes from prev to next.
+func (s *Service) channelChanges(
+	ctx context.Context,
+	a Arc,
+	prev, next channel.Channel,
+) ([]channel.UnitChange, error) {
+	var (
+		base   = a.Base()
+		held   = heldChannels{params: s.params}
+		reads  = slices.Contains(held.reads(&a), next.Key())
+		writes = slices.Contains(held.writes(&a), next.Key()) ||
+			slices.Contains(held.writeInputs(&a), next.Key())
+		move, _ = channel.UnitMoveOf(prev, next)
+		uses    = move.Uses(base.Units, next.Key())
+		view    = unitView{relabeled: &next, move: move}
+		changes []channel.UnitChange
+	)
+	if reads {
+		changes = channel.SampleChanges(prev, next, base.Units, uses)
+	}
+	if writes {
+		changes = append(
+			changes, channel.WriteChanges(prev, next, base.Units, uses)...,
+		)
+	}
+	if prev.Unit == next.Unit {
+		effect, err := s.changesOf(ctx, base.Key, view)
+		return append(changes, effect.Changes...), err
+	}
+	// A program that keeps its unit compiles to the same code, unless the channel now
+	// gives it another data type.
+	if channel.TypeOf(prev, base.Units) == channel.TypeOf(next, uses) {
+		return changes, nil
+	}
+	refused, err := s.refusals(ctx, base.Key, view)
+	if err != nil {
+		return nil, err
+	}
+	changes = append(changes, refused...)
+	if reads && len(changes) == 0 && a.Type() == TypeAutomation {
+		changes = []channel.UnitChange{{Message: decimalsChange}}
+	}
+	return changes, nil
+}
+
+// refusals returns each reason why the Arc with key does not compile with view, and
+// none when it does not compile without it.
+func (s *Service) refusals(
+	ctx context.Context,
+	key Key,
+	view unitView,
+) ([]channel.UnitChange, error) {
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
+		snap gorp.Snapshot,
+		lookups *resolver.Lookups,
+	) ([]channel.UnitChange, error) {
+		a, hash, err := s.retrieveHashed(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		base := a.Base()
+		s.recordArc(lookups, key, hash, base)
+		_, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, unitView{})
+		if err != nil || !compiled {
+			return nil, err
+		}
+		if _, compiled, err = s.compileUnits(
+			ctx, snap, lookups, a, base, view,
+		); err != nil || compiled {
+			return nil, err
+		}
+		changes, err := s.compareUnits(ctx, snap, lookups, a, base, view)
+		if err != nil {
+			return nil, err
+		}
+		return lo.Filter(changes, func(c channel.UnitChange, _ int) bool {
+			return c.Refused
+		}), nil
+	})
 }
 
 // users returns the Arcs that read or write a channel of keys.
@@ -327,40 +472,34 @@ func (s *Service) users(
 	return arcs, err
 }
 
-// changesOf returns the Arc with key and what changes in it with the new units of
-// relabeled. When relabeled is nil, the changes are those of the units that the Arc
-// ignores. It returns nothing for an Arc that then does the same.
+// changesOf returns the Arc with key and what changes in it with the units of view.
+// When view is the zero value, the changes are those of the units that the Arc ignores.
+// The effect has no changes for an Arc that then does the same.
 func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,
-	relabeled *channel.Channel,
-) ([]channel.UnitEffect, error) {
+	view unitView,
+) (channel.UnitEffect, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
-	) ([]channel.UnitEffect, error) {
+	) (channel.UnitEffect, error) {
 		a, hash, err := s.retrieveHashed(ctx, snap, key)
 		if err != nil {
-			return nil, err
+			return channel.UnitEffect{}, err
 		}
 		base := a.Base()
 		s.recordArc(lookups, key, hash, base)
 		next := base
-		if relabeled == nil {
+		effect := channel.UnitEffect{Record: ResourceID(key), Name: base.Name}
+		if view.relabeled == nil {
 			next.Units = channel.FollowUnits(base.Units)
 			if len(next.Units) == len(base.Units) {
-				return nil, nil
+				return effect, nil
 			}
 		}
-		changes, err := s.compareUnits(
-			ctx, snap, lookups, a, next, unitView{relabeled: relabeled},
-		)
-		if err != nil || len(changes) == 0 {
-			return nil, err
-		}
-		return []channel.UnitEffect{{
-			Record: ResourceID(key), Name: base.Name, Changes: changes,
-		}}, nil
+		effect.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
+		return effect, err
 	})
 }
 
