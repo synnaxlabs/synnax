@@ -46,10 +46,9 @@ const partAt = (
 
 // mark gives className to each of shapes inside host, and to no other element.
 const mark = (host: Element, shapes: SVGElement[], className: string) => {
-  host
-    .querySelectorAll(`.${className}`)
-    .forEach((el) => el.classList.remove(className));
-  shapes.forEach((el) => el.classList.add(className));
+  for (const el of host.querySelectorAll(`.${className}`))
+    el.classList.remove(className);
+  for (const el of shapes) el.classList.add(className);
 };
 
 // SVG fills an open shape as if it were closed, so an open shape takes no tint fill.

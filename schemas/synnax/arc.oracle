@@ -13,6 +13,7 @@ import "schemas/arc/program"
 import "schemas/arc/text"
 import "schemas/synnax/channel"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/crdt"
 import "schemas/x/filter"
@@ -67,12 +68,11 @@ Base struct {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name    string            {
-        @doc value         "is a human-readable name for the module."
+    name    resource.Name     {
+        @doc value    "is a human-readable name for the module."
         @filter
         @index sorted
         @search
-        @validate required
     }
     source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."

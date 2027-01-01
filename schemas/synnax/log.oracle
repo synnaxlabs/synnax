@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -82,12 +83,11 @@ Log struct {
         @index sibling group project
         @search
     }
-    name                 string         {
-        @doc value         "is a human-readable name for the log."
-        @index sibling     group project
+    name                 resource.Name  {
+        @doc value     "is a human-readable name for the log."
+        @index sibling group project
         @index sorted
         @search
-        @validate required
     }
     channels             ChannelEntry[] = [] {
         @doc value "are the channels displayed in this log."
