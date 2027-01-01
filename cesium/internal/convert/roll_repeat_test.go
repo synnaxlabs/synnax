@@ -167,7 +167,7 @@ func rollEntries(n int) []TableEntry {
 	return entries
 }
 
-var _ = Describe("Check: the cut of stamps that a roll repeats", func() {
+var _ = Describe("Stamps that a roll repeats", func() {
 	DescribeTable("Should keep each stamp that the writer wrote once, and give each "+
 		"data sample its own stamp", func(seed uint64, repeat bool) {
 		root := rolls(rand.New(rand.NewPCG(seed, 7)), repeat)

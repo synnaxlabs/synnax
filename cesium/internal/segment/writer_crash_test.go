@@ -40,7 +40,7 @@ func liveBytes(disk *fault.FS) []byte {
 	return MustSucceed(io.ReadAll(f))
 }
 
-var _ = Describe("Breaker check", func() {
+var _ = Describe("Crash of a synced writer", func() {
 	It("Should keep every byte that a nil Sync covered, over 64 run keys", func() {
 		var broken []string
 		for key := range uint64(64) {

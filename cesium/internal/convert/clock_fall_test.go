@@ -157,7 +157,7 @@ func fallEntries(n int) []TableEntry {
 	return entries
 }
 
-var _ = Describe("Check: the conversion of a clock that fell back", func() {
+var _ = Describe("Clock that fell back", func() {
 	DescribeTable(
 		"Should give each sample that it keeps the stamp that v0.62.1 gives it",
 		func(seed uint64, n int) {

@@ -442,7 +442,7 @@ func FuzzTable(f *testing.F) {
 	})
 }
 
-var _ = Describe("Progressions (check)", func() {
+var _ = Describe("Progression table", func() {
 	It("Should find each stamp of a clock that spans more than the largest int64",
 		func() {
 			stamps := append(regular(math.MinInt64, 1, 10), regular(1<<61, 1, 10)...)

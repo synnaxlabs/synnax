@@ -131,7 +131,7 @@ func (f rolledFall) convertedStamps() map[int]telem.TimeStamp {
 	return out
 }
 
-var _ = Describe("Check: the conversion of a clock that fell back and rolled", func() {
+var _ = Describe("Clock that fell back and rolled", func() {
 	const second = telem.SecondTS
 	DescribeTable("Should keep the stamp that v0.62.1 gives each sample of a record",
 		func(f rolledFall, want map[int]telem.TimeStamp) {

@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Switch failure check", func() {
+var _ = Describe("Switch after a failed sync", func() {
 	It("Should not switch to the next log after the frame before the switch fails its "+
 		"sync", func() {
 		fs := opfs.New(xfs.NewMem(), "write", "sync", "syncdir")

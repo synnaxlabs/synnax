@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Log size check", func() {
+var _ = Describe("Log size", func() {
 	config := func(fs xfs.FS, deleteReserve int64) log.Config {
 		return log.Config{
 			FS:            fs,

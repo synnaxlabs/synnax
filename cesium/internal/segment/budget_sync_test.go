@@ -21,7 +21,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Close and sync check", func() {
+var _ = Describe("Budget sync", func() {
 	It("Should finish two closes in a row and the budget syncs that wait for them, "+
 		"when the executor runs one job at a time", func() {
 		fs := opfs.New(xfs.NewMem(), "open", "close", "sync", "syncdir")

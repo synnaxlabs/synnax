@@ -157,7 +157,7 @@ func eachRunKey(n uint64, f func(runKey uint64)) {
 	wg.Wait()
 }
 
-var _ = Describe("Write model check", func() {
+var _ = Describe("Writer against a reference model", func() {
 	DescribeTable(
 		"Should write the reference bytes over random writes, commits, and short "+
 			"writes",
