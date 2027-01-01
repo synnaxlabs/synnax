@@ -84,6 +84,9 @@ rig/
 - **A link is a path.** A line plot names a channel as `Plant.pt_01`, and a color as
   `Alarms.High`. So the files work on every Core that has those records.
 - **A calculation is in the entry of its channel**, in the field `calculation`.
+- **An Arc and a calculation name the unit of each channel**, in the field `units`. So
+  the numbers in them keep their meaning when a channel gets another unit. When you
+  change a unit there, check the numbers too.
 - **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
   users, devices, or racks. The file of a secret holds its name and not its value.
 
