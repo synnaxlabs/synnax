@@ -177,8 +177,8 @@ var _ = Describe("TS Filter Plugin", func() {
 				`, "thing", loader, p)
 				ExpectContent(resp, "where.gen.ts").ToContain(
 					`import { compare, filter } from "@synnaxlabs/x";`,
-					`import { compare as comparecompare } from "@/compare";`,
-					"kind: comparecompare.kindZ.exactOptional(),",
+					`import { compare as compareModule } from "@/compare";`,
+					"kind: compareModule.kindZ.exactOptional(),",
 					"compare.uuids(a.key, b.key)",
 				)
 			})

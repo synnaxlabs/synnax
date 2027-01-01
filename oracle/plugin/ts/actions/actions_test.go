@@ -122,8 +122,8 @@ var _ = Describe("TS Actions Plugin", func() {
 				`, "look", loader, p)
 				ExpectContent(resp, "actions.gen.ts").ToContain(
 					`import { actions } from "@/actions";`,
-					`import { actions as actionsactions } from "@/symbol/actions";`,
-					"kind: actionsactions.kindZ,",
+					`import { actions as actionsModule } from "@/symbol/actions";`,
+					"kind: actionsModule.kindZ,",
 					"const build = actions.createBuilder(",
 				)
 			})

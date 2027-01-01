@@ -134,6 +134,8 @@ func (m *Manager) Conflicts() map[string][]string {
 // import in fixed keeps its name, since the template of the file writes it. Else a path
 // whose last segment is the conflicting name keeps the name. Each other path prefixes
 // the name with its last segment, so "color" from "@synnaxlabs/x" becomes "xcolor".
+// When
+// that segment is the name itself, the alias is the name and "Module".
 func Aliases(conflicts map[string][]string, fixed ...Key) map[Key]string {
 	aliases := make(map[Key]string)
 	for name, paths := range conflicts {
@@ -147,19 +149,22 @@ func Aliases(conflicts map[string][]string, fixed ...Key) map[Key]string {
 				continue
 			}
 			aliases[key] = segment + name
+			if segment == name {
+				aliases[key] = name + "Module"
+			}
 		}
 	}
 	return aliases
 }
 
-// RenderFunc renders a file that imports each name in aliases under its alias. It
-// returns the content and the Manager that holds the imports of the file.
-type RenderFunc = func(aliases map[Key]string) ([]byte, *Manager, error)
-
-// Render renders a file, and renders it again with aliases when two modules export one
-// name to it. Each import in fixed keeps its name. Render returns an error when the
-// aliases also conflict.
-func Render(render RenderFunc, fixed ...Key) ([]byte, error) {
+// Render renders a file with render, and renders it again with aliases when two modules
+// export one name to it. render imports each name in aliases under its alias, and
+// returns the content and the Manager that holds the imports of the file. Each import
+// in fixed keeps its name. Render returns an error when the aliases also conflict.
+func Render(
+	render func(aliases map[Key]string) ([]byte, *Manager, error),
+	fixed ...Key,
+) ([]byte, error) {
 	content, m, err := render(nil)
 	if err != nil {
 		return nil, err

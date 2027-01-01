@@ -176,15 +176,17 @@ var _ = Describe("Aliases", func() {
 		Expect(imports.Aliases(map[string][]string{
 			"filter": {"@/filter", "@/log/filter", "@synnaxlabs/x"},
 		}, fixed)).To(Equal(map[imports.Key]string{
-			{Path: "@/filter", Name: "filter"}:     "filterfilter",
-			{Path: "@/log/filter", Name: "filter"}: "filterfilter",
+			{Path: "@/filter", Name: "filter"}:     "filterModule",
+			{Path: "@/log/filter", Name: "filter"}: "filterModule",
 		}))
 	})
 })
 
 var _ = Describe("Render", func() {
 	// render imports color from each path and returns the name of each.
-	render := func(paths ...string) imports.RenderFunc {
+	render := func(
+		paths ...string,
+	) func(map[imports.Key]string) ([]byte, *imports.Manager, error) {
 		return func(
 			aliases map[imports.Key]string,
 		) ([]byte, *imports.Manager, error) {
@@ -216,6 +218,19 @@ var _ = Describe("Render", func() {
 	It("Should return an error when the aliases conflict", func() {
 		Expect(imports.Render(render("@/a/color", "@/b/color"))).Error().
 			To(MatchError(ContainSubstring("unresolvable import name conflicts")))
+	})
+
+	It("Should return the error of the render with aliases", func() {
+		failed := errors.New("no output")
+		first := render("@synnaxlabs/x", "@/color")
+		Expect(imports.Render(
+			func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
+				if len(aliases) > 0 {
+					return nil, nil, failed
+				}
+				return first(aliases)
+			},
+		)).Error().To(MatchError(failed))
 	})
 
 	It("Should return the error of a render", func() {
