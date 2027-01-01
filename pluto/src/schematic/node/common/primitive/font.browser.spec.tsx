@@ -15,6 +15,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Input } from "@/schematic/node/general/input";
 import { Primitive as Select } from "@/schematic/node/general/select/primitive";
 import { Setpoint } from "@/schematic/node/general/setpoint";
+import { Command } from "@/vis/command";
 
 describe("symbol field fonts", () => {
   it("should draw an input field value with tabular digits", async () => {
@@ -38,7 +39,7 @@ describe("symbol field fonts", () => {
   it("should draw a select label with tabular digits", async () => {
     const { getByText } = await renderThemed(
       <Select.Select
-        value="a"
+        draft={Command.previewDraft("a")}
         options={[{ key: "a", name: "Stage 2", value: 2 }]}
         onSend={() => {}}
       />,

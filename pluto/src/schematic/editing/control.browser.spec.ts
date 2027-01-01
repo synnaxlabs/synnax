@@ -270,6 +270,37 @@ describe("Schematic editing", () => {
     });
     const FLOATING = ".pluto-symbol-control-icon--floating";
 
+    it.each<["button" | "setpoint" | "select", string]>([
+      ["button", ".pluto-symbol-strip"],
+      ["setpoint", ".pluto-symbol-readout-tray"],
+      ["select", ".pluto-symbol-readout-tray"],
+    ])("should sit under what a %s reports", async (variant, lowest) => {
+      const [command, state] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 300, y: 200 },
+            config: { variant, commandChannel: command, stateChannel: state },
+          },
+        ],
+        [],
+        [],
+        { control },
+      );
+      await control.hold({ channel: command, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const icon = boxIn("a", FLOATING);
+      const reported = boxIn("a", lowest);
+      // The node draws a transparent border under the symbol, of up to 1 px.
+      const gap = box.top(icon) - box.bottom(reported);
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(5);
+      expect(box.center(icon).x).toBeCloseTo(box.center(reported).x, 0);
+    });
+
     describe("while a live value changes", () => {
       it("should place again only the icon of the symbol whose readout grew", async () => {
         const [rate, a, b] = [
@@ -607,7 +638,7 @@ describe("Schematic editing", () => {
           pump("a", { x: 300, y: 200 }, a),
           {
             key: "b",
-            position: { x: 240, y: 297 },
+            position: { x: 276, y: 297 },
             config: {
               variant: "setpoint",
               commandChannel: b,
@@ -652,7 +683,7 @@ describe("Schematic editing", () => {
       const { before } = await renderHiddenIcon(false);
       const input = query('.react-flow__node[data-id="b"] input');
       await act(async () => {
-        fireEvent.change(input, { target: { value: "42" } });
+        fireEvent.input(input, { target: { value: "42" } });
         fireEvent.blur(input);
       });
       await act(async () => void fireEvent.click(screen.getByText("Set")));

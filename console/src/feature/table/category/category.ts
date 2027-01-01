@@ -62,6 +62,7 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   redline: "redline",
   mode: "control",
   onClickDelay: "control",
+  step: "control",
 };
 
 const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
@@ -87,7 +88,7 @@ export type UnitOf = (key: channel.Key) => string;
 /**
  * @returns the target with the properties of the source in the given categories. A
  * paste never sets a channel, text, units, an enumeration, or a field that the target
- * does not have. A redline converts to the unit of the target.
+ * does not have. A redline and a step convert to the unit of the target.
  */
 export const paste = (
   source: Config,
@@ -106,6 +107,11 @@ export const paste = (
       units: target.units,
     }).redline;
   }
+  if (source.variant === "setpoint" && target.variant === "setpoint")
+    from.step = Unit.carry(source, unitOf(source.commandChannel), {
+      recorded: unitOf(target.commandChannel),
+      units: target.units,
+    }).step;
   const next: record.Unknown = { ...target };
   for (const category of categories)
     for (const field of sharedFields(source, target, category))
