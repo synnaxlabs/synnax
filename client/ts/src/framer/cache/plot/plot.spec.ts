@@ -2121,7 +2121,8 @@ describe("Plot", () => {
       h.store.invalidate(points.key, new TimeRange(at(101), TimeStamp.MAX));
       release();
       await draws(points, 100);
-      expect(h.earliest).toHaveLength(2);
+      // No sample is left after the view, so the wait for late samples reads once more.
+      await expect.poll(() => h.earliest.length, POLL).toBe(3);
     });
 
     it("should read no nearest sample while the view settles", async () => {
