@@ -112,8 +112,8 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
-        <InterfaceField blocked={result.reason} />
         <BackendField />
+        <InterfaceField blocked={result.reason} />
       </Form.Section>
       <Form.Section title="Bus">
         <Form.NumericField

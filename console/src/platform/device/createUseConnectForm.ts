@@ -137,14 +137,18 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
     });
     const [opened] = useState(() => form.value());
 
-    const handleConnect = () => {
+    const isRenamed = () => {
       const values = form.value();
-      const connection = connectionOf(values);
-      const renamed =
+      return (
         deviceKey != null &&
         values.name !== opened.name &&
-        deep.equal(connection, connectionOf(opened));
-      accepted.current = renamed ? connection : null;
+        deep.equal(connectionOf(values), connectionOf(opened))
+      );
+    };
+    const untested = useSyncExternalStore(form.bind, isRenamed, isRenamed);
+
+    const handleConnect = () => {
+      accepted.current = isRenamed() ? connectionOf(form.value()) : null;
       save();
     };
     const handleSaveAnyway = () => {
@@ -173,20 +177,22 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
     const error = failed && result.variant !== "loading" ? failure?.error : undefined;
     const rack = Form.useFieldValue(PATH.rack, { ctx: form });
     const reason = Rack.useBlockedReason({ integration, name, rack });
+    const { message, description } = error == null ? result.status : statusOf(error);
     return {
       form,
       rack,
       reason,
+      editing: deviceKey != null,
+      untested,
       testing,
       error,
       variant: error == null ? result.variant : ("error" as const),
-      message:
-        error == null
-          ? result.status.description
-          : status.fromException(error, FAILED_MESSAGE).description,
+      message,
+      description,
       connectWith,
       onConnect: handleConnect,
-      onSaveAnyway: error == null ? undefined : handleSaveAnyway,
+      // An untested save already saves without a test.
+      onSaveAnyway: error == null || untested ? undefined : handleSaveAnyway,
     };
   };
   return useConnectForm;
@@ -194,7 +200,14 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
 
 const PATH = deep.path<Values>();
 
-const FAILED_MESSAGE = "Failed to connect";
+const hasStatus = (error: unknown): error is status.Custom =>
+  error instanceof Error && "toStatus" in error;
+
+/** @returns the status that the error holds, or one that says the connection failed. */
+const statusOf = (error: unknown): status.Status => {
+  const message = hasStatus(error) ? error.toStatus().message : undefined;
+  return status.fromException(error, message ?? "Failed to connect");
+};
 
 const CHANGED_MESSAGE =
   "The connection changed during the test. Connect again to test it.";

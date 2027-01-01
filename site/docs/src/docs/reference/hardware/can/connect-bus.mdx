@@ -62,8 +62,9 @@ You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 3. In **Connect from**, select the Driver on the computer that has the interface. If
    only one running Driver has CAN enabled, the Console selects it for you.
 4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
-   interface that the Driver found. You can also type the name of a Linux interface,
-   such as `can0`.
+   interface that the Driver found. The Console sets its **Backend** for you. With the
+   **SocketCAN** backend, you can also type the name of a Linux interface, such as
+   `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
