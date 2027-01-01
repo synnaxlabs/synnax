@@ -103,23 +103,18 @@ const findGroupOf = async (title: string): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: title });
 
 /**
- * Returns the text of a schematic file of size bytes that is named name. Line breaks at
- * its end make up the size, because every client on the Core decodes a new schematic.
+ * Returns the text of a schematic file of size bytes, named name. Newlines fill it, so
+ * the Core stores a small schematic. Every open client reads each schematic that the
+ * Core stores, and a large one holds up the specs that run beside this one.
  */
-const largeSchematicFile = async (
-  proj: project.Project,
-  name: string,
-  size: number,
-): Promise<string> => {
-  const one = await client.schematics.create({
-    project: proj.key,
-    name: uniqueName("template"),
-  });
+const largeSchematicFile = async (name: string, size: number): Promise<string> => {
+  const proj = await createProject();
+  const one = await client.schematics.create({ project: proj.key, name });
   const stream = await client.imex.export(schematic.resourceID(one.key), {
     encoding: "JSON",
   });
-  const exported = JSON.parse(await new Response(stream).text()) as { name: string };
-  return JSON.stringify({ ...exported, name }).padEnd(size, "\n");
+  const text = await new Response(stream).text();
+  return `{${"\n".repeat(size - text.length)}${text.slice(1)}`;
 };
 
 /** Deletes the channel with key through the other Console. */
@@ -422,7 +417,7 @@ describe("import through the change dialog", () => {
       const control = await createProject();
       const proj = await createProject();
       const name = uniqueName("large");
-      const text = await largeSchematicFile(control, name, 3_900_000);
+      const text = await largeSchematicFile(name, 3_900_000);
       const bytes = new TextEncoder().encode(text);
       // The file is under the Core's request limit, so the import route that the
       // Console used before takes it as it is.
