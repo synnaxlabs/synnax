@@ -192,6 +192,21 @@ describe("replication", () => {
       );
     });
 
+    it("should preview a saved rule of the whole Core", async () => {
+      const rule = await client.replication.rules.create({
+        link: await createLink(),
+        target: null,
+      });
+      await client.channels.create({
+        name: uniqueName("replicated"),
+        dataType: "float32",
+      });
+      expect(rule.target).toBeUndefined();
+      const { changes } = await client.replication.preview(rule);
+      // Other specs create channels too, so how many it copies is not known.
+      expect(changes.map(({ rule }) => rule)).toEqual([rule.key]);
+    });
+
     it("should refuse a rule that forgets its target", async () => {
       const rule = { link: await createLink() } as replication.CreateInput;
       await expect(client.replication.preview(rule)).rejects.toThrow(ValidationError);
