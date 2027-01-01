@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,20 +63,20 @@ UnitUse struct {
 }
 
 ProgramChange struct {
-    line    uint32 = 0 {
+    line     uint32 = 0 {
         @doc value """
             is the line of the text of the Arc that changes, from 1. Zero for a graph, a
             calculation, or the program as a whole.
         """
     }
-    message string {
+    message  string {
         @doc value "is what changes, such as that 50psi is 3.44738 bar."
     }
-    refused bool = false {
-        @doc value """
-            is true when the program does not compile with the change, or when the Core
-            refuses the change because of the program.
-        """
+    refused  bool = false {
+        @doc value "is true when the program does not compile with the change."
+    }
+    blocking bool = false {
+        @doc value "is true when the Core refuses the change because of the program."
     }
 
     @cpp omit
@@ -90,7 +90,10 @@ ProgramChange struct {
 
 AffectedProgram struct {
     record  resource.ID     {
-        @doc value "is the Arc, or the channel that the calculation writes."
+        @doc value """
+            is the Arc, the channel that the calculation writes, or the task that sends
+            out commands.
+        """
     }
     name    string          {
         @doc value "is the name of the record."
@@ -103,7 +106,7 @@ AffectedProgram struct {
 
     @cpp omit
     @doc value """
-        is a record whose program takes other numbers, loses samples, or does not
+        is a record that takes other numbers, loses samples or commands, or does not
         compile, after a change of a channel.
     """
     @go output "core/pkg/service/channel"

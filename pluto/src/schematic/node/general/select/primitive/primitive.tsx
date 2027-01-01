@@ -20,7 +20,10 @@ import { Command } from "@/vis/command";
 
 interface RenderProps
   extends
-    Pick<Command.SelectFieldProps, "fillColor" | "options" | "draft" | "onSend">,
+    Pick<
+      Command.SelectFieldProps,
+      "fillColor" | "options" | "draft" | "onSend" | "waiting"
+    >,
     Partial<
       Pick<
         schematic.SelectNodeConfig,

@@ -150,7 +150,9 @@ func (d linkDescriber) describeUnitTasks(
 	ctx context.Context,
 	err service.UnitTasksError,
 ) error {
-	names, nameErr := d.names(ctx, slices.Concat(err.Running, err.Outputs)...)
+	names, nameErr := d.names(
+		ctx, slices.Concat(err.Sources, err.Running, err.Outputs)...,
+	)
 	if nameErr != nil {
 		return nameErr
 	}
