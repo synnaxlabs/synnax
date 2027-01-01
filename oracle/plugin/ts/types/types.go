@@ -3963,6 +3963,11 @@ func hasObjectElement(
 		case resolution.ValueKindIdent:
 			_, ok := validation.ResolveUnionVariant(e.IdentValue, elem, table)
 			return ok
+		case resolution.ValueKindString,
+			resolution.ValueKindInt,
+			resolution.ValueKindFloat,
+			resolution.ValueKindBool:
+			fallthrough
 		default:
 			return false
 		}
