@@ -569,8 +569,8 @@ TEST_F(TestReadTask, testBasicReadTask) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -578,7 +578,7 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
-    const auto second_state = ctx->statuses[1];
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -1662,9 +1662,9 @@ TEST_F(TestReadTask, testRapidStartStop) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     rt->stop("stop_cmd", true);
 
-    ASSERT_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should reuse connections from pool across task starts.
@@ -1889,7 +1889,7 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     rt->stop("stop_cmd", true);
 
     // Check that the task started successfully despite potential data errors
-    ASSERT_GE(ctx->statuses.size(), 1);
+    ASSERT_GE(ctx->snapshot().size(), 1);
 }
 
 /// @brief it should skip frames with invalid data in unary mode.
@@ -1905,11 +1905,11 @@ TEST_F(TestReadTask, testInvalidDataSkipsFrameInUnaryMode) {
     rt->stop("stop_cmd", true);
 
     // Verify task lifecycle worked correctly
-    ASSERT_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Started task");
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].message, "Stopped task");
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Stopped task");
 }
 
 /// @brief it should not write empty frames in unary mode.
@@ -2026,7 +2026,7 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     rt->stop("stop_cmd", true);
 
     // Task should handle multiple channels without crashing
-    ASSERT_GE(ctx->statuses.size(), 1);
+    ASSERT_GE(ctx->snapshot().size(), 1);
 }
 
 /// @brief it should include channel information in warning messages.
@@ -2043,7 +2043,7 @@ TEST_F(TestReadTask, testWarningMessagesContainChannelInfo) {
     // If any warnings were generated, they should be informative
     // We can't force an error in this test without a mock server that returns bad data,
     // but we verify the task runs successfully
-    ASSERT_GE(ctx->statuses.size(), 2);
+    ASSERT_GE(ctx->snapshot().size(), 2);
 }
 
 /// @brief it should skip samples with invalid boolean data.

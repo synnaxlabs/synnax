@@ -263,9 +263,8 @@ describe("undo of an edit after a deploy", () => {
     });
     /** Sets a channel key as a deploy does, after the echo of each edit before it. */
     const deploy = (path: string[], value: number) => {
-      sent.forEach(({ dispatchKey, acts }) =>
-        controller.applyRemote(KEY, ++seq, dispatchKey, acts),
-      );
+      for (const { dispatchKey, acts } of sent)
+        controller.applyRemote(KEY, ++seq, dispatchKey, acts);
       sent = [];
       controller.applyRemote(KEY, ++seq, "core", [task.set({ path, value })]);
     };

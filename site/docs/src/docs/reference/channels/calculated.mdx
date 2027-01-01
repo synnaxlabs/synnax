@@ -369,14 +369,14 @@ arrive, and only in live data.
 An expression is the body of an Arc function. Refer to the inputs by name or path, and
 return the value of the calculated channel. An expression can have many statements.
 
-```arc
+```arc fragment
 drop := inlet_pressure - outlet_pressure
 return drop * 0.0689
 ```
 
 Use an `if` statement to set a flag:
 
-```arc
+```arc fragment
 if tank_pressure > 500.0 {
     return 1
 }

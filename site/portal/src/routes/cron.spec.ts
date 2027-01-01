@@ -33,8 +33,9 @@ const ACME = "org_acme";
 const ADMIN = "user_admin";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const store = useMemory();
+
 describe("the cron secret", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(() => {
@@ -78,7 +79,6 @@ describe("the cron secret", () => {
 });
 
 describe("GET /api/cron/expiry", () => {
-  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
   let lic: schema.License;
@@ -173,7 +173,6 @@ describe("GET /api/cron/expiry", () => {
 });
 
 describe("GET /api/cron/digest", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(async () => {
@@ -223,7 +222,6 @@ describe("GET /api/cron/digest", () => {
 });
 
 describe("GET /api/cron/sessions", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(async () => {
@@ -327,7 +325,6 @@ describe("GET /api/cron/sessions", () => {
 });
 
 describe("GET /api/cron/audience", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(() => {
