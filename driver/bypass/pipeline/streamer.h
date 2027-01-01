@@ -126,7 +126,7 @@ public:
         while (this->subscription->try_pop(local)) {
             if (local.frame.empty()) continue;
             {
-                static const synnax::framer::Units UNNAMED;
+                static const synnax::framer::Units UNNAMED{};
                 std::lock_guard lock(this->units_mu);
                 this->units.convert(local.frame, local.units ? *local.units : UNNAMED);
             }
