@@ -364,7 +364,7 @@ func (c connection) refusal(
 	if refused && c.user == nil {
 		return driver.Failure{
 			Message: "Camera needs a login",
-			Description: "The camera needs a login. Set the user name and the " +
+			Description: "The camera needs a login. Set the username and the " +
 				"password on the camera device, " +
 				"then start the task again.",
 		}
@@ -372,7 +372,7 @@ func (c connection) refusal(
 	if refused {
 		return driver.Failure{
 			Message: "Camera refused the login",
-			Description: "The camera refused the user name or the password. Check " +
+			Description: "The camera refused the username or the password. Check " +
 				"both on the camera device, then start the task again.",
 		}
 	}

@@ -145,6 +145,17 @@ var _ = Describe("Connection test", func() {
 		)
 	})
 
+	It("Should say that a broker needs a login", func(ctx SpecContext) {
+		broker := startBrokerWith(brokerOptions{
+			username: "operator", password: "valve-7",
+		})
+		expectFailure(
+			testWith(ctx, newDraft(broker.port)),
+			"Broker needs a login",
+			"Set the username and the password of the broker.",
+		)
+	})
+
 	It("Should refuse a password that no grant holds", func(ctx SpecContext) {
 		broker := startBroker()
 		key := createPassword(ctx, "valve-7")
@@ -166,7 +177,9 @@ var _ = Describe("Connection test", func() {
 		})).To(Succeed())
 		stat := testWith(ctx, newDraft(1, func(b *mqttbroker.Broker) {
 			b.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
-				ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				},
 				ClientCertificate: new(client.Base().Key),
 			}}}
 		}))

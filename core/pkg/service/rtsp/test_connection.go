@@ -123,12 +123,12 @@ func (c connection) testFailure(ctx context.Context, err error) error {
 		if c.user == nil {
 			return driver.Failure{
 				Message:     "Camera needs a login",
-				Description: "Set the user name and the password of the camera.",
+				Description: "Set the username and the password of the camera.",
 			}
 		}
 		return driver.Failure{
 			Message: "Camera refused the login",
-			Description: "The camera refused the user name or the password. Check " +
+			Description: "The camera refused the username or the password. Check " +
 				"both. Some cameras lock a user out after a few wrong logins.",
 		}
 	}

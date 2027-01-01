@@ -123,7 +123,7 @@ var _ = Describe("Connection test", func() {
 		})
 		stat := testOn(ctx, newDraft(cam.port, withLogin(ctx, "wrong")))
 		expectFailure(
-			stat, "Camera refused the login", "refused the user name or the password",
+			stat, "Camera refused the login", "refused the username or the password",
 		)
 		Expect(cam.logins.Load()).To(Equal(int64(1)))
 	})
@@ -135,7 +135,7 @@ var _ = Describe("Connection test", func() {
 		expectFailure(
 			testOn(ctx, newDraft(cam.port)),
 			"Camera needs a login",
-			"Set the user name and the password",
+			"Set the username and the password",
 		)
 	})
 
