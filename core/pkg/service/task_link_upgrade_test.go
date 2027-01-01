@@ -196,17 +196,6 @@ var _ = Describe("Task link upgrade", func() {
 		return ""
 	}
 
-	// hashed reports whether the stored hash of the task of u is the hash of its stored
-	// config.
-	hashed := func(ctx context.Context, u upgraded) bool {
-		GinkgoHelper()
-		var t task.Task
-		Expect(gorp.BindValue(gorp.NewRetrieve[task.Key, *task.Task]().
-			Where(gorp.MatchKeys[task.Key, *task.Task](u.key)), &t).
-			Exec(ctx, u.db)).To(Succeed())
-		return t.ConfigHash == MustSucceed(u.layer.MQTT.Read.Hash(ctx, u.db, u.key))
-	}
-
 	DescribeTable("Should repair the links of the task at the start, and report them",
 		func(
 			ctx SpecContext,
@@ -218,7 +207,7 @@ var _ = Describe("Task link upgrade", func() {
 		) {
 			u := upgrade(ctx, disabled, bind)
 			Expect(bindings(ctx, u)).To(Equal(kept))
-			Expect(hashed(ctx, u)).To(BeTrue())
+			expectSynced(ctx, u.db, u.layer, u.key)
 			if reported {
 				Expect(reports(ctx, u)).To(HaveExactElements(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),

@@ -24,14 +24,14 @@
 namespace driver::ethercat {
 
 /// @brief integration name for EtherCAT.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
 
 /// @brief task type for read tasks.
-const std::string READ_TASK_TYPE = "ethercat_read";
+inline const std::string READ_TASK_TYPE = "ethercat_read";
 /// @brief task type for write tasks.
-const std::string WRITE_TASK_TYPE = "ethercat_write";
+inline const std::string WRITE_TASK_TYPE = "ethercat_write";
 /// @brief task type for scan tasks.
-const std::string SCAN_TASK_TYPE = "ethercat_scan";
+inline const std::string SCAN_TASK_TYPE = "ethercat_scan";
 
 class Factory final : public task::Factory {
     std::shared_ptr<engine::Pool> pool;

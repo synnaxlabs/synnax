@@ -352,10 +352,8 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     stalenessTimeout,
   });
-  useShownText(
-    cellKey,
-    entry == null || deleted ? undefined : Options.optionName(entry),
-  );
+  const name = entry == null ? undefined : Options.optionName(entry);
+  useShownText(cellKey, deleted ? undefined : ready ? name : null);
   const hasBar = states.some((s) => s.color != null);
   const stateStyle = {
     [STATE]: color.hex(entry?.color),

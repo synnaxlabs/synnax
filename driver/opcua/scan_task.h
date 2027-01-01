@@ -80,19 +80,19 @@ struct ScanCommandArgs {
     }
 };
 
-const std::string BROWSE_CMD_TYPE = "browse";
+inline const std::string BROWSE_CMD_TYPE = "browse";
 /// @brief lists the variables under a node at any depth, for adding a folder to a task.
-const std::string BROWSE_VARIABLES_CMD_TYPE = "browse_variables";
+inline const std::string BROWSE_VARIABLES_CMD_TYPE = "browse_variables";
 /// @brief reads the attributes and the value of one node.
-const std::string READ_NODE_CMD_TYPE = "read_node";
+inline const std::string READ_NODE_CMD_TYPE = "read_node";
 /// @brief the most variables that a browse_variables command returns.
 constexpr size_t MAX_VARIABLES = 1000;
 /// @brief the most objects that a browse_variables command browses.
 constexpr size_t MAX_OBJECTS = 10000;
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
-const std::string GET_ENDPOINTS_CMD_TYPE = "get_endpoints";
-const std::string GET_CERTIFICATE_CMD_TYPE = "get_certificate";
-const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string GET_ENDPOINTS_CMD_TYPE = "get_endpoints";
+inline const std::string GET_CERTIFICATE_CMD_TYPE = "get_certificate";
+inline const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
 /// @brief how often the Scanner offers the next Driver certificate to each server.
 inline const x::telem::TimeSpan RENEWAL_ATTEMPT_INTERVAL = x::telem::DAY;
 

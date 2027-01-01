@@ -156,29 +156,17 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Scales); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Scales,
+			s.internal.Uses,
+			func(sc *scale.Scale, uses []resource.ID) { sc.Uses = uses },
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each scale to the tasks that use it, leaving out the tasks
-// that the subject cannot retrieve. A scale with no readable uses gets empty uses, so
-// the response tells it apart from a scale whose uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	scales []scale.Scale,
-) error {
-	for i := range scales {
-		uses, err := s.internal.Uses(ctx, snap, scales[i].Key)
-		if err != nil {
-			return err
-		}
-		scales[i].Uses = snap.Visible(uses)
-	}
-	return nil
 }
 
 // DispatchRequest carries an action sequence to apply to one scale.

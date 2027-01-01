@@ -78,12 +78,14 @@ export const useEntryColor = (
   const res = Enumeration.useResult(
     state?.enumeration == null ? null : { key: state.enumeration },
   );
-  const resolve = Color.useResolve();
-  if (state == null || res.variant !== "success") return undefined;
-  const value = Schematic.Node.Custom.matched(state, readings.get(state.key)?.value);
-  const { entries } = res.data;
-  const entry =
-    entries.find((e) => e.value === value) ??
-    entries.find((e) => e.value === state.default);
-  return entry?.color == null ? undefined : resolve(entry.color);
+  let entry: enumeration.Entry | undefined;
+  if (state != null && res.variant === "success") {
+    const value = Schematic.Node.Custom.matched(state, readings.get(state.key)?.value);
+    const { entries } = res.data;
+    entry =
+      entries.find((e) => e.value === value) ??
+      entries.find((e) => e.value === state.default);
+  }
+  const [shown] = Color.useValues([entry?.color]);
+  return shown;
 };

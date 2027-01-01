@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/progress"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // DropDangling removes from e each target of the table's references that does not exist
@@ -42,39 +43,68 @@ func (t *Table[K, E]) dropDangling(
 	e E,
 	issued IssuedFunc,
 ) (bool, error) {
-	dropped := false
+	var (
+		dropped = false
+		// An entry can hold one target many times, and a weak reference asks another
+		// question of a target than the others do.
+		found   = set.New[danglingLookup]()
+		missing = set.New[danglingLookup]()
+	)
 	for _, ref := range t.references {
 		if !ref.canDetach() {
 			continue
 		}
 		weak := ref.onDeletePolicy() == Weak
 		for _, target := range ref.targets(e) {
-			table, err := t.db.registry.table(target.Table)
-			if err != nil {
-				return false, err
+			lookup := danglingLookup{target: target, weak: weak}
+			if found.Contains(lookup) {
+				continue
 			}
-			if table.canonical(target.Key) {
-				var ok bool
-				switch {
-				case weak && issued != nil:
-					ok, err = issued(target)
-				case weak:
-					ok, err = table.issued(target.Key)
-				default:
-					ok, err = table.exists(ctx, snap, target.Key)
-				}
+			if !missing.Contains(lookup) {
+				ok, err := t.resolves(ctx, snap, lookup, issued)
 				if err != nil {
 					return false, err
 				}
 				if ok {
+					found.Add(lookup)
 					continue
 				}
+				missing.Add(lookup)
 			}
 			ref.detachTarget(e, target)
 			dropped = true
 		}
 	}
 	return dropped, nil
+}
+
+type danglingLookup struct {
+	target Target
+	weak   bool
+}
+
+// resolves reports whether snap holds the target of l, or for a weak l, whether the
+// table of the target issued its key.
+func (t *Table[K, E]) resolves(
+	ctx context.Context,
+	snap Snapshot,
+	l danglingLookup,
+	issued IssuedFunc,
+) (bool, error) {
+	table, err := t.db.registry.table(l.target.Table)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case !table.canonical(l.target.Key):
+		return false, nil
+	case l.weak && issued != nil:
+		return issued(l.target)
+	case l.weak:
+		return table.issued(l.target.Key)
+	default:
+		return table.exists(ctx, snap, l.target.Key)
+	}
 }
 
 // DanglingMigration returns a migration identified by key that runs DropDangling on
