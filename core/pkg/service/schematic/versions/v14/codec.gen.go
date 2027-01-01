@@ -29,6 +29,29 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (bgl BaseGroupLayout) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(bgl.Gap))
+	w.String(string(bgl.Align))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bgl *BaseGroupLayout) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if bgl.Gap, err = r.Uint16(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		bgl.Align = SideAlign(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (bsc ButtonSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	if err := bsc.Label.EncodeOrc(w); err != nil {
 		return err
@@ -620,6 +643,65 @@ func (gsc *GaugeSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		gsc.Level = text.Level(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (gl GroupLayout) EncodeOrc(w *orc.Writer) error {
+	switch v := gl.Variant.(type) {
+	case RowGroupLayout:
+		w.String("row")
+		if err := v.BaseGroupLayout.EncodeOrc(w); err != nil {
+			return err
+		}
+	case ColumnGroupLayout:
+		w.String("column")
+		if err := v.BaseGroupLayout.EncodeOrc(w); err != nil {
+			return err
+		}
+	case GridGroupLayout:
+		w.String("grid")
+		if err := v.BaseGroupLayout.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.Uint8(uint8(v.Columns))
+	default:
+		return errors.Newf("GroupLayout: nil or unknown variant %T", gl.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (gl *GroupLayout) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "row":
+		var v RowGroupLayout
+		if err := v.BaseGroupLayout.DecodeOrc(r); err != nil {
+			return err
+		}
+		gl.Variant = v
+	case "column":
+		var v ColumnGroupLayout
+		if err := v.BaseGroupLayout.DecodeOrc(r); err != nil {
+			return err
+		}
+		gl.Variant = v
+	case "grid":
+		var v GridGroupLayout
+		if err := v.BaseGroupLayout.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.Columns, err = r.Uint8(); err != nil {
+			return err
+		}
+		gl.Variant = v
+	default:
+		return errors.Newf("GroupLayout: unknown variant %q", tag)
 	}
 	return nil
 }
@@ -1276,6 +1358,47 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if v.Wall != nil {
 			w.Bool(true)
 			if err := v.Wall.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		if err := v.Label.EncodeOrc(w); err != nil {
+			return err
+		}
+		if v.StrokeColor != nil {
+			w.Bool(true)
+			if err := v.StrokeColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		if v.FillColor != nil {
+			w.Bool(true)
+			if err := v.FillColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		if v.BorderRadius != nil {
+			w.Bool(true)
+			w.Uint16(uint16(*v.BorderRadius))
+		} else {
+			w.Bool(false)
+		}
+		if v.Padding != nil {
+			w.Bool(true)
+			if err := v.Padding.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		if v.Layout != nil {
+			w.Bool(true)
+			if err := v.Layout.EncodeOrc(w); err != nil {
 				return err
 			}
 		} else {
@@ -2114,6 +2237,74 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.Wall = &hv
 			}
 		}
+		if err = v.Label.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.StrokeColor = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.FillColor = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uint16
+				if hv, err = r.Uint16(); err != nil {
+					return err
+				}
+				v.BorderRadius = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Padding
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Padding = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv GroupLayout
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Layout = &hv
+			}
+		}
 		nc.Variant = v
 	case "symbol":
 		var v SymbolNodeConfig
@@ -2436,6 +2627,33 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 			}
 			nv.Ends = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (p Padding) EncodeOrc(w *orc.Writer) error {
+	w.Uint16(uint16(p.Top))
+	w.Uint16(uint16(p.Right))
+	w.Uint16(uint16(p.Bottom))
+	w.Uint16(uint16(p.Left))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (p *Padding) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if p.Top, err = r.Uint16(); err != nil {
+		return err
+	}
+	if p.Right, err = r.Uint16(); err != nil {
+		return err
+	}
+	if p.Bottom, err = r.Uint16(); err != nil {
+		return err
+	}
+	if p.Left, err = r.Uint16(); err != nil {
+		return err
 	}
 	return nil
 }
