@@ -60,8 +60,7 @@ type Service struct {
 }
 
 // lateResolver passes each lookup to the resolver of SetChannelResolver, and fails
-// until
-// there is one. The channel service, which implements it, opens after the framer.
+// until there is one. The channel service, which has it, opens after the framer.
 type lateResolver struct {
 	inner atomic.Pointer[channel.Resolver]
 }
