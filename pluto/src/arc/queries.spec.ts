@@ -736,18 +736,19 @@ describe("Arc queries", () => {
         key: ch.key,
         unitLabels: [{ key: channel.UNLABELED_UNIT, unit: "bar" }],
       };
+      const initialProps: { query: Channel.EditParams | null } = { query };
       const { result, rerender } = renderHook(
-        (q: Channel.EditParams | null) => ({
-          changes: Arc.useResultAffectedPrograms(q),
+        (props: typeof initialProps) => ({
+          changes: Arc.useResultAffectedPrograms(props.query),
           invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as Channel.EditParams | null },
+        { wrapper, initialProps },
       );
       await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
-      rerender(null);
+      rerender({ query: null });
       await labelUnit(ch, "psi");
       result.current.invalidate(query);
-      rerender(query);
+      rerender({ query });
       await waitFor(() =>
         expect(result.current.changes.data?.programs).toEqual([
           {
