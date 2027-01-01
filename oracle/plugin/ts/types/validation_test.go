@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1269,6 +1269,37 @@ var _ = Describe("Validation Rules", func() {
 		content := string(resp.Files[0].Content)
 		Expect(strings.Count(content, "zod.fitDefaults(")).To(Equal(1))
 		Expect(strings.Count(content, "zod.atMost(")).To(Equal(1))
+	})
+
+	It("Should reshape a refined parent without omit or partial", func() {
+		source := `
+			@ts output "out"
+
+			Base struct {
+				name string
+				low  float64 { @ts validate lt high }
+				high float64
+			}
+
+			Dropped struct extends Base {
+				-name
+			}
+
+			Loose struct extends Base {
+				name string?
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`const droppedZSchema = z.object({
+  low: z.number(),
+  high: z.number(),
+}).refine(`,
+			`const looseZSchema = baseZ
+  .safeExtend({
+    name: z.string().optional(),
+  }).refine(`,
+		).ToNotContain(".omit(", ".partial(")
 	})
 
 	It("Should let a union variant override a field of a refined base", func() {
