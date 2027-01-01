@@ -78,7 +78,6 @@ export interface PathLightProps {
 
 /**
  * PathLight is the light of a {@link BoxLight} that follows an outline inside a drawing.
- *
  */
 export const PathLight = ({
   path,

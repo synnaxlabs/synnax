@@ -12,18 +12,13 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
+import { act } from "@testing-library/react";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import {
-  act,
-  type FC,
-  Profiler,
-  type PropsWithChildren,
-  type ReactElement,
-} from "react";
-import { assert, describe, expect, it, vi } from "vitest";
+import { type FC, Profiler, type PropsWithChildren, type ReactElement } from "react";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
@@ -429,10 +424,11 @@ describe("Symbol node", () => {
     const unknown = page.getByRole("img", { name: "Unknown" });
     await expect.element(unknown).not.toBeInTheDocument();
     const close = page.getByRole("menuitem", { name: "Close" });
-    const drawing = button.innerHTML;
+    const fill = () => button.querySelector(".pluto-valve__body")?.getAttribute("fill");
+    const shut = fill();
     await clickInPage(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
-    expect(button.innerHTML).toBe(drawing);
+    expect(fill()).toBe(shut);
     await clickInPage(button);
     await expect.element(close).toBeVisible();
     expect(sinks.get(7)?.values).toEqual([1]);
@@ -446,7 +442,7 @@ describe("Symbol node", () => {
     await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0, 1]);
   });
 
-  it("should render nothing for a sent command or an unchanged reading", async () => {
+  it("should render once for a press and not for an unchanged reading", async () => {
     const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0, 9: 0 });
     const onRender = vi.fn();
     const Wrapper = createSynnaxWrapper({
@@ -487,7 +483,94 @@ describe("Symbol node", () => {
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     act(() => sources.get(5)?.setValue(0));
     await settle(2);
-    expect(onRender).toHaveBeenCalledTimes(before);
+    expect(onRender).toHaveBeenCalledTimes(before + 1);
+  });
+
+  describe("light", () => {
+    const LIGHT = ".pluto-command-light";
+
+    // Presses a shut valve whose device does nothing, on a clock that stands still.
+    const press = async () => {
+      const { sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0 });
+      const button = await renderValve(factory, {
+        type: "channel",
+        key: 5,
+        command: 7,
+      });
+      await expect
+        .element(page.getByRole("img", { name: "Unknown" }))
+        .not.toBeInTheDocument();
+      const before = button.getBoundingClientRect();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => button.click());
+      const advance = async (ms: number) =>
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      return {
+        button,
+        before,
+        sources,
+        advance,
+        light: () => button.querySelector(LIGHT),
+      };
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("should go on without a gap for a second press, for 5 seconds more", async () => {
+      const { button, advance, light } = await press();
+      await advance(3000);
+      const first = light();
+      expect(first).not.toBeNull();
+      await act(async () => button.click());
+      const open = page
+        .getByRole("menuitem", { name: "Open" })
+        .element() as HTMLElement;
+      await act(async () => open.click());
+      await advance(4999);
+      expect(light()).toBe(first);
+      await advance(1);
+      expect(light()).toBeNull();
+      expect(page.getByRole("img", { name: "Not applied" }).elements()).toHaveLength(1);
+    });
+
+    it("should follow every arm of a valve, and change no size", async () => {
+      const { button, before, advance, light } = await press();
+      await advance(200);
+      const arms = [...button.querySelectorAll(".pluto-valve__body")];
+      const head = light()?.querySelector(".pluto--head");
+      assert(arms.length === 2 && head != null);
+      // A box holds half of the stroke, and the light is wider than the line.
+      const extra = 1;
+      const rects = arms.map((el) => el.getBoundingClientRect());
+      const body = {
+        left: Math.min(...rects.map(({ left }) => left)),
+        top: Math.min(...rects.map(({ top }) => top)),
+        right: Math.max(...rects.map(({ right }) => right)),
+        bottom: Math.max(...rects.map(({ bottom }) => bottom)),
+      };
+      const round = head.getBoundingClientRect();
+      for (const side of ["left", "top", "right", "bottom"] as const)
+        expect(Math.abs(body[side] - round[side])).toBeLessThan(extra);
+      expect(button.getBoundingClientRect()).toEqual(before);
+    });
+
+    it("should move only the dashes of its strokes", async () => {
+      const { advance, light } = await press();
+      await advance(200);
+      const moved = withMotion(() =>
+        (light()?.getAnimations({ subtree: true }) ?? []).map(({ effect }) => {
+          assert(effect instanceof KeyframeEffect);
+          const own = ["offset", "computedOffset", "easing", "composite"];
+          const keys = effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+          return [...new Set(keys.filter((key) => !own.includes(key)))];
+        }),
+      );
+      expect(moved).toEqual(Array.from({ length: 3 }, () => ["strokeDashoffset"]));
+    });
   });
 
   it("should ask which command to send for a value that matches neither", async () => {
