@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -102,9 +102,9 @@ export const Frame = ({
   };
   usePopover(ref, true, portalTarget);
   useLayoutEffect(reposition);
-  const observeAnchor = useResize(reposition);
+  const observeAnchor = useResize(reposition, { deferred: true });
   useEffect(() => observeAnchor(anchor), [anchor, observeAnchor]);
-  const resizeRef = useResize(reposition);
+  const resizeRef = useResize(reposition, { deferred: true });
   useWindowResize(reposition);
   useEffect(() => {
     const handleScroll = (): void => reposition();
