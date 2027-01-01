@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import { compare, errors, semver } from "@synnaxlabs/x";
 
-import { AccessDeniedError, LinkReleaseError } from "@/errors";
+import { AccessDeniedError, LinkReleaseError, NotFoundError } from "@/errors";
 import type { installation } from "@/installation";
 import type { LinkedCaller, OwnCaller, UpdateCaller } from "@/link/internal/caller";
 import { isCurrent } from "@/link/internal/driver";
@@ -93,7 +93,15 @@ const findOldDrivers = async (
   const all = await racks.retrieve({ where: { embedded: { eq: false } } });
   const old = await Promise.all(
     all.map(async ({ key, name }) => {
-      const { check, version: served } = await racks.retrieveUpdate(key);
+      let state: rack.update.State;
+      try {
+        state = await racks.retrieveUpdate(key);
+      } catch (error) {
+        // Someone deleted the Driver after the list.
+        if (NotFoundError.matches(error)) return null;
+        throw errors.fromUnknown(error);
+      }
+      const { check, version: served } = state;
       const to = version ?? served;
       if (check?.updatable !== true || to == null) return null;
       return isCurrent(check.version, to) ? null : { key, name };

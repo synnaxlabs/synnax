@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AccessDeniedError, LinkDownError, LinkReleaseError } from "@/index";
+import {
+  AccessDeniedError,
+  LinkDownError,
+  LinkReleaseError,
+  NotFoundError,
+} from "@/index";
 import { link } from "@/link/internal";
 import { ScriptedCore } from "@/link/internal/testutil";
 import { createTestClient } from "@/testutil";
@@ -185,6 +190,14 @@ describe("planUpdate", () => {
     own.driver.offReads = 1;
     const [core] = await link.planUpdate(own, NEW);
     expect(core?.drivers).toEqual([]);
+  });
+
+  it("should leave out a Driver that someone deletes during the plan", async () => {
+    const own = new ScriptedCore("Own", OLD);
+    own.driver.version = OLD;
+    own.driver.error = new NotFoundError("no rack with the key 7");
+    const [core] = await link.planUpdate(own, NEW);
+    expect(core).toMatchObject({ drivers: [], obstacles: [] });
   });
 
   it("should plan a Core whose Drivers it cannot read", async () => {
