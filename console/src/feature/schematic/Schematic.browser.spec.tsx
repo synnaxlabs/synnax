@@ -201,14 +201,17 @@ describe("Schematic tab content", () => {
         edges = EDGES,
         editable = true,
         os,
+        as,
       }: {
         nodes?: schematic.Node[];
         edges?: schematic.Edge[];
         editable?: boolean;
         os?: runtime.OS;
+        as?: typeof client;
       } = {},
     ) => {
       const rendered = await renderSchematic(Content, {
+        as,
         schematic: { nodes, edges },
         sessionState: { editable, selected },
         additionalRegistry: STUB_REGISTRY,
@@ -1119,8 +1122,8 @@ describe("Schematic tab content", () => {
       });
 
       it("should paste a nominal rate only onto the lines that show a rate", async () => {
-        const createFlow = async (dataType: DataType, unit = "", owner = client) => {
-          const { key } = await owner.channels.create({
+        const createFlow = async (dataType: DataType, unit = "") => {
+          const { key } = await client.channels.create({
             name: uniqueName("flow"),
             dataType,
             virtual: true,
@@ -1131,9 +1134,8 @@ describe("Schematic tab content", () => {
             source: { type: "channel", key },
           });
         };
-        // Each window has its own client, and the windows share what was copied.
         const [copied, rate, state] = await Promise.all([
-          createFlow(DataType.FLOAT32, "psi", createTestClient()),
+          createFlow(DataType.FLOAT32, "psi"),
           createFlow(DataType.FLOAT32, "bar"),
           createFlow(DataType.BOOLEAN),
         ]);
@@ -1151,6 +1153,8 @@ describe("Schematic tab content", () => {
         const { key, store } = await renderMenu(["rate", "state"], {
           nodes: NODES_WITH_RED,
           edges: [line("rate", ["a", "b"], rate), line("state", ["b", "c"], state)],
+          // Each window has its own client, and the windows share what was copied.
+          as: createTestClient(),
         });
         const config = schematic.edgeConfigZ.parse({
           variant: "pipe",

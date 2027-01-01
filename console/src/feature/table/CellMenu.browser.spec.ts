@@ -749,8 +749,8 @@ describe("Table cell menu", () => {
     });
 
     it("should convert a redline that was copied in another window", async () => {
-      const readout = async (owner: typeof client, unit: string, threshold: number) => {
-        const { key } = await owner.channels.create({
+      const readout = async (unit: string, threshold: number) => {
+        const { key } = await client.channels.create({
           name: uniqueName("channel"),
           dataType: DataType.FLOAT32,
           virtual: true,
@@ -762,9 +762,10 @@ describe("Table cell menu", () => {
           redline: { bands: [{ key: "high", threshold, color: "#FF0000" }] },
         });
       };
-      const config = await readout(createTestClient(), "psi", 800);
-      const d = { config: await readout(client, "bar", 1) };
-      const menu = await renderMenu(["d"], createGrid({ d }));
+      const config = await readout("psi", 800);
+      const d = { config: await readout("bar", 1) };
+      const as = createTestClient();
+      const menu = await renderMenu(["d"], createGrid({ d }), { as });
       act(() => {
         menu.store.dispatch(
           Session.Table.copyProperties({
