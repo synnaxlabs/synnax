@@ -137,8 +137,8 @@ export const planOf = (
     cells.push({ ...at, key, label, lost });
     needs.push(Merge.needOf(merges, columns, key, { x: at.x, width }));
   };
-  entries.forEach((entry, i) => {
-    if (entry == null) return;
+  for (const [i, entry] of entries.entries()) {
+    if (entry == null) continue;
     const at = places[i];
     const row = rows[at.y];
     const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
@@ -152,13 +152,13 @@ export const planOf = (
       label: isNamed ? name : entry.name,
       lost: isNew ? [] : lost,
     });
-    if (!isNamed) return;
+    if (!isNamed) continue;
     const named = { ...first, value: entry.name };
     set({ x: 0, y: at.y }, named, options.widthOf?.(named) ?? 0, {
       label: entry.name,
       lost: [],
     });
-  });
+  }
   const resizes = widen(columns, needs);
   return {
     actions: [...first.actions, ...rest.actions, ...changes, ...resizes],

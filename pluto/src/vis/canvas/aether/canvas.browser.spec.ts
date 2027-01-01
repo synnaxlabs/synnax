@@ -113,15 +113,16 @@ describe("Canvas", () => {
       return renderCtx;
     };
 
-    const expectMeasureToMatchDraw = (renderCtx: render.Context): void =>
-      [renderCtx.lower2dCanvas, renderCtx.upper2dCanvas].forEach((c) => {
+    const expectMeasureToMatchDraw = (renderCtx: render.Context): void => {
+      for (const c of [renderCtx.lower2dCanvas, renderCtx.upper2dCanvas]) {
         const drawn = c.getContext("2d");
         if (drawn == null) throw new Error("no 2d context");
         drawn.font = PROSE;
         expect(renderCtx.text.width(KERNED, PROSE)).toEqual(
           drawn.measureText(KERNED).width,
         );
-      });
+      }
+    };
 
     it("should measure text as wide as each 2D canvas draws it before a resize", () => {
       expectMeasureToMatchDraw(mountUnsized());

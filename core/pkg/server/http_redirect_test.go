@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -33,7 +34,9 @@ var _ = Describe("HttpRedirect", func() {
 	It("Should redirect HTTP requests to HTTPS", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		prov := secureProvider(fs)
-		src := MustSucceed(file.NewSource(fs,
+		src := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
+			fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
 		))
@@ -89,7 +92,9 @@ var _ = Describe("HttpRedirect", func() {
 		BeforeEach(func() {
 			fs := xfs.NewMem()
 			prov := secureProvider(fs)
-			src := MustSucceed(file.NewSource(fs,
+			src := MustSucceed(file.NewSource(
+				alamos.Instrumentation{},
+				fs,
 				"/usr/local/synnax/certs/node.crt",
 				"/usr/local/synnax/certs/node.key",
 			))

@@ -50,7 +50,7 @@ func (e *Edge) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err = xmsgpack.Unmarshal(raw, (*alias)(e)); err != nil {
 		return err
 	}
-	if len(e.Source.Node) == 0 {
+	if e.Source.Node == "" {
 		var legacy struct {
 			Source Handle
 			Target Handle

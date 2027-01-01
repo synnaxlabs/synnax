@@ -62,12 +62,11 @@ describe("Density", () => {
       { input: 0, expected: 0 },
     ];
 
-    testCases.forEach(({ input, expected }) => {
+    for (const { input, expected } of testCases)
       it(`should parse ${input} to Density with value ${expected}`, () => {
         const density = Density.z.parse(input);
         expect(density).toBeInstanceOf(Density);
         expect(density.valueOf()).toBe(expected);
       });
-    });
   });
 });
