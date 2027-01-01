@@ -180,7 +180,8 @@ func (s *Service) retrieveModule(
 
 // retrieveArc returns the Arc of either type that a program of the project reader sees
 // at an import path and that every filter matches. Directly below the root, two
-// projects can hold one handle, and reader sees at most one entry of it.
+// projects can hold one handle, and reader sees at most one entry of it. Arc text is
+// case-sensitive, so a path in another case finds nothing.
 func (s *Service) retrieveArc(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -203,25 +204,27 @@ func (s *Service) retrieveArc(
 			return Arc{}, err
 		}
 		d, ok := lo.Find(folders, func(d folder.Folder) bool {
-			return sees(reader, d.Project)
+			return d.Handle == h && sees(reader, d.Project)
 		})
 		if !ok {
 			return Arc{}, notFound
 		}
 		parent = d.Key
 	}
-	var arcs []Arc
-	q := s.NewRetrieve().Where(And(
-		MatchFolders(parent),
-		MatchHandles(segments[len(segments)-1]),
-	))
+	var (
+		arcs []Arc
+		last = segments[len(segments)-1]
+	)
+	q := s.NewRetrieve().Where(And(MatchFolders(parent), MatchHandles(last)))
 	for _, f := range filters {
 		q = q.Where(f)
 	}
 	if err := q.Entries(&arcs).Exec(ctx, snap); err != nil {
 		return Arc{}, err
 	}
-	a, ok := lo.Find(arcs, func(a Arc) bool { return sees(reader, a.Base().Project) })
+	a, ok := lo.Find(arcs, func(a Arc) bool {
+		return a.Base().Handle == last && sees(reader, a.Base().Project)
+	})
 	if !ok {
 		return Arc{}, notFound
 	}
