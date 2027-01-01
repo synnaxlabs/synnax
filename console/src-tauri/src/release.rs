@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The check, download, and install of a Console update. They replace the commands of the
-//! updater plugin, which check only the minisign signature, so that an update installs
-//! only when its minisign and ML-DSA signatures are both valid.
+//! The check, download, and install of a Console update. They replace the commands of
+//! the updater plugin, which check only the minisign signature. An update installs only
+//! when its Ed25519 and ML-DSA statements are both valid. The plugin also checks the
+//! minisign signature and can refuse an update, but it never lets one pass by itself.
 
 mod statement;
 
 use desktop::{background::Background, failure::report};
 use serde::Serialize;
 use serde_json::Value;
+use statement::{HALVES, Half};
 use tauri::ipc::Channel;
 use tauri::{Manager, Resource, ResourceId, Runtime, State, Webview};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
@@ -35,7 +37,7 @@ pub enum DownloadEvent {
     Finished,
 }
 
-/// The downloaded file of the update at rid, after both signatures passed.
+/// The downloaded file of the update at rid, after all its signatures passed.
 struct Verified {
     rid: ResourceId,
     bytes: Vec<u8>,
@@ -43,28 +45,31 @@ struct Verified {
 
 impl Resource for Verified {}
 
-/// Returns the ML-DSA statements of the manifest platforms whose minisign signature is
-/// signature. Platforms that share a file share its statements.
-fn statements(manifest: &Value, signature: &str) -> String {
+/// Returns the statements in the field of the manifest platforms whose minisign
+/// signature is signature. Platforms that share a file share its statements.
+fn statements(manifest: &Value, signature: &str, field: &str) -> String {
     let Some(platforms) = manifest.get("platforms").and_then(Value::as_object) else {
         return String::new();
     };
     platforms
         .values()
         .filter(|p| p.get("signature").and_then(Value::as_str) == Some(signature))
-        .filter_map(|p| p.get("ml_dsa_signature").and_then(Value::as_str))
+        .filter_map(|p| p.get(field).and_then(Value::as_str))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// Returns true when the manifest of update has an ML-DSA statement for its file.
+/// Returns true when the manifest of update has a statement of each half for its file.
 #[cfg(not(feature = "desktop"))]
-pub fn ml_dsa_signed(update: &Update) -> bool {
-    !statements(&update.raw_json, &update.signature).is_empty()
+pub fn signed(update: &Update) -> bool {
+    HALVES.iter().all(|half| {
+        let statements = statements(&update.raw_json, &update.signature, half.field);
+        !statements.trim().is_empty()
+    })
 }
 
-/// Checks the ML-DSA half of the signature of bytes, the file of update.
-fn verify(update: &Update, bytes: &[u8]) -> Result<(), statement::Error> {
+/// Checks each half of the signature of bytes, the file of update.
+fn verify(update: &Update, bytes: &[u8], halves: &[Half]) -> Result<(), String> {
     let name = update
         .download_url
         .path_segments()
@@ -75,8 +80,10 @@ fn verify(update: &Update, bytes: &[u8]) -> Result<(), statement::Error> {
         version: &update.version,
         bytes,
     };
-    let statements = statements(&update.raw_json, &update.signature);
-    statement::verify(&statements, statement::KEYS, &file)
+    halves.iter().try_for_each(|half| {
+        let statements = statements(&update.raw_json, &update.signature, half.field);
+        statement::verify(&statements, half, &file).map_err(|e| e.describe(half.algorithm))
+    })
 }
 
 /// A release that is newer than the running Console, as the page of the updater plugin
@@ -118,8 +125,8 @@ async fn check_latest<R: Runtime>(
     }))
 }
 
-/// Downloads the update at rid and checks its minisign and ML-DSA signatures. Returns the
-/// rid of the verified file for [`updater_install`].
+/// Downloads the update at rid and checks its signatures. Returns the rid of the
+/// verified file for [`updater_install`].
 #[tauri::command]
 pub async fn updater_download<R: Runtime>(
     webview: Webview<R>,
@@ -146,7 +153,7 @@ pub async fn updater_download<R: Runtime>(
         )
         .await
         .map_err(report("download the update"))?;
-    verify(&update, &bytes).map_err(|e| e.to_string())?;
+    verify(&update, &bytes, &HALVES)?;
     Ok(webview.resources_table().add(Verified { rid, bytes }))
 }
 
@@ -178,8 +185,9 @@ pub async fn updater_install<R: Runtime>(
 mod tests {
     use std::io::{self, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
+    use std::time::Duration;
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -190,6 +198,7 @@ mod tests {
     use tauri::{App, WebviewUrl, WebviewWindowBuilder};
     use tauri_plugin_updater::UpdaterExt;
 
+    use super::statement::{Error, tests::Keys};
     use super::*;
 
     // A throwaway minisign key pair from the tests of the updater plugin, and its
@@ -197,6 +206,10 @@ mod tests {
     const PUBLIC_KEY: &str = "untrusted comment: minisign public key: A49EF4746FA6E6D7\nRWTX5qZvdPSepDGWg2bz8n6ArQnBMwgQK1geVosorcbLzcunD+KJ+cYe";
     const SIGNATURE: &str = "untrusted comment: signature from tauri secret key\nRUTX5qZvdPSepPF2zsjvP/L/TQtBLRnWRvaq+4omK1UEugtQp/USrGiI1v762sDy3id3aor7bRC9ETyeot6lMHHrWoZ5hjUM1Qc=\ntrusted comment: timestamp:1791649051\tfile:payload\tversion:2.0.0\nDDq2CLOEl5cQmC2eJRHlnZPVViOZsu1CjpPKQoei4A/XBfkDqGO0B+QMrcrHgEQ5qV3mne75tdFWhJpqUXh9AA==";
     const SIGNED: &[u8] = b"test";
+
+    fn missing(half: usize) -> Result<ResourceId, String> {
+        Err(statement::Error::Missing.describe(HALVES[half].algorithm))
+    }
 
     fn platform(signature: &str, statement: Option<&str>) -> Value {
         let mut entry = json!({"signature": signature, "url": "https://x/Synnax.app.tar.gz"});
@@ -214,24 +227,27 @@ mod tests {
             "windows-x86_64-msi": platform("msi", Some("b")),
             "linux-x86_64": platform("placeholder", None),
         }});
-        assert_eq!(statements(&manifest, "nsis"), "a\na");
-        assert_eq!(statements(&manifest, "msi"), "b");
-        assert_eq!(statements(&manifest, "placeholder"), "");
-        assert_eq!(statements(&json!({"platforms": {}}), "nsis"), "");
-        assert_eq!(statements(&json!({}), "nsis"), "");
+        let of = |signature| statements(&manifest, signature, "ml_dsa_signature");
+        assert_eq!(of("nsis"), "a\na");
+        assert_eq!(of("msi"), "b");
+        assert_eq!(of("placeholder"), "");
+        assert_eq!(statements(&manifest, "nsis", "ed25519_signature"), "");
+        for manifest in [json!({"platforms": {}}), json!({})] {
+            assert_eq!(statements(&manifest, "nsis", "ml_dsa_signature"), "");
+        }
     }
 
-    /// Serves a manifest of version 2.0.0 whose file `payload` is payload, and returns
-    /// the URL of the manifest.
-    fn serve(payload: &'static [u8], statement: Option<&str>) -> String {
+    /// Serves a manifest of version 2.0.0 whose file `payload` is payload, with the
+    /// statements of the first halves, and returns the URL of the manifest.
+    fn serve(payload: &'static [u8], statements: &[&str]) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let mut entry = json!({
             "url": format!("{origin}/payload"),
             "signature": STANDARD.encode(SIGNATURE),
         });
-        if let Some(statement) = statement {
-            entry["ml_dsa_signature"] = json!(statement);
+        for (half, statement) in HALVES.iter().zip(statements) {
+            entry[half.field] = json!(statement);
         }
         let platform = tauri_plugin_updater::target().unwrap();
         let manifest =
@@ -269,6 +285,8 @@ mod tests {
 
         /// Creates a Console that finds the newest release at the endpoints.
         fn with_endpoints(endpoints: &[String]) -> Self {
+            // Fails when another spec did it first.
+            let _ = desktop::crypto::default_provider().install_default();
             let mut context = mock_context(noop_assets());
             context.config_mut().plugins.0.insert(
                 "updater".into(),
@@ -333,7 +351,7 @@ mod tests {
 
     #[test]
     fn finds_the_newest_release() {
-        let console = Console::with_endpoints(&[serve(SIGNED, None)]);
+        let console = Console::with_endpoints(&[serve(SIGNED, &[])]);
         console.webview.manage(Background::run(|| Ok(())));
         let openssl = console.webview.state();
         let latest = block_on(updater_check_latest(console.webview.clone(), openssl))
@@ -341,12 +359,31 @@ mod tests {
             .unwrap();
         assert_eq!(latest.version, "2.0.0");
         let (result, _) = console.download(latest.rid);
-        assert_eq!(result, Err(statement::Error::Missing.to_string()));
+        assert_eq!(result, missing(0));
+    }
+
+    // The TLS comes from the reqwest of Cargo.toml, not from a feature of the plugin.
+    #[test]
+    fn opens_a_tls_connection_to_an_https_endpoint() {
+        const HANDSHAKE: u8 = 22;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("https://{}/manifest", listener.local_addr().unwrap());
+        let (sender, first) = mpsc::channel();
+        thread::spawn(move || {
+            let mut byte = [0];
+            listener.accept().unwrap().0.read_exact(&mut byte).unwrap();
+            sender.send(byte[0])
+        });
+        let console = Console::new();
+        let updater = console.webview.updater_builder().no_proxy();
+        let updater = updater.endpoints(vec![endpoint.parse().unwrap()]).unwrap();
+        assert!(block_on(updater.build().unwrap().check()).is_err());
+        assert_eq!(first.recv_timeout(Duration::from_secs(10)), Ok(HANDSHAKE));
     }
 
     #[test]
     fn finds_no_release_when_openssl_does_not_load() {
-        let console = Console::with_endpoints(&[serve(SIGNED, None)]);
+        let console = Console::with_endpoints(&[serve(SIGNED, &[])]);
         let failed =
             Background::<()>::run(|| Err(io::Error::other("Access is denied. (os error 5)")));
         console.webview.manage(failed);
@@ -356,11 +393,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_download_with_no_ml_dsa_signature() {
+    fn rejects_a_download_with_no_statement() {
         let console = Console::new();
-        let rid = console.update(&serve(SIGNED, None));
+        let rid = console.update(&serve(SIGNED, &[]));
         let (result, events) = console.download(rid);
-        assert_eq!(result, Err(statement::Error::Missing.to_string()));
+        assert_eq!(result, missing(0));
         assert_eq!(
             events,
             [
@@ -373,30 +410,81 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "desktop"))]
-    fn reports_whether_the_manifest_signs_the_file_with_ml_dsa() {
+    fn reports_whether_the_manifest_has_a_statement_of_each_half() {
         let console = Console::new();
-        let signed = console.update(&serve(SIGNED, Some("a.b.c")));
-        let unsigned = console.update(&serve(SIGNED, None));
-        let table = console.webview.resources_table();
-        assert!(ml_dsa_signed(&table.get::<Update>(signed).unwrap()));
-        assert!(!ml_dsa_signed(&table.get::<Update>(unsigned).unwrap()));
+        for (statements, want) in [
+            (&["a.b.c", "a.b.c"][..], true),
+            (&["a.b.c", ""], false),
+            (&["", "a.b.c"], false),
+            (&[], false),
+        ] {
+            let rid = console.update(&serve(SIGNED, statements));
+            let update = console.webview.resources_table().get::<Update>(rid);
+            assert_eq!(signed(&update.unwrap()), want, "{statements:?}");
+        }
+    }
+
+    // The minisign signature is valid in each case.
+    #[test]
+    fn refuses_a_file_when_the_statement_of_one_half_is_not_valid() {
+        const FILE: statement::File = statement::File {
+            name: "payload",
+            version: "2.0.0",
+            bytes: SIGNED,
+        };
+        let signers = [Keys::ed25519(), Keys::ml_dsa()];
+        let trusted = [signers[0].trusted("1"), signers[1].trusted("1")];
+        let halves = [signers[0].half(&trusted[0]), signers[1].half(&trusted[1])];
+        let valid = signers.each_ref().map(|signer| signer.statement(&FILE));
+        // Another key signs with the same key id.
+        let forged = [Keys::ed25519(), Keys::ml_dsa()].map(|signer| signer.statement(&FILE));
+        let console = Console::new();
+        let check = |statements: [&str; 2]| {
+            let rid = console.update(&serve(SIGNED, &statements));
+            let update = console.webview.resources_table().get::<Update>(rid);
+            let update = update.unwrap();
+            update.verify(SIGNED).unwrap();
+            verify(&update, SIGNED, &halves)
+        };
+        assert_eq!(check([&valid[0], &valid[1]]), Ok(()));
+        for (statements, error, algorithm) in [
+            ([&*forged[0], &*valid[1]], Error::Invalid, "Ed25519"),
+            ([&valid[0], &forged[1]], Error::Invalid, "ML-DSA-87"),
+            (["", &valid[1]], Error::Missing, "Ed25519"),
+            ([&valid[0], ""], Error::Missing, "ML-DSA-87"),
+        ] {
+            assert_eq!(check(statements), Err(error.describe(algorithm)));
+        }
     }
 
     #[test]
-    fn rejects_a_download_whose_ml_dsa_key_is_unknown() {
+    fn rejects_a_download_with_a_forged_statement() {
+        let forged = Keys::ed25519().statement(&statement::File {
+            name: "payload",
+            version: "2.0.0",
+            bytes: SIGNED,
+        });
         let console = Console::new();
-        let rid = console.update(&serve(SIGNED, Some("a.b.c")));
+        let rid = console.update(&serve(SIGNED, &[&forged]));
         let (result, _) = console.download(rid);
-        assert_eq!(result, Err(statement::Error::Untrusted.to_string()));
+        assert_eq!(result, Err(Error::Invalid.describe("Ed25519")));
+    }
+
+    #[test]
+    fn rejects_a_download_whose_key_is_unknown() {
+        let console = Console::new();
+        let rid = console.update(&serve(SIGNED, &["a.b.c"]));
+        let (result, _) = console.download(rid);
+        assert_eq!(result, Err(Error::Untrusted.describe("Ed25519")));
     }
 
     #[test]
     fn rejects_a_download_whose_minisign_signature_is_not_valid() {
         let console = Console::new();
-        let rid = console.update(&serve(b"tampered", None));
+        let rid = console.update(&serve(b"tampered", &[]));
         let (result, _) = console.download(rid);
         assert!(result.is_err());
-        assert_ne!(result, Err(statement::Error::Missing.to_string()));
+        assert_ne!(result, missing(0));
     }
 
     #[test]
@@ -410,7 +498,7 @@ mod tests {
     #[test]
     fn rejects_the_install_of_a_file_of_another_update() {
         let console = Console::new();
-        let rid = console.update(&serve(SIGNED, None));
+        let rid = console.update(&serve(SIGNED, &[]));
         let bytes_rid = console.verified(rid + 1000, SIGNED);
         assert_eq!(
             console.install(rid, bytes_rid),

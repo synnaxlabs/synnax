@@ -163,7 +163,7 @@ projects/stand_3/panels/operations.json
 | Type                                                         | Tier                   |
 | ------------------------------------------------------------ | ---------------------- |
 | Views (schematic, line plot, log, table), shared panels      | One project, or Global |
-| Tasks; Arc programs, modules, and directories                | One project, or Global |
+| Tasks; Arc programs, modules, and folders                    | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
 | Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
@@ -208,23 +208,23 @@ wiring.
 ### 4.2 Paths, names, and links
 
 **Handles**: Every record that a file holds or names has a `handle`: channels, folders,
-Arc programs and directories, tasks, devices, views, panels, shared items, access
-records, credentials, and projects. A path is the handles of the folders from the top
-down, then the handle of the record, joined by `.`. No handle holds a `.`, so a path has
-one reading.
+Arc programs and folders, tasks, devices, views, panels, shared items, access records,
+credentials, and projects. A path is the handles of the folders from the top down, then
+the handle of the record, joined by `.`. No handle holds a `.`, so a path has one
+reading.
 
 | Record                        | Characters                                           | Longest |
 | ----------------------------- | ---------------------------------------------------- | ------- |
 | Channel                       | Letters, digits, `_`, and `-`. A letter or `_` first | 128     |
-| Arc program and directory     | Letters, digits, and `_`. A letter or `_` first      | 128     |
+| Arc program and folder        | Letters, digits, and `_`. A letter or `_` first      | 128     |
 | Every other record and folder | Lowercase letters, digits, `_`. No digit first       | 63      |
 
 A record that text in a stable release names keeps its case: a channel, an Arc module,
-and an Arc directory. Every other handle is lowercase, so no two of them differ only in
-case, and no two files clash on a disk that ignores case. Channels share one file for
-each folder. A create refuses an Arc handle that differs only in case from another in
-its directory. An upgrade can leave two such Arcs, and an export then fails and names
-both.
+and an Arc folder. An Arc automation follows its modules. Every other handle is
+lowercase, so no two of them differ only in case, and no two files clash on a disk that
+ignores case. Channels share one file for each folder. A create refuses an Arc handle
+that differs only in case from another in its folder. An upgrade can leave two such
+Arcs, and an export then fails and names both.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
@@ -235,10 +235,10 @@ and an export fails and names it.
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
 characters into one `_`, trims, puts `_` before a first digit, and takes the first free
-suffix (`_2`, `_3`). For a channel or an Arc module it keeps the case. A name with no
-letter or digit gives the word for the type. A create that gives a taken handle fails,
-and the error names the holder. An import that makes a copy takes the first free suffix
-instead. A change to the name never changes the handle.
+suffix (`_2`, `_3`). For a channel, an Arc, or an Arc folder it keeps the case. A name
+with no letter or digit gives the word for the type. A create that gives a taken handle
+fails, and the error names the holder. An import that makes a copy takes the first free
+suffix instead. A change to the name never changes the handle.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
@@ -279,15 +279,15 @@ moves the folder's tombstones too. A top-level channel folder of a project has t
 project as its parent, as a view folder does. The sibling index exempts such a folder
 today (`sibling.go:87-117`), and it must take it in.
 
-**Arc handles gain the owner**: Every Arc program and directory sits below one root
-directory, and the handle check and the module lookup start there with no owner
+**Arc handles gain the owner**: Every Arc program and folder sits below one root folder,
+and the handle check and the module lookup start there with no owner
 (`core/pkg/service/arc/placement.go:141-190`,
 `core/pkg/service/arc/modules.go:141-181`). So two projects could not each hold a
 `pressure_interlock`. The one root stays, and the `project` field of each entry tells
-the projects apart. An entry deeper down has the project of its directory, and a move
-between tiers sets the project of all that a directory holds. Such a move is a path
-change, so it checks every importer again (`core/pkg/service/arc/dispatch.go:128`).
-Phase 2 adds two rules with the field:
+the projects apart. An entry deeper down has the project of its folder, and a move
+between tiers sets the project of all that a folder holds. Such a move is a path change,
+so it checks every importer again (`core/pkg/service/arc/dispatch.go:128`). Phase 2 adds
+two rules with the field:
 
 - **Handles**: Directly below the root, the check refuses a handle that the same project
   or the other tier holds.
@@ -341,15 +341,14 @@ unique in its folder, or in its unit when the type has no folder. Labels, roles,
 policies, secrets, certificates, and projects have a handle that is unique in the Core.
 A name is unique nowhere. A migration at Core start gives each stored record a handle:
 
-1. A channel, an Arc module, or an Arc directory whose name fits the rule takes it as
-   its handle. The channel has no name until a person writes one, and it shows its
-   handle.
+1. A channel, an Arc module, or an Arc folder whose name fits the rule takes it as its
+   handle. The channel has no name until a person writes one, and it shows its handle.
 2. Every other record takes the handle that a create makes from its name, and keeps the
    name.
 3. When two records want one handle, a built-in takes it first, then a global record,
    then the lowest key. Between channels, the highest key takes it, since v0.62 read
    that one (RFC 0119 §4.9). A channel chooses before a folder beside it, and an Arc
-   module or directory before a program. A handle made for an Arc also avoids one that
+   module or folder before a program. A handle made for an Arc also avoids one that
    differs only in case, and the name of a standard module.
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
@@ -425,14 +424,14 @@ Driver writes two fields of an OPC UA server:
   config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
 - **Missing channels**: Wiring that names a path that no channel file and no record
   defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+  54 adds at task save gives its data type, and the path takes the place of the name
+  that the step proposes. A task entry for a port with no wiring gets a channel from the
+  same step, at the path that its name gives (RFC 0120 §4.9 item 3). The next export
+  writes each one into its folder file and into the device's wiring. The plan lists each
+  new channel, so a typing mistake shows before the apply. Stored-data principle 11.3
+  fails on an unknown path instead. This is a departure, so that a person can wire new
+  hardware in one file. When the device is global, its new channel and wiring are global
+  changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -669,9 +668,9 @@ Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
 or after Phase 33. The later one of the two writes device files by handle.
 
-Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
-root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
-passes the device's project to it. If Phase 7 lands first, Phase 54 does.
+Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels at the paths that
+their names give (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here passes
+the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
 global records. Phases 8 and 10 migrate the names that break the first form of the rules
@@ -684,7 +683,7 @@ stable release.
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | 1     | Write the same bytes on every export                      | `oracle`, `schemas/synnax`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                       | -                            |
-| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`                   | -                            |
+| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_folder.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`                      | -                            |
 | 3     | Add an optional project to every typed device             | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | -                            |
 | 4     | Add an optional project to shared items                   | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`                                                                | -                            |
 | 5     | Key channel paths and tombstones by their owner           | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                                                                  | -                            |
@@ -713,7 +712,7 @@ stable release.
 | 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 | 29    | Give projects, access, and credentials a handle           | `oracle/plugin/go/query`, `schemas/synnax`, `core/pkg/service/group`, `core/pkg/service`                                                                                                       | 10                           |
 | 30    | Give tasks, devices, views, items, and folders a handle   | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 29                           |
-| 31    | Give Arc programs and directories a handle                | `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/arc`                                                                                                     | 29                           |
+| 31    | Give Arc programs and folders a handle                    | `schemas/synnax/arc.oracle`, `schemas/synnax/arc_folder.oracle`, `core/pkg/service/arc`                                                                                                        | 29                           |
 | 32    | Make a channel's tag its handle                           | `schemas/synnax/channel.oracle`, `core/pkg/service/channel`, `core/pkg/api/channel`, `client`, `console/src`, `pluto/src`, `driver`, `integration`                                             | 30                           |
 | 33    | Name files and Git folders by handle                      | `core/pkg/service/imex`, `core/pkg/service/git`, `core/pkg/service/project`, `client/py/synnax`                                                                                                | 26, 30, 31                   |
 | 34    | Name channels in files by handle                          | `core/pkg/service/imex`                                                                                                                                                                        | 32, 33                       |
@@ -737,9 +736,9 @@ stable release.
    unmerged) kept keys in files.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
-   both, at the cost of an optional `project` field on tasks, Arc programs and
-   directories, channels, enumerations, named colors, custom symbols, ICDs, and every
-   typed device. Views and panels have the field today.
+   both, at the cost of an optional `project` field on tasks, Arc programs and folders,
+   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
+   Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

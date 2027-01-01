@@ -18,13 +18,13 @@ import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
+import { Handle } from "@/platform/handle";
 import { Tree } from "@/platform/tree";
 
-const useDeleteSlave = Tree.createUseDelete({
+const useDeleteSlave = Device.createUseDelete({
   type: "EtherCAT slave",
-  icon: "Logo.EtherCAT",
+  icon: <Icon.Logo.EtherCAT />,
   useUpdate: useDelete,
-  convertKey: String,
 });
 
 const useRenameSlave = Tree.createUseRename({
@@ -35,7 +35,7 @@ const useRenameSlave = Tree.createUseRename({
 
 const ReplaceMenuItem = Device.createReplaceMenuItem({
   adapter: ADAPTER,
-  icon: HARDWARE.icon,
+  hardware: HARDWARE,
 });
 
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
@@ -43,37 +43,37 @@ const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
   icon: "Logo.EtherCAT",
 });
 
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids },
-  } = props;
-  const resourceIDs = ids.map((id) => ethercat.slave.resourceID(id.key));
-  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
-  const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-  const handleDelete = useDeleteSlave(props);
-  const resources = Tree.useResources(props.state, ids);
-  const rename = useRenameSlave();
+const SlaveMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
+  const ids = resources.map(({ id }) => id);
+  const { rename } = Tree.useMenuCommands();
+  const selection = { ids };
+  const hasUpdatePermission = Access.useUpdateGranted(ids);
+  const hasDeletePermission = Access.useDeleteGranted(ids);
+  const handleDelete = useDeleteSlave(resources);
   const configure = Device.useConfigureModal();
-  if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       <ContextMenuItems
-        {...props}
+        selection={selection}
         onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
       />
       {ids.length === 1 && (
         <>
-          <ChangeIdentifierMenuItem {...props} />
-          <ReplaceMenuItem {...props} />
+          <ChangeIdentifierMenuItem selection={selection} />
+          <ReplaceMenuItem selection={selection} />
           <Menu.Divider />
         </>
       )}
-      {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+      {hasUpdatePermission && ids.length === 1 && onRename != null && (
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => onRename(resources[0])}
+            shortcut={rename}
+          />
+          <Handle.ChangeMenuItem id={ids[0]} />
+        </>
       )}
+      {hasUpdatePermission && editMenuItems}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -95,7 +95,11 @@ const TreeItem = Tree.createItem({
   canDrop: Device.canDropChannels,
   useDrop: Device.useDropChannels,
   Content,
-  ContextMenu: TreeContextMenu,
+  ContextMenu: Device.createTreeContextMenu({
+    Menu: SlaveMenu,
+    useRename: useRenameSlave,
+  }),
+  Menu: SlaveMenu,
 });
 
 export const TREE_ITEMS = { ethercat_slave: TreeItem } satisfies Tree.Items;

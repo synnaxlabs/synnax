@@ -1068,7 +1068,7 @@ describe("Feed", () => {
       subs.forEach((sub, i) =>
         expect(sub.value(keys[i]).status).toMatchObject({
           message: "Failed to read channel data",
-          description: "iterator exploded",
+          description: "Iterator exploded",
         }),
       );
     });

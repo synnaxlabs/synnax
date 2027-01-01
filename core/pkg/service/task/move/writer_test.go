@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -241,6 +240,19 @@ var _ = Describe("Writer", func() {
 				),
 				HaveKeyWithValue("port", "AIN1"),
 			))
+		})
+
+		It("Should name the channels whose tare ends", func(ctx SpecContext) {
+			key := readOn(ctx, dev,
+				input("a", "AIN0", keys[0]),
+				input("b", "AIN1", keys[1]),
+				input("c", "AIN2", keys[2]),
+			)
+			tare(ctx, key, keys[0], keys[2])
+			res := MustSucceed(apply(ctx, false,
+				to(keys[0], dev, "AIN8"), to(keys[1], dev, "AIN9"),
+			))
+			Expect(res.ClearedTares).To(Equal(channel.Keys{keys[0]}))
 		})
 
 		It("Should return nothing for a channel that is there already", func(
@@ -681,9 +693,11 @@ var _ = Describe("Writer", func() {
 				from := readOn(ctx, dev, input("a", "AIN0", keys[0]))
 				into := readOn(ctx, other, input("a", "AIN1", keys[1]))
 				writeOn(ctx, other, output("a", "DAC1", keys[2], 0))
+				tare(ctx, from, keys[0])
 				res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))
 				Expect(res.Created).To(BeEmpty())
 				Expect(res.Emptied).To(Equal([]task.Key{from}))
+				Expect(res.ClearedTares).To(Equal(channel.Keys{keys[0]}))
 				Expect(at(ctx, into, keys[0])).To(Equal(there("AIN0")))
 				Expect(at(ctx, into, keys[1])).To(Equal(there("AIN1")))
 				entries := retrieve(ctx, into).Config["channels"]
@@ -720,25 +734,6 @@ var _ = Describe("Writer", func() {
 					)
 					into = readOn(ctx, other, input("b", "AIN1", keys[1]))
 				})
-
-				run := func(ctx SpecContext, keys ...task.Key) {
-					GinkgoHelper()
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						w := statuses.NewWriter(tx)
-						for _, key := range keys {
-							if err := w.Set(ctx, &task.Status{
-								Owner:   new(task.ResourceID(key)),
-								Variant: status.VariantSuccess,
-								Message: "Running",
-								Time:    telem.Now(),
-								Details: task.StatusDetails{Running: true},
-							}); err != nil {
-								return err
-							}
-						}
-						return nil
-					})).To(Succeed())
-				}
 
 				It("Should deploy no task when none runs", func(ctx SpecContext) {
 					res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))

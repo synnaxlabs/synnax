@@ -472,6 +472,10 @@ describe("lineplot reducer", () => {
           }),
       ],
       [
+        "units",
+        (k: lineplot.AxisKey) => lineplot.setAxisUnits({ key: k, units: "bar" }),
+      ],
+      [
         "tick spacing",
         (k: lineplot.AxisKey) =>
           lineplot.setAxisTickSpacing({ key: k, tickSpacing: 60 }),
@@ -936,6 +940,11 @@ describe("lineplot reducer", () => {
           labelColor: fixed("#ff0000"),
         }),
         expected: { labelColor: fixed("#ff0000") },
+      },
+      {
+        label: "setAxisUnits",
+        action: lineplot.setAxisUnits({ key: "y1", units: "bar" }),
+        expected: { units: "bar" },
       },
       {
         label: "setAxisTickSpacing",

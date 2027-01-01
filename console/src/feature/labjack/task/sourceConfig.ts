@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { labjack } from "@synnaxlabs/client";
+
 import { Device } from "@/feature/labjack/device";
 import { devicePorts } from "@/feature/labjack/task/devicePorts";
 import { connectorOf, terminal } from "@/feature/labjack/task/ports";
@@ -22,8 +24,21 @@ const kindOf = ({
   return taskType === WRITE_TYPE ? Device.DO_PORT_TYPE : Device.DI_PORT_TYPE;
 };
 
+/** The first input of a T4 that shares its terminal with a digital port. */
+const T4_FIRST_LOW_VOLTAGE_INPUT = 4;
+
+const noteOf = (
+  model: labjack.device.Model,
+  { key, type }: Device.Port,
+): string | undefined =>
+  model === "t4" &&
+  type === Device.AI_PORT_TYPE &&
+  Number(key.replace("AIN", "")) >= T4_FIRST_LOW_VOLTAGE_INPUT
+    ? "0 to 2.5 V"
+    : undefined;
+
 /** The ports of LabJack devices, which channels can move between. */
-export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
+export const SOURCE_CONFIG = {
   List: Device.TYPED_SOURCE.List,
   label: "Port",
   addresses: {
@@ -37,10 +52,11 @@ export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
         address: port.key,
         terminal: terminal(port),
         connector: connectorOf(port) ?? undefined,
+        note: noteOf(device.model, port),
         kind: port.type,
         free: used?.has(terminal(port)) !== true,
       }));
     },
     kindOf,
   },
-};
+} satisfies PlatformDevice.SourceConfig;

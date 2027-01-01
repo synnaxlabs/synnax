@@ -10,6 +10,7 @@
 import "@/platform/framer/deletion/DeleteData.css";
 
 import {
+  AuthError,
   type channel,
   DisconnectedError,
   type group,
@@ -53,16 +54,23 @@ export interface DeleteDataModalParams {
   folders?: group.Key[];
   /** Starts with the time of the range, in every channel. */
   range?: ranger.Key;
+  /** Starts with this time, and shows it with some time around it. */
+  timeRange?: TimeRange;
   /**
    * How long after each read of the saved data to read it again, because a delete also
    * takes the samples that arrive while the dialog is open.
    */
   refresh?: SavedData.Pause;
+  /** Runs once the data is gone, which is after the dialog closes. */
+  onDeleted?: () => void;
 }
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
 
 const NO_KEYS: channel.Key[] = [];
+
+/** What to do after a delete that failed on its way. */
+const PARTIAL = "Some of it may be gone. Delete it again to take the rest.";
 
 /** @returns the channels that the dialog starts with, once the choices load. */
 const startingKeys = (
@@ -76,9 +84,15 @@ const startingKeys = (
   return range == null ? NO_KEYS : Channel.keysOf(root);
 };
 
+const startingTime = ({ range, timeRange }: DeleteDataModalParams): Time =>
+  timeRange == null
+    ? { kind: range == null ? undefined : "range", range }
+    : withTimeRange({}, timeRange);
+
 const DeleteData = ({
   close,
   refresh = pauseAfter,
+  onDeleted,
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
@@ -89,10 +103,7 @@ const DeleteData = ({
   const { root } = choices;
   const diskSizes = Channel.useSizes();
   const [picked, setPicked] = useState<channel.Key[]>();
-  const [time, setTime] = useState<Time>({
-    kind: params.range == null ? undefined : "range",
-    range: params.range,
-  });
+  const [time, setTime] = useState<Time>(() => startingTime(params));
   const [keepOthers, setKeepOthers] = useState(false);
   const [lit, setLit] = useState<Edge>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -121,7 +132,7 @@ const DeleteData = ({
   const timeRange = timeRangeOf(time, range?.timeRange);
   const valid = timeRange?.isValid === true;
   const loss = SavedData.useLoaded(
-    selection == null || !valid ? null : `${selection} ${timeRange.toString()}`,
+    selection == null || !valid ? null : `${selection} ${SavedData.timeKey(timeRange)}`,
     async () => await loadLoss(client!, channels, timeRange!),
     { version, refresh },
   );
@@ -135,19 +146,24 @@ const DeleteData = ({
   const handleDelete = (): void => {
     if (timeRange == null) return;
     const name = root == null ? "" : Channel.nameChoices(root, channels);
+    const failed = { message: "Failed to delete saved data", name };
     close();
-    handleError(
-      async () => {
-        if (client == null) throw new DisconnectedError();
+    handleError(async () => {
+      if (client == null) throw new DisconnectedError();
+      try {
         await client.delete(channels, timeRange, { keepRanges });
-        addStatus({
-          variant: "success",
-          name,
-          message: `Deleted ${size} of saved data`,
-        });
-      },
-      { message: "Failed to delete saved data", name },
-    );
+      } catch (e) {
+        // The Core checks permissions before it deletes anything.
+        const description = AuthError.matches(e) ? undefined : PARTIAL;
+        return handleError(e, { ...failed, description });
+      }
+      onDeleted?.();
+      addStatus({
+        variant: "success",
+        name,
+        message: `Deleted ${size} of saved data`,
+      });
+    }, failed);
   };
 
   const { value: saved } = source;
@@ -204,7 +220,7 @@ const DeleteData = ({
                 marks={MARKS}
                 keepRanges={keepRanges}
                 setsEnd={time.kind === "before"}
-                focus={inRange ? range?.timeRange : undefined}
+                focus={inRange ? range?.timeRange : params.timeRange}
                 lit={lit}
                 hovered={hovered}
                 onHover={setHovered}

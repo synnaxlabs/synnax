@@ -31,6 +31,7 @@ import type { Menu } from "@/menu";
 import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext, useReselectNoop, useSelected } from "@/select/Context";
 import { Label } from "@/select/Label";
+import { type NameEdit, NameEditor } from "@/select/NameEditor";
 import { plural } from "@/select/placeholder";
 import { useIsFixed } from "@/select/registry";
 import { useTriggerMenu } from "@/select/TriggerMenu";
@@ -56,6 +57,8 @@ export interface MultipleTagProps<K extends record.Key> extends Omit<
   missing?: string;
   /** Whether the tag opens the context menu of the trigger. */
   hasMenu?: boolean;
+  /** The edit of the name, which shows a {@link NameEditor} in its place. */
+  edit?: NameEdit;
 }
 
 /** The default tag of a {@link MultipleTrigger}, showing the entry's icon and name. */
@@ -68,6 +71,7 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   renderIcon,
   missing,
   hasMenu = false,
+  edit,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
@@ -76,6 +80,8 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
     : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
   const isTarget = hasMenu && item != null && !fixed;
+  let content: ReactNode = fixed ? <Label itemKey={itemKey} /> : label;
+  if (edit != null) content = <NameEditor edit={edit}>{label}</NameEditor>;
   return (
     <Tag.Tag
       className={isTarget ? CONTEXT_TARGET : undefined}
@@ -83,13 +89,13 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
       onClose={onRemove}
       onClick={onClick}
       onDragStart={(event) => onDragStart(itemKey, event)}
-      draggable
+      draggable={edit == null}
       size="small"
       status={item == null && !fixed ? "error" : undefined}
       icon={resolvedIcon}
       color={item?.color}
     >
-      {fixed ? <Label itemKey={itemKey} /> : label}
+      {content}
     </Tag.Tag>
   );
 };
@@ -243,7 +249,10 @@ export const MultipleTrigger = <
     });
   };
   const showAddButton = variant === "text" && value.length !== 0 && preview !== true;
-  const itemStatus = Input.useItemStatus({});
+  const itemStatus = Input.useItemStatus(
+    {},
+    variant === "outlined" && preview !== true,
+  );
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void =>
     preventEnterWhileOpen(e, visible);
   // A shadow or text trigger reads as its tags, and each part opens it beside itself.
@@ -252,7 +261,7 @@ export const MultipleTrigger = <
       ? (e: MouseEvent<HTMLElement>): void => toggleAt(e.currentTarget)
       : undefined;
 
-  const triggerMenu = useTriggerMenu(menu);
+  const triggerMenu = useTriggerMenu(menu, disabled);
   if (hideTags) {
     if (preview === true) return null;
     return (
@@ -278,7 +287,6 @@ export const MultipleTrigger = <
       // add button comes or goes.
       key={showAddButton ? "add" : "box"}
       ref={showAddButton ? undefined : triggerRef}
-      full="x"
       // The chassis is a div, so it needs a role and a tab stop to act as a button.
       role="button"
       tabIndex={showAddButton || preview === true ? undefined : 0}
@@ -343,6 +351,7 @@ export const MultipleTrigger = <
           icon,
           renderIcon,
           hasMenu: menu != null,
+          edit: triggerMenu.getEdit(v),
         }),
       )}
       {variant === "outlined" && preview !== true && (

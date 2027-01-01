@@ -16,6 +16,7 @@ import type {
   InjectedRoute,
   InjectedType,
 } from "astro";
+import postcss from "postcss";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CDN } from "./cdn";
@@ -52,15 +53,13 @@ describe("integration", () => {
   });
 
   it("should prerender every route but the consent route", () => {
-    routes.forEach(({ pattern, prerender }) =>
-      expect(prerender).toBe(pattern !== "/consent"),
-    );
+    for (const { pattern, prerender } of routes)
+      expect(prerender).toBe(pattern !== "/consent");
   });
 
   it("should point every route at an existing entry point", () => {
-    routes.forEach(({ entrypoint }) =>
-      expect(existsSync(fileURLToPath(entrypoint))).toBe(true),
-    );
+    for (const { entrypoint } of routes)
+      expect(existsSync(fileURLToPath(entrypoint))).toBe(true);
   });
 
   it("should add the interaction directive from an existing entry point", () => {
@@ -86,6 +85,40 @@ describe("integration", () => {
     it("should sort the Lyra styles into cascade layers", () => {
       const { postcss } = vite()?.css ?? {};
       expect(typeof postcss === "object" ? postcss.plugins : []).toHaveLength(1);
+    });
+
+    it("should declare the layers of the site below the Lyra layers", async () => {
+      const configs: Pick<AstroUserConfig, "vite">[] = [];
+      integration({
+        layersBelow: [{ name: "reset", files: /reset\.css$/ }],
+      }).hooks["astro:config:setup"]({
+        injectRoute: () => {},
+        addClientDirective: () => {},
+        updateConfig: (config) => configs.push(config),
+      });
+      const options = configs[0].vite?.css?.postcss;
+      if (typeof options !== "object") throw new Error("no PostCSS options");
+      const { css } = await postcss(options.plugins).process("* { margin: 0; }", {
+        from: "/site/reset.css",
+      });
+      expect(css).toBe(
+        "@layer reset, lyra.base, lyra.components;@layer reset {* { margin: 0; } }",
+      );
+    });
+
+    it("should fix the color scheme only of a site that names one", () => {
+      expect(vite()?.define).toEqual({});
+      const fixed: Pick<AstroUserConfig, "vite">[] = [];
+      integration({ scheme: "dark" }).hooks["astro:config:setup"]({
+        injectRoute: () => {},
+        addClientDirective: () => {},
+        updateConfig: (config) => fixed.push(config),
+      });
+      expect(fixed[0].vite?.define).toEqual({
+        "import.meta.env.COLOR_SCHEME": '"dark"',
+      });
+      const { postcss } = fixed[0].vite?.css ?? {};
+      expect(typeof postcss === "object" ? postcss.plugins : []).toHaveLength(2);
     });
 
     it("should never inline a font", () => {

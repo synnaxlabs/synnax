@@ -1064,13 +1064,12 @@ func LookUpToAct(
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := rbacSvc.NewEnforcer(snap).Rights(ctx, auth.GetSubject(ctx))
 	if err != nil {
 		return nil, err
 	}
-	retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
-	act := rbac.Allows(subject, policies, action)
+	retrieve := rights.Allowed(access.ActionRetrieve)
+	act := rights.Allowed(action)
 	allowed := func(id resource.ID) bool {
 		if retrieve(id) {
 			return true

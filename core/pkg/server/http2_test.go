@@ -27,10 +27,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	fhttp "github.com/synnaxlabs/freighter/http"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -60,15 +58,8 @@ var _ = Describe("HTTP/2", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
+		prov := secureProvider(fs)
+		ca := newCA(fs)
 		src := MustSucceed(
 			auto.NewSource(auto.Config{CA: ca, Host: loopbackAddress.Host}),
 		)
@@ -379,15 +370,8 @@ func clientHello() []byte {
 func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 	GinkgoHelper()
 	fs := xfs.NewMem()
-	testutil.GenerateCerts(fs)
-	prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-		FS:       fs,
-		Insecure: new(false),
-	}))
-	ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-		FS:      fs,
-		KeySize: testutil.SmallKeySize,
-	}))
+	prov := secureProvider(fs)
+	ca := newCA(fs)
 	src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: loopbackAddress.Host}))
 	srv := run(server.Config{
 		Listeners: []server.Listener{

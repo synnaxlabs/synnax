@@ -189,7 +189,7 @@ export const layout = (
   bars.sort((a, b) => a.start - b.start || span(b) - span(a));
   // The time bounds of the last range in each lane.
   const last: bounds.Bounds[] = [];
-  bars.forEach((bar, i) => {
+  for (const [i, bar] of bars.entries()) {
     const lower = Number(bar.range.timeRange.start.valueOf());
     const upper = Number(bar.range.timeRange.end.valueOf());
     const below = last.findLastIndex((l) => l.lower <= lower && l.upper >= upper) + 1;
@@ -202,7 +202,7 @@ export const layout = (
         bar.enclosing = true;
         break;
       }
-  });
+  }
   const lanes = Math.min(last.length, NAMED_LANES + THIN_LANES);
   if (extents.length < 2) return { bars, lanes };
   return { bars: bars.flatMap((bar) => cut(bar, extents, region, position)), lanes };
@@ -282,8 +282,8 @@ export const drawFills = (
   const top = box.top(region);
   const bottom = box.bottom(region);
   const shown = hovered == null ? bars : bars.filter((b) => sameRange(b, hovered));
-  shown.forEach((bar) => {
-    if (hovered == null && bar.enclosing) return;
+  for (const bar of shown) {
+    if (hovered == null && bar.enclosing) continue;
     canvas.box({
       region: box.construct({ x: bar.x0, y: top }, { x: bar.x1, y: bottom }),
       fill: color.setOpacity(
@@ -291,15 +291,15 @@ export const drawFills = (
         hovered != null ? fill * HOVERED_FILL_SCALE : fill,
       ),
     });
-  });
-  shown.forEach((bar) => {
+  }
+  for (const bar of shown) {
     const stroke = color.setOpacity(
       bar.display,
       hovered != null ? HOVERED_EDGE_ALPHA : EDGE_ALPHA,
     );
     const edges = [bar.startCut ? null : bar.start, bar.endCut ? null : bar.end];
-    edges.forEach((x) => {
-      if (x == null || x < box.left(region) || x > box.right(region)) return;
+    for (const x of edges) {
+      if (x == null || x < box.left(region) || x > box.right(region)) continue;
       const crisp = Math.round(x) + 0.5;
       canvas.line({
         stroke,
@@ -308,8 +308,8 @@ export const drawFills = (
         start: { x: crisp, y: top },
         end: { x: crisp, y: bottom },
       });
-    });
-  });
+    }
+  }
 };
 
 /**
@@ -329,14 +329,14 @@ export const drawBars = (
   const radius = Math.round(t.sizes.border.radius.tiny * t.sizes.base);
   // Widest first, so a narrow bar that shares a thin lane with a wide one stays on top.
   const order = [...bars].sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0));
-  order.forEach((bar) => {
+  for (const bar of order) {
     const b = barBox(bar, region, lanes);
     const lit = sameRange(bar, hovered);
     canvas.globalAlpha = hovered != null && !lit ? DIMMED_ALPHA : 1;
     if (isThin(bar.lane)) {
       canvas.fillStyle = color.hex(bar.display);
       canvas.fillRect(box.left(b), box.top(b), box.width(b), box.height(b));
-      return;
+      continue;
     }
     const cutLeft = bar.startCut || bar.start < box.left(region);
     const cutRight = bar.endCut || bar.end > box.right(region);
@@ -379,7 +379,7 @@ export const drawBars = (
       box.center(b).y,
       withLightness(bar.display, s.label),
     );
-  });
+  }
   canvas.globalAlpha = 1;
 };
 

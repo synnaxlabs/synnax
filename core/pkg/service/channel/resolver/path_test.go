@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -49,7 +48,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	}
 	analyze := func(
 		ctx SpecContext,
-		symbols func(reader *project.Key) arc.SymbolResolver,
+		symbols resolver.Source,
 		expression string,
 	) (compiler.AnalysisResult, error) {
 		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
@@ -57,6 +56,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			channel.Channel{Name: UniqueChannelName(), Virtual: true},
 			expression,
 			false,
+			nil,
 		)
 	}
 	// analyzeError returns only the error, since a refused analysis has a result too.
@@ -194,6 +194,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				first,
 				"return 1.0",
 				false,
+				nil,
 			); err != nil {
 				return err
 			}
@@ -206,6 +207,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				},
 				"return "+reads(first.Name)+" * 2",
 				false,
+				nil,
 			)
 			return err
 		}

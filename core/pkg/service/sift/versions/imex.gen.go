@@ -58,6 +58,11 @@ func decodeScanConfig(
 var StreamConfigLadder = imex.Ladder[StreamConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "sift_environment"},
+		{Path: "channels.*", Type: "channel"},
+		{Path: "labels.*", Type: "label"},
+	},
 	Decode: decodeStreamConfig,
 }
 

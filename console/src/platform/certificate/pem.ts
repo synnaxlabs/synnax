@@ -26,7 +26,7 @@ const toBase64 = (bytes: Uint8Array): string => {
  * @throws {Error} if the file is empty.
  */
 export const readCertificate = (bytes: Uint8Array, name: string): string => {
-  if (bytes.length === 0) throw new Error(`${name} is empty.`);
+  if (bytes.length === 0) throw new Error(`"${name}" is empty.`);
   const text = decoder.decode(bytes);
   if (text.includes(ARMOR)) return text;
   const lines = toBase64(bytes).match(BASE64_LINE) ?? [];
@@ -39,7 +39,7 @@ export const readCertificate = (bytes: Uint8Array, name: string): string => {
  */
 export const readPrivateKey = (bytes: Uint8Array, name: string): string => {
   const text = decoder.decode(bytes);
-  if (!text.includes(ARMOR)) throw new Error(`${name} is not a PEM file.`);
+  if (!text.includes(ARMOR)) throw new Error(`"${name}" is not a PEM file.`);
   return text;
 };
 

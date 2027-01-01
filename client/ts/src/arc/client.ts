@@ -29,8 +29,7 @@ import {
   scopedActionZ,
   set,
 } from "@/arc/actions.gen";
-import { directory } from "@/arc/directory";
-import { validateIdentifier } from "@/arc/identifier";
+import { folder } from "@/arc/folder";
 import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
@@ -55,6 +54,7 @@ import {
   shortcutZ,
 } from "@/arc/where.gen";
 import type { batch } from "@/batch";
+import { channel } from "@/channel";
 import { ValidationError } from "@/errors";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -119,8 +119,60 @@ const updateTaskReqZ = z.object({
   unbind: z.boolean().optional(),
   performance: arcTask.performanceZ.optional(),
   autoStart: z.boolean().optional(),
+  useUnits: z.boolean().optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
+
+const affectedProgramsReqZ = z.union([
+  z.strictObject({ arc: keyZ }),
+  z.strictObject({ channel: channel.keyZ, actions: channel.actionZ.array() }),
+  z.strictObject({ tasks: task.keyZ.array(), correctUnits: z.boolean().optional() }),
+]);
+
+/**
+ * The change to check: an Arc that starts to read its channels in their units, edits
+ * of a channel, or a deploy of tasks. The option correctUnits is as in the options of
+ * a provision of a task.
+ */
+export type AffectedProgramsParams =
+  | { arc: Key }
+  | { channel: channel.Key; actions: channel.Action[] }
+  | { tasks: task.Key[]; correctUnits?: boolean };
+
+const unitMoveZ = z.object({
+  channel: channel.keyZ,
+  name: z.string(),
+  old: z.string(),
+  new: z.string(),
+});
+/**
+ * A channel whose new samples get the unit new, while its stored samples stay in the
+ * unit old.
+ */
+export interface UnitMove extends z.infer<typeof unitMoveZ> {}
+
+const affectedProgramsZ = z.object({
+  programs: channel.affectedProgramZ.array(),
+  hidden: z.number(),
+  unitMoves: unitMoveZ.array(),
+});
+
+/**
+ * @returns whether the Arc ignores the unit of a channel, because the channel got it
+ * after the Arc first used the channel, and the unit would change what the Arc does.
+ */
+export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
+  units.some(({ unit }) => unit === channel.IGNORED_UNIT);
+
+/** The records whose programs a change affects. */
+export interface AffectedPrograms {
+  /** The records that the user can retrieve. */
+  programs: channel.AffectedProgram[];
+  /** The number of records that the user cannot retrieve. */
+  hidden: number;
+  /** The channels that get another unit, without those the user cannot retrieve. */
+  unitMoves: UnitMove[];
+}
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
 export interface UpdateTaskParams {
@@ -135,6 +187,11 @@ export interface UpdateTaskParams {
   performance?: arcTask.Performance;
   /** Sets whether the task starts when its Driver starts. */
   autoStart?: boolean;
+  /**
+   * Makes the Arc read each channel in the unit of the channel, also one that got its
+   * unit after the Arc first used it.
+   */
+  useUnits?: boolean;
 }
 
 export interface ClientConfig {
@@ -154,8 +211,8 @@ export class Client extends query.Retriever<
   SingleRetrieveParams,
   SingleRetrieveParams
 > {
-  /** directories creates, renames, deletes, and moves the directories of Arcs. */
-  readonly directories: directory.Client;
+  /** folders creates, renames, deletes, and moves the folders of Arcs. */
+  readonly folders: folder.Client;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Arc, Action>;
   private readonly store: query.Table<Key, Arc>;
@@ -176,11 +233,11 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Arc, Action>({
       store,
       listed: (action) =>
-        action.type === "set_directory" || actions.changesField(action, LIST_FIELDS),
+        action.type === "set_folder" || actions.changesField(action, LIST_FIELDS),
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       isUndoable,
       kindOf,
       compact,
@@ -214,7 +271,7 @@ export class Client extends query.Retriever<
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
-    this.directories = new directory.Client({
+    this.folders = new folder.Client({
       unary: cfg.unary,
       cache,
       arcs: store,
@@ -270,7 +327,6 @@ export class Client extends query.Retriever<
     const optimistic = array
       .toArray(arcs)
       .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
-    for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
@@ -293,8 +349,8 @@ export class Client extends query.Retriever<
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
    * @throws {ValidationError} when unbinding while the task is running, when
-   * unbinding and setting another field, or when setting a task setting of an Arc
-   * with no rack.
+   * unbinding and setting another field, when setting a task setting of an Arc with
+   * no rack, or when the Arc does not compile with the units that it must use.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
@@ -350,8 +406,12 @@ export class Client extends query.Retriever<
     return [rollback];
   }
 
+  /**
+   * Changes the name of the Arc with key. Its handle, which imports and links name it
+   * by, stays.
+   * @throws {ValidationError} if another entry of its folder has the name.
+   */
   async rename(key: Key, name: string): Promise<void> {
-    if (this.store.get(key)?.type === "module") validateIdentifier(name);
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
@@ -495,6 +555,21 @@ export class Client extends query.Retriever<
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
     return a.type === "automation" ? a.changes : [];
+  }
+
+  /**
+   * The records whose programs take other numbers, lose samples, or do not compile
+   * after a change. Changes nothing. A task that a deploy would refuse adds no record.
+   */
+  async retrieveAffectedPrograms(
+    params: AffectedProgramsParams,
+  ): Promise<AffectedPrograms> {
+    return await this.cfg.unary.send(
+      "/arc/affected-programs",
+      params,
+      affectedProgramsReqZ,
+      affectedProgramsZ,
+    );
   }
 
   private async execRetrieve(

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { record } from "@synnaxlabs/x";
 import {
   type MouseEvent,
   type ReactElement,
@@ -19,23 +20,32 @@ import {
 import { Dialog } from "@/dialog";
 import { Menu } from "@/menu";
 import { CONTEXT_TARGET } from "@/menu/types";
+import {
+  type NameEdit,
+  useNameEdit,
+  type UseNameEditReturn,
+} from "@/select/NameEditor";
+import { useHoldKeys } from "@/select/scope";
 
 type MenuProp = NonNullable<Menu.ContextMenuProps["menu"]>;
 
 interface TriggerMenuProps {
   ref: Ref<Menu.ContextMenuOpen>;
   menu: MenuProp;
+  /** Returns what edits the name of an item in place. Absent in a disabled trigger. */
+  editNameOf?: UseNameEditReturn["editNameOf"];
 }
 
-const TriggerMenu = ({ ref, menu }: TriggerMenuProps): ReactElement => {
+const TriggerMenu = ({ ref, menu, editNameOf }: TriggerMenuProps): ReactElement => {
   const contextMenu = Menu.useContextMenu();
   const { open } = contextMenu;
   useImperativeHandle(ref, () => open);
   const { visible, close } = Dialog.useContext();
+  useHoldKeys(contextMenu.visible);
   return (
     <Menu.ContextMenu
       {...contextMenu}
-      menu={menu}
+      menu={(props) => menu({ ...props, editName: editNameOf?.(props.keys[0]) })}
       onClick={(e) => {
         // React bubbles the click out of the portal, to an item around the select.
         e.stopPropagation();
@@ -51,6 +61,8 @@ export interface UseTriggerMenuReturn {
   menu: ReactElement | null;
   /** Goes on the box around the chosen items. */
   onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
+  /** Returns the edit of the name of a chosen item, while there is one. */
+  getEdit: (key?: record.Key) => NameEdit | undefined;
 }
 
 /**
@@ -59,11 +71,25 @@ export interface UseTriggerMenuReturn {
  * `data-menu-key`. A right click on anything else goes to the surface behind the
  * trigger.
  */
-export const useTriggerMenu = (menu?: MenuProp): UseTriggerMenuReturn => {
+export const useTriggerMenu = (
+  menu?: MenuProp,
+  disabled: boolean = false,
+): UseTriggerMenuReturn => {
   const openRef: RefObject<Menu.ContextMenuOpen | null> = useRef(null);
-  if (menu == null) return { menu: null };
+  const { edit, editNameOf } = useNameEdit();
+  const getEdit: UseTriggerMenuReturn["getEdit"] = (key) =>
+    edit != null && edit.key === key?.toString() ? edit : undefined;
+  if (menu == null) return { menu: null, getEdit };
   return {
-    menu: <TriggerMenu ref={openRef} menu={menu} />,
+    getEdit,
+    menu: (
+      <TriggerMenu
+        ref={openRef}
+        menu={menu}
+        // A disabled button takes no keys.
+        editNameOf={disabled ? undefined : editNameOf}
+      />
+    ),
     onContextMenu: (e) => {
       if (!(e.target instanceof Element)) return;
       const item = e.target.closest(`.${CONTEXT_TARGET}`);

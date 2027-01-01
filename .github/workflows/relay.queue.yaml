@@ -13,7 +13,9 @@
 # first entry that cannot merge, and comments why, so no person must find and pull it,
 # or reruns its CI run when only an infrastructure job failed.
 # requeue_stalled.py and pull_unmergeable.py hold the rules. It runs apart from Relay -
-# Sweep, which runs only every 15 minutes.
+# Sweep, which runs only every 15 minutes. Merge - Rerun starts it after a failure that
+# no rerun fixes. A crash of such a run reports nothing, since the next scheduled run
+# does the same work.
 
 name: Relay - Queue
 
@@ -111,7 +113,7 @@ jobs:
       # link.
       - name: Post the lines to Slack
         id: slack
-        if: ${{ always() && github.event_name == 'schedule' }}
+        if: ${{ always() }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |

@@ -20,6 +20,8 @@ import { Section as PlatformSection } from "@/platform/section";
 export interface SectionProps {
   title: string;
   icon: Icon.ReactElement;
+  /** A fact about the section, beside its title. */
+  detail?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -32,6 +34,7 @@ export interface SectionProps {
 export const Section = ({
   title,
   icon,
+  detail,
   actions,
   children,
   className,
@@ -56,6 +59,7 @@ export const Section = ({
           <Text.Text el="span" weight={500} color={10}>
             {title}
           </Text.Text>
+          {detail}
         </Button.Button>
         {actions != null && (
           <Flex.Box x align="center" gap="small" onClickCapture={() => setOpen(true)}>
@@ -68,23 +72,31 @@ export const Section = ({
   );
 };
 
-export interface AddButtonProps {
+export interface ActionButtonProps extends Pick<Button.ButtonProps, "tooltipLocation"> {
+  /** Names the action, since the button shows only its icon. */
   tooltip: string;
   onClick: () => void;
+  children: ReactNode;
 }
 
-export const AddButton = ({ tooltip, onClick }: AddButtonProps): ReactElement => (
+/** An action in the header of a section. */
+export const ActionButton = ({ tooltip, ...rest }: ActionButtonProps): ReactElement => (
   <Button.Button
     variant="text"
     size="small"
     textColor={9}
     tooltip={tooltip}
-    tooltipLocation="left"
     aria-label={tooltip}
-    onClick={onClick}
-  >
+    {...rest}
+  />
+);
+
+export type AddButtonProps = Pick<ActionButtonProps, "tooltip" | "onClick">;
+
+export const AddButton = (props: AddButtonProps): ReactElement => (
+  <ActionButton tooltipLocation="left" {...props}>
     <Icon.Add />
-  </Button.Button>
+  </ActionButton>
 );
 
 export interface AddLineProps {
@@ -112,10 +124,24 @@ export interface FieldProps {
   children: ReactNode;
   /** Shows at the end of the field on hover and focus. */
   actions?: ReactNode;
+  /** Whether the field holds an edit that is not saved, with text under its inputs. */
+  draft?: boolean;
 }
 
-export const Field = ({ name, children, actions }: FieldProps): ReactElement => (
-  <div className={CSS.BE("record-page", "field")}>
+export const Field = ({
+  name,
+  children,
+  actions,
+  draft = false,
+}: FieldProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.BE("record-page", "field"),
+      draft && CSS.BEM("record-page", "field", "draft"),
+    )}
+    // A screen reader speaks an error when it shows.
+    aria-live={draft ? "polite" : undefined}
+  >
     {name}
     {children}
     {actions != null && (

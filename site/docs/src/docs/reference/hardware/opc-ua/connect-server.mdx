@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA server makes the values of a PLC or a SCADA system available as nodes. In
@@ -38,11 +38,11 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    <Icon.Add /> (**Connect device**), then select **OPC UA server**. You can also run
    the "Connect OPC UA server" command.
 2. Enter a name for the server.
-3. In **Endpoint**, enter the address of the server, for example
-   `opc.tcp://192.168.1.50:4840`.
-4. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has OPC UA enabled, the Console selects it for you.
-5. In **Login**, select **Anonymous**, **Username**, or **Certificate**. For
+4. In **Endpoint**, enter the address of the server, for example
+   `opc.tcp://192.168.1.50:4840`.
+5. In **Authentication**, select **None**, **Username**, or **Certificate**. For
    **Username**, enter the username. Under **Password**, select the secret that holds
    the password. To add one, select **Create secret** and paste it. For **Certificate**,
    select a **User certificate** that has a private key.
@@ -51,7 +51,8 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
 
 The Console asks the Driver to connect to the server before it saves the server. If the
 test fails, or takes longer than two times the **Request timeout** plus 2 seconds (12
-seconds at the default), the dialog shows the error and keeps your entries.
+seconds at the default), the dialog shows the error and keeps your entries. To save a
+server that is off, click **Save anyway**.
 
 <Video
   id="device-drivers/opc-ua/connect-server/connect-server"
@@ -166,23 +167,25 @@ Then add `security` to `connection`.
 
 ## Security
 
-In the **Security** section, the **Mode** and the **Policy** protect the connection
-between the Driver and the server. Set them to values that the server accepts.
+In the **Security** section, the **Message security** and the **Policy** protect the
+connection between the Driver and the server. Set them to values that the server
+accepts.
 
-- **Mode** -> **None**, **Sign**, or **Sign and encrypt**.
-- **Policy** -> the algorithms. When you change the mode from **None**, the Console
-  selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when the
-  server supports nothing newer.
+- **Message security** -> **None**, **Sign**, or **Sign and encrypt**.
+- **Policy** -> the algorithms. When you change the message security from **None**, the
+  Console selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when
+  the server supports nothing newer.
 
-To see the settings that the server accepts, click **Find endpoints** next to **Mode**.
-The Driver asks the server for its endpoints, and the Console lists each mode and
-policy, most secure first, with the logins that each one accepts. Select one to set the
-**Mode** and the **Policy**. A policy that the Driver does not support shows as "not
-supported" and you cannot select it.
+To see the settings that the server accepts, click **Find endpoints** next to **Message
+security**. The Driver asks the server for its endpoints, and the Console lists each
+mode and policy, most secure first, with the logins that each one accepts. Select one to
+set the **Message security** and the **Policy**. A policy that the Driver does not
+support shows as "not supported" and you cannot select it.
 
-The other security fields show when the mode is not **None**. In Python, set `security`
-on the connection to `opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In
-TypeScript, set it to `{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
+The other security fields show when the message security is not **None**. In Python, set
+`security` on the connection to
+`opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In TypeScript, set it to
+`{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
 
 ### Client certificate
 
@@ -274,7 +277,7 @@ troubleshoot a connection. The Driver then accepts any server certificate, and t
 device shows the warning "Connected without certificate validation". Set it back to
 **First certificate** or **Pinned certificate** when you finish.
 
-### Login
+### Authentication
 
 The Driver logs in to the server as an anonymous user, with a **Username** and
 **Password**, or with a user certificate that has a private key. Synnax keeps the
@@ -302,7 +305,7 @@ password as a secret, never in plain text.
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
 | `connection.read_node_timeout`                 | 20 s                    | The longest time to read the details of one node. Code only.                  |
 
-The other timeouts are in the **Advanced** section of the dialog. In code, they are
+The first three timeouts are in the **Timing** section of the dialog. In code, they are
 `TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
 in TypeScript.
 

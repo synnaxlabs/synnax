@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -90,6 +91,18 @@ class SourceNeed(BaseModel):
     address: str
 
 
+class SourceNote(BaseModel):
+    """What some channels lose at their new source, such as a part of their range.
+
+    Attributes:
+        channels: The keys of the channels.
+        note: What they lose.
+    """
+
+    channels: list[channel.Key]
+    note: str
+
+
 class SourceChanges(BaseModel):
     """What a change of source did.
 
@@ -97,21 +110,58 @@ class SourceChanges(BaseModel):
         moved: The entries that went to another place.
         created: The keys of the tasks that the Core made for a device that had none.
         emptied: The keys of the tasks that have no channels left.
+        all_off: The keys of the tasks whose channels are now all switched off.
+        adjusted: What channels lose at their new source, one for each kind of loss.
+        cleared_tares: The keys of the channels whose tare ends: they read another way
+            now, or are switched off.
         needs: The channels to check, because they also use a port that did not move
             with them.
-        stop: The keys of the running tasks to stop first: the ones that have no
-            channels left, and the ones that hold what another task takes.
-        deploy: The keys of the tasks to start after that, in order, so that the change
-            takes effect: the ones that ran, and the ones that took a channel from one
-            that ran.
+        stop: The keys of the running tasks to stop before a task of deploy starts: the
+            ones that have no channels left or on, and the ones that hold what another
+            task takes.
+        deploy: The keys of the tasks to deploy, then to start in order, so that the
+            change takes effect: the ones that ran, and the ones that took a channel
+            from one that ran.
     """
 
     moved: list[SourceMove] = []
     created: list[Key] = []
     emptied: list[Key] = []
+    all_off: list[Key] = []
+    adjusted: list[SourceNote] = []
+    cleared_tares: list[channel.Key] = []
     needs: list[SourceNeed] = []
     stop: list[Key] = []
     deploy: list[Key] = []
+
+
+class Unfit(BaseModel):
+    """The channels of one task entry that cannot stay at their port on a new device.
+
+    Attributes:
+        channels: The keys of the channels: an output comes with its state.
+        address: The port that they had.
+        task: The key of the task of the entry.
+        reason: Why they cannot stay there.
+        no_address: Whether no other port of the new device can take them.
+    """
+
+    channels: list[channel.Key]
+    address: str
+    task: Key
+    reason: str
+    no_address: bool = False
+
+
+class Refit(SourceChanges):
+    """How the tasks of a device changed to fit the ports of another model.
+
+    Attributes:
+        unfit: The channels that could not stay at their port, with the ones that got
+            another port.
+    """
+
+    unfit: list[Unfit] = []
 
 
 class _Change(BaseModel):
@@ -156,5 +206,39 @@ def to_request(
             for key, c in zip(keys, changes, strict=True)
         ],
         swap=swap,
+        dry_run=dry_run,
+    )
+
+
+class RefitRequest(BaseModel):
+    """Asks the Core to replace a device, and says which channels change."""
+
+    key: UUID
+    replacement: UUID
+    changes: list[_Change]
+    disable: list[channel.Key]
+    dry_run: bool
+
+
+def to_refit_request(
+    retriever: channel.Retriever,
+    key: UUID,
+    replacement: UUID,
+    ports: Mapping[channel.Key | str, int | str | None],
+    *,
+    dry_run: bool,
+) -> RefitRequest:
+    """Returns the request that gives each channel of ports its port, and switches off
+    each one that has None.
+
+    :raises NotFoundError: If no channel has a key or a path of ports.
+    """
+    keys = [ch.key for ch in retriever.look_up(list(ports))] if ports else []
+    pairs = list(zip(keys, ports.values(), strict=True))
+    return RefitRequest(
+        key=key,
+        replacement=replacement,
+        changes=[_Change(channel=k, to=str(p)) for k, p in pairs if p is not None],
+        disable=[k for k, p in pairs if p is None],
         dry_run=dry_run,
     )

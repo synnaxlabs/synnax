@@ -47,6 +47,9 @@ const removeCore = async (
     .getByText(/^Remove/)
     .first()
     .click({ timeout: 5000 });
+  await session.page
+    .getByRole("button", { name: "Remove", exact: true })
+    .click({ timeout: 5000 });
   await session.waitForHidden(item);
 };
 

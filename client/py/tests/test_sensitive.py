@@ -41,7 +41,13 @@ SESSION = {
     "credential": str(uuid4()),
     "last_active": 1,
 }
-API_KEY = {"name": "n", "subject": SESSION["subject"], "created": 1, "expires": 1}
+API_KEY = {
+    "name": "n",
+    "subject": SESSION["subject"],
+    "created": 1,
+    "rotated": 1,
+    "expires": 1,
+}
 INVITE = {"user": str(uuid4()), "expiry": 1}
 SASL = {"mechanism": "plain", "username": "ada", "password": SECRET}
 OPTIONS = {"host": "h", "port": 1, "password": SECRET, "api_key": SECRET}

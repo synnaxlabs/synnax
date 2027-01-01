@@ -25,10 +25,8 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -86,22 +84,20 @@ func dialBroker(
 // connect dials the broker of cfg, as a connection test does, and then opens a client
 // with opts. It returns a driver.Failure when the broker is not reachable or refuses
 // the client, and the error of ctx when ctx ends first.
-func connect(
+func (s *scanner) connect(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	cfg clientConfig,
 	opts *paho.ClientOptions,
-	operationTimeout time.Duration,
 ) (*session, func(), error) {
-	err := dialBroker(ctx, cfg, operationTimeout)
+	err := dialBroker(ctx, cfg, s.operationTimeout)
 	if err == nil {
 		client, disconnect, oErr := open(
-			ctx, ins, paho.NewClient, opts, operationTimeout,
+			ctx, s.ins, s.newClient, opts, s.operationTimeout,
 		)
 		if oErr == nil {
 			return client, disconnect, nil
 		}
-		err = connectFailure(oErr)
+		err = connectFailure(cfg, oErr)
 	}
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
@@ -109,20 +105,24 @@ func connect(
 	return nil, nil, err
 }
 
-// settingsFailure returns the failure of a browse whose broker settings are not valid,
-// for err, an error that names its subject.
-func settingsFailure(err error) error {
-	return driver.Failure{
-		Message:     "Invalid broker settings",
-		Description: task.Sentences(err) + " Edit the broker settings.",
-	}
-}
+// settingsFailure returns the failure for err, the reason that the broker settings
+// cannot open a client.
+func settingsFailure(err error) error { return driver.SettingsFailure("broker", err) }
 
-func connectFailure(err error) error {
+// connectFailure returns the failure for err, the reason that the broker of cfg refused
+// a client.
+func connectFailure(cfg clientConfig, err error) error {
 	reason := stringer.Sentence(err.Error())
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised),
 		errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
+		if cfg.username == "" {
+			return driver.Failure{
+				Message: "Broker needs a login",
+				Description: "The broker refused a client with no login. Set the " +
+					"username and the password of the broker.",
+			}
+		}
 		return driver.Failure{
 			Message:     "Authentication failed",
 			Description: reason + " Check the username and the password.",
@@ -212,6 +212,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.ended = true
 	return heard{
 		listened:  listened,
 		truncated: b.truncated,
@@ -225,7 +226,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 type browse struct {
 	// limit is the largest number of topics.
 	limit int
-	// mu guards topics, changed, encoded, and truncated.
+	// mu guards topics, changed, encoded, truncated, and ended.
 	mu     sync.Mutex
 	topics map[string]*heardTopic
 	// changed holds the topics that a message changed since the last check.
@@ -234,6 +235,9 @@ type browse struct {
 	encoded map[*heardTopic]jsontext.Value
 	// truncated reports whether the answer leaves out a topic.
 	truncated bool
+	// ended is true once hear has its topics. The client can still deliver a
+	// message after its disconnect returns, and it must not change them.
+	ended bool
 }
 
 // full reports whether the answer is full. It encodes only the topics that changed
@@ -271,11 +275,14 @@ func (b *browse) full() (bool, error) {
 	return cut, err
 }
 
-// add keeps what the answer shows of m. It always returns false, as only full ends the
-// listen early.
+// add keeps what the answer shows of m, unless the browse ended. It always returns
+// false, as only full ends the listen early.
 func (b *browse) add(m paho.Message) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.ended {
+		return false
+	}
 	t, seen := b.topics[m.Topic()]
 	if !seen {
 		if len(b.topics) >= b.limit {
@@ -528,7 +535,7 @@ func (s *scanner) listen(
 			stop()
 		}
 	})
-	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
+	client, disconnect, err := s.connect(ctx, cfg, opts)
 	if err != nil {
 		return 0, err
 	}

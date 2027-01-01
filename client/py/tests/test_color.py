@@ -66,9 +66,12 @@ class TestColorClient:
             client.colors.create(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
-        """Should create a single named color and return it."""
-        named = color.Named(name=str(uuid4()), light=sy.Color("#00FF00"))
-        assert client.colors.create(named) == named
+        """Should create a single named color and return it with a handle from its
+        name."""
+        named = color.Named(name=f"Nominal {uuid4()}", light=sy.Color("#00FF00"))
+        handle = named.name.lower().replace(" ", "_").replace("-", "_")
+        created = client.colors.create(named)
+        assert created == named.model_copy(update={"handle": handle})
 
     def test_create_many(self, client: sy.Synnax) -> None:
         """Should create a list of named colors and return a list."""

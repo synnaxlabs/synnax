@@ -214,12 +214,7 @@ var _ = Describe("A full log", func() {
 			})
 			db := mustOpenDBOnFS(ctx, disk)
 			key := GenerateChannelKey()
-			live := MustSucceed(mem.Stat(log.Name(1)))
-			Eventually(func(g Gomega) {
-				info, err := mem.Stat(next)
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(info.Size()).To(Equal(live.Size()))
-			}).Should(Succeed())
+			awaitNextLog(mem, 1)
 			held.Store(true)
 			w := DeferCloseContext(MustSucceed(open(ctx, db, key, 1)))
 			var i int
@@ -270,12 +265,7 @@ var _ = Describe("A full log", func() {
 		})
 		db := mustOpenDBOnFS(ctx, disk)
 		key := GenerateChannelKey()
-		live := MustSucceed(mem.Stat(log.Name(1)))
-		Eventually(func(g Gomega) {
-			info, err := mem.Stat(next)
-			g.Expect(err).ToNot(HaveOccurred())
-			g.Expect(info.Size()).To(Equal(live.Size()))
-		}).Should(Succeed())
+		awaitNextLog(mem, 1)
 		full.Store(true)
 		fill(ctx, db, key)
 		Expect(copied).To(Receive(BeNil()))

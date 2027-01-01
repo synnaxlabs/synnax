@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import {
   impact,
   project,
   query,
-  status,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -28,7 +27,6 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import {
   Access,
-  Calculation,
   Channel as PChannel,
   Synnax as PSynnax,
   Telem,
@@ -37,11 +35,13 @@ import type { ReactElement } from "react";
 
 import { Address } from "@/feature/channel/Address";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
+import { Fault } from "@/feature/channel/Fault";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -144,13 +144,9 @@ const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
 const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
   const { data: calculation } = PChannel.useResultCalculation(params);
-  const { data: calcStatus } = Calculation.useResultStatus(
-    calculation == null ? null : { key: calculation },
-  );
   const { data: kind } = PChannel.useResultKind(params);
   const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
-  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
@@ -178,19 +174,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
       />
       <Tree.MatchGroup id={resource.id} />
       {place != null && Channel.isLongAddress(address) && <Place place={place} />}
-      {statusVariant != null && (
-        <Tooltip.Dialog location="right">
-          <Status.Summary
-            variant={statusVariant}
-            message={calcStatus?.message}
-            description={calcStatus?.description}
-            hideIcon
-            level="small"
-            weight={450}
-          />
-          <Status.Indicator variant={statusVariant} />
-        </Tooltip.Dialog>
-      )}
+      <Fault calculation={calculation} location="right" />
       {kind?.calculated === true && (
         <Icon.Calculation color={9} aria-label="Calculated" />
       )}
@@ -208,22 +192,12 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
 const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
-  const createCalculated = Channel.useCalculatedModal();
   if (!granted) return null;
   return (
-    <>
-      <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
-        <PChannel.CreateIcon />
-        Create channel
-      </Menu.Item>
-      <Menu.Item
-        itemKey="createCalculatedChannel"
-        onClick={() => createCalculated({ group })}
-      >
-        <PChannel.CreateCalculatedIcon />
-        Create calculated channel
-      </Menu.Item>
-    </>
+    <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
+      <PChannel.CreateIcon />
+      Create channel
+    </Menu.Item>
   );
 };
 
@@ -275,16 +249,17 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-// A calculation has no page, so its editor opens.
+// A calculation has no page of its own, so the page of the channel it writes opens.
 const useOpenCalculation = () => {
   const client = PSynnax.use();
   const handleError = Status.useErrorHandler();
-  const openCalculated = Channel.useCalculatedModal();
+  const openInProject = Panel.useOpenInProject();
   return ({ id: { key }, name }: Tree.Resource) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const { output } = await client.calculations.retrieve({ key });
-      openCalculated({ channelKey: output });
+      const { project } = await client.channels.retrieve(output);
+      openInProject({ resource: channel.resourceID(output), project });
     }, `Failed to open ${name}`);
 };
 

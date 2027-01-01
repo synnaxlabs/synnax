@@ -9,7 +9,7 @@ import { Tabs } from "@/components/tabs/Tabs";
 import VersionOutput from "@/components/core/VersionOutput.astro";
 import { Releases } from "@/components/releases";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The `synnax` command starts and manages a Synnax Core. This page lists its commands,
@@ -299,6 +299,22 @@ A Driver renews a key that it saved in its state file before the key expires, an
 embedded Driver does too. A Driver that reads its key from its configuration file,
 environment, or `--api-key` cannot renew it. See
 [API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
+
+</Field.Item>
+
+<Field.Item name="--hsts-max-age" type="duration" default='"0s"' env="SYNNAX_HSTS_MAX_AGE">
+
+How long browsers refuse to connect to the host of the Core without TLS, or with a
+certificate that they do not trust. The Core sends it to browsers over TLS as the
+`Strict-Transport-Security` header (HSTS). Zero sends no header. It is not valid with
+`--insecure`.
+
+HSTS can lock users out. A browser that got the header offers no way past a certificate
+error until the time ends, so an expired certificate, or one from a CA that the computer
+does not trust, blocks the Console in that browser. It also applies to every other port
+of the same host. Do not use it with a self-signed certificate. Start with a short time,
+such as `1h`. To take it back, start the Core with `1s` and a certificate that the
+browsers trust, and open the Console in each browser.
 
 </Field.Item>
 
@@ -680,15 +696,17 @@ Fields of a listener:
 
 The `oidc-providers` key lists the OpenID Connect providers that users log in through.
 It works only in a configuration file. A change needs a restart. The Core reads the
-endpoints of each provider from its discovery document at the first login, so the Core
-must reach the provider.
+endpoints of each provider from its discovery document when it starts, so the Core must
+reach the provider. Until it has read them, clients do not offer the provider. After a
+failed read, the Core waits 30 seconds, then tries again when a client asks for the
+login methods.
 
 ```yaml
 oidc-providers:
   - name: company-sso
     issuer: https://sso.example.com
     client-id: synnax
-    client-secret: secret
+    client-secret: your-client-secret
 ```
 
 By default, an account can log in only after a user links it, or redeems an invite with

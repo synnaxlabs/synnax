@@ -16,6 +16,7 @@ import { toPosix } from "@/util/filePath";
 
 const PAGES_DIR = "./src/pages";
 const DOCS_DIR = "./src/docs";
+const POSTS_DIR = "../www/src/blog";
 const CONCURRENCY = 4;
 
 const listFiles = (root: string): string[] => {
@@ -105,7 +106,7 @@ export interface Ref {
   source: string;
   base: string;
   href: string;
-  /** Where a nav definition holds the link. Null for a link of a rendered page. */
+  /** Where a source file holds the link. Null for a link of a rendered page. */
   at: Source | null;
 }
 
@@ -126,6 +127,25 @@ export const navRefs = (): Ref[] =>
           href: m[1],
           at: { file: path.join(PAGES_DIR, f), line },
         };
+      });
+    });
+
+/**
+ * Lists every absolute link in the blog posts of the website. The website build cannot
+ * see the docs pages that its posts link to.
+ */
+export const postRefs = (): Ref[] =>
+  listFiles(POSTS_DIR)
+    .filter((f) => f.endsWith(".mdx"))
+    .flatMap((f) => {
+      const file = path.join(POSTS_DIR, f);
+      const text = fs.readFileSync(file, "utf8");
+      return [
+        ...text.matchAll(/(?:\]\(|href="|authorLink: ")(https?:\/\/[^)"\s]+)/g),
+      ].map((m) => {
+        const line = text.slice(0, m.index).split("\n").length;
+        const source = `${toPosix(file)}:${line}`;
+        return { source, base: "/", href: m[1], at: { file, line } };
       });
     });
 

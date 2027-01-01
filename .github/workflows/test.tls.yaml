@@ -344,14 +344,19 @@ jobs:
       - name: Install the python.org Python
         if: runner.os == 'macOS'
         run: |
-          versions=$(curl -fsS https://www.python.org/ftp/python/ |
-            grep -oE 'href="3\.14\.[0-9]+/"' | grep -oE '3\.14\.[0-9]+' |
-            sort -t . -k 3 -n -r)
+          curl -fsS --retry 5 --retry-all-errors -o "$RUNNER_TEMP/python.html" \
+            https://www.python.org/ftp/python/
+          versions=$(grep -oE 'href="3\.14\.[0-9]+/"' "$RUNNER_TEMP/python.html" |
+            grep -oE '3\.14\.[0-9]+' | sort -t . -k 3 -n -r)
+          # The folder of a version exists before its installer does. Only a 404 moves on
+          # to an older version, so an outage fails the step.
           for v in $versions; do
-            if curl --fail --silent --location --output "$RUNNER_TEMP/python.pkg" \
-              "https://www.python.org/ftp/python/$v/python-$v-macos11.pkg"; then
-              break
-            fi
+            url="https://www.python.org/ftp/python/$v/python-$v-macos11.pkg"
+            code=$(curl -sSL --head --retry 5 -o /dev/null -w '%{http_code}' "$url") ||
+              true
+            if [ "$code" = 404 ]; then continue; fi
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/python.pkg" "$url"
+            break
           done
           sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
           python=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14

@@ -258,7 +258,8 @@ jobs:
           SHA256: 5d8d6d86d5345b71a4cb1ed2ce93bcf2d65554f1aceeb18824f4fc81a842ff72
         run: |
           base=https://github.com/PostHog/hog/releases/download
-          curl -fsSLo "$RUNNER_TEMP/$ASSET" "$base/v$HOG_VERSION/$ASSET"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$ASSET" \
+            "$base/v$HOG_VERSION/$ASSET"
           echo "$SHA256  $RUNNER_TEMP/$ASSET" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/hog"
           tar -xzf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP/hog"
@@ -276,7 +277,8 @@ jobs:
           $base = "https://github.com/PostHog/hog/releases/download"
           $zip = "$env:RUNNER_TEMP\$env:ASSET"
           $url = "$base/v$env:HOG_VERSION/$env:ASSET"
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+          curl.exe -fsSL --retry 5 --retry-all-errors -o $zip $url
+          if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
           if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SHA256) {
             throw "$zip does not match its checksum"
           }

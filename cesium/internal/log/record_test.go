@@ -568,4 +568,15 @@ var _ = Describe("Record", func() {
 		Expect(n).To(Equal(202))
 		Expect(allocs).To(BeZero())
 	})
+
+	It("Should refuse a skippable record whose body is not a multiple of 8 bytes",
+		func() {
+			var d log.Decoder
+			_, err := d.Reset(rawEntry(raw{1<<15 | 40, []byte{1, 2, 3}}))
+			if err == nil {
+				_, _, err = d.Next()
+			}
+			Expect(err).To(MatchError(place.ErrCorrupt))
+		},
+	)
 })

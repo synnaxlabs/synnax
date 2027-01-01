@@ -10,14 +10,16 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/enumeration/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/symbol/v5"
 import "schemas/synnax/versions/text/v0"
 import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/border/v0"
 import "schemas/x/versions/color/v3"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
@@ -500,7 +502,8 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
     }
     inline_size uint16 = 150 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }
@@ -521,7 +524,8 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
     }
     inline_size uint16 = 100 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }
@@ -548,7 +552,8 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     }
     inline_size uint16 = 100 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }
@@ -557,25 +562,57 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     @go marshal
 }
 
-GaugeSymbolConfig struct extends LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig {
-    stroke_color color.Ref?        {
-        @doc value "is the color of the gauge arc, a named color or a fixed color."
+GaugeShape enum {
+    two_thirds     = "two_thirds" {
+        @doc value "covers 240 degrees."
     }
-    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-        @doc value "is the numeric range displayed by the gauge."
+    three_quarters = "three_quarters" {
+        @doc value "covers 270 degrees."
     }
-    bar_width    uint16 = 10 {
-        @doc value    "is the thickness of the gauge arc in pixels."
-        @validate min 1
+    half           = "half" {
+        @doc value "covers 180 degrees."
     }
-    units        string = "" {
-        @doc value "is the unit suffix displayed after the value."
+
+    @doc value "is how much of a circle the ring of a gauge covers."
+}
+
+GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    shape         GaugeShape = two_thirds {
+        @doc value "is how much of a circle the ring covers."
     }
-    level        text.Level = text.LevelH5 {
-        @doc value "is the typography level of the displayed value."
+    size          ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the gauge."
+    }
+    scale_visible bool = false {
+        @doc value "shows numbers and ticks around the ring."
     }
 
     @doc value  "is a gauge on a schematic."
+    @go marshal
+}
+
+ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    orientation  spatial.OuterLocation = spatial.OuterLocationTop {
+        @doc value """
+            is the axis the bar fills along: top for vertical, right for horizontal. Any
+            other value reads as vertical.
+        """
+    }
+    size         ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the text and the bar."
+    }
+    length       uint16 = 160 {
+        @doc value    "is the length of the bar in pixels."
+        @validate min 1
+    }
+    scale_hidden bool = false {
+        @doc value "hides the numbers and the ticks along the bar."
+    }
+    value_hidden bool = false {
+        @doc value "hides the number."
+    }
+
+    @doc value  "is a straight gauge on a schematic."
     @go marshal
 }
 
@@ -782,13 +819,53 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
     group_box {
         -locked
-        assembly bool? {
+        assembly      bool?        {
             @doc value "is true for a tank grouped with its accessories."
         }
-        wall     Wall? {
+        wall          Wall?        {
             @doc value """
                 is the wall that makes the group a container of a fixed size. Absent,
                 the box fits its members.
+            """
+        }
+        label         LabelConfig = {
+            max_inline_size = 400,
+            align = FlexAlignmentStart,
+            text_style = {
+                type = "named",
+                key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+            }
+        } {
+            @doc value "is the label that the box draws above its members."
+        }
+        stroke_color  color.Ref?   {
+            @doc value """
+                is the border color of the box, a named color or a fixed color. Absent
+                draws no border.
+            """
+        }
+        fill_color    color.Ref?   {
+            @doc value """
+                is the fill color of the box, a named color or a fixed color. Absent
+                draws no fill.
+            """
+        }
+        border_radius uint16?      {
+            @doc value """
+                is the radius of the corners of the box in pixels. Absent draws 9.
+            """
+        }
+        padding       Padding?     {
+            @doc value """
+                is the space between the edges of the box and its members. Absent is 16
+                pixels on each side of a box with a fill or a border, and none on
+                another box.
+            """
+        }
+        layout        GroupLayout? {
+            @doc value """
+                is how the box lines its members up. Absent, each member stays where it
+                was put.
             """
         }
     }
@@ -901,8 +978,8 @@ NodeConfig union on variant extends v13.NodeConfig {
             readout of a symbol node.
         """
     }
-    scale {
-        -position
+    scale    ScaleSymbolConfig {
+        @doc value "is the configuration for standalone scale symbols."
     }
     tank {
         -position
@@ -989,6 +1066,56 @@ Ends enum {
     }
 
     @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+Padding struct {
+    top    uint16 = 0 {
+        @doc value "is the space at the top."
+    }
+    right  uint16 = 0 {
+        @doc value "is the space at the right."
+    }
+    bottom uint16 = 0 {
+        @doc value "is the space at the bottom."
+    }
+    left   uint16 = 0 {
+        @doc value "is the space at the left."
+    }
+
+    @doc value  "is the space in pixels inside each edge of a box."
+    @go marshal
+}
+
+BaseGroupLayout struct {
+    gap   uint16 = 12 {
+        @doc value "is the space between two members in pixels."
+    }
+    align SideAlign = SideAlignStart {
+        @doc value "is where the members line up across the layout."
+    }
+
+    @doc value  "holds the fields that each layout of a group has."
+    @go marshal
+}
+
+GroupLayout union on type extends BaseGroupLayout {
+    row {
+        @doc value "puts the members side by side."
+    }
+    column {
+        @doc value "puts the members one below the other."
+    }
+    grid {
+        columns uint8 = 2 {
+            @doc value    "is the number of members side by side."
+            @validate min 1
+        }
+
+        @doc value "fills lines of a fixed number of members, from the top."
+    }
+
+    @doc value  "is how a group lines its members up."
+    @go marshal
 }
 
 Nozzle struct {
@@ -1120,10 +1247,23 @@ VesselSupports enum {
 }
 
 Schematic struct extends v13.Schematic {
-    ends Ends? {
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the schematic in files, links, and scripts. It is unique in its
+            folder.
+        """
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the schematic."
+        @validate min_length 1
+    }
+    ends   Ends?         {
         @doc value """
             is how pipes join a symbol or tank that sets no ends of its own. Absent
             draws plain ends.
         """
     }
+
+    @go imex prepare
 }

@@ -107,7 +107,7 @@ export class Client extends actions.Retriever<
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/table/dispatch", dispatchReqZ, dispatchResZ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
       createOf,
     });

@@ -555,12 +555,12 @@ class TestMain:
 
 
 class TestService:
-    """Tests for the files that agent_install.sh writes."""
+    """Tests for the files that updates_install.sh writes."""
 
     def test_should_not_let_apt_restart_services(self) -> None:
         """The apt hook of Ubuntu ignores restart unless a UI is set."""
         folder = Path(security_updates.__file__).parent
-        script = (folder / "agent_install.sh").read_text()
+        script = (folder / "updates_install.sh").read_text()
         config = script[script.index("runners.conf << 'EOF'\n") :]
         assert config.splitlines()[1:4] == [
             "$nrconf{restart} = 'l';",
@@ -570,7 +570,7 @@ class TestService:
 
     def test_should_start_the_runner_before_the_scaler_stops_the_instance(self) -> None:
         folder = Path(security_updates.__file__).parent
-        unit = (folder / "agent_install.sh").read_text()
+        unit = (folder / "updates_install.sh").read_text()
         unit = unit[unit.index("Description=Security updates") :]
         found = re.search(r"TimeoutStartSec=(\d+)", unit)
         grace = re.search(

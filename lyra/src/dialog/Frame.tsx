@@ -15,6 +15,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -23,6 +24,7 @@ import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { contains, PORTAL_ID_ATTR, useClickOutside } from "@/dialog/useClickOutside";
+import type { ReplacedModal } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
@@ -39,14 +41,6 @@ import { state } from "@/state";
  * - `modal`: centers over the page behind a backdrop.
  */
 export type Variant = "connected" | "floating" | "modal";
-
-const MODAL_POSITIONS = ["slammed", "shifted", "base"] as const;
-
-/** How far a modal dialog rises from its resting place as the viewport tightens. */
-export type ModalPosition = (typeof MODAL_POSITIONS)[number];
-
-const modalPositionClass = (position: ModalPosition): string =>
-  CSS.BM("dialog", "modal", "position", position);
 
 /** Props for the {@link Frame} component. */
 export interface FrameProps extends Omit<
@@ -66,7 +60,6 @@ export interface FrameProps extends Omit<
   alignOffset?: (dialog: HTMLElement) => xy.Crude;
   variant?: Variant;
   maxHeight?: Component.Size | number;
-  modalPosition?: ModalPosition;
   /**
    * Keeps an open modal unseen while true, for content that waits for its first data.
    * The modal holds the page and the cancel command, but it draws nothing and assistive
@@ -91,7 +84,6 @@ export interface FrameProps extends Omit<
 interface State {
   targetCorner: location.XY;
   dialogCorner: location.XY;
-  modalPosition: ModalPosition;
   style: CSSProperties;
 }
 
@@ -99,7 +91,6 @@ const ZERO_STATE: State = {
   targetCorner: location.BOTTOM_LEFT,
   dialogCorner: location.BOTTOM_LEFT,
   style: {},
-  modalPosition: "base",
 };
 
 /** State the enclosing {@link Frame} publishes to its trigger and dialog. */
@@ -144,7 +135,7 @@ export { useContext };
 
 interface InternalContextValue extends Pick<
   State,
-  "targetCorner" | "dialogCorner" | "style" | "modalPosition"
+  "targetCorner" | "dialogCorner" | "style"
 > {
   pending: boolean;
   openOnFocusOutside: boolean;
@@ -153,6 +144,12 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
+  /** Whether the frame is open. It turns false before a modal that closes goes away. */
+  openRef: RefObject<boolean>;
+  /** The modal that another one replaces, during the render that does it. */
+  replacedRef: RefObject<ReplacedModal | null>;
+  /** Counts what keeps the dialog open under a modal. */
+  staysRef: RefObject<number>;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -161,6 +158,28 @@ const [InternalContext, useInternalContext] = context.create<InternalContextValu
 });
 
 export { useInternalContext };
+
+/**
+ * Keeps the enclosing dialog open under a modal that opens over it, such as one that
+ * confirms an edit in the dialog. Without it, the dialog closes once the modal takes
+ * the focus.
+ */
+export const useStayUnderModal = (stay: boolean): void => {
+  const { staysRef } = useInternalContext("Dialog.useStayUnderModal");
+  useEffect(() => {
+    if (!stay) return;
+    staysRef.current++;
+    return () => {
+      staysRef.current--;
+    };
+  }, [stay, staysRef]);
+};
+
+// Whether the target is in a modal that opened over the frame.
+const inModalOver = (frame: Element, target: Element): boolean => {
+  const modal = target.closest("dialog");
+  return modal != null && !modal.contains(frame);
+};
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
 export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
@@ -232,13 +251,24 @@ const PREFERENCES: position.LocationPreference[] = [
   },
 ];
 
-const selectModalPosition = (
-  dialogHeight: number,
-  windowHeight: number,
-): ModalPosition => {
-  if (dialogHeight / windowHeight > 0.8) return "slammed";
-  if (dialogHeight / windowHeight > 0.6) return "shifted";
-  return "base";
+interface OpenProps {
+  visible: boolean;
+  openRef: RefObject<boolean>;
+}
+
+/**
+ * Holds whether the frame is open. React cleans up in the order of the tree, so this
+ * comes before the modal, which reads it as it goes away.
+ */
+const Open = ({ visible, openRef }: OpenProps): null => {
+  useLayoutEffect(() => {
+    if (!visible) return;
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, [visible]);
+  return null;
 };
 
 /**
@@ -263,7 +293,6 @@ export const Frame = ({
   initialVisible = false,
   visible: propsVisible,
   onVisibleChange: propsOnVisibleChange,
-  modalPosition: propsModalPosition = "base",
   pending = false,
   anchor,
   openOnFocusOutside = false,
@@ -309,19 +338,19 @@ export const Frame = ({
   const prevAvailableHeight = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const openRef = useRef(false);
+  const replacedRef = useRef<ReplacedModal | null>(null);
+  const staysRef = useRef(0);
+  const staysUnder = (target: EventTarget | null): boolean =>
+    staysRef.current > 0 &&
+    targetRef.current != null &&
+    target instanceof Element &&
+    inModalOver(targetRef.current, target);
   const triggerRef = (el: HTMLElement | null) => {
     trigger.current = el;
   };
 
-  const [{ targetCorner, dialogCorner, style, modalPosition }, setState] =
-    useState<State>({ ...ZERO_STATE, modalPosition: propsModalPosition });
-  const modalFrame = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
-    },
-    [],
-  );
+  const [{ targetCorner, dialogCorner, style }, setState] = useState<State>(ZERO_STATE);
 
   const calculatePosition = () => {
     const targetEl = anchorEl ?? targetRef.current;
@@ -331,7 +360,7 @@ export const Frame = ({
     // The tag can go or fold into the count as the dialog changes the value.
     if (atTag && box.areaIsZero(target)) target = openedAtBox.current;
     else if (atTag) openedAtBox.current = target;
-    else if (box.areaIsZero(target) && variant !== "modal") return close();
+    else if (box.areaIsZero(target)) return close();
 
     // Layout size, not the painted box: the entrance animation scales the dialog.
     const { offsetWidth, offsetHeight } = dialogRef.current;
@@ -343,29 +372,6 @@ export const Frame = ({
       dialog = box.resize(dialog, "x", width);
     }
     const windowBox = box.construct(0, 0, window.innerWidth, window.innerHeight);
-    if (variant === "modal") {
-      const modalPosition = selectModalPosition(
-        box.height(dialog),
-        box.height(windowBox),
-      );
-      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
-      modalFrame.current = null;
-      const classes = dialogRef.current.classList;
-      const position = modalPositionClass(modalPosition);
-      if (classes.contains(position)) return;
-      // A move can resize the dialog: WebKit lays out a scrollbar of the body again on
-      // a restyle. A resize inside this callback loops the observer, so the move waits
-      // for the next frame. The class moves the dialog at once, and the render that
-      // follows keeps it, so no render commits other updates early. The CSS then eases
-      // the top to the new position.
-      modalFrame.current = requestAnimationFrame(() => {
-        modalFrame.current = null;
-        MODAL_POSITIONS.forEach((p) => classes.remove(modalPositionClass(p)));
-        classes.add(position);
-        setState((prev) => ({ ...prev, modalPosition }));
-      });
-      return;
-    }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
       prefer = [prevLocationPreference.current, ...PREFERENCES];
@@ -446,13 +452,15 @@ export const Frame = ({
     if (hasPlacement) setState((prev) => ({ ...prev, style: {} }));
   }, [visible, hasPlacement]);
 
-  const resizeDialogRef = useResize(calculatePosition, { enabled: visible });
+  // A modal places itself.
+  const watched = visible && variant !== "modal";
+  const resizeDialogRef = useResize(calculatePosition, { enabled: watched });
   const combinedDialogRef = useCombinedRefs(dialogRef, resizeDialogRef);
 
-  const resizeTargetRef = useResize(calculatePosition, { enabled: visible });
+  const resizeTargetRef = useResize(calculatePosition, { enabled: watched });
   const combinedTargetRef = useCombinedRefs(targetRef, resizeTargetRef);
 
-  const resizeAnchorRef = useResize(calculatePosition, { enabled: visible });
+  const resizeAnchorRef = useResize(calculatePosition, { enabled: watched });
   useEffect(() => resizeAnchorRef(anchorEl), [anchorEl, resizeAnchorRef]);
 
   useEffect(() => {
@@ -464,16 +472,20 @@ export const Frame = ({
 
   // The kept side stops the dialog from jumping as its own size changes. A new window
   // size can free the side it had before, so the side is picked again.
-  useWindowResize(() => {
-    heldLeft.current = null;
-    prevLocationPreference.current = undefined;
-    calculatePosition();
-  });
+  useWindowResize(
+    () => {
+      heldLeft.current = null;
+      prevLocationPreference.current = undefined;
+      calculatePosition();
+    },
+    { enabled: watched },
+  );
 
   const exclude = (e: MouseEvent) => {
     if (!visibleRef.current || dialogRef.current == null || targetRef.current == null)
       return true;
     if (variant !== "modal") {
+      if (staysUnder(e.target)) return true;
       const dialog = dialogRef.current;
       const visibleChildren = dialog.getElementsByClassName(CSS.visible(true));
       let exclude = visibleChildren != null && visibleChildren.length > 0;
@@ -506,6 +518,7 @@ export const Frame = ({
         !(target instanceof Element) ||
         contains(frame, target) ||
         anchor?.contains(target) === true ||
+        staysUnder(target) ||
         // A context menu opened over the dialog acts on it, and so do its submenus.
         inContextMenu(target) ||
         // A dialog in a context menu closes with the menu, since a chosen item gives
@@ -535,12 +548,14 @@ export const Frame = ({
     ref: combinedDialogRef,
     id,
     trigger,
+    openRef,
+    replacedRef,
     targetCorner,
     dialogCorner,
     style,
-    modalPosition,
     pending,
     openOnFocusOutside,
+    staysRef,
   };
 
   const ctxValue = {
@@ -559,6 +574,7 @@ export const Frame = ({
   return (
     <Context value={ctxValue}>
       <InternalContext value={internalContextValue}>
+        <Open visible={visible} openRef={openRef} />
         <Flex.Box
           {...rest}
           {...{ [PORTAL_ID_ATTR]: id }}

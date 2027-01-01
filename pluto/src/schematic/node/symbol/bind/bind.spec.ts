@@ -162,20 +162,60 @@ describe("Bind.commandChannels", () => {
   });
 });
 
+describe("Bind.commandTargets", () => {
+  it("should give a channel once for each unit that a command writes it in", () => {
+    const ask = (key: string): schematic.symbol.Command => ({
+      key,
+      name: key,
+      state: key,
+      value: { type: "ask" },
+    });
+    expect(
+      Bind.commandTargets(
+        { commands: [ask("low"), ask("high"), ask("raw"), ask("again")] },
+        [
+          { key: "low", source: { type: "channel", command: 2 }, units: "psi" },
+          { key: "high", source: { type: "channel", command: 2 }, units: "bar" },
+          { key: "raw", source: { type: "channel", command: 2 } },
+          { key: "again", source: { type: "channel", command: 2 }, units: "psi" },
+        ],
+        [],
+      ),
+    ).toEqual([
+      { type: "channel", channel: 2, units: "psi" },
+      { type: "channel", channel: 2, units: "bar" },
+      { type: "channel", channel: 2 },
+    ]);
+  });
+});
+
 describe("Bind.sinks", () => {
-  it("should build a number sink for each channel, by its key", () => {
-    expect(Bind.sinks([2, 5])).toEqual({
-      2: control.setChannelValue({ channel: 2 }),
-      5: control.setChannelValue({ channel: 5 }),
+  it("should build a number sink for each target, in its unit", () => {
+    expect(
+      Bind.sinks([
+        { type: "channel", channel: 2 },
+        { type: "channel", channel: 2, units: "psi" },
+      ]),
+    ).toEqual({
+      "2": control.setChannelValue({ channel: 2 }),
+      "2 psi": control.setChannelValue({ channel: 2, units: "psi" }),
     });
   });
 });
 
 describe("Bind.sources", () => {
-  it("should build a number source for each channel, by its key", () => {
-    expect(Bind.sources([1, 2])).toEqual({
-      1: telem.streamChannelValue({ channel: 1 }),
-      2: telem.streamChannelValue({ channel: 2 }),
+  it("should build a number source for each channel and unit that a state reads", () => {
+    expect(
+      Bind.sources([
+        { key: "active", source: { type: "channel", key: 1, command: 2 } },
+        { key: "level", source: { type: "channel", key: 1 }, units: "bar" },
+        { key: "speed", source: { type: "local", value: 3 } },
+        { key: "flow" },
+      ]),
+    ).toEqual({
+      "1": telem.streamChannelValue({ channel: 1 }),
+      "2": telem.streamChannelValue({ channel: 2 }),
+      "1 bar": telem.streamChannelValue({ channel: 1, units: "bar" }),
     });
   });
 });

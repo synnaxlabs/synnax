@@ -248,6 +248,84 @@ describe("Form", () => {
         expect(timeout.width).toBeGreaterThan(0);
         expect(rect("Retries").label.left).toBeGreaterThan(timeout.right);
       });
+
+      const lines = (width: string, name?: string): ReactElement => (
+        <div style={{ width, container: `${name ?? "none"} / inline-size` }}>
+          <Form.Sections>
+            <Form.Section>
+              <Flex.Box x>
+                {textField("Host")}
+                {field("Port")}
+              </Flex.Box>
+              <Form.Pair>
+                {field("Timeout")}
+                {field("Retries")}
+              </Form.Pair>
+              <Form.Pair>
+                <Input.Item label="FD">
+                  <Input.Checkbox value onChange={() => {}} />
+                </Input.Item>
+                {field("Data bitrate")}
+              </Form.Pair>
+              <Input.Item label="Username">
+                <Form.Halves>
+                  <Input.Text value="" onChange={() => {}} />
+                  {textField("Password")}
+                </Form.Halves>
+              </Input.Item>
+              <Input.Item label="Encryption">
+                <Form.Halves>
+                  <Input.Text value="" onChange={() => {}} />
+                </Form.Halves>
+              </Input.Item>
+            </Form.Section>
+          </Form.Sections>
+        </div>
+      );
+
+      it("should start the second field of every pair right after the first", async () => {
+        await renderThemed(lines("150rem"));
+        const timeout = rect("Timeout");
+        const retries = rect("Retries");
+        const bitrate = rect("Data bitrate");
+        expect(retries.label.top).toBe(timeout.label.top);
+        expect(retries.label.left).toBeGreaterThan(timeout.control.right);
+        expect(retries.label.left - timeout.control.right).toBeLessThan(
+          timeout.control.width,
+        );
+        expect(retries.control.width).toBe(timeout.control.width);
+        expect(bitrate.label.top).toBe(rect("FD").label.top);
+        expect(bitrate.label.left).toBe(retries.label.left);
+        expect(bitrate.control.left).toBe(retries.control.left);
+      });
+
+      it("should split a control into equal halves", async () => {
+        await renderThemed(lines("150rem"));
+        const [username, encryption] = [
+          ...document.querySelectorAll(`.${CSS.BE("form-section", "halves")}`),
+        ].map((halves) => halves.firstElementChild!.getBoundingClientRect());
+        const password = rect("Password");
+        expect(username.left).toBe(rect("Host").control.left);
+        expect(password.control.top).toBe(username.top);
+        expect(password.control.width).toBeCloseTo(username.width, 0);
+        expect(password.control.right).toBeCloseTo(rect("Port").control.right, 0);
+        expect(password.label.left).toBeGreaterThan(username.right);
+        expect(password.label.right).toBeLessThan(password.control.left);
+        // A second field that comes or goes leaves the first in place.
+        expect(encryption.left).toBe(username.left);
+        expect(encryption.width).toBeCloseTo(username.width, 0);
+      });
+
+      it("should put every field on its own line in a narrow form", async () => {
+        await renderThemed(lines("70rem", "form"));
+        const labels = ["Host", "Port", "Timeout", "Retries", "FD", "Data bitrate"];
+        const rects = labels.map(rect);
+        rects.slice(1).forEach(({ label, control }, i) => {
+          expect(label.top).toBeGreaterThan(rects[i].label.top);
+          expect(label.left).toBe(rects[0].label.left);
+          expect(control.left).toBe(rects[0].control.left);
+        });
+      });
     });
 
     it("should keep a multiple select of many tags inside the sections", async () => {

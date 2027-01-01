@@ -670,6 +670,19 @@ var _ = Describe("Unary", func() {
 			Entry("an arbitrary header", "X-Forwarded-Host"),
 		)
 
+		DescribeTable(
+			"should ignore a credential in the query",
+			func(ctx context.Context, header string) {
+				names := []string{header, strings.ToLower(header)}
+				bindParamEcho(names...)
+				query := "freighterctx" + names[0] + "=a&freighterctx" + names[1] + "=a"
+				Expect(post(ctx, query, nil).Message).To(Equal("|"))
+			},
+			Entry("Authorization", "Authorization"),
+			Entry("Cookie", "Cookie"),
+			Entry("Proxy-Authorization", "Proxy-Authorization"),
+		)
+
 		It("should expose the Host header as a param", func(ctx context.Context) {
 			bindParamEcho("Host")
 			Expect(post(ctx, "", nil).Message).To(Equal(unaryAddr.String()))

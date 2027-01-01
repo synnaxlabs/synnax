@@ -54,8 +54,8 @@ export interface ChangeSourceOptions {
   /** Whether to return what would change, and change nothing. */
   dryRun?: boolean;
   /**
-   * Whether to restart the running tasks that changed, so that the change takes effect.
-   * Without it, they use the old source until their next start.
+   * Whether to deploy and restart the running tasks that changed, so that the change
+   * takes effect. Without it, they use the old source until their next start.
    */
   deploy?: boolean;
 }
@@ -88,33 +88,46 @@ const sourceNeedZ = z.object({ channel: channel.keyZ, address: z.string() });
  */
 export interface SourceNeed extends z.infer<typeof sourceNeedZ> {}
 
+const sourceNoteZ = z.object({ channels: channel.keyZ.array(), note: z.string() });
+/** What some channels lose at their new source, such as a part of their range. */
+export interface SourceNote extends z.infer<typeof sourceNoteZ> {}
+
 /** Zod schema for {@link SourceChanges}. */
 export const sourceChangesZ = z.object({
   moved: sourceMoveZ.array(),
   created: keyZ.array(),
+  /** The tasks that have no channels left. */
   emptied: keyZ.array(),
+  /** The tasks whose channels are now all switched off. */
+  allOff: keyZ.array(),
+  /** What channels lose at their new source, one for each kind of loss. */
+  adjusted: sourceNoteZ.array(),
+  /** The channels whose tare ends: they read another way now, or are switched off. */
+  clearedTares: channel.keyZ.array(),
   needs: sourceNeedZ.array(),
   stop: keyZ.array(),
   deploy: keyZ.array(),
 });
 /**
- * What a change of source did. The running tasks take it once each task of `stop`
- * stops, and then each task of `deploy` starts, in order.
+ * What a change of source did. The running tasks take it once `client.tasks.redeploy`
+ * deploys each task of `deploy`, stops each task of `stop`, then starts each task of
+ * `deploy`, in order.
  */
 export interface SourceChanges extends z.infer<typeof sourceChangesZ> {}
 
+/** Zod schema for one change of a {@link changeSourceReqZ}. */
+export const sourceChangeReqZ = z.object({
+  channel: channel.keyZ,
+  to: z.string(),
+  device: z.string().optional(),
+  from: z.string().optional(),
+  fromDevice: z.string().optional(),
+  task: keyZ.optional(),
+});
+
 /** Zod schema for the request of a change of source. */
 export const changeSourceReqZ = z.object({
-  changes: z
-    .object({
-      channel: channel.keyZ,
-      to: z.string(),
-      device: z.string().optional(),
-      from: z.string().optional(),
-      fromDevice: z.string().optional(),
-      task: keyZ.optional(),
-    })
-    .array(),
+  changes: sourceChangeReqZ.array(),
   swap: z.boolean(),
   dryRun: z.boolean(),
 });

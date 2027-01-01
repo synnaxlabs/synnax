@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
 	named      group.NamedTable[Key, *Schematic]
+	handled    group.HandledTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -60,6 +61,39 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // schematic with s.Key exists, another one has its name in its group or project, or an
 // off-page reference links to a page of another project.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
+	if s.Key == uuid.Nil() {
+		s.Key = uuid.New()
+	}
+	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, s)
+	})
+}
+
+// replace gives s the key and the handle of the stored schematic id and writes s in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err error) {
+	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Schematic](s.Key)).
+		Change(func(_ gorp.Context, stored *Schematic) *Schematic {
+			s.Handle = stored.Handle
+			return s
+		}).
+		Exec))
+}
+
+// write fills in and checks s, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	s *Schematic,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := w.prepare(ctx, s); err != nil {
 		return err
 	}
@@ -72,14 +106,19 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.checkPages(ctx, nil, s); err != nil {
 		return err
 	}
-	return w.insert(ctx, s)
+	if err := store(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		s.Key,
+		NewCreateAction(CreatePayload{Schematic: *s}),
+	)
+	return nil
 }
 
-// prepare gives s a key when it has none and its group's project, then validates it.
+// prepare gives s the project of its group, then validates it.
 func (w Writer) prepare(ctx context.Context, s *Schematic) error {
-	if s.Key == uuid.Nil() {
-		s.Key = uuid.New()
-	}
 	if s.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematic)
 		if err != nil {
@@ -93,35 +132,14 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	return project.CheckMember(s.Project)
 }
 
-func (w Writer) insert(ctx context.Context, s *Schematic) error {
-	if err := w.named.Create(ctx, w.tx, s); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(
-		w.tx,
-		s.Key,
-		NewCreateAction(CreatePayload{Schematic: *s}),
-	)
-	return nil
-}
-
 // setProject moves the schematics with keys that are not in the project p into p, and
 // attaches a set project action for each one.
 func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Schematic](keys...),
-			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Schematic) *Schematic {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Schematic) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
@@ -167,6 +185,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			only, err := rebound(acts)

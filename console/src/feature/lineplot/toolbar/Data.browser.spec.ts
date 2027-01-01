@@ -29,13 +29,18 @@ import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { client, renderLinePlot } from "@/feature/lineplot/testutil";
+import { client, renderLinePlot, withChannelMenu } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import {
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  openContextMenu,
   pickOption,
   uniqueToken,
 } from "@/testutil";
@@ -302,7 +307,7 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyUp(input, { key: "Enter" });
       };
       enter(`failing${uniqueToken()}`);
-      await screen.findByText("no answer");
+      await screen.findByText("No answer");
       await expectRanges(key, []);
       fails = false;
       enter(name);
@@ -422,14 +427,12 @@ describe("lineplot/toolbar/Data", () => {
       const time = await screen.findByText(/^Dec 30, 2020 18:00:00/);
       const option = time.closest<HTMLElement>("[role=option]");
       assertDefined(option);
-      // The segment of the name fades out the part that does not fit.
-      const segment = within(option).getByText(range.name).parentElement;
-      assertDefined(segment);
-      const name = segment.getBoundingClientRect();
+      // The name fades out the part that does not fit.
+      const name = within(option).getByText(range.name);
       const box = time.getBoundingClientRect();
-      expect(name.width).toBeGreaterThan(0);
-      expect(name.width).toBeLessThan(segment.scrollWidth);
-      expect(name.right).toBeLessThan(box.left);
+      expect(name.clientWidth).toBeGreaterThan(0);
+      expect(name.clientWidth).toBeLessThan(name.scrollWidth);
+      expect(name.getBoundingClientRect().right).toBeLessThan(box.left);
       expect(box.right).toBeLessThan(option.getBoundingClientRect().right);
       const line = parseFloat(getComputedStyle(time).lineHeight);
       expect(box.height).toBeLessThan(line * 1.5);
@@ -574,6 +577,143 @@ describe("lineplot/toolbar/Data", () => {
       const created = await createTestRange(client);
       await renderData([{ variant: "key", key: created.key }]);
       expect(await screen.findByText(created.name)).toBeDefined();
+    });
+  });
+
+  describe("channel menu", () => {
+    it("downloads a chosen channel on the time of the plot", async () => {
+      const data = await newStoredChannel(client);
+      await renderLinePlot(withChannelMenu(Toolbar), {
+        linePlot: {
+          channels: { y1: [data.key] },
+          ranges: [fixed(9, 10), fixed(11, 12)],
+        },
+      });
+      await screen.findByText(data.name);
+      await openContextMenu(data.name);
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(await within(dialog).findByText("2 times")).toBeDefined();
+      // The dialog reads the real clock, and adds the year when it is not this one.
+      expect(dialog.textContent).toMatch(
+        /Aug 23(, 2026)? 09:00:00.*Aug 23(, 2026)? .*12:00:00/,
+      );
+      expect(await within(dialog).findByText("1 selected")).toBeDefined();
+    });
+  });
+
+  describe("range menu", () => {
+    const expectNoMenu = async (el: HTMLElement): Promise<void> => {
+      fireEvent.contextMenu(el);
+      await act(async () => {});
+      expect(screen.queryByRole("menu")).toBeNull();
+    };
+
+    // The menu key acts on the lit option, which the list lights after a search.
+    const pressMenuKeyOn = async (name: string | RegExp): Promise<void> => {
+      await waitFor(() =>
+        expect(screen.getByRole("option", { name }).className).toContain(
+          "lyra--hovered",
+        ),
+      );
+      fireEvent.keyDown(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), {
+        key: "F10",
+        code: "F10",
+        shiftKey: true,
+      });
+    };
+
+    it("opens on a chosen range, and downloads it with the plot's channels", async () => {
+      const data = await newStoredChannel(client);
+      const created = await createTestRange(client);
+      await renderLinePlot(Toolbar, {
+        linePlot: {
+          channels: { y1: [data.key] },
+          ranges: [{ variant: "key", key: created.key }],
+        },
+      });
+      await screen.findByText(created.name);
+      await openContextMenu(created.name);
+      expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeDefined();
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${created.name}` }),
+      ).toBeDefined();
+      fireEvent.click(await within(dialog).findByText("Show selected"));
+      expect(await within(dialog).findByText(data.name)).toBeDefined();
+    });
+
+    it("opens on a range in the list, and closes the list once an item acts", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await openContextMenu(listed.name);
+      const item = await screen.findByRole("menuitem", { name: "Favorite" });
+      expect(screen.getByRole("listbox")).toBeDefined();
+      fireEvent.click(item);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    const expectRename = async (range: ranger.Range): Promise<void> => {
+      await openContextMenu(range.name);
+      fireEvent.click(await screen.findByText("Rename"));
+      const field = await awaitTextEditingElement();
+      expect(field.textContent).toEqual(range.name);
+      const name = uniqueName("renamed");
+      commitTextEdit(field, name);
+      await waitFor(async () =>
+        expect((await reader.ranges.retrieve(range.key)).name).toEqual(name),
+      );
+      await awaitTextEditingExit();
+      expect(await screen.findByText(name)).toBeDefined();
+    };
+
+    it("renames a chosen range in its tag", async () => {
+      const chosen = await createTestRange(client);
+      await renderData([{ variant: "key", key: chosen.key }]);
+      await screen.findByText(chosen.name);
+      await expectRename(chosen);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("renames a range in the list, and keeps the list open", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await expectRename(listed);
+      expect(screen.getByRole("listbox")).toBeDefined();
+    });
+
+    it("opens on the lit range of the list on Shift+F10", async () => {
+      const listed = await createTestRange(client);
+      await renderData([]);
+      search(listed.name);
+      await pressMenuKeyOn(new RegExp(listed.name));
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${listed.name}` }),
+      ).toBeDefined();
+    });
+
+    it("does not open on a window, chosen or typed", async () => {
+      await renderData([rolling(FIVE_MIN), fixed(9, 10)]);
+      await expectNoMenu(screen.getByText(label(FIVE_MIN)));
+      await expectNoMenu(screen.getByText(/09:00 → 10:00/));
+      search("45m");
+      await expectNoMenu(liveOption());
+      await pressMenuKeyOn(/Live window/);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("does not open on a range the Core deleted", async () => {
+      const created = await createTestRange(client);
+      await client.ranges.delete(created.key);
+      await renderData([{ variant: "key", key: created.key }]);
+      await expectNoMenu(await screen.findByText("Deleted range"));
     });
   });
 

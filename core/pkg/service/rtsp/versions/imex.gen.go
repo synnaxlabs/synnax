@@ -51,6 +51,10 @@ func decodeScanConfig(
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "rtsp_camera"},
+		{Path: "channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 

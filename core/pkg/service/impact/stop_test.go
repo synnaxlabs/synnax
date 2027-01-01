@@ -71,14 +71,7 @@ var _ = Describe("Stop", func() {
 				}
 				return ids, effects, nil
 			},
-			Delete: func(
-				context.Context,
-				gorp.Tx,
-				[]resource.ID,
-				gorp.DeleteEffects,
-			) error {
-				return nil
-			},
+			Delete: deleteNone,
 		}
 	}
 	BeforeEach(func() {

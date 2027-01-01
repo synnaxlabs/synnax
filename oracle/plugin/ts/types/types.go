@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,11 +13,11 @@ package types
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -832,8 +832,10 @@ func (p *Plugin) processStruct(
 	// A domain removal (-@domain) cannot be expressed through Zod extend/omit chaining
 	// — the parent schema still carries the domain — so flatten via UnifiedFields, as
 	// for a parent absent from TypeScript. Typeless overrides are already resolved by
-	// the analyzer.
+	// the analyzer. Zod refuses to omit a field from a schema with refinements, so a
+	// struct that drops a field of a refined parent flattens too.
 	if len(form.Extends) > 0 && !resolver.HasDomainOmissions(form) &&
+		(len(form.OmittedFields) == 0 || !refinedParent(form, table)) &&
 		resolver.ParentsExist(form.Extends, "ts", table) &&
 		p.collectExtendsParents(&sd, form, table, data) {
 		p.processExtendingFields(&sd, entry, form, table, data)
@@ -850,11 +852,8 @@ func (p *Plugin) processStruct(
 	}
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
-	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
-		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
-			parent, _, ok := resolution.Dealias(ref, table)
-			return ok && refined(parent, table)
-		})
+	sd.RefinedParent = sd.HasExtends && refinedParent(form, table)
+	sd.SafeExtend = sd.RefinedParent && len(sd.OmittedFields) > 0
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -881,11 +880,15 @@ func refined(t resolution.Type, table *resolution.Table) bool {
 	if !ok {
 		return false
 	}
-	return refines(t, table, false) != "" ||
-		lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
-			parent, _, ok := resolution.Dealias(ref, table)
-			return ok && refined(parent, table)
-		})
+	return refines(t, table, false) != "" || refinedParent(form, table)
+}
+
+// refinedParent reports whether the schema of a parent of form holds a refinement.
+func refinedParent(form resolution.StructForm, table *resolution.Table) bool {
+	return lo.SomeBy(form.Extends, func(ref resolution.TypeRef) bool {
+		parent, _, ok := resolution.Dealias(ref, table)
+		return ok && refined(parent, table)
+	})
 }
 
 // atMosts returns the lte rules on the fields of t, inherited fields included unless t
@@ -1201,6 +1204,9 @@ func (p *Plugin) processExtendingFields(
 	for _, f := range form.OmittedFields {
 		sd.OmittedFields = append(sd.OmittedFields, FieldName(f))
 	}
+	// Zod refuses .partial on a schema with refinements, so a field of a refined parent
+	// that only becomes optional is replaced in place.
+	partial := !refinedParent(form, table)
 	parentFields := make(map[string]resolution.Field)
 	// parentClears holds the fields whose schema in the parent parses null as absent.
 	parentClears := make(set.Set[string])
@@ -1227,7 +1233,7 @@ func (p *Plugin) processExtendingFields(
 		if inheritable && isFieldUnchanged(parentField, field) {
 			continue
 		}
-		if inheritable && isOnlyOptionalityChange(parentField, field) {
+		if partial && inheritable && isOnlyOptionalityChange(parentField, field) {
 			sd.PartialFields = append(
 				sd.PartialFields,
 				fieldData{TSName: FieldName(field.Name)},
@@ -1749,11 +1755,10 @@ func (p *Plugin) detailsSchemaRef(
 }
 
 func coalesceTSType(tsType string, typeParams []typeParamData) string {
-	sorted := make([]typeParamData, len(typeParams))
-	copy(sorted, typeParams)
-	sort.Slice(sorted, func(i, j int) bool {
-		return len(sorted[i].Name) > len(sorted[j].Name)
-	})
+	sorted := slices.SortedFunc(
+		slices.Values(typeParams),
+		func(a, b typeParamData) int { return cmp.Compare(len(b.Name), len(a.Name)) },
+	)
 	result := tsType
 	for _, tp := range sorted {
 		// Match the type-param name only as a whole identifier so a name that
@@ -2232,7 +2237,7 @@ func (p *Plugin) wrapArray(
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
-			method := arrayDefaultMethod(*field.Default)
+			method := arrayDefaultMethod(field.Type, *field.Default, table)
 			if method == "prefault" {
 				fd.ZodSchemaType = fmt.Sprintf("z.ZodPrefault<%s>", arraySchema)
 			}
@@ -3713,7 +3718,7 @@ func (p *Plugin) applyDefault(
 		)
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
 		literal := p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride)
-		return literalDefault(zodType, defaultVal, literal)
+		return literalDefault(zodType, defaultVal, literal, typeRef, table)
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
@@ -3725,9 +3730,11 @@ func literalDefault(
 	zodType string,
 	defaultVal resolution.ExpressionValue,
 	literal string,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
 ) (string, bool) {
 	if defaultVal.Kind == resolution.ValueKindArray {
-		method := arrayDefaultMethod(defaultVal)
+		method := arrayDefaultMethod(typeRef, defaultVal, table)
 		return fmt.Sprintf("%s.%s(%s)", zodType, method, literal), method == "prefault"
 	}
 	// .prefault re-parses the literal, so a partial value a caller supplies is merged
@@ -3835,15 +3842,15 @@ func (p *Plugin) identDefault(
 	if uv, ok := validation.ResolveUnionVariant(ident, typeRef, table); ok {
 		// .prefault re-parses the discriminator literal, so the variant's own field
 		// defaults fill in rather than being demanded of the caller.
-		zodType = fmt.Sprintf(
-			"%s.prefault({ %s: %q })",
-			zodType,
-			FieldName(uv.Union.Discriminator),
-			uv.Variant.Name,
-		)
+		zodType = fmt.Sprintf("%s.prefault(%s)", zodType, unionVariantToTS(uv))
 		isPrefault = true
 	}
 	return zodType, isPrefault
+}
+
+// unionVariantToTS renders uv as an object literal that sets only the discriminator.
+func unionVariantToTS(uv validation.UnionVariant) string {
+	return fmt.Sprintf("{ %s: %q }", FieldName(uv.Union.Discriminator), uv.Variant.Name)
 }
 
 // tsTelemNumericDefault returns the .default(...) argument for a numeric default
@@ -3900,6 +3907,13 @@ func (p *Plugin) tsDefaultLiteral(
 		if ev, ok := validation.ResolveEnumVariant(val.IdentValue, typeRef, table); ok {
 			return p.enumVariantToTS(ev, data)
 		}
+		if uv, ok := validation.ResolveUnionVariant(
+			val.IdentValue,
+			typeRef,
+			table,
+		); ok {
+			return unionVariantToTS(uv)
+		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
 		elem := arrayElementType(typeRef, table)
@@ -3918,33 +3932,58 @@ func (p *Plugin) tsDefaultLiteral(
 	}
 }
 
-// arrayDefaultMethod returns the zod method that applies the array default v. An object
-// element takes the defaults of its fields only when .prefault parses the literal.
-func arrayDefaultMethod(v resolution.ExpressionValue) string {
-	if hasObjectElement(v) {
+// arrayDefaultMethod returns the zod method that applies the array default v of the
+// type typeRef. An object element takes the defaults of its fields only when .prefault
+// parses the literal.
+func arrayDefaultMethod(
+	typeRef resolution.TypeRef,
+	v resolution.ExpressionValue,
+	table *resolution.Table,
+) string {
+	if hasObjectElement(typeRef, v, table) {
 		return "prefault"
 	}
 	return "default"
 }
 
-// hasObjectElement reports whether the array literal v holds an object literal, in
-// itself or in a nested array literal.
-func hasObjectElement(v resolution.ExpressionValue) bool {
+// hasObjectElement reports whether the array literal v of typeRef holds an object
+// literal or a union variant, in itself or in a nested array literal.
+func hasObjectElement(
+	typeRef resolution.TypeRef,
+	v resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	elem := arrayElementType(typeRef, table)
 	return slices.ContainsFunc(v.Elements, func(e resolution.ExpressionValue) bool {
-		return e.Kind == resolution.ValueKindStruct ||
-			(e.Kind == resolution.ValueKindArray && hasObjectElement(e))
+		switch e.Kind {
+		case resolution.ValueKindStruct:
+			return true
+		case resolution.ValueKindArray:
+			return hasObjectElement(elem, e, table)
+		case resolution.ValueKindIdent:
+			_, ok := validation.ResolveUnionVariant(e.IdentValue, elem, table)
+			return ok
+		case resolution.ValueKindString,
+			resolution.ValueKindInt,
+			resolution.ValueKindFloat,
+			resolution.ValueKindBool:
+			fallthrough
+		default:
+			return false
+		}
 	})
 }
 
 // tsStructLiteral renders a struct default as a TypeScript object literal, resolving
-// each field's value against its declared type in the struct named by typeRef.
+// each field's value against its declared type in the struct or the union variant that
+// val sets.
 func (p *Plugin) tsStructLiteral(
 	typeRef resolution.TypeRef,
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	fieldsByName := structFieldsByName(typeRef, table)
+	fieldsByName := literalFieldsByName(typeRef, val, table)
 	parts := make([]string, 0, len(val.Fields))
 	for _, fv := range val.Fields {
 		field := fieldsByName[fv.Name]
@@ -3978,11 +4017,13 @@ func arrayElementType(
 	return typeRef
 }
 
-// structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
-// empty map when typeRef does not resolve to a struct.
-func structFieldsByName(
+// literalFieldsByName maps the fields that the object literal val of typeRef can set,
+// by unqualified name, with the type arguments of typeRef bound. The literal of a union
+// has the fields of the variant that its discriminator names. The map is empty when
+// typeRef resolves to neither a struct nor a union.
+func literalFieldsByName(
 	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
@@ -3994,7 +4035,18 @@ func structFieldsByName(
 		resolution.TypeParams(resolved.Form),
 		structRef.TypeArgs,
 	)
-	for _, f := range resolution.UnifiedFields(resolved, table) {
+	fields := resolution.UnifiedFields(resolved, table)
+	if form, ok := resolved.Form.(resolution.UnionForm); ok {
+		for _, fv := range val.Fields {
+			if fv.Name != form.Discriminator {
+				continue
+			}
+			if variant, ok := form.Variant(fv.Value.StringValue); ok {
+				fields = resolution.UnifiedVariantFields(resolved, variant, table)
+			}
+		}
+	}
+	for _, f := range fields {
 		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}
@@ -4132,7 +4184,11 @@ type structData struct {
 	SaveChecks string
 	// SafeExtend is true when the struct overrides a field of a parent schema with
 	// refinements, which Zod cannot omit from.
-	SafeExtend         bool
+	SafeExtend bool
+	// RefinedParent is true when a parent schema has refinements, which Zod cannot
+	// make partial. PartialFields then shape only the type: each one has a default, so
+	// the schema accepts it when absent.
+	RefinedParent      bool
 	IsAlias            bool
 	IsSingleParam      bool
 	IsGeneric          bool
@@ -4366,7 +4422,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4440,7 +4496,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4532,7 +4588,7 @@ export type {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }
 {{- if and .OmittedFields (not .SafeExtend) }}
   .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
   .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4657,7 +4713,7 @@ export interface {{ .TSName }} extends z.{{ if .UseInput }}input{{ else }}infer{
 {{ if and .Doc (not $named) -}}
 {{ formatDoc .TypeName .Doc }}
 {{ end -}}
-{{ if $named }}const {{ .SchemaName }}Schema{{ else }}export const {{ .SchemaName }}{{ end }} = {{ if .ParentSchemas }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.extend({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.extend({{ else }}z.object({{ end }}{
+{{ if $named }}const {{ .SchemaName }}Schema{{ else }}export const {{ .SchemaName }}{{ end }} = {{ if .ParentSchemas }}{{ $extend := .Extend }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.{{ $extend }}({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.{{ .Extend }}({{ else }}z.object({{ end }}{
   {{ $disc }}: z.literal("{{ .Value }}"),
 {{- range .Fields }}
 {{- if .Doc }}

@@ -29,6 +29,9 @@ class UnitReader {
         synnax::channel::Unit from;
         /// @brief true when the samples are in the unit of the reader after conversion.
         bool reaches = false;
+        /// @brief true when the writer names no unit for a channel that had one, and
+        /// the reader reads in a unit.
+        bool none = false;
         /// @brief the conversion, or std::nullopt when the numbers stay the same.
         std::optional<x::unit::Conversion> conversion;
     };
@@ -41,7 +44,10 @@ class UnitReader {
     static Step
     step(const synnax::channel::Unit &from, const synnax::channel::Unit &to) {
         Step out{.from = from};
-        if (from.text.empty() || to.text.empty()) return out;
+        if (from.text.empty() || to.text.empty()) {
+            out.none = from.key != 0 && from.text.empty() && !to.text.empty();
+            return out;
+        }
         if (from.text == to.text) {
             out.reaches = true;
             return out;
@@ -54,12 +60,25 @@ class UnitReader {
         return out;
     }
 
+    /// @brief gives a reader from before its channel had a unit the first unit of the
+    /// channel, which says what the numbers of the reader already were.
+    static void
+    settle(synnax::channel::Unit &reader, const synnax::channel::Unit &written) {
+        if (reader.key != 0 || !reader.text.empty()) return;
+        if (written.first_text.empty()) return;
+        reader.key = written.first_key;
+        reader.text = written.first_text;
+    }
+
 public:
     explicit UnitReader(synnax::framer::Units units): units(std::move(units)) {}
 
     /// @brief converts each series of frame that its writer wrote in another unit than
-    /// the reader reads, into a new buffer, since the readers of the bus share one.
-    /// Samples that do not convert stay as they are, with the key of their own unit.
+    /// the reader reads, into a new buffer, since the readers of the bus share one. A
+    /// reader from before the channel had a unit reads in the first unit of the
+    /// channel. Samples that do not convert stay as they are, with the key of their own
+    /// unit. So do samples of a channel that lost its unit, but with UNKNOWN_KEY, since
+    /// the reader can have loaded the channel before that.
     /// @param written the units that the writer of frame names.
     void convert(x::telem::Frame &frame, const synnax::framer::Units &written) {
         if (this->units.empty()) return;
@@ -68,7 +87,11 @@ public:
             const auto to = this->units.find(channel);
             if (to == this->units.end()) continue;
             const auto from = written.find(channel);
-            if (from == written.end() || from->second.key == to->second.key) continue;
+            if (from == written.end()) continue;
+            settle(to->second, from->second);
+            if (from->second.key == to->second.key &&
+                (!to->second.named() || from->second.text == to->second.text))
+                continue;
             auto &series = frame.series->at(i);
             if (!x::unit::measures(series.data_type())) continue;
             auto known = this->steps.find(channel);
@@ -77,6 +100,7 @@ public:
                             .insert_or_assign(channel, step(from->second, to->second))
                             .first;
             const auto &next = known->second;
+            if (next.none) series.unit_key = x::unit::UNKNOWN_KEY;
             if (!next.reaches) continue;
             if (next.conversion.has_value()) series = next.conversion->series(series);
             series.unit_key = to->second.key;

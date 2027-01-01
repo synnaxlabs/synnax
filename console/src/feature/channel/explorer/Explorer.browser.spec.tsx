@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,13 +51,14 @@ import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
-import { createTabWrapper } from "@/platform/view/testutil";
+import { createTabWrapper, createTestView } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   captureBrowserDownloads,
   centerOf,
   commitTextEdit,
   createTestClientWithGrants,
+  expectNear,
   getBySelector,
   getCaret,
   openSubmenu,
@@ -170,16 +171,13 @@ const createGrouped = async (): Promise<Grouped> => {
 const createView = async (
   grouping: view.ChannelGrouping,
   where?: channel.Where,
-): Promise<view.View> => {
-  const created = await client.views.create({
+): Promise<view.View> =>
+  await createTestView(client, {
     name: uniqueName("view"),
     type: "channel",
     where,
     grouping,
   });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
-};
 
 /** Creates a view of only the channels. */
 const createViewOf = async (
@@ -295,14 +293,12 @@ describe("channel explorer", () => {
       const name = `${outer.name}.${inner.name}`;
       const heading = await findHeading(name, 2);
       const line = await findLine(alpha);
-      const near = (a: number, b: number): void =>
-        expect(Math.abs(a - b)).toBeLessThan(1);
-      near(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
-      near(
+      expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
+      expectNear(
         centerOf(getBySelector(heading, "svg")),
         centerOf(getBySelector(line, "svg.lyra-icon")),
       );
-      near(
+      expectNear(
         textLeftOf(within(heading).getByText(name)),
         textLeftOf(within(line).getByText(alpha.name)),
       );
@@ -775,6 +771,22 @@ describe("channel explorer", () => {
       await findLine(zulu);
       search("aloha");
       await waitFor(() => expect(listed()).toEqual([alpha.name]));
+    });
+  });
+
+  describe("create", () => {
+    it("should open the channel dialog from its button", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: "Create channel" }));
+      expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    });
+
+    it("should offer nothing to create when no channel matches a search", async () => {
+      await renderExplorer();
+      search(uniqueName("absent"));
+      const empty = (await screen.findByText("No channels match")).parentElement;
+      assertDefined(empty);
+      expect(within(empty).queryByText("Create channel")).toBeNull();
     });
   });
 

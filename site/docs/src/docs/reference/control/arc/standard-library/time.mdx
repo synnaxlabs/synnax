@@ -8,9 +8,9 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import Details from "@/components/details/Details.astro";
+import Details from "@synnaxlabs/site-common/details/Details.astro";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The `time` module has timers, the clock, and the timestamps of channel samples. Import
@@ -71,7 +71,7 @@ The time zone, such as `America/Denver`. Defaults to UTC.
 - Output -> the text, as a `str`.
 - Function form -> `time.format(input, format, tz) str`.
 
-```arc channels="start_msg"
+```arc channels="start_msg" types="start_msg str"
 import time
 
 true => time.format(time.now(), "%Y-%m-%d %H:%M:%S %Z", "America/Denver") -> start_msg
@@ -170,7 +170,7 @@ The time between two fires.
 The `period` also takes a rate, as a literal, a variable, or an expression, in any
 frequency unit. A rate variable that the automation writes changes the period.
 
-```arc channels="heartbeat, fast_heartbeat"
+```arc channels="heartbeat, fast_heartbeat" types="heartbeat u8, fast_heartbeat u8"
 import time
 
 time.interval(period=1s) -> heartbeat
@@ -196,7 +196,7 @@ Gives the current time.
 
 `now` has no parameters.
 
-```arc channels="start_time"
+```arc channels="start_time" types="start_time timestamp"
 import time
 
 true => time.now() -> start_time
@@ -212,8 +212,8 @@ Gives the timestamp of a channel's sample.
 
 <Field.Item name="channel" type="chan" required id="of-channel">
 
-The channel. A local variable or a value gives `expected a channel, got f64`, with the
-type of the value.
+The channel. A local variable or a value gives
+`argument for parameter 'channel' of func 'time.of' must be a channel`.
 
 </Field.Item>
 
@@ -229,7 +229,7 @@ type of the value.
   timestamps of the series. It skips a series that does not convert to the data type of
   the channel, and reports the error.
 
-```arc channels="tank_pt, tank_pt_stamps"
+```arc channels="tank_pt, tank_pt_stamps" types="tank_pt_stamps timestamp"
 import time
 
 time.of(tank_pt) -> tank_pt_stamps

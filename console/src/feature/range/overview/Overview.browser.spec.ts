@@ -46,12 +46,6 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 const createChild = async (parent: ranger.Range): Promise<ranger.Range> =>
   await createTestRange(client, { name: uniqueName("child"), parent: parent.key });
 
-/** @returns the text of the tooltip that a hover on the element shows. */
-const hoverTip = async (el: HTMLElement): Promise<string> => {
-  fireEvent.pointerOver(el, { pointerType: "mouse" });
-  return (await screen.findByRole("tooltip")).textContent;
-};
-
 /** Creates a range under the parent that starts at the start and runs one second. */
 const createChildAt = async (
   parent: ranger.Range,
@@ -166,6 +160,36 @@ describe("range/overview", () => {
       const dialog = await findDownloadDialog();
       await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
       expect(screen.queryByRole("menuitem")).toBeNull();
+    });
+
+    it.each(["the button", "a right click"])(
+      "should select the name for Rename from %s",
+      async (from) => {
+        const rng = await createTestRange(client);
+        await renderOverview(rng.key);
+        if (from === "the button")
+          fireEvent.click(await screen.findByRole("button", { name: "More" }));
+        else
+          fireEvent.contextMenu(
+            await screen.findByRole("button", { name: "Metadata" }),
+          );
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+        await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+        const input = screen.getByDisplayValue<HTMLInputElement>(rng.name);
+        expect(input).toHaveFocus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(rng.name.length);
+      },
+    );
+
+    it("should rename a parent through a dialog", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: top.name }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      expect(await screen.findByDisplayValue(top.name)).toHaveFocus();
+      screen.getByRole("button", { name: "Save" });
     });
 
     it("should copy a link to the range from the submenu of its button", async () => {
@@ -321,9 +345,41 @@ describe("range/overview", () => {
       fireEvent.change(value, { target: { value: "ada" } });
       fireEvent.keyDown(value, { key: "Enter" });
       const key = screen.getByPlaceholderText("Key");
-      await waitFor(() => expect(key.getAttribute("aria-invalid")).toBe("true"));
-      expect(await hoverTip(key)).toBe("Key is required");
+      await screen.findByText("Key is required");
+      expect(key.getAttribute("aria-invalid")).toBe("true");
       expect(await rng.metadata.list()).toEqual({});
+    });
+
+    it("should say under the key that it exists until it changes", async () => {
+      const rng = await createTestRange(client);
+      await rng.metadata.create("operator", "ada");
+      await renderOverview(rng.key);
+      await screen.findByDisplayValue("ada");
+      fireEvent.click(screen.getByRole("button", { name: "Add metadata" }));
+      const key = await screen.findByPlaceholderText("Key");
+      const controls = [
+        key,
+        ...screen.getAllByPlaceholderText("Value").slice(-1),
+        screen.getByRole("button", { name: "Save" }),
+      ];
+      const centers = (): number[] =>
+        controls.map((el) => {
+          const { top, height } = el.getBoundingClientRect();
+          return top + height / 2;
+        });
+      const before = centers();
+      for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+      fireEvent.change(key, { target: { value: "operator" } });
+      fireEvent.keyDown(key, { key: "Enter" });
+      const text = "operator already exists";
+      const help = await screen.findByText(text);
+      expect(key.getAttribute("aria-invalid")).toBe("true");
+      expect(key.getAttribute("aria-describedby")).toBe(help.id);
+      expect(help.closest("[aria-live=polite]")).not.toBeNull();
+      expect(centers()).toEqual(before);
+      expect(await rng.metadata.list()).toEqual({ operator: "ada" });
+      fireEvent.change(key, { target: { value: "pilot" } });
+      expect(screen.queryByText(text)).toBeNull();
     });
 
     it("should save an edited value", async () => {

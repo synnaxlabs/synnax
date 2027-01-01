@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,11 +13,9 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/samber/lo"
@@ -30,6 +28,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
+	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/output"
@@ -354,11 +353,7 @@ func (p *Plugin) generateFile(
 	if conflicts := data.Conflicts(); len(conflicts) > 0 {
 		return nil, errors.Newf("import alias conflicts: %v", conflicts)
 	}
-	var buf bytes.Buffer
-	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(translatorFileTemplate, data)
 }
 
 // schemaOf returns the namespace and the schema file of the first type in groups, or
@@ -483,7 +478,7 @@ func (p *Plugin) addEnumTranslators(
 	for k := range data.usedEnums {
 		enumKeys = append(enumKeys, k)
 	}
-	sort.Strings(enumKeys)
+	slices.Sort(enumKeys)
 	for _, k := range enumKeys {
 		enumTranslator := p.generateEnumTranslator(data.usedEnums[k], data)
 		if enumTranslator != nil {
@@ -761,7 +756,7 @@ func (p *Plugin) processStructForTranslation(
 	}
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
-		fieldData := p.processFieldForTranslation(field, data)
+		fieldData := p.processFieldForTranslation(s, field, data)
 		switch {
 		case fieldData.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fieldData)
@@ -776,10 +771,11 @@ func (p *Plugin) processStructForTranslation(
 }
 
 func (p *Plugin) processFieldForTranslation(
+	owner resolution.Type,
 	field resolution.Field,
 	data *templateData,
 ) fieldTranslatorData {
-	goName := naming.GetFieldName(field)
+	goName := gotypes.FieldSelector(owner, field, data.table)
 	pbName := protocGoName(field.Name)
 
 	isOptional := field.Optional
@@ -787,6 +783,7 @@ func (p *Plugin) processFieldForTranslation(
 	isOptionalEnum := isOptional && isEnumType(field.Type, data.table)
 
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
+		goName,
 		field,
 		data,
 	)
@@ -1467,7 +1464,7 @@ func (p *Plugin) processGenericStructForTranslation(
 	}
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
-		fieldData, isTypeParam := p.processGenericFieldForTranslation(field, data)
+		fieldData, isTypeParam := p.processGenericFieldForTranslation(s, field, data)
 		switch {
 		case isTypeParam:
 			translator.TypeParamFields = append(translator.TypeParamFields, fieldData)
@@ -1484,10 +1481,11 @@ func (p *Plugin) processGenericStructForTranslation(
 }
 
 func (p *Plugin) processGenericFieldForTranslation(
+	owner resolution.Type,
 	field resolution.Field,
 	data *templateData,
 ) (fieldTranslatorData, bool) {
-	goName := naming.GetFieldName(field)
+	goName := gotypes.FieldSelector(owner, field, data.table)
 	pbName := protocGoName(field.Name)
 	typeRef := field.Type
 
@@ -1497,12 +1495,13 @@ func (p *Plugin) processGenericFieldForTranslation(
 		if typeRef.TypeParam.HasDefault() {
 			resolved := field
 			resolved.Type = *typeRef.TypeParam.Default
-			return p.processFieldForTranslation(resolved, data), false
+			return p.processFieldForTranslation(owner, resolved, data), false
 		}
 		return typeParamField(goName, pbName, typeRef.TypeParam.Name, isOptional)
 	}
 
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
+		goName,
 		field,
 		data,
 	)
@@ -1725,11 +1724,12 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 }
 
 func (p *Plugin) generateFieldConversion(
+	goName string,
 	field resolution.Field,
 	data *templateData,
 ) (forward, backward, backwardCast string, hasError, hasBackwardError bool) {
 	typeRef := dealiasPrimitive(field.Type, data.table)
-	goFieldName := "r." + naming.GetFieldName(field)
+	goFieldName := "r." + goName
 	pbFieldName := "pb." + protocGoName(field.Name)
 
 	if arrays.IsFixedSizeUint8(typeRef, data.table) {
@@ -2075,8 +2075,9 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 		GoTypeShort: goType,
 		PBTypeShort: inst.Name,
 	}
+	generic, _ := inst.Ref.Resolve(data.table)
 	for _, field := range inst.Fields {
-		fd := p.processFieldForTranslation(field, data)
+		fd := p.processFieldForTranslation(generic, field, data)
 		switch {
 		case fd.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fd)
@@ -3237,7 +3238,9 @@ type translatorData struct {
 type fieldTranslatorData struct {
 	// IsMessage marks a required struct or union field, which proto holds as a
 	// message that is nil when the sender omits it.
-	IsMessage    bool
+	IsMessage bool
+	// GoName is the selector of the field on the Go struct, such as "Name", or
+	// "Other.Meta" when the name of an embedded parent hides the field.
 	GoName       string
 	PBName       string
 	ForwardExpr  string

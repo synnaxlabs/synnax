@@ -14,6 +14,7 @@
 #include <numeric>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -713,6 +714,96 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_FLOAT_EQ(out.at<float>(100, 1), 8.8f);
     EXPECT_EQ(time_in(out).at<int64_t>(0), 500);
     EXPECT_EQ(time_in(out).at<int64_t>(1), 501);
+}
+
+/// @brief a write node over channel 100 that takes a series f64.
+class SeriesWriteUnderTest {
+    WriteUnderTest w;
+    std::unique_ptr<runtime::node::Node> sink;
+
+public:
+    /// @brief whether the last cycle marked the output as changed.
+    bool changed = false;
+    /// @brief the error that the last cycle reported.
+    x::errors::Error error;
+
+    explicit SeriesWriteUnderTest(const ::x::telem::DataType &channel_type):
+        w(types::Kind::U32, channel_type) {
+        types::Type series;
+        series.kind = types::Kind::Series;
+        series.elem = types::Type{.kind = types::Kind::F64};
+        this->w.ir.nodes[1].inputs[0].type = std::move(series);
+        channels::Module module(this->w.channels, nullptr);
+        this->sink = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->w.ir,
+                this->w.ir.nodes[1],
+                ASSERT_NIL_P(this->w.s->node("sink"))
+            )
+        ));
+    }
+
+    /// @brief sends each series of values at now, and returns what the cycle writes.
+    x::telem::Frame
+    cycle(const int64_t now, const std::vector<std::vector<double>> &values) {
+        auto upstream = ASSERT_NIL_P(this->w.s->node("upstream"));
+        auto data = x::mem::make_local_shared<::x::telem::Series>(
+            ::x::telem::BYTES_T,
+            0
+        );
+        for (const auto &v: values)
+            data->write_bytes(
+                {reinterpret_cast<const char *>(v.data()), v.size() * sizeof(double)}
+            );
+        upstream.output(0) = data;
+        upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+            std::vector<int64_t>(values.size(), now)
+        );
+        upstream.mark_fresh(0);
+        this->changed = false;
+        this->error = x::errors::NIL;
+        runtime::node::Context ctx{
+            .mark_changed = [this](size_t) { this->changed = true; },
+            .report_error = [this](const x::errors::Error &e) { this->error = e; },
+        };
+        EXPECT_NIL(this->sink->next(ctx));
+        x::telem::Frame out;
+        this->w.channels->flush_into(out, ::x::telem::Timestamp(now));
+        return out;
+    }
+};
+
+/// @brief it should write each element of a series 1 ns apart, after the last write of
+/// the cycle before, and nothing for an empty series.
+TEST(WriteTest, NextWritesEachElementOfASeries) {
+    SeriesWriteUnderTest w(::x::telem::FLOAT32_T);
+
+    const auto first = w.cycle(500, {{1.5, 2.5}, {3.5}});
+    ASSERT_NIL(w.error);
+    ASSERT_TRUE(first.contains(100));
+    EXPECT_FLOAT_EQ(first.at<float>(100, 0), 1.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 1), 2.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 2), 3.5f);
+    EXPECT_EQ(time_in(first).values<int64_t>(), (std::vector<int64_t>{500, 501, 502}));
+
+    const auto second = w.cycle(501, {{4.5, 5.5}});
+    EXPECT_EQ(time_in(second).values<int64_t>(), (std::vector<int64_t>{503, 504}));
+
+    EXPECT_TRUE(w.cycle(600, {{}}).empty());
+    EXPECT_NIL(w.error);
+    EXPECT_TRUE(w.changed);
+}
+
+/// @brief it should write no element of a cycle when one does not convert to the data
+/// type of the channel.
+TEST(WriteTest, NextWritesNoSeriesWhenAnElementDoesNotConvert) {
+    SeriesWriteUnderTest w(::x::telem::INT32_T);
+    EXPECT_TRUE(w.cycle(500, {{1.0, 2.0}, {1e20}}).empty());
+    ASSERT_OCCURRED_AS(w.error, ::x::telem::OUT_OF_RANGE);
+    EXPECT_FALSE(w.changed);
+
+    EXPECT_EQ(w.cycle(501, {{3.0}}).at<int32_t>(100, 0), 3);
+    EXPECT_NIL(w.error);
 }
 
 /// @brief a time input that does not match the data length reports an error and
@@ -3209,6 +3300,159 @@ TEST(ChannelTruncationTest, ReturnsAChannelOnce) {
     (*f.state).reset();
     ingest(::x::telem::Series(std::vector<float>{2.5F}));
     EXPECT_EQ(f.state->take_truncations().size(), 1);
+}
+
+/// @brief it should leave out the samples in a unit that does not convert, and return
+/// each unit of a channel once, and again after a reset.
+TEST(ChannelMixTest, LeavesOutSamplesAndReturnsEachUnitOnce) {
+    State state(
+        {{.key = 7,
+          .data_type = ::x::telem::FLOAT64_T,
+          .name = "tank",
+          .unit = 1,
+          .units = {{0, "K"}, {1, "psi"}}}},
+        {}
+    );
+    const auto ingest = [&](const double value, const std::uint16_t unit) {
+        ::x::telem::Series s(std::vector<double>{value});
+        s.unit_key = unit;
+        state.ingest(frame_of(7, std::move(s)));
+    };
+    const auto newest = [&] { return state.newest(7)->at<double>(-1); };
+    ingest(1, 1);
+    ingest(2, 0);
+    ingest(3, 0);
+    ingest(4, 2);
+    EXPECT_EQ(newest(), 1);
+    const auto mixes = state.take_mixes();
+    ASSERT_EQ(mixes.size(), 2);
+    EXPECT_EQ(mixes[0].channel, "channel tank (7)");
+    EXPECT_EQ(mixes[0].from, "K");
+    EXPECT_EQ(mixes[0].to, "psi");
+    EXPECT_EQ(mixes[1].from, "");
+    ingest(5, 0);
+    EXPECT_TRUE(state.take_mixes().empty());
+    ingest(6, 1);
+    EXPECT_EQ(newest(), 6);
+    state.reset();
+    ingest(7, 0);
+    EXPECT_EQ(state.take_mixes().size(), 1);
+}
+
+/// @brief it should give the samples of a channel in the unit of the program, as
+/// float64 when they are whole numbers.
+TEST(ChannelMixTest, ConvertsSamplesToTheUnitOfTheProgram) {
+    Digest digest{
+        .key = 7,
+        .data_type = ::x::telem::INT16_T,
+        .name = "tank",
+        .unit = 1,
+        .units = {{0, "psi"}, {1, "bar"}},
+    };
+    digest.use_unit(0);
+    State state({digest}, {});
+    ::x::telem::Series bar(std::vector<std::int16_t>{3});
+    bar.unit_key = 1;
+    state.ingest(frame_of(7, std::move(bar)));
+    EXPECT_TRUE(state.take_mixes().empty());
+    EXPECT_TRUE(state.take_truncations().empty());
+    EXPECT_NEAR(state.newest(7)->at<double>(-1), 43.5113, 1e-3);
+    ::x::telem::Series psi(std::vector<std::int16_t>{50});
+    psi.unit_key = 0;
+    state.ingest(frame_of(7, std::move(psi)));
+    EXPECT_EQ(state.newest(7)->at<std::int16_t>(-1), 50);
+}
+
+/// @brief it should convert samples only between two units that the digest knows, and
+/// refuse those that do not convert.
+TEST(DigestTest, ConvertsKnownUnits) {
+    using Units = std::unordered_map<std::uint16_t, std::string>;
+    struct Case {
+        std::string name;
+        std::uint16_t unit;
+        Units units;
+        std::uint16_t from;
+        bool converts;
+        double value;
+        std::uint16_t key;
+    };
+    const std::vector<Case> cases{
+        {"the same unit", 1, {{1, "psi"}}, 1, true, 2, 1},
+        {"a channel with no unit", 0, {}, 1, true, 2, 1},
+        {"samples from before the unit", 1, {{1, "psi"}}, 0, true, 2, 0},
+        {"samples whose unit was lost",
+         1,
+         {{0, "K"}, {1, "psi"}},
+         65535,
+         true,
+         2,
+         65535},
+        {"samples from when it had none", 1, {{1, "psi"}, {2, ""}}, 2, true, 2, 2},
+        {"another unit", 1, {{0, "bar"}, {1, "kPa"}}, 0, true, 200, 1},
+        {"another key of one unit", 1, {{0, "psi"}, {1, "psi"}}, 0, true, 2, 1},
+        {"another quantity", 1, {{0, "K"}, {1, "psi"}}, 0, false, 2, 0},
+        {"text that names no unit", 1, {{0, "widgets"}, {1, "psi"}}, 0, false, 2, 0},
+        {"a unit that the channel got later", 0, {{0, "psi"}}, 1, false, 2, 1},
+    };
+    for (const auto &c: cases) {
+        const Digest digest{
+            .key = 7,
+            .data_type = ::x::telem::FLOAT64_T,
+            .unit = c.unit,
+            .units = c.units
+        };
+        ::x::telem::Series series(std::vector<double>{2});
+        series.unit_key = c.from;
+        EXPECT_EQ(digest.convert_unit(series), c.converts) << c.name;
+        EXPECT_DOUBLE_EQ(series.at<double>(0), c.value) << c.name;
+        EXPECT_EQ(series.unit_key, c.key) << c.name;
+    }
+}
+
+/// @brief it should leave samples that measure nothing as they are.
+TEST(DigestTest, ConvertsNoText) {
+    const Digest digest{
+        .key = 7,
+        .data_type = ::x::telem::STRING_T,
+        .unit = 1,
+        .units = {{0, "bar"}, {1, "psi"}}
+    };
+    ::x::telem::Series series(std::vector<std::string>{"open"});
+    EXPECT_TRUE(digest.convert_unit(series));
+    EXPECT_EQ(series.at<std::string>(0), "open");
+}
+
+/// @brief it should make whole numbers float64 only in another unit than the channel
+/// has.
+TEST(DigestTest, UsesAUnit) {
+    using Units = std::unordered_map<std::uint16_t, std::string>;
+    struct Case {
+        std::string name;
+        ::x::telem::DataType type;
+        Units units;
+        std::uint16_t unit;
+        ::x::telem::DataType want;
+    };
+    const Units moved{{0, "psi"}, {1, "bar"}};
+    const std::vector<Case> cases{
+        {"whole numbers", ::x::telem::INT16_T, moved, 0, ::x::telem::FLOAT64_T},
+        {"the unit it has", ::x::telem::INT16_T, moved, 1, ::x::telem::INT16_T},
+        {"a small float", ::x::telem::FLOAT32_T, moved, 0, ::x::telem::FLOAT32_T},
+        {"text", ::x::telem::STRING_T, moved, 0, ::x::telem::STRING_T},
+        {"no first unit", ::x::telem::INT16_T, {{1, "bar"}}, 0, ::x::telem::INT16_T},
+        {"no unit now", ::x::telem::INT16_T, {{0, "psi"}}, 0, ::x::telem::INT16_T},
+        {"one unit twice",
+         ::x::telem::INT16_T,
+         {{0, "psi"}, {1, "psi"}},
+         0,
+         ::x::telem::INT16_T},
+    };
+    for (const auto &c: cases) {
+        Digest digest{.key = 7, .data_type = c.type, .unit = 1, .units = c.units};
+        digest.use_unit(c.unit);
+        EXPECT_EQ(digest.unit, c.unit) << c.name;
+        EXPECT_EQ(digest.data_type, c.want) << c.name;
+    }
 }
 
 /// @brief it should skip a float channel and a channel in no digest.

@@ -22,6 +22,8 @@ export interface DeviceAddress {
   label?: string;
   /** The accessory connector the place is on, such as "Mux80 X3". */
   connector?: string;
+  /** What a channel loses at the place, such as "0 to 2.5 V" for a small range. */
+  note?: string;
   /** Only places of one kind can take each other's channels, such as "AI". */
   kind: string;
   /** Whether no task uses the terminal. */

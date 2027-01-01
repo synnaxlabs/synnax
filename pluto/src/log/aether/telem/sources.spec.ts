@@ -373,7 +373,7 @@ describe("StreamMultiChannelLog", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: "history unavailable",
+          description: "History unavailable",
         });
       await expect.poll(() => core.streams(a), POLL).toBe(true);
       core.advance(TimeSpan.seconds(1));
@@ -1647,7 +1647,7 @@ describe("StreamMultiChannelLog", () => {
       await expect.poll(() => statuses.length, POLL).toBe(1);
       expect(statuses[0]).toMatchObject({
         variant: "error",
-        description: "page unavailable",
+        description: "Page unavailable",
       });
       failed = false;
       await page(log, STORED);
@@ -1719,7 +1719,7 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "You do not have permission to do that. no access to the channel",
+      description: "You do not have permission to do that. No access to the channel",
     });
   });
 

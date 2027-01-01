@@ -429,7 +429,7 @@ var _ = Describe("Service", func() {
 				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -437,7 +437,7 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 					Normalize(ctx, db),
 			)
 			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -727,12 +727,12 @@ var _ = Describe("Service", func() {
 			Expect(saveErr).To(MatchError(ContainSubstring(
 				field + ": must be less than or equal to 1e+09",
 			)))
-			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version, in)).
 				Normalize(ctx, db))
 			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
 				Error().To(MatchError(saveErr.Error()))
 			By("Lowering the rate of an older import to 1 GHz")
-			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version-1, in)).
 				Normalize(ctx, db))
 			Expect(older[field]).To(BeNumerically("==", 1e9))
 		},
@@ -878,7 +878,7 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(7))
 			Expect(found[0]).To(Equal(config.Slot{
-				Name:         "s1_Value",
+				Default:      "s1_Value",
 				Entry:        "0x6000:01 of slave",
 				DataType:     telem.Int16T,
 				Accepts:      config.AnalogTypes(),
@@ -896,14 +896,14 @@ var _ = Describe("Service", func() {
 				Exclusive: true,
 				RawOf:     true,
 			}))
-			Expect(found[2].Name).To(Equal("di_Input_6010_01"))
+			Expect(found[2].Default).To(Equal("di_Input_6010_01"))
 			Expect(found[3].DataType).To(Equal(telem.Float64T))
 			Expect(found[3].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
 			Expect(found[3].Converts).To(BeFalse())
-			Expect(found[4].Name).To(Equal("s1_6050_01"))
+			Expect(found[4].Default).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
-			Expect(found[6].Name).To(Equal("di_Channel_3_Input"))
+			Expect(found[6].Default).To(Equal("di_Channel_3_Input"))
 		})
 
 		It("Should take only a float for a calibrated input that has a scale", func(
@@ -924,7 +924,7 @@ var _ = Describe("Service", func() {
 			}))
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(1))
-			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
+			Expect(found[0].Default).To(Equal("s1_Value_scaled"))
 			Expect(found[0].DataType).To(Equal(telem.Float64T))
 			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[0].Converts).To(BeFalse())
@@ -932,12 +932,15 @@ var _ = Describe("Service", func() {
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
 			identify(ctx, "slave", "s1")
+			entry := entryAt("a", "slave", 0x7000)
+			entry["cmd_channel_name"] = "engine.vent"
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
-				"channels": []any{entryAt("a", "slave", 0x7000)},
+				"channels": []any{entry},
 			}))
-			slot := func(field, name string) config.Slot {
+			slot := func(field, name, defaultName string) config.Slot {
 				return config.Slot{
 					Name:         name,
+					Default:      defaultName,
 					Entry:        "0x7000:01 of slave",
 					DataType:     telem.Int16T,
 					Accepts:      config.AnalogTypes(),
@@ -946,11 +949,12 @@ var _ = Describe("Service", func() {
 					Path:         []string{"channels", "a", field},
 					Position:     []string{"channels", "0", field},
 					NamePosition: []string{"channels", "0", field + "_name"},
+					Command:      field == "cmd_channel",
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{
-				slot("cmd_channel", "s1_Output_cmd"),
-				slot("state_channel", "s1_Output_state"),
+				slot("cmd_channel", "engine.vent", "s1_Output_cmd"),
+				slot("state_channel", "", "s1_Output_state"),
 			}))
 		})
 
@@ -986,13 +990,13 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
 				Expect(found).To(HaveLen(3))
-				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Default).To(BeEmpty())
 				Expect(found[0].NotReady).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
-				Expect(found[1].Name).ToNot(BeEmpty())
-				Expect(found[2].Name).To(Equal(found[1].Name))
+				Expect(found[1].Default).ToNot(BeEmpty())
+				Expect(found[2].Default).To(Equal(found[1].Default))
 				Expect(found[2].NotReady).ToNot(HaveOccurred())
 			},
 			Entry("no slave", map[string]any{"type": "entry"},
@@ -1003,7 +1007,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should give a name on a slave with no identifier only when one is typed",
+			"Should give no default name on a slave with no identifier",
 			func(
 				ctx SpecContext,
 			) {
@@ -1024,8 +1028,8 @@ var _ = Describe("Service", func() {
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
 				Expect(found).To(HaveLen(2))
 				Expect(found[0].Name).To(Equal("speed"))
-				Expect(found[0].Unnamed).ToNot(HaveOccurred())
 				Expect(found[1].Name).To(BeEmpty())
+				Expect(found).To(HaveEach(HaveField("Default", BeEmpty())))
 				Expect(found[1].Unnamed).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(

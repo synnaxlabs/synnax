@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { search } from "@synnaxlabs/x";
 
 import { COMMANDS } from "@/app/command/commands";
 import { Command } from "@/feature/command";
@@ -16,10 +17,12 @@ import { Command } from "@/feature/command";
 export interface Entry {
   key: string;
   name: string;
+  /** Other words that a search finds the command by. */
+  aliases?: string[];
   bindings: Shortcut.Binding[];
 }
 
-/** The entries of one job, such as "Arrange", or the mouse gestures. */
+/** The entries under one heading, such as the job "Arrange" or the mouse gestures. */
 export interface Section {
   name: string;
   entries: Entry[];
@@ -30,9 +33,10 @@ export interface Section {
  * gestures follow the jobs of a view, before the jobs that every view has.
  */
 export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[] => {
-  const live = COMMANDS.map(({ key, commandName, job }) => ({
+  const live = COMMANDS.map(({ key, commandName, aliases, job }) => ({
     key,
     name: commandName,
+    aliases,
     job,
     bindings: ctx.bindings(key).filter((b) => ctx.commandOf(b) === key),
   })).filter(({ bindings }) => bindings.length > 0);
@@ -47,11 +51,27 @@ export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[
   return sections.filter(({ entries }) => entries.length > 0);
 };
 
-/** @returns whether the name holds every word of the term, in any case. */
-export const matches = (name: string, term: string): boolean => {
-  const lower = name.toLowerCase();
-  return term
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => lower.includes(word));
+/**
+ * @returns the commands with keys that do not run now, one section for each thing that
+ * a person does first to use them.
+ */
+export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
+  const unavailable = COMMANDS.flatMap((command) => {
+    const { key, commandName: name, aliases, requires } = command;
+    const bindings = ctx.bindings(key);
+    const running = bindings.map((b) => ctx.commandOf(b));
+    if (bindings.length === 0 || running.includes(key)) return [];
+    if (requires != null)
+      return { key, name, aliases, bindings, heading: `${requires} to use:` };
+    const other = COMMANDS.find((c) => running.includes(c.key));
+    if (other == null) return [];
+    const heading = `${other.commandName} uses these keys here:`;
+    return { key, name, aliases, bindings, heading };
+  });
+  const sections = Map.groupBy(unavailable, ({ heading }) => heading);
+  return Array.from(sections, ([name, entries]) => ({ name, entries }));
 };
+
+/** @returns whether each word of the term starts a word of one of the texts. */
+export const matches = (texts: string[], term: string): boolean =>
+  search.matches(texts.join(" "), term, { typos: false });

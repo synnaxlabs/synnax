@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -44,9 +45,20 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps an input that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer. An import makes a new Arc only: a text is a document
+// that open editors share, so a write of a whole new text would cut them off.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeArc,
+		Version: versions.Latest,
+		Links:   versions.Links,
+	}
+}
+
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
-// as a channel.Key, so the channel link options of an export write its path. It returns
+// as a channel.Key, so the channel link options of an export write its path. The file
+// names the unit that the Arc reads each of its channels in. It returns
 // query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -65,10 +77,15 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
+	file := v5.File{Arc: a, Units: units}
+	if err = env.Encode(file); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -85,15 +102,21 @@ type RetiredIndexes struct {
 	Convert func(ctx context.Context, a *Arc) error
 }
 
-// Decode decodes env into an Arc that its Write persists. The key on the wire is
-// discarded so every import mints a new resource. Each channel input of a graph node
-// decodes with the envelope's decode options, so a path in the file reads as the key
-// of its channel. An unknown envelope version is a path-scoped validation error.
+// Decode decodes env into an Arc that its Write persists. The key and the handle on the
+// wire are discarded so every import mints a new resource. Each channel input of a
+// graph node decodes with the envelope's decode options, so a path in the file reads as
+// the key of its channel. An unknown envelope version is a path-scoped validation
+// error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
-// directory, and an import is Core-wide.
+// folder, and an import is Core-wide. An Arc reads a channel in its first unit when the
+// file names no unit for it.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	units, err := versions.DecodeUnits(env)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +124,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		return nil, err
 	}
 	b := a.Base()
-	b.Project = nil
+	b.Handle, b.Project = "", nil
 	a.SetBase(b)
 	return func(
 		ctx context.Context,
@@ -132,6 +155,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
+			return resource.ID{}, err
+		}
+		if err := s.importUnits(ctx, tx, &a, units); err != nil {
 			return resource.ID{}, err
 		}
 		w := s.NewWriter(tx)
@@ -169,7 +195,7 @@ func (s *Service) writePaths(
 		return c.Project == nil
 	})
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+	if err = s.upgradeText(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -211,10 +237,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
-// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
-// second reading.
-func (s *Service) quoteDashes(
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
+// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
+// status for each name that it kept or that has a second reading.
+func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
@@ -229,17 +255,12 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	b := a.Base()
-	ambient := standardSymbols()
-	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
-	if err != nil {
-		return err
-	}
+	name, ambient := a.Base().Name, standardSymbols()
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
-			message, description := site.Report(b.Name)
+			message, description := site.Report(name)
 			st := status.Status[any]{
-				Name:        b.Name,
+				Name:        name,
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
@@ -249,6 +270,21 @@ func (s *Service) quoteDashes(
 			}
 		}
 		return nil
+	}
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
+	)
+	if _, err = NameStructs(ctx, structs, a, report); err != nil {
+		return err
+	}
+	b := a.Base()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
 	}
 	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
 		return err

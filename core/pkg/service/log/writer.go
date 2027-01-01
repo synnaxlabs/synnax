@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Log]
 	named      group.NamedTable[Key, *Log]
+	handled    group.HandledTable[Key, *Log]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -76,6 +77,36 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
+	return w.write(ctx, l, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, l, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, l)
+	})
+}
+
+// replace gives l the key and the handle of the stored log id and writes l in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, l *Log) (err error) {
+	if l.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, l, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Log](l.Key)).
+		Change(func(_ gorp.Context, stored *Log) *Log {
+			l.Handle = stored.Handle
+			return l
+		}).
+		Exec))
+}
+
+// write fills in and checks l, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	l *Log,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if l.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, l.Group, resource.TypeLog)
 		if err != nil {
@@ -89,7 +120,7 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, l); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -103,20 +134,11 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 // setProject moves the logs with keys that are not in the project p into p, and
 // attaches a set project action for each one.
 func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Log](keys...),
-			gorp.Match(func(_ gorp.Context, e *Log) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Log) *Log {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Log) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
@@ -161,6 +183,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Log) (*Log, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

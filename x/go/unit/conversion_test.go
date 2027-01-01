@@ -36,27 +36,28 @@ func convert(value float64, from, to string) float64 {
 	return s.Unmarshal[float64]()[0]
 }
 
-type convertCase struct {
-	Name     string  `json:"name"`
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Value    float64 `json:"value"`
-	Expected float64 `json:"expected"`
-}
-
 func convertEntries() []TableEntry {
 	GinkgoHelper()
+	type convertCase struct {
+		Name     string  `json:"name"`
+		Value    float64 `json:"value"`
+		From     string  `json:"from"`
+		To       string  `json:"to"`
+		Expected float64 `json:"expected"`
+	}
 	return lo.Map(
 		readCases[convertCase]("convert.json"),
-		func(c convertCase, _ int) TableEntry { return Entry(c.Name, c) },
+		func(c convertCase, _ int) TableEntry {
+			return Entry(c.Name, c.Value, c.From, c.To, c.Expected)
+		},
 	)
 }
 
 var _ = Describe("Conversion", func() {
 	// These have a round answer that a person expects to see with no stray digits.
 	DescribeTable("Should give the exact answer",
-		func(c convertCase) {
-			Expect(convert(c.Value, c.From, c.To)).To(Equal(c.Expected))
+		func(value float64, from, to string, expected float64) {
+			Expect(convert(value, from, to)).To(Equal(expected))
 		},
 		convertEntries(),
 	)
@@ -92,6 +93,22 @@ var _ = Describe("Conversion", func() {
 		Entry("torque and energy", "N·m", "J"),
 		Entry("a ratio of voltages and a voltage", "mV/V", "mV"),
 		Entry("frequency and rotational speed", "Hz", "rpm"),
+	)
+
+	DescribeTable("Converts",
+		func(from, to string, want bool) {
+			Expect(unit.Converts(from, to)).To(Equal(want))
+			Expect(unit.Converts(to, from)).To(Equal(want))
+		},
+		Entry("two units of one quantity", "psi", "bar", true),
+		Entry("two spellings of one unit", "um", " µm ", true),
+		Entry("units of two quantities", "psi", "V", false),
+		Entry("units that differ in their zero", "psi", "psig", false),
+		Entry("one text that names no unit", "widgets", " widgets", true),
+		Entry("two texts that name no unit", "widgets", "gadgets", false),
+		Entry("a unit and a text that names none", "psi", "widgets", false),
+		Entry("no text", "", "", true),
+		Entry("a unit and no text", "psi", "", false),
 	)
 
 	It("Should change no value between two units of one size", func() {

@@ -113,12 +113,12 @@ func moduleRoot(modules map[string]string, channelSyms []symbol.Symbol) *symbol.
 		return syms
 	}
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := modules[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}}, nil
 		},
 		Ambient: ambient,
 	})

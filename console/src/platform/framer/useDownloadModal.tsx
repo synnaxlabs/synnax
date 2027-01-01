@@ -34,7 +34,12 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { loadSource } from "@/platform/framer/download/data";
 import { MARKS } from "@/platform/framer/download/marks";
-import { Chosen, type ListedTime, Times } from "@/platform/framer/download/Outcome";
+import {
+  Chosen,
+  type Failure,
+  type ListedTime,
+  Times,
+} from "@/platform/framer/download/Outcome";
 import {
   closed,
   startingTime,
@@ -139,16 +144,7 @@ const Download = ({
 
   const nearby = SavedData.useRangesIn(stored);
   const ranges = nearby.ranges ?? [];
-  const held = SavedData.useLoaded(
-    selection == null || ranges.length === 0
-      ? null
-      : `${selection} ${SavedData.hashRanges(ranges)}`,
-    async () => {
-      const times = ranges.map(({ timeRange }) => timeRange);
-      const { timeRanges: sizes } = await client!.diskUsage(channels, times);
-      return new Map(ranges.map(({ key }, i) => [key, sizes[i]]));
-    },
-  );
+  const held = SavedData.useRangeSizes(channels, nearby.ranges);
   const sizes = held.value ?? NO_SIZES;
   const drawn =
     useDrawnRanges(
@@ -189,10 +185,16 @@ const Download = ({
       return parts.reduce((sum, size) => sum.add(size), Size.ZERO);
     },
   );
-  let failure: string | undefined;
-  if (nearby.error != null) failure = "Failed to load the ranges";
-  else if (total.error != null || held.error != null)
-    failure = "Failed to read the saved data";
+  const failed = [total, held].filter(({ error }) => error != null);
+  let failure: Failure | undefined;
+  if (nearby.error != null) failure = { message: "Failed to load the ranges" };
+  else if (failed.length > 0)
+    failure = {
+      message: "Failed to read the saved data",
+      retry: () => {
+        for (const { retry } of failed) retry();
+      },
+    };
   const several = timeRanges.length > 1;
   const inRange = time.kind === "range";
   const ready =

@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start a task to read from or write to hardware. Stop it to release the device. Synnax
@@ -139,6 +139,10 @@ The task tab saves your edits, but a running task keeps its old configuration. T
 the edits, click **Redeploy** in the task tab, or right-click the task in the tasks
 toolbar and select **Redeploy**. Both create the new channels when you can edit the
 task. Changing data saving from the tasks toolbar restarts the task by itself.
+
+A new data type of a channel that the task reads or writes also needs a redeploy, and
+the task tab then shows **Redeploy**. A stopped task takes the new type when you start
+it.
 
 An edit to the connection of an Allen-Bradley controller, a CAN bus, a serial port, a
 UDP socket, an RTSP camera, or an HTTP, Modbus, TCP, or WebSocket server also needs a

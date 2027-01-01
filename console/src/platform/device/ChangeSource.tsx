@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/device/ChangeSource.css";
-
 import {
   type channel,
   PathError,
@@ -33,7 +31,8 @@ import {
   useState,
 } from "react";
 
-import { CSS } from "@/platform/css";
+import { AddressSelect } from "@/platform/device/AddressSelect";
+import { ChannelLines } from "@/platform/device/ChannelLines";
 import type {
   DeviceAddress,
   SourceConfig,
@@ -49,6 +48,7 @@ import {
   wordFor,
 } from "@/platform/device/sourceLines";
 import { Modals } from "@/platform/modals";
+import { Task as PlatformTask } from "@/platform/task";
 
 /** A device that channels can go to. */
 interface Target {
@@ -131,6 +131,8 @@ interface SaveParams {
   /** Whether the plan that the person saw swaps channels. */
   swap: boolean;
   deploy: boolean;
+  /** Asks before a deploy that changes what others use. A no resolves to null. */
+  confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
 
 interface SaveResult {
@@ -141,14 +143,42 @@ interface SaveResult {
   deployError?: unknown;
 }
 
+/**
+ * Leaves out the tasks that stopped while the person answered, so that the deploy does
+ * not start them again. By the rule of the Core, a task deploys when it runs, or when
+ * it takes a channel from a task that runs.
+ */
+const leaveOutStopped = async (
+  client: Synnax,
+  saved: task.SourceChanges,
+): Promise<task.SourceChanges> => {
+  const { moved, stop, deploy } = saved;
+  const keys = unique.unique(moved.flatMap(({ from, to }) => [from.task, to.task]));
+  const running = new Set(await PlatformTask.retrieveRunning(client, keys));
+  const takesFromRunning = (key: task.Key): boolean =>
+    moved.some(({ from, to }) => to.task === key && running.has(from.task));
+  return {
+    ...saved,
+    stop: stop.filter((key) => running.has(key)),
+    deploy: deploy.filter((key) => running.has(key) || takesFromRunning(key)),
+  };
+};
+
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   name: "source",
   verbs: VERBS,
-  update: async ({ client, data: { changes, swap, deploy } }) => {
-    const saved = await client.tasks.changeSource(changes, { swap });
+  update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
+    let saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
+    let options: task.ProvisionOptions | null = {};
+    // The check reads the stored configs, so it comes after the save.
+    if (saved.deploy.length > 0) {
+      options = await confirmDeploy(client, saved.deploy);
+      if (options == null) return { changes: saved, deployed: false };
+      saved = await leaveOutStopped(client, saved);
+    }
     try {
-      await client.tasks.redeploy(saved);
+      await client.tasks.redeploy(saved, options);
       return { changes: saved, deployed: true };
     } catch (deployError) {
       return { changes: saved, deployed: false, deployError };
@@ -161,7 +191,9 @@ const useReport = (word: string): ((name: string, result: SaveResult) => void) =
   const handleError = Status.useErrorHandler();
   return (name, { changes: { stop, deploy, moved }, deployed, deployError }) => {
     if (deployError != null) {
-      handleError(deployError, {
+      // The path of a refusal names a field of the config, which no form shows here.
+      const cause = PathError.matchExact(deployError) ? deployError.error : deployError;
+      handleError(cause, {
         name,
         message: `Failed to deploy the new ${word}`,
         description: `The ${word} changed. Open the task and deploy it again.`,
@@ -221,55 +253,6 @@ const useChangeableLines = (keys: channel.Key[]): SourceLine[] => {
 export const useChangeSource = (): ((params: ChangeSourceParams) => void) =>
   useContext().open;
 
-interface AddressSelectProps {
-  /** What the task form calls an address, such as "Port". */
-  label: string;
-  name: string;
-  value?: string;
-  onChange: (address: string) => void;
-  addresses: DeviceAddress[];
-  holders: Record<string, string>;
-  terminals: Record<string, string>;
-}
-
-const AddressSelect = ({
-  label: noun,
-  name,
-  value,
-  onChange,
-  addresses,
-  holders,
-  terminals,
-}: AddressSelectProps): ReactElement => (
-  <Select.Simple
-    resourceName={noun.toLowerCase()}
-    value={value}
-    onChange={onChange}
-    triggerProps={{
-      "aria-label": `${noun} of ${name}`,
-      className: CSS.BE("change-source", "address"),
-    }}
-  >
-    {addresses.map(({ address, terminal, label = address, connector }) => (
-      <Select.Item
-        key={address}
-        itemKey={address}
-        label={label}
-        justify="between"
-        gap="large"
-      >
-        <Flex.Box x gap="small">
-          {label}
-          {terminal !== address && <Text.Text color={9}>{terminal}</Text.Text>}
-        </Flex.Box>
-        <Text.Text color={9} overflow="fade">
-          {holders[address] ?? terminals[terminal] ?? connector}
-        </Text.Text>
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
-
 /**
  * Creates the provider of the dialog that changes the source of channels, or the output
  * of commands, given the configs of all devices whose channels can change it.
@@ -308,6 +291,7 @@ export const createChangeSourceProvider = (
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
     const report = useReport(word);
+    const confirmDeploy = PlatformTask.useConfirmDeploy();
     const keys = lines.flatMap(({ channels }) => channels.map(({ key }) => key));
     const names = unique.unique(lines.map(nameOfLine));
     const name =
@@ -390,11 +374,11 @@ export const createChangeSourceProvider = (
             picked,
             nameAt,
             labelAt,
-            tared: new Set(tasks?.flatMap(({ tares }) => tares.map((t) => t.channel))),
           });
     const ready = !busy && plan?.changes != null;
     const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;
-    const handleSave = (deploy: boolean): void => save({ changes, swap, deploy });
+    const handleSave = (deploy: boolean): void =>
+      save({ changes, swap, deploy, confirmDeploy });
     const restarts =
       plan?.changes != null &&
       plan.changes.stop.length + plan.changes.deploy.length > 0;
@@ -444,7 +428,7 @@ export const createChangeSourceProvider = (
             }}
           />
         </Input.Item>
-        <Flex.Box y className={CSS.BE("change-source", "lines")}>
+        <ChannelLines>
           {lines.map((line) => {
             const lineName = nameOfLine(line);
             const address = addressOf(line);
@@ -461,8 +445,9 @@ export const createChangeSourceProvider = (
               options.length > 0
                 ? `No free ${label.toLowerCase()}. Pick one to swap.`
                 : `This device has no ${label.toLowerCase()} for this channel.`;
-            const handleChange = (next: string): void =>
-              setPicks((prev) => ({ ...prev, [line.key]: next }));
+            const handleChange = (next?: string): void => {
+              if (next != null) setPicks((prev) => ({ ...prev, [line.key]: next }));
+            };
             return (
               <Input.Item
                 key={line.key}
@@ -493,7 +478,7 @@ export const createChangeSourceProvider = (
               </Input.Item>
             );
           })}
-        </Flex.Box>
+        </ChannelLines>
         {askedTypes.map((asked) => (
           <Input.Item
             key={asked}

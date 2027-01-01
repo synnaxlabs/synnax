@@ -10,6 +10,8 @@
 package plugin_test
 
 import (
+	"text/template"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -56,5 +58,19 @@ var _ = Describe("Request", func() {
 			req.OmitFields("ts")
 			Expect(fields(req)).To(HaveLen(2))
 		})
+	})
+})
+
+var _ = Describe("Render", func() {
+	It("Should return the output of the template", func() {
+		t := template.Must(template.New("t").Parse("type {{.Name}} struct{}"))
+		data := struct{ Name string }{Name: "Thing"}
+		Expect(plugin.Render(t, data)).To(Equal([]byte("type Thing struct{}")))
+	})
+
+	It("Should return no output when the template fails", func() {
+		t := template.Must(template.New("t").Parse("type {{.Name}} struct{}"))
+		Expect(plugin.Render(t, struct{}{})).Error().
+			To(MatchError(ContainSubstring("can't evaluate field Name")))
 	})
 })

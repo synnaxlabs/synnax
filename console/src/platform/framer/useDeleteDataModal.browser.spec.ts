@@ -7,11 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, type framer } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  channel,
+  DataType,
+  type framer,
+  type ranger,
+} from "@synnaxlabs/client";
 import {
   createRequestHold,
   createTestClient,
   failRequests,
+  requestsTo,
+  spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
@@ -19,7 +27,7 @@ import { sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
@@ -177,6 +185,20 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [1, 2, 6, 7, 8, 9, 10]);
   });
 
+  it("should follow a time that changes by one nanosecond", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await chooseTime("Between");
+    await typeTime(await screen.findByText("Set a start time"), at(3));
+    await typeTime(await screen.findByLabelText("End time"), at(6));
+    expect((await findSizedDelete()).textContent).toContain("Delete 48 B");
+    await typeTime(
+      await screen.findByLabelText("End time"),
+      at(6).add(TimeSpan.NANOSECOND),
+    );
+    expect(await screen.findByText("Delete 64 B")).toBeTruthy();
+  });
+
   it("should not take an end that is before the start", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
@@ -201,8 +223,14 @@ describe("useDeleteDataModal", () => {
     await chooseTime("All time");
     await pressDelete();
     await waitFor(() =>
-      expect(statuses.map(({ message }) => message)).toContain(
-        "Failed to delete saved data",
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: ch.name,
+          message: "Failed to delete saved data",
+          description:
+            "Some of it may be gone. Delete it again to take the rest. Disk gone",
+        }),
       ),
     );
     expect(await samplesOf(ch)).toHaveLength(10);
@@ -216,6 +244,28 @@ describe("useDeleteDataModal", () => {
           variant: "success",
           name: ch.name,
           message: "Deleted 160 B of saved data",
+        }),
+      ),
+    );
+  });
+
+  it("should not say that data may be gone when the Core denies the delete", async () => {
+    const { ch } = await createWritten();
+    let statuses: Status.NotificationSpec[] = [];
+    const extra = createElement(CaptureStatuses, {
+      onStatuses: (next) => (statuses = next),
+    });
+    failRequests(client, "/frame/delete", new AccessDeniedError("not allowed"));
+    await open({ channels: [ch.key] }, { extra });
+    await chooseTime("All time");
+    await pressDelete();
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: ch.name,
+          message: "Failed to delete saved data",
+          description: "Not allowed",
         }),
       ),
     );
@@ -367,6 +417,31 @@ describe("useDeleteDataModal", () => {
       await expectSamples(ch, []);
     });
 
+    it("should show no size of timestamps when data comes in between two reads", async () => {
+      const { ch, at } = await createWritten();
+      const hold = createRequestHold((t) => t.endsWith("/frame/disk-usage"));
+      const previewed = vi.fn();
+      const slow = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            const res = await next(ctx);
+            if (ctx.target.endsWith("/frame/delete/preview")) previewed();
+            return res;
+          },
+          hold.middleware,
+        ],
+      });
+      hold.engage();
+      await open({ channels: [ch.key] }, { client: slow });
+      await waitFor(() => expect(previewed).toHaveBeenCalled());
+      // The values alone then take more than the 160 B of the preview.
+      const seconds = Array.from({ length: 20 }, (_, i) => i + 11);
+      await client.write(at(11), { time: seconds.map(at), [ch.key]: seconds });
+      hold.release();
+      const total = await screen.findByText(/^1 channel with 160 B of saved data/);
+      expect(total.textContent).not.toContain("timestamps");
+    });
+
     it("should keep the time and the view, and add the new bar", async () => {
       const { ch, at, between } = await createWritten();
       await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
@@ -388,6 +463,23 @@ describe("useDeleteDataModal", () => {
         expect(screen.getByText("16 B saved")).toBeTruthy();
       });
       expect(labels()).toEqual(before);
+    });
+
+    it("should load the ranges near the data once, and not again for new data", async () => {
+      const { ch, at } = await createWritten();
+      const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
+      await open({ channels: [ch.key], refresh });
+      await chooseTime("All time");
+      await findSizedDelete();
+      await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+      await waitFor(() => findButton("Delete 176 B"));
+      const times = requestsTo(send, "/range/retrieve")
+        .map((req) => (req as ranger.RetrieveRequest).where?.overlaps)
+        .filter((time) => time != null);
+      // The client can read a list again for its own reasons, but not for another time.
+      expect(new Set(times.map((time) => time.toString())).size).toBe(1);
+      expect(times[0].end.beforeEq(at(11).add(TimeSpan.HOUR))).toBe(true);
     });
 
     it("should keep the size when a later read fails, and say so", async () => {
@@ -487,6 +579,17 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10]);
   });
 
+  it("should start with the time that it opens on, and show it up close", async () => {
+    const { ch, at, between } = await createWritten();
+    await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+    await open({ channels: [ch.key], timeRange: between(3, 5) });
+    expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
+    // With all the time in view, each bar would be a few seconds or more.
+    expect(await screen.findByText("Saved data per second")).toBeTruthy();
+    await pressDelete();
+    await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
   it("should start with the channels in a folder, at any depth", async () => {
     const outer = await client.groups.create({
       name: uniqueName("outer"),
@@ -557,7 +660,7 @@ describe("useDeleteDataModal", () => {
     );
     await open({ channels: [ch.key] });
     expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
-    expect(screen.getByText("the records are gone")).toBeTruthy();
+    expect(screen.getByText("The records are gone")).toBeTruthy();
     fails = false;
     fireEvent.click(findButton("Try again"));
     expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
@@ -575,7 +678,7 @@ describe("useDeleteDataModal", () => {
       new Error("access denied"),
     );
     await open({ channels: [ch.key] });
-    expect(await screen.findByText("access denied")).toBeTruthy();
+    expect(await screen.findByText("Access denied")).toBeTruthy();
     await chooseTime("All time");
     expect(await screen.findByText("will be deleted")).toBeTruthy();
     await pressDelete();

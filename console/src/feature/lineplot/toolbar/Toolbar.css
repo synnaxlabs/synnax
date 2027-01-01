@@ -122,8 +122,21 @@
         }
     }
 
+    /* The fields share the row, so the error of a bound wraps before it widens the
+       bound. */
+    .console-line-plot__toolbar-axes-number {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
     .console-line-plot__toolbar-axes-label-direction {
         min-width: 90px;
+    }
+
+    /* The longest symbol and the Auto badge fit, so a pick moves no other field. */
+    .console-line-plot__toolbar-axes-units {
+        width: 24rem;
+        flex-shrink: 0;
     }
 
     .console-line-plot__toolbar-rules {

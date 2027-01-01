@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -26,19 +27,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // New returns a resolver that maps the channels of channels to Arc symbols by path,
 // name, or key, for analyzing and compiling Arc expressions such as calculations. It
 // looks up channels in snap, as the text of a record of reader names them: a name or a
 // path starts at the top of the project reader or of Global, or of Global alone when
-// reader is nil. A key finds a channel of any project.
+// reader is nil. A key finds a channel of any project. units are the units that the
+// record names for its channels. A channel with none there has the unit of its new
+// samples.
 func New(
 	channels *channel.Service,
 	snap gorp.Snapshot,
 	reader *project.Key,
+	units ...channel.UnitUse,
 ) arc.SymbolResolver {
-	return &symbolResolver{channels: channels, snap: snap, reader: reader}
+	return &symbolResolver{
+		channels: channels, snap: snap, reader: reader, units: units,
+	}
 }
 
 // Text is the text of a record that names channels, and where it reads the names.
@@ -53,19 +60,20 @@ type Text struct {
 	Output channel.Key
 }
 
-// ByReader returns a function that returns New of channels and snap for a reader.
-func ByReader(
-	channels *channel.Service,
-	snap gorp.Snapshot,
-) func(reader *project.Key) arc.SymbolResolver {
-	return func(reader *project.Key) arc.SymbolResolver {
-		return New(channels, snap, reader)
+// Source returns the resolver of the channels for a program of the project reader that
+// names units.
+type Source = func(reader *project.Key, units ...channel.UnitUse) arc.SymbolResolver
+
+// ByReader returns a Source that returns New of channels and snap.
+func ByReader(channels *channel.Service, snap gorp.Snapshot) Source {
+	return func(reader *project.Key, units ...channel.UnitUse) arc.SymbolResolver {
+		return New(channels, snap, reader, units...)
 	}
 }
 
-// ForEvery returns a function that returns r for every reader.
-func ForEvery(r arc.SymbolResolver) func(reader *project.Key) arc.SymbolResolver {
-	return func(*project.Key) arc.SymbolResolver { return r }
+// ForEvery returns a Source that returns r for every program.
+func ForEvery(r arc.SymbolResolver) Source {
+	return func(*project.Key, ...channel.UnitUse) arc.SymbolResolver { return r }
 }
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
@@ -76,12 +84,14 @@ func NewSubject(
 	snap gorp.Snapshot,
 	reader *project.Key,
 	access func(context.Context) (func(resource.ID) bool, error),
+	units ...channel.UnitUse,
 ) arc.SymbolResolver {
 	return &symbolResolver{
 		channels: channels,
 		snap:     snap,
 		reader:   reader,
 		access:   access,
+		units:    units,
 	}
 }
 
@@ -96,15 +106,28 @@ type symbolResolver struct {
 	// access returns a check of whether the subject of the resolver can retrieve a
 	// record, or is nil when the resolver sees every channel and folder.
 	access func(context.Context) (func(resource.ID) bool, error)
+	// units holds the units that the program names for its channels.
+	units []channel.UnitUse
 }
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
+
+// valueType returns the Arc type of the samples of ch, with the data type and the unit
+// that a record with units reads ch in when Arc has that unit.
+func valueType(ch channel.Channel, units []channel.UnitUse) types.Type {
+	key, text := channel.UnitOf(ch, units)
+	t := types.FromTelem(channel.DataTypeIn(ch, key))
+	if !unit.Measures(ch.DataType) {
+		return t
+	}
+	return arcunits.In(t, text)
+}
 
 func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {
 	return &symbol.Symbol{
 		Name:       ch.Name,
 		Kind:       symbol.KindChannel,
-		Type:       types.Chan(types.FromTelem(ch.DataType)),
+		Type:       types.Chan(valueType(ch, r.units)),
 		ID:         int(ch.Key()),
 		Renameable: !r.channels.IsBuiltin(ch.Key()),
 	}
@@ -261,20 +284,21 @@ func NewConsistent(r arc.SymbolResolver) arc.SymbolResolver {
 }
 
 // NewChecked returns a consistent resolver that looks up the channels of channels in
-// snap for reader, as New does, and records each name and key it looks up in lookups,
-// for CompileConsistent.
+// snap for reader in units, as New does, and records each name and key it looks up in
+// lookups, for CompileConsistent.
 func NewChecked(
 	channels *channel.Service,
 	snap gorp.Snapshot,
 	reader *project.Key,
 	lookups *Lookups,
+	units ...channel.UnitUse,
 ) arc.SymbolResolver {
 	return &consistentResolver{
-		SymbolResolver: New(channels, snap, reader),
+		SymbolResolver: New(channels, snap, reader, units...),
 		resolved:       make(map[lookup]resolution),
 		record: func(l lookup, first resolution) {
 			lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-				return first.same(l.run(ctx, New(channels, snap, reader)))
+				return first.same(l.run(ctx, New(channels, snap, reader, units...)))
 			})
 		},
 	}

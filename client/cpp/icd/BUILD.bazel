@@ -33,6 +33,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
+        "//x/cpp/handle",
         "//x/cpp/http",
         "//x/cpp/json",
         "//x/cpp/json:shape",

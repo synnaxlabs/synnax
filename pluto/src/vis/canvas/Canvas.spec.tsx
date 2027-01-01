@@ -102,7 +102,8 @@ describe("Canvas", () => {
     const stubbed: unknown[] = [];
 
     beforeEach(() => {
-      STUBBED.forEach((name, i) => (stubbed[i] = Reflect.get(globalThis, name)));
+      for (const [i, name] of STUBBED.entries())
+        stubbed[i] = Reflect.get(globalThis, name);
       renderer.transferFromImageBitmap.mockClear();
       transfer.mockClear();
       Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
@@ -116,7 +117,7 @@ describe("Canvas", () => {
     });
 
     afterEach(() => {
-      STUBBED.forEach((name, i) => vi.stubGlobal(name, stubbed[i]));
+      for (const [i, name] of STUBBED.entries()) vi.stubGlobal(name, stubbed[i]);
       if (baseGetContext != null)
         Object.defineProperty(
           HTMLCanvasElement.prototype,
@@ -139,10 +140,10 @@ describe("Canvas", () => {
       await waitFor(() =>
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
       );
-      container.querySelectorAll("canvas").forEach((el) => {
+      for (const el of container.querySelectorAll("canvas")) {
         expect(el.width).toBe(200);
         expect(el.height).toBe(100);
-      });
+      }
       expect(transfer).not.toHaveBeenCalled();
     });
 
@@ -161,7 +162,9 @@ describe("Canvas", () => {
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
       );
       rect.mockReturnValue(new DOMRect(0, 0, 300, 100));
-      await act(async () => resizes.forEach((resize) => resize()));
+      await act(async () => {
+        for (const resize of resizes) resize();
+      });
       await waitFor(() =>
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(6),
       );
@@ -244,7 +247,9 @@ describe("Canvas", () => {
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
       );
       rect.mockReturnValue(new DOMRect(0, 0, 300, 100));
-      await act(async () => resizes.forEach((resize) => resize()));
+      await act(async () => {
+        for (const resize of resizes) resize();
+      });
       await waitFor(() =>
         expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(6),
       );
@@ -340,7 +345,9 @@ describe("Canvas", () => {
       place(screen.getByTestId("dialog"), 100, 200, 400, 300);
       place(behind, 110, 220, 50, 40);
       place(within, 110, 220, 50, 40);
-      act(() => resizes.forEach((resize) => resize()));
+      act(() => {
+        for (const resize of resizes) resize();
+      });
       expect(regions.behind).toEqual(box.construct(220, 110, 50, 40));
       expect(regions.within).toEqual(box.construct(20, 10, 50, 40));
     });
@@ -433,7 +440,7 @@ describe("Canvas", () => {
       renderCanvas();
       await screen.findByText("missing");
       await act(async () => {
-        resizes.forEach((resize) => resize());
+        for (const resize of resizes) resize();
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
       expect(screen.getByText("missing")).toBeDefined();

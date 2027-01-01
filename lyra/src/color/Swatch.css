@@ -63,6 +63,16 @@
             height: 45%;
             color: var(--pluto-swatch-text);
         }
+
+        /* As in an input, the status leaves the border while the field is in use. */
+        &:is(.lyra--status-error, .lyra--status-warning):is(
+                :focus,
+                [aria-expanded="true"]
+            ) {
+            --pluto-border-color: var(--pluto-gray-l7);
+            --pluto-hover-border-color: var(--pluto-gray-l8);
+            --pluto-active-border-color: var(--pluto-gray-l8);
+        }
     }
 }
 

@@ -79,7 +79,7 @@ export const Header = ({ title, ...rest }: HeaderProps): ReactElement => (
 export interface NameHeaderProps extends Omit<HeaderProps, "title"> {
   /** path is the name that the header edits. */
   path: deep.Target<string>;
-  placeholder: string;
+  "aria-label": string;
 }
 
 /**
@@ -88,7 +88,7 @@ export interface NameHeaderProps extends Omit<HeaderProps, "title"> {
  */
 export const NameHeader = ({
   path,
-  placeholder,
+  "aria-label": ariaLabel,
   ...rest
 }: NameHeaderProps): ReactElement => {
   const { value, onChange, status } = Form.useField<string>(path);
@@ -99,7 +99,8 @@ export const NameHeader = ({
         variant="text"
         level="h4"
         grow
-        placeholder={placeholder}
+        placeholder="Name"
+        aria-label={ariaLabel}
         value={value}
         onChange={onChange}
         status={error == null ? undefined : "error"}

@@ -43,6 +43,7 @@ const (
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
+	FlagHSTSMaxAge          = "hsts-max-age"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
@@ -198,6 +199,14 @@ func AddFlags(cmd *cobra.Command) {
 		FlagKeyMaxLifetime,
 		0,
 		"Longest lifetime of a new API key. Zero means no limit",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagHSTSMaxAge,
+		0,
+		"Tell browsers to refuse a connection to the host of the Core without TLS, or "+
+			"with a certificate they do not trust, for this long. Zero tells them "+
+			"nothing. A lost or replaced certificate can then lock users out",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,

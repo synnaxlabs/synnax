@@ -116,6 +116,18 @@
     }
 }
 
+/* An error grows the field down from its inputs, which keep their line. A long word of
+   an error wraps in its column. */
+.console-record-page__field--draft {
+    align-items: start;
+    padding-block: calc((5.5rem - var(--pluto-height-medium)) / 2);
+    overflow-wrap: anywhere;
+
+    & > .console-record-page__field-actions {
+        min-height: var(--pluto-height-medium);
+    }
+}
+
 .console-record-page__field-name,
 .console-record-page__field-value {
     min-width: 0;

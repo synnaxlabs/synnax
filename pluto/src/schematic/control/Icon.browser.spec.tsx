@@ -311,6 +311,27 @@ describe("schematic/control/Icon", () => {
       expect(borderTopStyle).toBe("solid");
     });
 
+    it("should call without a drawing layer, which would blur the view", async () => {
+      const { icon } = mount();
+      await control.hold({ ...PURGE, key: SELF });
+      await control.hold(PURGE);
+      const animated = withMotion(() =>
+        icon()!
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation instanceof CSSAnimation)
+          .map(({ effect }) =>
+            effect instanceof KeyframeEffect
+              ? effect.getKeyframes().flatMap((frame) => Object.keys(frame))
+              : [],
+          ),
+      );
+      expect(animated).toHaveLength(2);
+      for (const keys of animated) {
+        expect(keys).not.toContain("opacity");
+        expect(keys).not.toContain("transform");
+      }
+    });
+
     it("should keep the loss when the pointer only passes over the icon", async () => {
       vi.useFakeTimers();
       const { icon, getByTestId } = mount();

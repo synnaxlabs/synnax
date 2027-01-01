@@ -810,6 +810,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
 
@@ -831,6 +834,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -948,6 +954,10 @@ jobs:
         working-directory: console/src-tauri
         run: cargo fmt --check
 
+      - name: Download the crates
+        working-directory: console/src-tauri
+        run: cargo fetch --locked
+
       - name: Lint
         working-directory: console/src-tauri
         run: cargo clippy --all-targets --features desktop --locked -- -D warnings
@@ -995,6 +1005,20 @@ jobs:
       - name: Audit
         working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
+
+      - name: Refuse ring and AWS-LC in the Console
+        # The Console takes its cryptography from the OpenSSL FIPS module. Tests can use
+        # another library.
+        if: matrix.package == 'console'
+        working-directory: console/src-tauri
+        run: |
+          TREE=$(cargo tree --locked --target all --all-features \
+            --edges normal,build --prefix none)
+          if grep -E '^(ring|aws-lc-[a-z-]+) ' <<< "$TREE"; then
+            echo "::error::The Console build has cryptography outside of its FIPS module." \
+              "Find what adds it with: cargo tree --target all --edges normal,build -i <crate>"
+            exit 1
+          fi
 
   docs:
     name: Docs
@@ -1074,11 +1098,13 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
-  # from its own thread, a streamer can set its channels while it reads, and the Arc loop
-  # wakes from another thread, so their suites also run under TSan. The GCC TSan runtime
-  # on the build bots aborts on the kernel's address randomization, so the tests run with
-  # it off.
+  # The Driver suites whose code runs on more than one thread also run under TSan. Bazel
+  # caches no suite that needs the Core, so the list leaves out those that add only a
+  # protocol to the shared read and write tasks and showed no race. It also leaves out
+  # the Arc and OPC UA suites: TSan cannot follow the prebuilt wasmtime, and reports the
+  # event loop of open62541. The GCC TSan runtime on the build bots aborts on the
+  # kernel's address randomization, so the tests run with it off. They run one at a
+  # time, as in the Driver job.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1092,11 +1118,21 @@ jobs:
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
-        //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
-        //driver/can:tasks_test //driver/ethercat/... //driver/logix/browse/...
-        //driver/logix/connection/... //driver/logix/tags/...
-      test_flags: --config=tsan-no-aslr
+        //driver/arc:blocked_test //driver/bus:write_task_test //driver/bypass/...
+        //driver/can/... //driver/common:common_test //driver/ethercat/...
+        //driver/http:read_task_fixture_test //driver/http/processor/...
+        //driver/journal/... //driver/labjack/device/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/... //driver/modbus:io_test
+        //driver/modbus:rtu_test //driver/modbus/device/... //driver/ni:ni_test
+        //driver/outbox/... //driver/pipeline/... //driver/rack/status:status_test
+        //driver/rack:outbox_test //driver/serial:port_test
+        //driver/serial:read_task_test //driver/serial:write_task_test
+        //driver/spool/... //driver/task/... //driver/tcp:tasks_test
+        //driver/transport/... //driver/udp:tasks_test //driver/websocket:tasks_test
+        //driver/websocket:websocket_test
+      test_flags: --config=tsan-no-aslr --local_test_jobs=1
       test_tags: -hardware
+      vcan: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
@@ -1237,6 +1273,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
 
@@ -1258,6 +1297,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -1600,6 +1642,10 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: manager/src-tauri
         run: cargo fmt --check
+
+      - name: Download the crates
+        working-directory: manager/src-tauri
+        run: cargo fetch --locked
 
       - name: Lint
         working-directory: manager/src-tauri

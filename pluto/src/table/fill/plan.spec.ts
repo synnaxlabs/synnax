@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { Fill } from "@/table/fill";
-import { LOOK } from "@/table/testutil";
+import { createTable, LOOK } from "@/table/testutil";
 
 const RED = { type: "fixed", value: [255, 0, 0, 1] };
 const THICK = table.lineZ.parse({ width: 3 });
@@ -45,18 +45,7 @@ const readout = (
   ...rest,
 });
 
-// Cells are named by their column letter and row number, such as b2.
-const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((cell, x) => ({ key: `${"abcdef"[x]}${y + 1}`, ...cell })),
-    })),
-  });
+const tableOf = (rows: Content[][]): table.Table => createTable(rows, WIDTH);
 
 const byName = (channels: channel.Payload[]) =>
   new Map(Map.groupBy(channels, ({ name }) => name));
@@ -389,7 +378,7 @@ describe("a fill of a table", () => {
 
   describe("the width of a column", () => {
     const button = (): Content => ({ config: { variant: "button", label: "Vent" } });
-    const { minWidth = 0 } = Table.Cell.REGISTRY.button;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("button"));
     const widths = (t: table.Table, direction: "x" | "y"): number[] =>
       fill(t, ["a1"], 1, { direction }).next.columns.map(({ size }) => size);
 
@@ -398,6 +387,14 @@ describe("a fill of a table", () => {
       t.columns[0].size = minWidth + 50;
       t.columns[1].size = minWidth - 20;
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should grow with the text size of a setpoint", () => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h2" });
+      const t = tableOf([[{ config }, text()]]);
+      const { state: width } = Table.Cell.SETPOINT_WIDTHS.h2;
+      t.columns[0].size = width + 50;
+      expect(widths(t, "x")).toEqual([width + 50, width]);
     });
 
     it("should be enough for a cell that takes a part of a merged one", () => {

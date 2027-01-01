@@ -299,6 +299,21 @@ describe("Enumeration.Settings", () => {
       .toEqual([e.entries[0].name, name, e.entries[2].name]);
   });
 
+  it("should offer a global enumeration no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const e = await createEnumeration();
+    await renderEnumerations();
+    const entries = await openEntries(e.name);
+    const [swatch] = await within(entries).findAllByRole("button", { name: /^Pick/ });
+    fireEvent.click(swatch);
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
+  });
+
   it("should show an enumeration's entry count while it is closed", async () => {
     const e = await createEnumeration();
     await renderEnumerations();
@@ -483,7 +498,7 @@ describe("Enumeration.Settings", () => {
         expect.objectContaining({
           message: "Failed to delete enumeration",
           description:
-            `cannot delete enumeration ${e.name} because the schematic that uses it ` +
+            `Cannot delete enumeration ${e.name} because the schematic that uses it ` +
             "as its nodes.config.enumeration is not visible to you; ask someone who " +
             "can see it to remove the use",
         }),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -381,8 +381,8 @@ var _ = Describe("Service", func() {
 
 	Describe("Byte and word order", func() {
 		It("Should export read and write configs above the v1 shape's version", func() {
-			Expect(svc.Read.Version()).To(BeNumerically(">", v1.Version))
-			Expect(svc.Write.Version()).To(BeNumerically(">", v1.Version))
+			Expect(svc.Read.Format().Version).To(BeNumerically(">", v1.Version))
+			Expect(svc.Write.Format().Version).To(BeNumerically(">", v1.Version))
 		})
 
 		It("Should store a channel with no override without swap fields", func(
@@ -539,7 +539,7 @@ var _ = Describe("Service", func() {
 				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -547,7 +547,7 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 					Normalize(ctx, db),
 			)
 			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -557,15 +557,17 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
-				msgpack.EncodedJSON{
-					"device": uuid.New().String(),
-					"channels": []any{
-						map[string]any{"type": "coil", "key": "a", "channel": ch},
-						map[string]any{"type": "coil", "key": "b", "channel": 4244},
+			out := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version,
+					msgpack.EncodedJSON{
+						"device": uuid.New().String(),
+						"channels": []any{
+							map[string]any{"type": "coil", "key": "a", "channel": ch},
+							map[string]any{"type": "coil", "key": "b", "channel": 4244},
+						},
 					},
-				},
-			)).Normalize(ctx, db))
+				)).Normalize(ctx, db),
+			)
 			Expect(out).NotTo(HaveKey("device"))
 			Expect(out["channels"]).To(HaveExactElements(
 				SatisfyAll(
@@ -738,22 +740,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -790,10 +777,12 @@ var _ = Describe("Service", func() {
 				Entry(&s).
 				Exec(ctx, db)).To(Succeed())
 			entry := "Input register 3 of " + s.Name
-			Expect(found[0].Name).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[0].Default).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[2].Default).To(HaveSuffix("_coil_input_4"))
 			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
 			Expect(found[2].Accepts).To(ContainElement(telem.Uint8T))
-			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
+			found[0].Default, found[2].Default = "", ""
+			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
 					Entry:        entry,
@@ -907,17 +896,19 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(store().Slots(ctx, db, key))
 				Expect(found).To(HaveLen(1))
-				Expect(found[0].Name).To(HaveSuffix("_" + name))
+				Expect(found[0].Default).To(HaveSuffix("_" + name))
 				Expect(found[0].DataType).To(Equal(dataType))
 				Expect(found[0].Accepts).To(ContainElement(dataType))
 				Expect(found[0].Converts).To(Equal(
 					dataType != telem.StringT && dataType != telem.Float32T,
 				))
+				command := strings.HasSuffix(name, "_cmd")
 				misfit := config.MisfitChange
-				if strings.HasSuffix(name, "_cmd") {
+				if command {
 					misfit = config.MisfitKeep
 				}
 				Expect(found[0].Misfit).To(Equal(misfit))
+				Expect(found[0].Command).To(Equal(command))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },
 				map[string]any{"type": "discrete_input"},
@@ -1063,7 +1054,9 @@ var _ = Describe("Service", func() {
 				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
 					"device": srv, "channels": []any{ch},
 				}))
-				return store.Place(ctx, db, key, config.Point{Entry: "a", Address: to})
+				at := config.Point{Entry: "a", Address: to}
+				fit, err := store.Place(ctx, db, key, at)
+				return fit.Edits, err
 			}
 			set := func(field string, value any) patch.Set {
 				return patch.Set{Path: []string{field}, Value: value}

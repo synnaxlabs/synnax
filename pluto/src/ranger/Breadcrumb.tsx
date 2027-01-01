@@ -9,7 +9,7 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Breadcrumb as Base } from "@synnaxlabs/lyra/breadcrumb";
-import { Text } from "@synnaxlabs/lyra/text";
+import { Select } from "@synnaxlabs/lyra/select";
 import type { CrudeTimeRange } from "@synnaxlabs/x";
 
 import { StageIcon } from "@/ranger/StageIcon";
@@ -19,33 +19,25 @@ export interface BreadcrumbProps extends Omit<Base.BreadcrumbProps, "children"> 
   name: string;
   showParent?: boolean;
   parent?: Pick<ranger.Payload, "name"> | null;
-  /** DOM id for the name, so {@link Text.edit} can target it. */
-  nameID?: string;
-  /** Makes the name editable in place. Absent, the name is plain text. */
-  onRename?: (name: string) => void;
+  /** The key of the option of a select that shows the range. */
+  itemKey: ranger.Key;
 }
 
+/** The name of a range in an option of a select, before the name of its parent. */
 export const Breadcrumb = ({
   timeRange,
   name,
   parent,
   showParent = true,
-  nameID,
-  onRename,
+  itemKey,
   ...rest
 }: BreadcrumbProps) => (
   <Base.Breadcrumb {...rest}>
     <Base.Segment weight={450} color={10}>
       {timeRange != null && <StageIcon timeRange={timeRange} />}
-      <Text.MaybeEditable
-        id={nameID}
-        value={name}
-        defaultEl="span"
-        onChange={onRename}
-        allowDoubleClick={false}
-        weight={450}
-        color={10}
-      />
+      <Select.ItemName itemKey={itemKey} weight={450} color={10}>
+        {name}
+      </Select.ItemName>
     </Base.Segment>
     {parent != null && showParent && (
       <Base.Segment weight={400} color={9}>

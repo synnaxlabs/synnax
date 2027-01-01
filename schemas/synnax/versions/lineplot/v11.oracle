@@ -9,10 +9,12 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/color/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/text/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/spatial/v0"
 
 Key = v0.Key
@@ -148,6 +150,13 @@ XAxis struct {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 50
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -192,6 +201,13 @@ YAxis struct {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 15
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
 
     @doc value  "is the configuration of one y-axis."
     @go marshal
@@ -234,10 +250,23 @@ Rule struct extends v10.Rule {
 }
 
 LinePlot struct extends v10.LinePlot {
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+    }
     ranges {
         @go imex omit
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the line plot."
+        @validate min_length 1
     }
     rules  {
         @doc value "holds the rules drawn over the plot."
     }
+
+    @go imex prepare
 }

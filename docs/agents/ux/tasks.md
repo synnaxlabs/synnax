@@ -29,6 +29,24 @@
   with the name that the Core plans as its placeholder, or "Channel name" until the Core
   knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
   stays in the task's list.
+- **The folder of a new channel is part of its name** (`Channel.PathInput`):
+  `engine.fuel.tank`. A task has no folder of its own: a separate Folder field was
+  rejected as bloat. The folder is dim and the name bright until the user edits them.
+  Typing suggests folders, and the folder button at the end of the field lists them all.
+  Tab and Enter take the highlighted folder, and Escape keeps the text as typed. A
+  folder that does not exist says "Creates folder engine.fuel". A name cannot reach a
+  folder of another project, so "Move to folder" disables those folders while a new
+  input is selected.
+- A new input takes the folder of the selected input, or else of the last one, however
+  it is added: the add button, a duplicate, a free port, a drop, or a field of a message
+  that is switched on for the first time. The list shows the folder, dim, after the name
+  of a new channel only.
+- "Move to folder" on the selected inputs moves the channels that exist and changes the
+  names of the new ones. In a tree of fields, it also shows on a message, topic, or
+  endpoint, and moves each of its fields, with the switched-off ones and the time field.
+  A new topic, record, message, or endpoint starts with no folder.
+- In a tree of fields, the details hold the name of a channel that exists too, because
+  the tree lists fields and not channels.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.
@@ -42,9 +60,12 @@
   The field for the place has the word of the task form: Port (LabJack, NI), Entry
   (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
   rejected: a register is not a port.
-- **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
-  channels that a deploy creates. It moves nothing that exists. A folder of another
-  project names that project and is disabled. A global folder says "Global".
+- **Replace device** lists the same model first, then the other models of the kind, each
+  with its model in gray. When channels do not fit the new model, the dialog lists only
+  those, each with its reason and a port select on "No port". Synnax never picks a port
+  by itself, and a channel left on "No port" stays in its task, switched off. When no
+  port helps, the line says "No port fits". What else changes is one gray line per
+  change, and the only button is Replace.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
   the way to enable the channel again.
 - A new task takes the only device of its make. With two or more, the device stays

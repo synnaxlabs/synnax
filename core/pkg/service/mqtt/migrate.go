@@ -32,7 +32,7 @@ func (s *Service) ICDMigration(
 	return migrate.New(
 		key,
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			rows, err := legacyBrokers(ctx, tx, legacy)
+			rows, err := legacy.RetrieveMake(ctx, tx, legacyMake)
 			if err != nil {
 				return err
 			}

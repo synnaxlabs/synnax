@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/feature/channel/explorer/Line.css";
 
-import { channel, impact, status, type view } from "@synnaxlabs/client";
+import { channel, impact, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -17,7 +17,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Calculation, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
 import { Places, Sources, Uses } from "@/feature/channel/explorer/Chips";
@@ -26,6 +26,7 @@ import {
   type EntryKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
+import { Fault } from "@/feature/channel/Fault";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -62,27 +63,6 @@ const Calculated = (): ReactElement => (
     </span>
   </Tooltip.Dialog>
 );
-
-/** Shows why the calculation that writes a channel fails. */
-const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
-  const { calculation: key } = payload;
-  const { data } = Calculation.useResultStatus(key == null ? null : { key });
-  const variant = status.keepVariants(data?.variant, ["error", "warning"]);
-  if (variant == null) return null;
-  return (
-    <Tooltip.Dialog location="left">
-      <Status.Summary
-        variant={variant}
-        message={data?.message}
-        description={data?.description}
-        hideIcon
-        level="small"
-        weight={450}
-      />
-      <Status.Indicator variant={variant} />
-    </Tooltip.Dialog>
-  );
-};
 
 const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
   const { key, name, builtin } = ch;
@@ -171,7 +151,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
           </Text.Text>
         )}
       </span>
-      <Fault channel={ch} />
+      <Fault calculation={ch.payload.calculation} location="left" />
       <Uses itemKey={key} channel={ch} />
       {ch.calculated && <Calculated />}
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
