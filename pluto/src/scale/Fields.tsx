@@ -397,13 +397,9 @@ interface DateFieldProps {
 const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const value = Form.useFieldValue(path, { optional: true });
+  const status = warning == null ? undefined : "warning";
   return (
-    <Input.Item
-      label={label}
-      showHelpText={false}
-      helpText={warning}
-      status={warning == null ? undefined : "warning"}
-    >
+    <Input.Item label={label} padHelpText={false} helpText={warning} status={status}>
       <Input.DateTime
         value={value == null ? NO_DATE : value.valueOf().toString()}
         onChange={(next) =>
@@ -415,6 +411,7 @@ const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
         resolution={TimeSpan.DAY}
         preview={mode === "preview"}
         aria-label={label}
+        status={status}
         className={CSS.BE(CLASS, "date")}
       />
     </Input.Item>

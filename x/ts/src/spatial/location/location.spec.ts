@@ -17,9 +17,8 @@ describe("Location", () => {
       ["from string", "left"],
       ["from direction", "x"],
     ];
-    CASES.forEach(([name, arg]) =>
-      test(name, () => expect(location.construct(arg)).toEqual("left")),
-    );
+    for (const [name, arg] of CASES)
+      test(name, () => expect(location.construct(arg)).toEqual("left"));
   });
 
   describe("rotate", () => {
@@ -49,15 +48,14 @@ describe("Location", () => {
     });
 
     test("should move the edge onto the other axis", () => {
-      OUTER.forEach((l) =>
+      for (const l of OUTER)
         expect(location.direction(location.swapAxis(l))).not.toEqual(
           location.direction(l),
-        ),
-      );
+        );
     });
 
     test("should be its own inverse", () => {
-      OUTER.forEach((l) => expect(location.swapAxis(location.swapAxis(l))).toEqual(l));
+      for (const l of OUTER) expect(location.swapAxis(location.swapAxis(l))).toEqual(l);
     });
   });
 });

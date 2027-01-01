@@ -91,9 +91,7 @@ describe("color.Color", () => {
     test("with alpha", () => {
       const c = color.construct("#7a2c2633");
       const expected = [122 / 255, 44 / 255, 38 / 255, 0.2];
-      expected.forEach((v, i) => {
-        expect(color.rgba1(c)[i]).toBeCloseTo(v);
-      });
+      for (const [i, v] of expected.entries()) expect(color.rgba1(c)[i]).toBeCloseTo(v);
     });
     test("without alpha", () => {
       expect(color.rgba1("#ffffff")).toEqual([1, 1, 1, 1]);
@@ -151,13 +149,12 @@ describe("color.Color", () => {
       ["#777777", "#ffffff", 4.5],
       ["#777777", "#000000", 4.7],
     ];
-    tests.forEach(([hex1, hex2, expected]) => {
+    for (const [hex1, hex2, expected] of tests)
       test(`${hex1} ${hex2}`, () => {
         const c1 = color.construct(hex1);
         const c2 = color.construct(hex2);
         expect(color.contrast(c1, c2)).toBeCloseTo(expected, 1);
       });
-    });
     test("pick c with highest contrast", () => {
       const c = color.construct("#000000");
       const c1 = color.construct("#ffffff");
@@ -277,11 +274,10 @@ describe("color.Color", () => {
       ["Transparent Red", [0, 100, 50, 0], [255, 0, 0, 0]],
     ];
 
-    tests.forEach(([name, hsla, expected]) => {
+    for (const [name, hsla, expected] of tests)
       test(name, () => {
         expect(color.fromHSLA(hsla)).toEqual(expected);
       });
-    });
 
     test("handles hue wrapping properly", () => {
       expect(color.fromHSLA([0, 100, 50, 1])).toEqual(
@@ -309,7 +305,7 @@ describe("color.Color", () => {
       ["Slightly Saturated Green", [96, 159, 96, 255], [120, 25, 50, 1]],
     ];
 
-    tests.forEach(([name, rgba, expected]) => {
+    for (const [name, rgba, expected] of tests)
       test(name, () => {
         const [h, s, l, a] = color.hsla(rgba);
         const [eh, es, el, ea] = expected;
@@ -318,7 +314,6 @@ describe("color.Color", () => {
         expect(l).toBeCloseTo(el, 0);
         expect(a).toBeCloseTo(ea);
       });
-    });
 
     test("handles RGB array input", () => {
       expect(color.hsla([0, 255, 0])[3]).toEqual(1);
@@ -709,9 +704,8 @@ describe("color.Color", () => {
     });
 
     test("round trips every hex color it produces", () => {
-      ["#3e8bff", "#dc136c", "#7ac74f", "#808080", "#010203"].forEach((hex) =>
-        expect(color.hex(color.fromHSVA(color.hsva(hex)))).toEqual(hex),
-      );
+      for (const hex of ["#3e8bff", "#dc136c", "#7ac74f", "#808080", "#010203"])
+        expect(color.hex(color.fromHSVA(color.hsva(hex)))).toEqual(hex);
     });
 
     test("throws on an out of range value", () => {

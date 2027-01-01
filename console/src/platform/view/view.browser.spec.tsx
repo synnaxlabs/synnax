@@ -32,6 +32,8 @@ import { createTestRange } from "@/platform/range/testutil";
 import { View } from "@/platform/view";
 import {
   createTabWrapper,
+  createTestView,
+  createTestViewName,
   findViewTab,
   openFilterProperty,
   type TabWrapper,
@@ -52,6 +54,7 @@ import {
   pickOption,
   queryIconButton,
   renderSuspended,
+  uniqueToken,
 } from "@/testutil";
 
 const RenderItem = ({ itemKey }: List.ItemProps<ranger.Key>): ReactElement => (
@@ -102,19 +105,8 @@ const selectedViewName = (): string | null =>
   screen.getAllByRole("tab").find((tab) => tab.getAttribute("aria-selected") === "true")
     ?.textContent ?? null;
 
-/**
- * Creates a range view that is deleted when the test ends. The strip loads a page of
- * views, so views left behind would push new ones off it.
- */
-const createView = async (where?: ranger.Where): Promise<view.View> => {
-  const created = await client.views.create({
-    name: uniqueName("view"),
-    type: "range",
-    where,
-  });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
-};
+const createView = async (where?: ranger.Where): Promise<view.View> =>
+  await createTestView(client, { name: uniqueName("view"), type: "range", where });
 
 /** @returns a tab that shows the saved view. */
 const showing = (saved: view.View): panel.NewTab => ({
@@ -199,9 +191,7 @@ describe("View", () => {
     await renderHarness();
     const input =
       await screen.findByPlaceholderText<HTMLInputElement>("Search ranges...");
-    // Core search fuzzy-matches per token: dictionary-ish words ("no", "range") hit
-    // real ranges, so the term must be pure gibberish.
-    fireEvent.change(input, { target: { value: uniqueName("zzqjxvwq") } });
+    fireEvent.change(input, { target: { value: uniqueToken() } });
     await waitFor(() => expect(screen.getByText("No ranges found")).toBeTruthy());
   });
 
@@ -280,7 +270,7 @@ describe("View", () => {
     fireEvent.click(screen.getByLabelText("Change icon"));
     const valve = await screen.findByLabelText("Valve");
     await act(async () => fireEvent.click(valve));
-    const name = uniqueName("created");
+    const name = createTestViewName(client, "created");
     fireEvent.change(input, { target: { value: name } });
     fireEvent.click(getCreateButton());
     await waitFor(() => expect(selectedViewName()).toBe(name));

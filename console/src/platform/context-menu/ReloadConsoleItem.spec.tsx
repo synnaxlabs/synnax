@@ -53,7 +53,7 @@ describe("ContextMenu.ReloadConsoleItem", () => {
     const unsubscribe = store.subscribe(() => {
       if (copied || !reloading(store)) return;
       copied = true;
-      kv.store.forEach((value, key) => atReload.store.set(key, value));
+      for (const [key, value] of kv.store) atReload.store.set(key, value);
     });
     store.dispatch(Session.Theme.set("dark"));
     fireEvent.click(screen.getByText("Reload Console"));
