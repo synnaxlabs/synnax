@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type rack, type task } from "@synnaxlabs/client";
+import { channel, type rack, resource, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import type { Tree } from "@/platform/tree";
@@ -73,7 +73,7 @@ export interface ContextMenuItemsProps extends SelectionProps {
 
 const IDENTIFIER_MESSAGE = "Identifier must be between 2-12 characters";
 
-export const nameZ = z.string().min(1, "Name is required");
+export const nameZ = resource.nameZ.min(1, "Name is required");
 
 export const identifierZ = z
   .string()

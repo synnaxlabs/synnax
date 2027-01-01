@@ -110,7 +110,7 @@ export const RegisterMap = <C extends Channel>({
   onSelect,
 }: RegisterMapProps<C>): ReactElement | null => {
   const channels = Form.useFieldValue(path);
-  const { set } = Form.useContext();
+  const addChannels = Task.useAddChannels(path);
   const isPreview = Task.useIsPreview();
   const hovered = Task.Port.useHovered();
   const setHovered = Task.Port.useSetHovered();
@@ -140,7 +140,7 @@ export const RegisterMap = <C extends Channel>({
   const handleAdd = () => {
     if (free == null) return;
     const channel = createChannel(free.type, free.address);
-    set(path, [...channels, channel]);
+    addChannels([channel], selected[0]);
     setFree(undefined);
     onSelect([channel.key]);
   };

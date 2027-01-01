@@ -9,12 +9,14 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "client/cpp/secret/secret.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/tls/types.gen.h"
@@ -22,11 +24,13 @@
 #include "client/cpp/websocket/server/json.gen.h"
 #include "client/cpp/websocket/server/types.gen.h"
 #include "client/cpp/websocket/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
+#include "driver/bus/scan_task.h"
 #include "driver/curl/curl.h"
 #include "driver/curl/secrets.h"
 #include "driver/transport/connection.h"
@@ -83,8 +87,11 @@ x::json::json connection_settings(const server::Server &server) {
 }
 }
 
-std::pair<Config, x::errors::Error>
-read_connection(const server::Server &server, const secret::Reader &reader) {
+std::pair<Config, x::errors::Error> read_connection(
+    const server::Server &server,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
     if (server.address.host.empty())
         return {
             Config{},
@@ -103,10 +110,10 @@ read_connection(const server::Server &server, const secret::Reader &reader) {
         .ping_interval = PING_INTERVAL,
         .pong_timeout = PONG_TIMEOUT,
     };
-    auto [creds, auth_err] = curl::read_auth(server.auth, reader);
+    auto [creds, auth_err] = curl::read_auth(server.auth, reader, grant);
     if (auth_err) return {Config{}, auth_err};
     if (tls != nullptr) {
-        auto [tls_cfg, tls_err] = curl::read_tls(*tls, reader);
+        auto [tls_cfg, tls_err] = curl::read_tls(*tls, reader, grant);
         if (tls_err) return {Config{}, tls_err};
         cfg.tls = std::move(tls_cfg);
     }
@@ -188,7 +195,32 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
     };
 }
 
-std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader) {
+namespace {
+/// @brief connects to server once and closes the connection. A connection of a task
+/// with the same settings passes with no other, because some servers accept only one.
+x::errors::Error test(
+    transport::Connections &connections,
+    const secret::Reader &reader,
+    const server::Server &server,
+    const std::optional<synnax::secret::Grant> &grant
+) {
+    if (!grant.has_value() && curl::sends_secrets(server.auth, server.transport))
+        return x::errors::Error(
+            transport::CONFIG_ERROR,
+            "The command sends a server with a secret or a client certificate, so it "
+            "must carry a grant."
+        );
+    if (connections.open_settings(server.key.to_string()) ==
+        connection_settings(server))
+        return x::errors::NIL;
+    const auto [cfg, err] = read_connection(server, reader, grant);
+    if (err) return err;
+    return open(cfg).second;
+}
+}
+
+std::unique_ptr<task::Factory>
+create_factory(const std::shared_ptr<secret::Reader> &reader) {
     auto connections = std::make_shared<transport::Connections>();
     return std::make_unique<bus::Factory<
         synnax::websocket::ReadConfig,
@@ -212,12 +244,28 @@ std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> re
                 {.open = [cfg = std::move(cfg)] { return open(cfg); }, .report = report}
             );
         },
-        .retrieve = [reader = std::move(reader)](
-                        const synnax::Synnax &client,
-                        const std::string &key
-                    ) { return retrieve(client, *reader, key); },
+        .retrieve =
+            [reader](const synnax::Synnax &client, const std::string &key) {
+                return retrieve(client, *reader, key);
+            },
         .report_status = report_status,
         .datagram = true,
+        .scan =
+            bus::Scan{
+                .type = SCAN_TASK_TYPE,
+                .name = SCAN_TASK_NAME,
+                .commands =
+                    {
+                        {bus::TEST_CONNECTION_CMD_TYPE,
+                         bus::test_connection<server::Server>(
+                             [connections, reader](
+                                 const server::Server &server,
+                                 const std::optional<synnax::secret::Grant> &grant
+                             ) { return test(*connections, *reader, server, grant); }
+                         )},
+                    },
+                .reader = reader,
+            },
     });
 }
 }

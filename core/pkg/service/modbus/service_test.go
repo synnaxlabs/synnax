@@ -792,10 +792,12 @@ var _ = Describe("Service", func() {
 				Entry(&s).
 				Exec(ctx, db)).To(Succeed())
 			entry := "Input register 3 of " + s.Name
-			Expect(found[0].Name).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[0].Default).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[2].Default).To(HaveSuffix("_coil_input_4"))
 			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
 			Expect(found[2].Accepts).To(ContainElement(telem.Uint8T))
-			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
+			found[0].Default, found[2].Default = "", ""
+			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
 					Entry:        entry,
@@ -909,7 +911,7 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(store().Slots(ctx, db, key))
 				Expect(found).To(HaveLen(1))
-				Expect(found[0].Name).To(HaveSuffix("_" + name))
+				Expect(found[0].Default).To(HaveSuffix("_" + name))
 				Expect(found[0].DataType).To(Equal(dataType))
 				Expect(found[0].Accepts).To(ContainElement(dataType))
 				Expect(found[0].Converts).To(Equal(

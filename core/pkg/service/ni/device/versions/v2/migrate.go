@@ -15,8 +15,13 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
 
 // Migration lifts stored NI devices from v1 to v2. Each device has no hardware until
@@ -35,4 +40,23 @@ func MigrateDevice(ctx context.Context, old v1.Device) (Device, error) {
 		d.Identifier = new(old.Identifier)
 	}
 	return d, nil
+}
+
+// NewNameMigration returns the migration that corrects the name of each stored NI
+// device that breaks the rule of resource.Name. It gives the corrected name to the
+// status that the NI device owns in statuses.
+func NewNameMigration(statuses *status.Service) gorp.Migration {
+	return resource.NewNameMigration[Key](
+		"NI device",
+		func(d *Device) string { return d.Name },
+		func(d *Device, name string) { d.Name = name },
+		func(ctx context.Context, tx gorp.Tx, d *Device) error {
+			// A user can delete the status of an NI device that still exists.
+			return errors.Skip(statuses.NewWriter(tx).RenameOwned(
+				ctx,
+				resource.ID{Type: resource.TypeNIDevice, Key: d.Key.String()},
+				d.Name,
+			), query.ErrNotFound)
+		},
+	)
 }

@@ -458,6 +458,21 @@ type SetpointSymbolConfig = versions.SetpointSymbolConfig
 // GaugeSymbolConfig is a gauge on a schematic.
 type GaugeSymbolConfig = versions.GaugeSymbolConfig
 
+// GaugeShape is how much of a circle the ring of a gauge covers.
+type GaugeShape = versions.GaugeShape
+
+const (
+	// GaugeShapeTwoThirds covers 240 degrees.
+	GaugeShapeTwoThirds GaugeShape = versions.GaugeShapeTwoThirds
+	// GaugeShapeThreeQuarters covers 270 degrees.
+	GaugeShapeThreeQuarters GaugeShape = versions.GaugeShapeThreeQuarters
+	// GaugeShapeHalf covers 180 degrees.
+	GaugeShapeHalf GaugeShape = versions.GaugeShapeHalf
+)
+
+// ScaleSymbolConfig is a straight gauge on a schematic.
+type ScaleSymbolConfig = versions.ScaleSymbolConfig
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

@@ -12,6 +12,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/x/color"
 import "schemas/x/notation"
+import "schemas/x/spatial"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/vis"
@@ -169,5 +170,48 @@ SetpointConfig struct extends SettableConfig {
     }
 
     @doc value  "is a number that a person sets."
+    @go marshal
+}
+
+GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
+    bounds         spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value """
+            is the range of values along the gauge, in its unit. It can go from high to
+            low.
+        """
+    }
+    units          string = "" {
+        @doc value "is the unit suffix shown with the number."
+    }
+    redline        color.Scale = {} {
+        @doc value "holds the limits as threshold bands."
+    }
+    target_channel channel.Key = 0 {
+        @doc value     """
+            is the channel whose value the target marks, or 0 when there is no target.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+    bar_color      color.Ref?        {
+        @doc value """
+            is the color of the bar that fills to the value, a named color or a fixed
+            color. Absent draws gray, and a transparent color draws no bar.
+        """
+    }
+    bar_width      uint16?           {
+        @doc value """
+            is the thickness of the bar in pixels. Absent takes it from the size.
+        """
+    }
+    limits_width   uint16?           {
+        @doc value """
+            is the thickness of the limits in pixels when they draw beside the bar.
+            Absent takes it from the size.
+        """
+    }
+
+    @doc value  "is a channel shown along a range, on a ring or on a straight scale."
     @go marshal
 }
