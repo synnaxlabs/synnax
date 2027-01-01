@@ -24,9 +24,9 @@ const readConfigZ = http.readConfigZ;
 const validateRequests = ({
   value,
   issues,
-}: z.core.ParsePayload<Pick<ReadEndpoint, "disabled" | "icd" | "request">[]>) =>
-  value.forEach(({ disabled, icd, request }, i) => {
-    if (disabled || (icd != null && request != null)) return;
+}: z.core.ParsePayload<Pick<ReadEndpoint, "disabled" | "icd" | "request">[]>) => {
+  for (const [i, { disabled, icd, request }] of value.entries()) {
+    if (disabled || (icd != null && request != null)) continue;
     issues.push({
       continue: true,
       code: "custom",
@@ -34,7 +34,8 @@ const validateRequests = ({
       message: "A request is required",
       path: [i, "request"],
     });
-  });
+  }
+};
 
 export const deployReadConfigZ = http.readConfigZ.extend({
   device: Task.deviceKeyZ,
@@ -60,9 +61,9 @@ const writeConfigZ = http.writeConfigZ;
 const validateMessages = ({
   value,
   issues,
-}: z.core.ParsePayload<Pick<WriteEndpoint, "disabled" | "icd" | "message">[]>) =>
-  value.forEach(({ disabled, icd, message }, i) => {
-    if (disabled || (icd != null && message != null)) return;
+}: z.core.ParsePayload<Pick<WriteEndpoint, "disabled" | "icd" | "message">[]>) => {
+  for (const [i, { disabled, icd, message }] of value.entries()) {
+    if (disabled || (icd != null && message != null)) continue;
     issues.push({
       continue: true,
       code: "custom",
@@ -70,7 +71,8 @@ const validateMessages = ({
       message: "A message is required",
       path: [i, "message"],
     });
-  });
+  }
+};
 
 export const deployWriteConfigZ = writeConfigZ.extend({
   device: Task.deviceKeyZ,

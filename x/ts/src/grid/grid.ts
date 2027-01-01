@@ -101,13 +101,12 @@ export const plan = <V>(
   };
   const writes: Write<V>[] = [];
   let { width, height } = dims;
-  block.forEach((row, i) =>
-    row.forEach((value, j) => {
+  for (const [i, row] of block.entries())
+    for (const [j, value] of row.entries()) {
       const position = { x: start.x + j, y: start.y + i };
       width = Math.max(width, position.x + 1);
       height = Math.max(height, position.y + 1);
       writes.push({ position, value });
-    }),
-  );
+    }
   return { dimensions: { width, height }, writes };
 };

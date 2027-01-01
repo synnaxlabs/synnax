@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -121,7 +122,9 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -151,7 +154,9 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -164,7 +169,9 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -182,7 +189,9 @@ var _ = Describe("OtelProvider", func() {
 				}))
 				foreignFS := xfs.NewMem()
 				testutil.GenerateCerts(foreignFS)
-				foreign := MustSucceed(file.NewSource(foreignFS,
+				foreign := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					foreignFS,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -236,7 +245,9 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -249,7 +260,9 @@ var _ = Describe("OtelProvider", func() {
 					FS: fs, CACertPath: "absent.crt",
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -264,7 +277,9 @@ var _ = Describe("OtelProvider", func() {
 				}))
 				foreignFS := xfs.NewMem()
 				testutil.GenerateCerts(foreignFS)
-				foreign := MustSucceed(file.NewSource(foreignFS,
+				foreign := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					foreignFS,
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
@@ -286,7 +301,9 @@ var _ = Describe("OtelProvider", func() {
 					FS: fs, CACertPath: "root.crt",
 					Insecure: new(false),
 				}))
-				src := MustSucceed(file.NewSource(fs,
+				src := MustSucceed(file.NewSource(
+					alamos.Instrumentation{},
+					fs,
 					"/usr/local/synnax/certs/chain.crt",
 					"/usr/local/synnax/certs/chain.key",
 				))
@@ -310,7 +327,9 @@ var _ = Describe("OtelProvider", func() {
 						FS:       fs,
 						Insecure: new(false),
 					}))
-					src := MustSucceed(file.NewSource(fs,
+					src := MustSucceed(file.NewSource(
+						alamos.Instrumentation{},
+						fs,
 						"/usr/local/synnax/certs/node.crt",
 						"/usr/local/synnax/certs/node.key",
 					))

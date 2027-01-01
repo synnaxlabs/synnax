@@ -34,7 +34,10 @@ GOLANGCI_LINT_SHA256=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca1
 ORG=synnaxlabs
 REPO=$ORG/synnax
 HOME_DIR=/home/runner
+# Terraform fills in the next two values.
+# shellcheck disable=SC2154
 IDLE_MINUTES=${idle_minutes}
+# shellcheck disable=SC2154
 POOL=${pool}
 export DEBIAN_FRONTEND=noninteractive
 DOWNLOADS=$(mktemp -d)
