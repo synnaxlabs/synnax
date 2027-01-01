@@ -41,10 +41,10 @@ stand must not reach the others.
 ## 2 Vocabulary
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
-  devices, tasks, Arc programs, views, shared panels, enumerations, named colors, custom
-  symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
-  statuses, recorded data, users, API keys, secret values, or hardware facts that the
-  Driver finds.
+  devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
+  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
+  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
+  that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -93,6 +93,7 @@ colors/status/colors.json
 devices/site/plc.json
 enumerations/valve_state.json
 projects/stand_3/project.json
+projects/stand_3/scales/pt-104.json
 projects/stand_3/channels/pressure/channels.json
 projects/stand_3/devices/mod1.json
 projects/stand_3/tasks/daq_analog_read.json
@@ -130,8 +131,9 @@ projects/stand_3/panels/operations.json
   gives a key to a part that a person writes with none, and a missing key alone is never
   a change.
 - **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
-  defaults written out. The same records always give the same bytes, so Git shows only
-  real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
+  defaults written out. A date that is a day, such as the next calibration of a scale,
+  is text: `"2026-11-03"`. The same records always give the same bytes, so Git shows
+  only real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
   format version.
 - **Type**: Each file carries the `type` of its record, as an export does today
   (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`
@@ -171,7 +173,7 @@ projects/stand_3/panels/operations.json
 | Tasks; Arc programs, modules, and folders                    | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
-| Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
+| Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
@@ -420,7 +422,7 @@ Driver writes two fields of an OPC UA server:
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "mod1", "port": 0,
   "range": { "lower": 0, "upper": 10 },
-  "custom_scale": { "type": "linear", "slope": 50 } }
+  "scale": "PT-104" }
 ```
 
 - **Wiring lives on the device**: The device maps each port, or each Modbus location, to
@@ -753,8 +755,8 @@ stable release, and single files that v0.62 exported.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
-   Views and panels have the field today.
+   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
+   device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

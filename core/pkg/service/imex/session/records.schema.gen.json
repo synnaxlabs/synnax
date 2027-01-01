@@ -13024,10 +13024,6 @@
           "type": "string",
           "minLength": 1
         },
-        "project": {
-          "description": "project is the project that holds the scale. Absent when global.",
-          "type": "string"
-        },
         "raw_unit": {
           "description": "raw_unit is the unit of the raw readings that the scale takes, such as V.",
           "type": "string",

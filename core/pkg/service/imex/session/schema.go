@@ -121,7 +121,7 @@ func (b *schemaBuilder) file(
 }
 
 // checkFields returns an error when format takes away a field that def, the schema of
-// its record, does not hold, or adds one that def holds and that it does not take away.
+// its record, does not hold, or adds one that def holds and format does not take away.
 func (b *schemaBuilder) checkFields(
 	format imex.Format,
 	def *jsonschema.Schema,

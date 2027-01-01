@@ -76,6 +76,7 @@ rig/
     arc/interlock.arc         its program
     channels/feed/channels.json
     lineplots/feed/pressure.json
+    scales/pt-104.json        the scale of a sensor
     tasks/read pressure.json
 ```
 
@@ -84,6 +85,7 @@ rig/
 - **A link is a path.** A line plot names a channel as `Plant.pt_01`, and a color as
   `Alarms.High`. So the files work on every Core that has those records.
 - **A calculation is in the entry of its channel**, in the field `calculation`.
+- **A date is a day**, such as `2026-11-03` in the `due` field of a scale.
 - **An Arc and a calculation name the unit of each channel**, in the field `units`. So
   the numbers in them keep their meaning when a channel gets another unit. When you
   change a unit there, check the numbers too.

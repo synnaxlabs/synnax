@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -59,6 +61,20 @@ var _ = Describe("Applier.Export", func() {
 		c.createColor(ctx, "Alarm red", &alarms.Key, nil)
 		createLog(ctx, first, &feed.Key)
 		createLog(ctx, second, nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+				{
+					Name:  "TC-12",
+					Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 1}},
+				},
+				{
+					Name:    "PT-104",
+					Curve:   curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+					Due:     new(telem.TimeStamp(20760 * telem.Day)),
+					Project: &first.Key,
+				},
+			})
+		})
 	})
 	paths := func(ctx SpecContext, units session.Units) []string {
 		GinkgoHelper()
@@ -70,6 +86,7 @@ var _ = Describe("Applier.Export", func() {
 		Expect(paths(ctx, session.Units{})).To(ContainElements(
 			"synnax.json",
 			"colors/alarms/colors.json",
+			"scales/tc-12.json",
 			"projects/stand 3/project.json",
 			"projects/stand 3/logs/feed/events.json",
 			"projects/stand 4/project.json",
@@ -84,6 +101,7 @@ var _ = Describe("Applier.Export", func() {
 			"projects/stand 3/logs/feed/events.json",
 			"projects/stand 3/logs/feed/folder.json",
 			"projects/stand 3/project.json",
+			"projects/stand 3/scales/pt-104.json",
 			"synnax.json",
 		))
 	})

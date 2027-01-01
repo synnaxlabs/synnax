@@ -39,12 +39,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -54,6 +58,7 @@ import (
 var sharedTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
+	resource.TypeScale,
 	resource.TypeLabel,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
@@ -144,6 +149,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	var (
 		colors       []color.Named
 		enumerations []enumeration.Enumeration
+		scales       []scale.Scale
 		labels       []label.Label
 		symbols      []symbol.Symbol
 		icds         []icd.ICD
@@ -155,6 +161,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	Expect(c.Color.NewRetrieve().Entries(&colors).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Enumeration.NewRetrieve().Entries(&enumerations).Exec(ctx, c.db)).
 		To(Succeed())
+	Expect(c.Scale.NewRetrieve().Entries(&scales).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Label.NewRetrieve().Entries(&labels).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Schematic.Symbol.NewRetrieve().Entries(&symbols).Exec(ctx, c.db)).
 		To(Succeed())
@@ -168,6 +175,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	return map[resource.Type]any{
 		resource.TypeColor:           colors,
 		resource.TypeEnumeration:     enumerations,
+		resource.TypeScale:           scales,
 		resource.TypeLabel:           labels,
 		resource.TypeSchematicSymbol: symbols,
 		resource.TypeICD:             icds,
@@ -351,6 +359,26 @@ var _ = Describe("Tree", func() {
 			if err := c.Enumeration.NewWriter(tx).CreateMany(ctx, pair); err != nil {
 				return err
 			}
+			if err := c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+				{
+					Name:       "TC-12",
+					ScaledUnit: "K",
+					Curve: curve.Curve{Variant: curve.PolynomialCurve{
+						Coeffs: []curve.Coefficient{273.15, 1},
+					}},
+				},
+				{
+					Name:         "PT-104",
+					RawUnit:      "V",
+					ScaledUnit:   "psi",
+					Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+					SerialNumber: "88213",
+					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
+					Project:      &proj.Key,
+				},
+			}); err != nil {
+				return err
+			}
 			if err := c.Label.NewWriter(tx).Create(ctx, &label.Label{
 				Name:  "Critical",
 				Color: color.Ref{Variant: color.NamedRef{Key: open.Key}},
@@ -461,6 +489,7 @@ var _ = Describe("Tree", func() {
 			"labels/critical.json",
 			"policies/edit pumps.json",
 			"roles/shift lead.json",
+			"scales/tc-12.json",
 			"secrets/client key.json",
 			"secrets/plant private key.json",
 			"secrets/plc password.json",
@@ -474,6 +503,7 @@ var _ = Describe("Tree", func() {
 				"projects/fridge/colors/alarms/folder.json",
 				"projects/fridge/enumerations/chiller.json",
 				"projects/fridge/icds/pump controller.json",
+				"projects/fridge/scales/pt-104.json",
 			}))
 	})
 
@@ -497,6 +527,12 @@ var _ = Describe("Tree", func() {
 				{"type":"project","key":"Fridge"}
 			],
 			"actions":["retrieve"]
+		}`))
+		Expect(own["projects/fridge/scales/pt-104.json"]).To(MatchJSON(`{
+			"version":0,"type":"scale","name":"PT-104",
+			"raw_unit":"V","scaled_unit":"psi",
+			"curve":{"type":"linear","slope":125,"offset":0},
+			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))
 		Expect(wide["symbols/valves/ball valve.json"]).
 			To(ContainSubstring(`"enumeration":"Vent"`))
@@ -677,6 +713,59 @@ var _ = Describe("Tree", func() {
 		Expect(
 			c.files(ctx, resource.ID{}, nil, resource.TypeRole, resource.TypePolicy),
 		).To(BeEmpty())
+	})
+
+	It("Should have a folder for each type of record that has an owner", func(
+		ctx SpecContext,
+	) {
+		owned := make(set.Set[resource.Type])
+		for _, table := range c.db.ReferencedTables() {
+			for _, ref := range c.db.References(table) {
+				t := resource.Type(ref.ID.Table)
+				if ref.Owner && c.Resource.Provides(t) {
+					owned.Add(t)
+				}
+			}
+		}
+		tree := session.NewTree(
+			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, resource.ID{},
+		)
+		without := lo.Filter(owned.Slice(), func(t resource.Type, _ int) bool {
+			_, err := tree.Files(t)
+			if err == nil {
+				return false
+			}
+			Expect(err).To(MatchError(ContainSubstring("a tree has no folder")))
+			return true
+		})
+		Expect(without).To(ConsistOf(
+			// The file of a channel holds its calculation, a directory is a folder of
+			// the Arc files, and Git holds the commits.
+			resource.TypeCalculation,
+			resource.TypeArcFolder,
+			resource.TypeCommit,
+			// No file holds a device yet.
+			resource.TypeCANBus,
+			resource.TypeEtherCATMaster,
+			resource.TypeEtherCATSlave,
+			resource.TypeHTTPServer,
+			resource.TypeKafkaCluster,
+			resource.TypeLabjackDevice,
+			resource.TypeLogixController,
+			resource.TypeModbusServer,
+			resource.TypeMqttBroker,
+			resource.TypeNIChassis,
+			resource.TypeNIDevice,
+			resource.TypeOPCUAServer,
+			resource.TypeRTSPCamera,
+			resource.TypeSerialPort,
+			resource.TypeSiftEnvironment,
+			resource.TypeTCPServer,
+			resource.TypeUDPSocket,
+			resource.TypeWebsocketServer,
+			// No file holds a text style yet.
+			resource.TypeTextStyle,
+		))
 	})
 
 	It("Should refuse a type that has no folder", func(ctx SpecContext) {

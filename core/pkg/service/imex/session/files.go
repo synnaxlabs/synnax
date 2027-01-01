@@ -40,6 +40,7 @@ var typeFolders = map[resource.Type]string{
 	resource.TypePanel:           "panels",
 	resource.TypePolicy:          "policies",
 	resource.TypeRole:            "roles",
+	resource.TypeScale:           "scales",
 	resource.TypeSchematic:       "schematics",
 	resource.TypeSchematicSymbol: "symbols",
 	resource.TypeSecret:          "secrets",

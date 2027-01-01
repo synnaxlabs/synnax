@@ -46,6 +46,7 @@ var treeTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeLabel,
 	resource.TypeEnumeration,
+	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeCertificate,
 	resource.TypeSchematicSymbol,
