@@ -1729,7 +1729,7 @@ func (w fieldWriter) method(name string) string {
 }
 
 func (w fieldWriter) objectMap(mapRef resolution.TypeRef) string {
-	var value string
+	value := "item"
 	switch mapValueKindOf(mapRef.TypeArgs[1], w.data.table) {
 	case mapValueStruct:
 		value = "item.to_json()"
@@ -1738,8 +1738,8 @@ func (w fieldWriter) objectMap(mapRef resolution.TypeRef) string {
 		value = w.data.unionQualifier(union) + "::to_json(item)"
 	case mapValueAny:
 		value = "x::json::to_json(item)"
+	case mapValuePlain:
 	default:
-		value = "item"
 	}
 	return w.guard(fmt.Sprintf(`{
         auto obj = x::json::json::object();
