@@ -246,6 +246,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	next.Units = c.Units
+	for _, a := range acts {
+		if a.FollowUnit != nil {
+			next.Units = channel.DropUnit(next.Units, a.FollowUnit.Channel)
+		}
+	}
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
@@ -381,6 +386,9 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
+	if err := checkWhole(output, c.Units); err != nil {
+		return validate.PathedError(err, "expression")
+	}
 	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
@@ -403,7 +411,7 @@ func (w Writer) compileAnalyzed(
 		return err
 	}
 	c.Reads = result.Deps
-	c.Units = channel.KeepUnits(c.Units, channelsOf(*c))
+	c.Units = channel.UsedUnits(c.Units, channelsOf(*c))
 	c.Units, err = w.settleUnits(ctx, output, *c)
 	return err
 }

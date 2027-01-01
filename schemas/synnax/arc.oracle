@@ -271,6 +271,15 @@ Arc union on type Type extends Base {
         """
     }
 
+    action FollowUnit {
+        channel channel.Key
+
+        @doc value """
+            takes the numbers of the Arc for the channel to be in the unit that the
+            channel has, in place of the one that units names.
+        """
+    }
+
     action Set = patch.Set {
         @doc value """
             replaces the Arc's name, or the value at a path in the graph's node inputs.
