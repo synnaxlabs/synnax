@@ -114,8 +114,7 @@ export class BandStrip
     if (match == null || !color.isOffNominal(match.band)) return [];
     const { bands: b, live, nominal } = this.internal;
     const { gray } = live.theme.colors;
-    // A smooth scale blends toward the next band, so the band's own color is clearer.
-    const c = b.paint(match.band.color, match);
+    const c = b.paint(match);
     const weak = bands.weaken(c, gray.l1, bands.NOMINAL_OPACITY);
     return [
       { lower: 0, upper: 1, color: c },

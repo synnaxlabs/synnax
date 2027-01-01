@@ -751,28 +751,21 @@ describe("gauge/aether/Gauge", () => {
 
     const STALE = { stalenessTimeout: TimeSpan.seconds(1).nanoseconds };
 
-    it("should keep the color of the pointer, the limits, and the number of an old value", () => {
-      const { component, source, draw, texts } = setup({
-        state: { ...STALE, scale: LIMITS },
+    it.each([
+      ["in the limits", 60],
+      ["out of the limits", 90],
+      ["past the end", 120],
+    ])("should draw an old value %s the same as a new one", (_, value) => {
+      const { component, source, recorder, draw } = setup({
+        state: { ...STALE, color: VIOLET, scale: LIMITS },
       });
-      source.setValue(60);
+      source.setValue(value);
+      draw();
+      const fresh = [...recorder.upper2d.calls];
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
-      const shapes = draw();
-      expect(strokesIn(shapes, gray.l11)).toHaveLength(1);
-      expect(fillsIn(shapes, faint(GREEN))).toHaveLength(1);
-      expect(texts()[0]).toMatchObject({ text: "60.00", color: color.hex(gray.l11) });
-    });
-
-    it("should draw an old value the same as a new one", () => {
-      const { component, source, draw } = setup({
-        state: { ...STALE, color: RED, scale: LIMITS },
-      });
-      source.setValue(90);
-      const fresh = draw();
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      expect(draw()).toEqual(fresh);
+      draw();
+      expect(recorder.upper2d.calls).toEqual(fresh);
     });
 
     it("should not go stale for an old target", () => {

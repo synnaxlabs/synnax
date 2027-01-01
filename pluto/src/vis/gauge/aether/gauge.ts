@@ -472,8 +472,7 @@ export class Gauge
       return;
     }
     if (match != null && color.isOffNominal(match.band)) {
-      // A smooth scale blends toward the next band, so the band's own color is clearer.
-      const c = b.paint(match.band.color, match);
+      const c = b.paint(match);
       const weak = bands.weaken(c, gray.l1, bands.NOMINAL_OPACITY);
       zones.forEach((zone) =>
         this.fillPart(layout, this.parted(zone), limits, zone.nominal ? weak : c),
@@ -515,7 +514,7 @@ export class Gauge
       lower: Math.min(zero, layout.at),
       upper: Math.max(zero, layout.at),
     };
-    this.fillPart(layout, part, lane, bands.weaken(c, gray.l4, 1));
+    this.fillPart(layout, part, lane, color.over(c, gray.l4, color.opacity(c)));
   }
 
   // stroke draws a line between two points, or along a part of the track.

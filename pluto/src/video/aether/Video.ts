@@ -56,9 +56,6 @@ export const playbackStateZ = z.object({
 });
 export type PlaybackState = z.infer<typeof playbackStateZ>;
 
-/** The opacity of a picture that is not the one of its time. */
-const DIM_OPACITY = 0.4;
-
 export const videoStateZ = staleness.stateZ.extend({
   region: box.box,
   /** The region of the time strip. */
@@ -113,6 +110,8 @@ const CANVAS: render.Canvas2DVariant = "lower2d";
 const CANVASES: render.CanvasVariant[] = [CANVAS];
 const STRIP_CANVASES: render.CanvasVariant[] = ["upper2d"];
 const ZOOM_SPEED = 0.002;
+// The opacity of a picture that is not the one of its time.
+const DIM_OPACITY = 0.4;
 
 interface InternalState {
   render: render.Context;

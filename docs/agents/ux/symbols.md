@@ -300,9 +300,10 @@
 - Pointing at a line fades every symbol that its cause does not touch.
 - Old data never changes a color. A symbol, a readout, a gauge, and a table cell keep
   the colors of the last value, and the stale badge says that it is old. Motion and
-  flashing stop, because they say that something happens now. Rejected: a fade to 40%,
-  because it changes a color that a person picked, and a limit that was passed then
-  looks like one that was not.
+  flashing stop, because they say that something happens now. A video picture still dims
+  (`plots.md`), because nobody picked its colors. Rejected: a fade to 40%, because it
+  changes a color that a person picked, and a limit that was passed then looks like one
+  that was not.
 - Data is stale after 30 s with no sample. A symbol and a table cell can set their own
   timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
   Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a

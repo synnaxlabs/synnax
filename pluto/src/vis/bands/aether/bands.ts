@@ -120,9 +120,12 @@ export class Bands<S extends State = State> {
   }
 
   /**
-   * @returns c as a track shows it now for match: weaker in the second half of a flash.
+   * @returns the color of the band of match as a track shows it now: weaker in the
+   * second half of a flash.
    */
-  paint(c: color.Color, match: color.ScaleMatch | null): color.Color {
+  paint(match: color.ScaleMatch): color.Color {
+    // A smooth scale blends toward the next band, so the band's own color is clearer.
+    const { color: c } = match.band;
     if (this.flashes(match) && this.clock.value().data % 2 === 1)
       return weaken(c, this.live.theme.colors.gray.l1, FLASH_OPACITY);
     return c;
