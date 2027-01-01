@@ -946,7 +946,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
         "Control was released",
       );
-      expect(retrieve).toHaveBeenCalledOnce();
+      await expect.poll(() => retrieve).toHaveBeenCalledOnce();
       first.resolve();
       await sent;
       await expect.poll(status).toEqual("released");
