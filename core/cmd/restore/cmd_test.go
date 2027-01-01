@@ -168,6 +168,10 @@ var _ = Describe("Restore", func() {
 		Expect(price).To(SatisfyAll(beThePrice, Not(ContainSubstring("The file "))))
 		Expect(out).To(SatisfyAll(
 			ContainSubstring("Restored the backup."),
+			ContainSubstring(
+				"Unless the settings of this Core give the secrets key of "+
+					"the old Core, its first start clears the secrets and the passwords.",
+			),
 			ContainSubstring("from --password, or writes a new one to "+
 				filepath.Join(dir, "root-password")),
 			Not(ContainSubstring("The secrets key is in")),

@@ -240,7 +240,8 @@ type LayerConfig struct {
 	// SecretsKeyResetAllowed lets the layer start with a SecretsKey that cannot decrypt
 	// the data that an earlier start encrypted. The layer then clears the value of each
 	// stored secret and the hash of each password, and keeps their records. When
-	// SecretsKey decrypts that data, the layer logs a warning and resets nothing.
+	// SecretsKey decrypts that data, the layer logs a warning and resets nothing. A
+	// restore can allow the same for one start, with secret.AllowReset.
 	//
 	// [OPTIONAL] - Defaults to false.
 	SecretsKeyResetAllowed bool
