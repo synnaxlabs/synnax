@@ -836,6 +836,43 @@ def tf_default(name: str) -> str:
     return match.group(1)
 
 
+class TestWorkflowMark:
+    """Tests for the events that update the review mark of a preview."""
+
+    @pytest.fixture
+    def workflow(self) -> dict[Any, Any]:
+        workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text())
+        return workflow
+
+    def test_should_run_when_sedosaur_edits_the_body(
+        self, workflow: dict[Any, Any]
+    ) -> None:
+        # YAML 1.1 reads the key "on" as true.
+        assert "edited" in workflow[True]["pull_request"]["types"]
+        condition = " ".join(workflow["jobs"]["mark"]["if"].split())
+        assert (
+            "(github.event.action == 'edited' && github.event.sender.login == "
+            "'sedosaur[bot]' && "
+        ) in condition
+
+    def test_should_not_deploy_on_an_edit(self, workflow: dict[Any, Any]) -> None:
+        condition = " ".join(workflow["jobs"]["build"]["if"].split())
+        assert "&& github.event.action != 'edited' &&" in condition
+
+    def test_should_not_cancel_a_deploy_on_an_edit(
+        self, workflow: dict[Any, Any]
+    ) -> None:
+        group = " ".join(workflow["concurrency"]["group"].split())
+        assert "${{ (github.event.action == 'edited' ||" in group
+        assert "format('-{0}', github.run_id)" in group
+
+    @pytest.mark.parametrize("job", ["deploy", "mark"])
+    def test_should_let_the_mark_read_the_score(
+        self, workflow: dict[Any, Any], job: str
+    ) -> None:
+        assert workflow["jobs"][job]["permissions"]["checks"] == "read"
+
+
 class TestHostEnv:
     """Tests for the host env that main.tf writes for preview.sh."""
 

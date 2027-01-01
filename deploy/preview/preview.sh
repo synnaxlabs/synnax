@@ -28,8 +28,8 @@
 #                             them.
 #   preview mark <pr> human|none <time>
 #                             Sets whether a pull request waits on a human review, as
-#                             its labels showed at <time> (Unix seconds). A mark older
-#                             than the saved one changes nothing.
+#                             CI read it at <time> (Unix seconds). A mark older than the
+#                             saved one changes nothing.
 #   preview upgrade           Gets the wildcard certificate, restarts the GitHub login,
 #                             rewrites the site of each preview, starts Caddy or
 #                             recreates it when it runs another image or lacks its
