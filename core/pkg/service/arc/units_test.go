@@ -170,6 +170,207 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("ProgramUnits", func() {
+		// moved creates a channel of t that was in psi before its new samples in bar.
+		moved := func(ctx SpecContext, name string, t telem.DataType) channel.Channel {
+			GinkgoHelper()
+			chs := []channel.Channel{{
+				Name:     name,
+				Virtual:  true,
+				DataType: t,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+			}}
+			createChannels(ctx, chs)
+			return chs[0]
+		}
+		// with creates an Arc whose record names units.
+		with := func(
+			ctx SpecContext,
+			t arc.Type,
+			name, raw string,
+			units ...channel.UnitUse,
+		) arc.Key {
+			GinkgoHelper()
+			return createDeleted(ctx, newArc(t, arc.Base{
+				Name:   name,
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
+				Units:  units,
+			})).Base().Key
+		}
+		psi := func(ch channel.Channel) channel.UnitUse {
+			return channel.UnitUse{Channel: ch.Key(), Unit: 0}
+		}
+
+		It("Should name the unit of each channel of the program", func(
+			ctx SpecContext,
+		) {
+			ch := moved(ctx, "au_moved", telem.Float64T)
+			const raw = "au_moved > 50psi -> au_out"
+			kept := with(ctx, arc.TypeAutomation, "au_kept", raw, psi(ch))
+			follows := with(ctx, arc.TypeAutomation, "au_follows", raw)
+			Expect(MustSucceed(svc.CompileProgram(ctx, kept)).ProgramUnits).
+				To(ConsistOf(psi(ch), channel.UnitUse{Channel: out.Key()}))
+			Expect(MustSucceed(svc.CompileProgram(ctx, follows)).ProgramUnits).
+				To(ConsistOf(
+					channel.UnitUse{Channel: ch.Key(), Unit: 1},
+					channel.UnitUse{Channel: out.Key()},
+				))
+		})
+
+		It("Should name the units of the channels that the nodes of a graph hold", func(
+			ctx SpecContext,
+		) {
+			source := moved(ctx, "au_source", telem.Float64T)
+			sink := moved(ctx, "au_sink", telem.Float64T)
+			b := pipeBase("au_graph", source.Key(), sink.Key())
+			b.Units = []channel.UnitUse{psi(source), psi(sink)}
+			key := createDeleted(ctx, newAutomation(b)).Base().Key
+			Expect(MustSucceed(svc.CompileProgram(ctx, key)).ProgramUnits).
+				To(ConsistOf(psi(source), psi(sink)))
+		})
+
+		It("Should keep a graph from the unit that a channel moved to", func(
+			ctx SpecContext,
+		) {
+			source := moved(ctx, "au_source", telem.Float64T)
+			sink := moved(ctx, "au_sink", telem.Float64T)
+			b := pipeBase("au_graph", source.Key(), sink.Key())
+			b.Units = []channel.UnitUse{
+				{Channel: source.Key(), Unit: ignored},
+				{Channel: sink.Key(), Unit: ignored},
+			}
+			key := createDeleted(ctx, newAutomation(b)).Base().Key
+			Expect(dispatch(ctx, key, "au", []arc.Action{
+				arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
+					Key:    "sink",
+					Inputs: msgpack.EncodedJSON{"channel": float64(sink.Key())},
+				}),
+			})).To(Succeed())
+			Consistently(func() []channel.UnitUse { return units(ctx, key) }).
+				Should(ConsistOf(b.Units))
+		})
+
+		It("Should name the channels that only a module reads", func(ctx SpecContext) {
+			ch := moved(ctx, "au_moved", telem.Float64T)
+			with(ctx, arc.TypeModule, "au_module",
+				"export func hot() bool { return au_moved > 50psi }", psi(ch))
+			key := with(ctx, arc.TypeAutomation, "au_importer",
+				"import time\nimport au_module\n\n"+
+					"time.interval(1s) -> au_module.hot() -> au_out")
+			Expect(MustSucceed(svc.CompileProgram(ctx, key)).ProgramUnits).
+				To(ContainElement(psi(ch)))
+		})
+
+		It("Should read whole numbers in another unit as float64", func(
+			ctx SpecContext,
+		) {
+			ch := moved(ctx, "au_counts", telem.Int16T)
+			const raw = "au_counts > 50.5psi -> au_out"
+			key := with(ctx, arc.TypeAutomation, "au_fraction", raw, psi(ch))
+			MustSucceed(svc.CompileProgram(ctx, key))
+		})
+
+		It("Should keep ignoring the unit of a channel that has a later one", func(
+			ctx SpecContext,
+		) {
+			ch := moved(ctx, "au_moved", telem.Float64T)
+			use := channel.UnitUse{Channel: ch.Key(), Unit: ignored}
+			key := with(
+				ctx, arc.TypeAutomation, "au_ignores", "au_moved -> au_plain", use,
+			)
+			used(ctx, key, ch.Key())
+			Expect(units(ctx, key)).To(ConsistOf(use))
+			Expect(MustSucceed(svc.CompileProgram(ctx, key)).ProgramUnits).
+				To(ContainElement(psi(ch)))
+		})
+
+		It("Should refuse a module that reads a channel in another unit", func(
+			ctx SpecContext,
+		) {
+			ch := moved(ctx, "au_moved", telem.Float64T)
+			with(ctx, arc.TypeModule, "au_module",
+				"export func hot() bool { return au_moved > 50 }", psi(ch))
+			key := with(ctx, arc.TypeAutomation, "au_importer",
+				"import au_module\n\nau_moved -> au_module.hot() -> au_out")
+			Expect(svc.CompileProgram(ctx, key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel \"au_moved\" is in bar in the automation, but in psi in "+
+						"the module \"au_module\"",
+				)),
+			))
+		})
+
+		DescribeTable("Should compile what reads each channel in one unit",
+			func(ctx SpecContext, inner, outer, raw string) {
+				ch := moved(ctx, "au_moved", telem.Float64T)
+				with(ctx, arc.TypeModule, "au_inner", inner, psi(ch))
+				with(ctx, arc.TypeModule, "au_outer", outer)
+				key := with(ctx, arc.TypeAutomation, "au_importer", raw)
+				MustSucceed(svc.CompileProgram(ctx, key))
+			},
+			Entry("beside a module that only gives the channel a name",
+				"export limit := au_moved",
+				"export func hot() bool { return au_moved > 50 }",
+				"import au_inner\nimport au_outer\n\n"+
+					"au_inner.limit -> au_outer.hot() -> au_out"),
+			Entry(
+				"through a module that calls the one that reads it",
+				"export func hot() bool { return au_moved > 50 }",
+				"import au_inner\n\nexport func hotter() bool { return au_inner.hot() }",
+				"import time\nimport au_outer\n\n"+
+					"time.interval(1s) -> au_outer.hotter() -> au_out",
+			),
+		)
+
+		It("Should take two entries with the same unit as one", func(ctx SpecContext) {
+			chs := []channel.Channel{{
+				Name:     "au_twice",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "psi"},
+			}}
+			createChannels(ctx, chs)
+			with(ctx, arc.TypeModule, "au_module",
+				"export func hot() bool { return au_twice > 50 }", psi(chs[0]))
+			key := with(ctx, arc.TypeAutomation, "au_importer",
+				"import au_module\n\nau_twice -> au_module.hot() -> au_out")
+			MustSucceed(svc.CompileProgram(ctx, key))
+		})
+
+		DescribeTable("Should ask for a deploy when the program takes a later unit",
+			func(ctx SpecContext, asks bool, units ...channel.UnitKey) {
+				ch := moved(ctx, "au_hashed", telem.Float64T)
+				uses := make([]channel.UnitUse, 0, len(units))
+				for _, unit := range units {
+					uses = append(uses, channel.UnitUse{Channel: ch.Key(), Unit: unit})
+				}
+				key := with(
+					ctx, arc.TypeAutomation, "au_task", "au_hashed > 50 -> au_out",
+					uses...,
+				)
+				var tsk *task.Task
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					tsk, err = svc.NewWriter(tx).UpdateTask(
+						ctx, key, arc.TaskUpdate{Rack: new(testRack.Key)},
+					)
+					return err
+				})).To(Succeed())
+				program := *MustSucceed(svc.CompileProgram(ctx, key)).Program
+				same := Equal(MustSucceed(arc.HashProgram(program)))
+				if asks {
+					same = Not(same)
+				}
+				Expect(tsk.Config["hash"]).To(same)
+			},
+			Entry("in the first unit", false, channel.UnitKey(0)),
+			Entry("when it ignores the unit", false, ignored),
+			Entry("in the unit of new samples", true),
+		)
+	})
+
 	DescribeTable("Should make a module that gives a name to a channel ignore its unit",
 		func(ctx SpecContext, declaration, name string) {
 			ch := late(ctx, "au_named")
@@ -561,6 +762,7 @@ var _ = Describe("Units", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, doc, raw)
 			return server, client
 		}

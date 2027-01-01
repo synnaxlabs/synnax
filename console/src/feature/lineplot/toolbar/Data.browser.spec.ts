@@ -29,7 +29,7 @@ import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { client, renderLinePlot } from "@/feature/lineplot/testutil";
+import { client, renderLinePlot, withChannelMenu } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
@@ -576,6 +576,28 @@ describe("lineplot/toolbar/Data", () => {
       const created = await createTestRange(client);
       await renderData([{ variant: "key", key: created.key }]);
       expect(await screen.findByText(created.name)).toBeDefined();
+    });
+  });
+
+  describe("channel menu", () => {
+    it("downloads a chosen channel on the time of the plot", async () => {
+      const data = await newStoredChannel(client);
+      await renderLinePlot(withChannelMenu(Toolbar), {
+        linePlot: {
+          channels: { y1: [data.key] },
+          ranges: [fixed(9, 10), fixed(11, 12)],
+        },
+      });
+      await screen.findByText(data.name);
+      await openContextMenu(data.name);
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(await within(dialog).findByText("2 times")).toBeDefined();
+      // The dialog reads the real clock, and adds the year when it is not this one.
+      expect(dialog.textContent).toMatch(
+        /Aug 23(, 2026)? 09:00:00.*Aug 23(, 2026)? .*12:00:00/,
+      );
+      expect(await within(dialog).findByText("1 selected")).toBeDefined();
     });
   });
 

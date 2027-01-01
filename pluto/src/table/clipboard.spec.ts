@@ -859,25 +859,28 @@ describe("table clipboard", () => {
     });
   });
 
-  it("widens a column that is too narrow for a new type of cell", async () => {
-    const result = await renderClipboard(["b"]);
-    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
-    expect(minWidth).toBeGreaterThan(80);
-    const config = table.cellConfigZ.parse({ variant: "setpoint" });
-    const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
-    await act(async () => result.current.clipboard.onPaste(ev));
-    await waitFor(() =>
-      expect(result.current.retrieve?.columns.map(({ size }) => size)).toEqual([
-        80,
-        minWidth,
-        80,
-      ]),
-    );
-  });
+  it.each(["h5", "h2"] as const)(
+    "widens a column that is too narrow for a new type of cell of size %s",
+    async (level) => {
+      const result = await renderClipboard(["b"]);
+      const config = table.cellConfigZ.parse({ variant: "setpoint", level });
+      const { state: minWidth } = Table.Cell.SETPOINT_WIDTHS[level];
+      expect(minWidth).toBeGreaterThan(80);
+      const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() =>
+        expect(result.current.retrieve?.columns.map(({ size }) => size)).toEqual([
+          80,
+          minWidth,
+          80,
+        ]),
+      );
+    },
+  );
 
   it("keeps the width of a column whose cell keeps its type", async () => {
     const result = await renderClipboard(["b"]);
-    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
     const paste = async (units: string) => {
       const config = table.cellConfigZ.parse({ variant: "setpoint", units });
       const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);

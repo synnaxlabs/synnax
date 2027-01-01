@@ -281,32 +281,21 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Secrets); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Secrets,
+			s.internal.Uses,
+			func(e *Secret, uses []resource.ID) {
+				base := e.Base()
+				base.Uses = uses
+				e.SetBase(base)
+			},
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each secret, leaving out the resources the subject cannot
-// retrieve. A task config that uses a secret appears as its task. A secret with no
-// readable uses gets empty uses, so the response tells it apart from a secret whose
-// uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	secrets []Secret,
-) error {
-	for i := range secrets {
-		base := secrets[i].Base()
-		uses, err := s.internal.Uses(ctx, snap, base.Key)
-		if err != nil {
-			return err
-		}
-		base.Uses = snap.Visible(uses)
-		secrets[i].SetBase(base)
-	}
-	return nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single secret. DispatchKey

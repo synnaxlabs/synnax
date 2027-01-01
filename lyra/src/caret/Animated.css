@@ -12,7 +12,6 @@
 .lyra-caret-animated {
     transition: transform 0.2s ease;
     transform-origin: center;
-    will-change: transform;
     color: var(--pluto-gray-l9);
 
     &.lyra--location-left {

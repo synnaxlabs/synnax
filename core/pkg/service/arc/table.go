@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -42,6 +43,11 @@ type TableConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Status holds the status of each module, which a migration renames with its
+	// module.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -53,6 +59,7 @@ var _ config.Config[TableConfig] = TableConfig{}
 // Override implements config.Config.
 func (c TableConfig) Override(other TableConfig) TableConfig {
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -61,6 +68,7 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 func (c TableConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -115,7 +123,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			t.indexes.references(),
 			t.channelRefs.all(),
 		),
-		Migrations:      versions.NewMigrations(t.root),
+		Migrations:      versions.NewMigrations(t.root, cfg.Status),
 		Instrumentation: cfg.Instrumentation,
 		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
 		// create and resyncs it, as a write does.

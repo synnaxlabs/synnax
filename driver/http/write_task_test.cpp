@@ -1011,13 +1011,14 @@ TEST(HTTPWriteTask, EndpointHeaders) {
 }
 
 /// @brief it should send the value of each query parameter of the message: the value
-/// of its binding, or else its default.
+/// of its binding, or else its default. A repeated name sends each value.
 TEST(HTTPWriteTask, EndpointQueryParams) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
     auto ep = endpoint("POST", "/api/control", 1);
-    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "abc");
+    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "b");
+    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "a");
     ep.ic.messages[0].http.value().parameters.push_back({
         .key = x::uuid::create(),
         .name = "verbose",
@@ -1033,12 +1034,14 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    auto key_param = reqs[0].query_params.find("key");
-    ASSERT_NE(key_param, reqs[0].query_params.end());
-    EXPECT_EQ(key_param->second, "abc");
-    auto verbose_param = reqs[0].query_params.find("verbose");
-    ASSERT_NE(verbose_param, reqs[0].query_params.end());
-    EXPECT_EQ(verbose_param->second, "true");
+    EXPECT_EQ(
+        reqs[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"key", "b"},
+            {"key", "a"},
+            {"verbose", "true"},
+        })
+    );
 }
 
 /// @brief an endpoint that fails for a moment should send its first command once and

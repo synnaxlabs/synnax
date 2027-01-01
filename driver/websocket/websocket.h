@@ -30,25 +30,25 @@ class Synnax;
 
 namespace driver::websocket {
 /// @brief INTEGRATION_NAME is the name of the WebSocket integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_WEBSOCKET;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_WEBSOCKET;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a
 /// WebSocket server.
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief WRITE_TASK_TYPE is the type of the task that sends ICD messages to a
 /// WebSocket server.
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
 /// @brief CONNECT_TIMEOUT bounds the connect and the upgrade of each open of a device.
-const x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
 
 /// @brief PING_INTERVAL is the time between the pings that the Driver sends a server.
-const x::telem::TimeSpan PING_INTERVAL = 10 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan PING_INTERVAL = 10 * x::telem::SECOND;
 
 /// @brief PONG_TIMEOUT is how long the Driver waits for the pong of a ping before it
 /// drops the connection and opens it again.
-const x::telem::TimeSpan PONG_TIMEOUT = 10 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan PONG_TIMEOUT = 10 * x::telem::SECOND;
 
 /// @brief Device is a WebSocket server that tasks run on. Its key is the key of the
 /// server, and its properties are the server as the Core stores it.

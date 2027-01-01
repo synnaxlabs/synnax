@@ -30,6 +30,7 @@ cc_test(
     srcs = ["client_test.cpp"],
     deps = [
         ":websocket",
+        "//driver/curl",
         "//driver/transport",
         "//driver/websocket/testutil",
         "//x/cpp/defer",

@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, project as project_, status as status_
+from synnax import channel as channel_, project as project_, resource, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
 from x import filter
@@ -79,6 +79,8 @@ class Calculation(BaseModel):
             the channel has a clock of its own, and when the inputs pair by arrival, so
             the outputs have no clock.
         program: Is the compiled module that computes the channel.
+        program_units: Is the unit that program reads and writes each of its channels
+            in, as program_units of an automation.
         cumulative: Is true when a value of the channel depends on every sample since
             the calculation started, so a read of stored samples cannot give a live
             value.
@@ -87,6 +89,7 @@ class Calculation(BaseModel):
     channel: channel_.Key = Field(ge=0, le=4294967295)
     primary: channel_.Key = Field(ge=0, le=4294967295)
     program: program_.Program
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     cumulative: bool = False
 
 
@@ -178,7 +181,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class Base(BaseModel):
@@ -202,7 +205,7 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
     folder: UUID | None = None
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
@@ -250,6 +253,7 @@ class AutomationPayload(Base):
 
     type: Literal["automation"] = "automation"
     program: program_.Program | None = None
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     changes: list[Change] = Field(default_factory=list)
 
 

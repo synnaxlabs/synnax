@@ -44,7 +44,7 @@ static bool is_content_type(const std::string_view name) {
 static std::string build_url(
     const std::string &base_url,
     const std::string &path,
-    const std::map<std::string, std::string> &query_params
+    const QueryParams &query_params
 ) {
     const auto path_end = path.find_first_of("?#");
     const auto request_path = std::string_view(path).substr(0, path_end);
@@ -83,16 +83,19 @@ static std::string build_url(
 }
 
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
-    std::map<std::string, std::string> public_params = req.query_params;
-    for (const auto &param: conn.auth_query_params)
-        public_params.erase(param.first);
-    std::map<std::string, std::string> query_params = public_params;
-    for (const auto &[k, v]: conn.auth_query_params)
-        query_params[k] = v;
+    QueryParams query_params = req.query_params;
+    std::erase_if(query_params, [&conn](const auto &param) {
+        return conn.auth_query_params.contains(param.first);
+    });
 
     Request r;
+    r.public_url = build_url(conn.base_url, req.path, query_params);
+    query_params.insert(
+        query_params.end(),
+        conn.auth_query_params.begin(),
+        conn.auth_query_params.end()
+    );
     r.url = build_url(conn.base_url, req.path, query_params);
-    r.public_url = build_url(conn.base_url, req.path, public_params);
     r.base_url = conn.base_url;
     r.max_concurrent_requests = conn.max_concurrent_requests;
     r.max_response_size = conn.max_response_size;

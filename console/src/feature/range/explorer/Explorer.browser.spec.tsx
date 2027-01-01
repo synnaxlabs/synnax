@@ -45,6 +45,7 @@ import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
 import {
   createTabWrapper,
+  createTestView,
   expectNarrowToolbar,
   openFilterProperty,
   openSortMenu,
@@ -471,7 +472,7 @@ describe("range/explorer/Explorer", () => {
     it("should show the chip of a stored view that filters by one label", async () => {
       const { label, labeled, other } = await createLabeled(uniqueToken());
       // A 0.61 view stores a sole labels filter outside an and.
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [label.key] },
@@ -1240,7 +1241,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
       });
@@ -1342,7 +1343,7 @@ describe("range/explorer/Explorer", () => {
 
     it("should show a stored view read-only to a subject who cannot update views", async () => {
       const { label: lbl, labeled } = await createLabeled(uniqueToken());
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [lbl.key] },

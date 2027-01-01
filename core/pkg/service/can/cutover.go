@@ -96,6 +96,7 @@ func moveDevice(
 	next := newBus(key, d, p)
 	if err = buses.NewWriter(tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err

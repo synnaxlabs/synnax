@@ -124,9 +124,12 @@ message Calculation {
   uint32 primary = 2;
   // program is the compiled module that computes the channel.
   .arc.program.pb.Program program = 3;
+  // program_units is the unit that program reads and writes each of its channels in, as
+  // program_units of an automation.
+  repeated .service.channel.pb.UnitUse program_units = 4;
   // cumulative is true when a value of the channel depends on every sample since the
   // calculation started, so a read of stored samples cannot give a live value.
-  bool cumulative = 4;
+  bool cumulative = 5;
 }
 message SourceTextPayload {
   // text is the text-based Arc source code.
@@ -140,6 +143,11 @@ message ArcAutomationPayload {
   reserved 2, 3;
   // program is the compiled module output including IR and WebAssembly bytecode.
   optional .arc.program.pb.Program program = 1;
+  // program_units is the unit that program reads and writes each of its channels in,
+  // and is empty without program. A stream or a writer of the program names these
+  // units, so a later unit of a channel does not change the numbers of a running
+  // program.
+  repeated .service.channel.pb.UnitUse program_units = 5;
   // changes is what changed in the automation since its task was deployed.
   repeated Change changes = 4;
 }

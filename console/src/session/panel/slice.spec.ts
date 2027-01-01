@@ -35,7 +35,7 @@ const createStore = () =>
 // together.
 const run = (...actions: Panel.Action[]): TestState => {
   const store = createStore();
-  actions.forEach((action) => store.dispatch(action));
+  for (const action of actions) store.dispatch(action);
   return store.getState();
 };
 
@@ -112,9 +112,8 @@ describe("Panel Slice", () => {
 
     it("should keep a hydrated selection mounted once the window leaves it", () => {
       let hydrated = run(Panel.select({ key: KEYS[0] }));
-      Panel.PERSIST_EXCLUDE.forEach(
-        (exclude) => (hydrated = exclude(deep.copy(hydrated))),
-      );
+      for (const exclude of Panel.PERSIST_EXCLUDE)
+        hydrated = exclude(deep.copy(hydrated));
       const store = createMinimalStore({
         reducer: rootReducer,
         preloadedState: { [Panel.SLICE_NAME]: hydrated[Panel.SLICE_NAME] },
@@ -680,9 +679,8 @@ describe("Panel Slice", () => {
         Panel.remove({ keys: PANEL }),
       );
       expect(Panel.selectSelected(state)).toBeUndefined();
-      Object.values(state[Panel.SLICE_NAME].windows).forEach((win) => {
+      for (const win of Object.values(state[Panel.SLICE_NAME].windows))
         expect(win.panels[PANEL]).toBeUndefined();
-      });
     });
 
     it("should prune the removed panels from the strip order", () => {
@@ -765,7 +763,7 @@ describe("Panel Slice", () => {
     // itself, so the copy is part of the call contract being exercised here.
     const purge = (...actions: Panel.Action[]): TestState => {
       let state = deep.copy(run(...actions));
-      Panel.PERSIST_EXCLUDE.forEach((exclude) => (state = exclude(state)));
+      for (const exclude of Panel.PERSIST_EXCLUDE) state = exclude(state);
       return state;
     };
 
@@ -778,7 +776,7 @@ describe("Panel Slice", () => {
         Panel.select({ key: PANEL }),
         Panel.select({ windowKey: "other", key: OTHER_PANEL }),
       )[Panel.SLICE_NAME];
-      Object.values(windows).forEach((win) => expect(win.mounted).toEqual([]));
+      for (const win of Object.values(windows)) expect(win.mounted).toEqual([]);
       expect(Object.keys(windows)).toHaveLength(2);
     });
 

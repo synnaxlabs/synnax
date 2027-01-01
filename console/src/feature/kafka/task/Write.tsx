@@ -246,9 +246,11 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
             fields: ICD.createFields(shape?.fields ?? []),
           })),
         });
-        fresh.forEach(({ topic }, i) =>
-          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
-        );
+        for (const [i, target] of fresh.entries())
+          created.set(target.topic, {
+            icd: icdKey,
+            message: ICD.Write.create(messages[i]),
+          });
       }
       sent = [];
       // One at a time, so each reuse of a message sees the edits of the last.

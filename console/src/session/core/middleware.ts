@@ -31,9 +31,10 @@ const purgeOrphanedClusters: Middleware<record.Unknown> =
     );
     const result = next(action);
     const settled = store.getState() as StoreState;
-    named
-      .filter((cluster) => selectIsClusterOrphaned(settled, cluster))
-      .forEach((cluster) => store.dispatch(Persist.purge(cluster)));
+    const orphaned = named.filter((cluster) =>
+      selectIsClusterOrphaned(settled, cluster),
+    );
+    for (const cluster of orphaned) store.dispatch(Persist.purge(cluster));
     return result;
   };
 

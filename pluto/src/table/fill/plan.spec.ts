@@ -389,7 +389,7 @@ describe("a fill of a table", () => {
 
   describe("the width of a column", () => {
     const button = (): Content => ({ config: { variant: "button", label: "Vent" } });
-    const { minWidth = 0 } = Table.Cell.REGISTRY.button;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("button"));
     const widths = (t: table.Table, direction: "x" | "y"): number[] =>
       fill(t, ["a1"], 1, { direction }).next.columns.map(({ size }) => size);
 
@@ -398,6 +398,14 @@ describe("a fill of a table", () => {
       t.columns[0].size = minWidth + 50;
       t.columns[1].size = minWidth - 20;
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should grow with the text size of a setpoint", () => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h2" });
+      const t = tableOf([[{ config }, text()]]);
+      const { state: width } = Table.Cell.SETPOINT_WIDTHS.h2;
+      t.columns[0].size = width + 50;
+      expect(widths(t, "x")).toEqual([width + 50, width]);
     });
 
     it("should be enough for a cell that takes a part of a merged one", () => {

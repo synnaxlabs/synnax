@@ -204,22 +204,22 @@ const { actions, reducer } = createSlice({
       (win, { payload: { key, leaves, previous = [] } }) => {
         const pan = panelState(win, key);
         const leafOf = new Map<panel.TabKey, number>();
-        leaves.forEach((tabs, i) => tabs.forEach((tab) => leafOf.set(tab, i)));
+        for (const [i, tabs] of leaves.entries())
+          for (const tab of tabs) leafOf.set(tab, i);
         const survives = (tab: panel.TabKey): boolean => leafOf.has(tab);
         const claimed = new Set<number>();
         const next: panel.TabKey[] = [];
-        pan.selectedTabs.forEach((k) => {
+        for (const k of pan.selectedTabs) {
           const tab = survives(k) ? k : replacement(previous, k, survives);
-          if (tab == null) return;
+          if (tab == null) continue;
           const leaf = leafOf.get(tab);
-          if (leaf == null || claimed.has(leaf)) return;
+          if (leaf == null || claimed.has(leaf)) continue;
           claimed.add(leaf);
           next.push(tab);
-        });
-        leaves.forEach((tabs, i) => {
+        }
+        for (const [i, tabs] of leaves.entries())
           if (!claimed.has(i) && tabs.length > 0)
             next.push(leafSelection(previous, pan.selectedTabs, tabs));
-        });
         // Overlaying shows the selected panel's focused tab. Losing that tab ends the
         // overlay; the flag would otherwise pull in whichever tab is focused next, or
         // the next tab created in an emptied panel.
@@ -267,10 +267,10 @@ const { actions, reducer } = createSlice({
       // its place to the survivor beside it.
       const order = [...state.order];
       state.order = state.order.filter(survives);
-      Object.values(state.windows).forEach((win) => {
-        removed.forEach((key) => delete win.panels[key]);
+      for (const win of Object.values(state.windows)) {
+        for (const key of removed) delete win.panels[key];
         win.mounted = win.mounted.filter(survives);
-        if (win.selected == null || survives(win.selected)) return;
+        if (win.selected == null || survives(win.selected)) continue;
         // The overlaid tab belongs to the selected panel, so losing it ends the
         // overlay.
         win.isOverlaid = false;
@@ -282,7 +282,7 @@ const { actions, reducer } = createSlice({
           Object.keys(win.panels).at(-1);
         win.selected = next;
         if (next != null) mount(win, next);
-      });
+      }
     },
     /** Clears the order and every window's panel state on logout or project change. */
     reset: () => ZERO_SLICE_STATE,
@@ -344,12 +344,12 @@ export const MIDDLEWARE = [
  * so a project's panels never stay mounted into the next one.
  */
 const purgeSliceState = <S extends StoreState>(state: S): S => {
-  Object.values(state[SLICE_NAME].windows).forEach((win) => {
+  for (const win of Object.values(state[SLICE_NAME].windows)) {
     win.mounted = [];
     // Stored JSON drops an undefined key. One left here never matches what is stored,
     // so each launch would write an idle partition again.
     delete win.flashing;
-  });
+  }
   return state;
 };
 

@@ -215,14 +215,15 @@ public:
 
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
+    /// @brief guards statuses and device_statuses.
     std::mutex mu;
     std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
+    std::vector<synnax::task::Status> statuses;
 
 public:
-    std::vector<synnax::task::Status> statuses;
     /// @brief what core_warning_delay returns.
     x::telem::TimeSpan warning_delay = DEFAULT_CORE_WARNING_DELAY;
     /// @brief runs at the start of each set_status, such as to block it like a slow

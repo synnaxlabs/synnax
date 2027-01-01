@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
@@ -537,6 +538,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -1667,16 +1670,19 @@ struct Message {
 struct ICD {
     /// @brief key is the unique identifier for the ICD.
     Key key;
+    /// @brief handle names the ICD in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the ICD.
     std::string name;
-    /// @brief messages are the messages the ICD holds.
-    std::vector<Message> messages = {};
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
     /// @brief uses are the tasks that use the ICD and that the caller can read, filled
     /// only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
+    /// @brief messages are the messages the ICD holds.
+    std::vector<Message> messages = {};
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

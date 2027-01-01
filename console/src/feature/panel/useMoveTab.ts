@@ -23,7 +23,8 @@ const DEFAULT_NAME = "New panel";
 const resolveName = async (client: Client | null, tab: panel.Tab): Promise<string> => {
   if (client == null || tab.variant !== "resource") return DEFAULT_NAME;
   try {
-    return (await client.resources.retrieve(tab.resource)).name;
+    const name = (await client.resources.retrieve(tab.resource)).name.trim();
+    return name === "" ? DEFAULT_NAME : name;
   } catch {
     return DEFAULT_NAME;
   }

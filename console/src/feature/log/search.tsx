@@ -20,9 +20,9 @@ const ICON = <Icon.Log />;
 
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const { channels, project } = Log.use({ key: resourceKey });
-  const resolve = Color.useResolve();
+  const values = Color.useValues(channels.map((c) => c.color));
   const colors = new Map<channel.Key, color.Color | undefined>(
-    channels.map((c) => [c.channel, resolve(c.color)]),
+    channels.map((c, i) => [c.channel, values[i]]),
   );
   return (
     <Search.Fields

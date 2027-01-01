@@ -807,6 +807,57 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should take back a straighten of several lines in one undo step", async () => {
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+        bends: xy.XY[] = [],
+      ): schematic.Edge =>
+        schematic.edgeZ.parse({
+          key,
+          source: { node: source, param: "8" },
+          target: { node: target, param: "7" },
+          config: { variant: "pipe", bends },
+        });
+      const { key } = await renderMenu(["ab", "bc"], {
+        nodes: [
+          tank("a", 0),
+          { ...tank("b", 200), position: { x: 200, y: 12 } },
+          { ...tank("c", 400), position: { x: 400, y: 4 } },
+        ],
+        edges: [
+          line("ab", "a", "b", [
+            { x: 150, y: 40 },
+            { x: 150, y: 52 },
+          ]),
+          line("bc", "b", "c"),
+        ],
+      });
+      const read = async () => {
+        const { nodes, edges } = await client.schematics.retrieve(key);
+        return {
+          ys: nodes.map(({ position }) => position.y),
+          bends: edges.map(({ config }) => "bends" in config && config.bends),
+        };
+      };
+      const before = await read();
+      await waitFor(() => getElement("ab"));
+      await open(getElement("ab"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(async () => {
+        const { ys, bends } = await read();
+        expect(new Set(ys).size).toBe(1);
+        expect(bends).toEqual([[], []]);
+      });
+      await open(getPane());
+      clickItem("Undo");
+      await waitFor(async () => expect(await read()).toEqual(before));
+    });
+
     describe("properties", () => {
       type Store = Awaited<ReturnType<typeof renderSchematic>>["store"];
       const RED: clientColor.Ref = { type: "fixed", value: color.construct("#ff0000") };

@@ -12,13 +12,18 @@
 package v1
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"regexp"
+
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies an NI chassis.
 type Key = v0.Key
@@ -38,6 +43,9 @@ type Status = status.Status[StatusDetails]
 type Chassis struct {
 	// Key uniquely identifies the chassis.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the chassis in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack the chassis is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the chassis.
@@ -47,6 +55,9 @@ type Chassis struct {
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
+	// every scan, so it follows a rename. Empty when NI MAX has none.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the chassis.
 	Model string `json:"model" msgpack:"model"`
 	// Status is the current operational status of the chassis.
@@ -61,6 +72,8 @@ type Chassis struct {
 // schema constraints.
 func (c Chassis) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", c.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("resource_name", c.ResourceName)
 	v.NotEmptyString("model", c.Model)

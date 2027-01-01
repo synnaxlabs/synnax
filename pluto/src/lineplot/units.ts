@@ -162,11 +162,11 @@ const changeAxisUnits = (
         manualBounds,
       }),
     );
-  rules.forEach(({ key: rule, axis, position }) => {
-    if (axis !== key) return;
+  for (const { key: rule, axis, position } of rules) {
+    if (axis !== key) continue;
     const next = conversion.setting(position);
     actions.push(lineplot.setRulePosition({ key: rule, position: next }));
-  });
+  }
   return actions;
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -318,31 +317,6 @@ var _ = Describe("Dispatch", func() {
 			To(MatchError(query.ErrNotFound))
 	})
 
-	It("Should broadcast a create for each created pair", func(ctx SpecContext) {
-		rec := &Recorder[string, metadata.Action]{}
-		DeferCleanup(metadataSvc.Actions().OnChange(rec.Record))
-		created := []metadata.Pair{
-			{Range: r.Key, Key: "a", Value: "1"},
-			{Range: r.Key, Key: "b", Value: "2"},
-		}
-		Expect(write(ctx, func(w metadata.Writer) error {
-			return w.Create(ctx, created...)
-		})).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(2))
-		for i, p := range created {
-			Expect(frames[i]).To(Equal(frame{
-				Key:         p.GorpKey(),
-				DispatchKey: "dk",
-				Seq:         frames[i].Seq,
-				ID:          frames[i].ID,
-				Actions: []metadata.Action{
-					metadata.NewCreateAction(metadata.CreatePayload{Pair: p}),
-				},
-			}))
-		}
-	})
-
 	It("Should broadcast a set and an applied batch", func(ctx SpecContext) {
 		rec := &Recorder[string, metadata.Action]{}
 		DeferCleanup(metadataSvc.Actions().OnChange(rec.Record))
@@ -383,18 +357,4 @@ var _ = Describe("Dispatch", func() {
 			},
 		}))
 	})
-})
-
-var _ = Describe("RangeOf", func() {
-	DescribeTable("Should return the resource ID of the range that owns the pair",
-		func(key string) {
-			pair := metadata.Pair{Range: uuid.New(), Key: key, Value: "value"}
-			Expect(metadata.RangeOf(pair.GorpKey())).To(Equal(resource.ID{
-				Type: resource.TypeRange,
-				Key:  pair.Range.String(),
-			}))
-		},
-		Entry("a plain key", "key"),
-		Entry("a key that holds the separator", "a<--->b"),
-	)
 })

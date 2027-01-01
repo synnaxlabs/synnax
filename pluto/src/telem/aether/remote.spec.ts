@@ -35,6 +35,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
@@ -146,6 +147,41 @@ describe("remote", () => {
       expect(first.status.variant).toBe("loading");
       await expect.poll(() => source.value().status.variant, POLL).toBe("success");
       expect(source.value().data).toBe(newest(core, key).at(-1));
+    });
+
+    it("should read a float32 as the shortest number that names it on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const create = (shortest?: boolean): telem.NumberSource => {
+        const spec = telem.streamChannelValue({ channel: key, shortest });
+        const source = factory.create(spec) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return source;
+      };
+      const [exact, short] = [create(), create(true)];
+      const read = (): number[] => [exact.value().data, short.value().data];
+      await expect.poll(() => read().every(Number.isFinite), POLL).toBe(true);
+      const [sample, number] = read();
+      expect(sample).toBe(newest(core, key).at(-1));
+      expect(number).not.toBe(sample);
+      expect(String(number)).toBe(newest(core, key).asString(-1));
+      expect(Math.fround(number)).toBe(sample);
+      const props = { channel: key, shortest: true };
+      expect(short.update?.(props)).toBe(true);
+      expect(short.update?.({ ...props, shortest: false })).toBe(false);
+    });
+
+    it("should read a number that no float32 holds as it is", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.retype(key, DataType.INT64);
+      const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+        telem.streamChannelValue({ channel: key, shortest: true }),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      await expect.poll(() => source.value().data, POLL).not.toBeNaN();
+      expect(source.value().data).toBe(Number(newest(core, key).at(-1)));
     });
 
     it("should notify once for the stored sample and each live one", async () => {
@@ -298,6 +334,47 @@ describe("remote", () => {
       await expect
         .poll(() => source.value().data, POLL)
         .toBe(`valve ${NEWEST}: open, 3.5 bar!`);
+    });
+
+    describe("sample", () => {
+      const createSample = (
+        core: SyntheticCore,
+        ch: channel.Key,
+        units?: string,
+      ): telem.Source<number | string> => {
+        const spec = telem.streamChannelSample({ channel: ch, units });
+        const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+          spec,
+        ) as telem.Source<number | string>;
+        closers.push(() => source.cleanup?.());
+        return source;
+      };
+
+      it("should read a number as a number", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const source = createSample(core, key);
+        await expect
+          .poll(() => source.value().data, POLL)
+          .toBe(newest(core, key).at(-1));
+      });
+
+      it("should convert a number to the unit asked", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        core.setUnit(key, "bar");
+        const source = createSample(core, key, "kPa");
+        const recorded = Number(newest(core, key).at(-1, true));
+        await expect.poll(() => source.value().data, POLL).toBeCloseTo(recorded * 100);
+      });
+
+      it("should read a string as text", async () => {
+        const core = createCore({ text: (i) => `sample ${i}` });
+        const { key } = core.data[0];
+        core.retype(key, DataType.STRING);
+        const source = createSample(core, key);
+        await expect.poll(() => source.value().data, POLL).toBe(`sample ${NEWEST}`);
+      });
     });
 
     it("should read a bytes channel as text", async () => {
@@ -722,6 +799,62 @@ describe("remote", () => {
         converted: true,
         mismatched: false,
       });
+    });
+
+    it("should drop the digits that a float32 and a conversion add on request", async () => {
+      const { source, recordedValue } = await setup("psi", {
+        units: "bar",
+        shortest: true,
+      });
+      const { data } = source.value();
+      const toBar = unit.Conversion.between("psi", "bar");
+      expect(data).toBe(toBar?.storedSetting(recordedValue(), DataType.FLOAT32));
+      expect(String(data).length).toBeLessThan(
+        String(toBar?.value(recordedValue())).length,
+      );
+      expect(Math.fround(toBar?.invert().value(data) ?? NaN)).toBe(recordedValue());
+    });
+
+    it("should drop the digits that a whole number and a conversion add on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      // The synthetic Core cuts the fraction of a sample to store it in an int32.
+      const delta = 145.5 - Number(newest(core, key).at(-1, true));
+      core.rewrite(key, new TimeRange(START, core.now()), delta);
+      core.retype(key, DataType.INT32);
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const read = (shortest: boolean): (() => number) => {
+        const source = factory.create(
+          telem.streamChannelValue({ channel: key, units: "bar", shortest }),
+        ) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return () => source.value().data;
+      };
+      await expect.poll(read(true), POLL).toBe(10);
+      await expect.poll(read(false), POLL).toBeCloseTo(9.9974, 4);
+    });
+
+    it("should drop the digits that a conversion adds to a float64 on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      core.retype(key, DataType.FLOAT64);
+      const sent = unit.Conversion.between("bar", "psi")?.value(0.1) ?? NaN;
+      const delta = sent - Number(newest(core, key).at(-1, true));
+      core.rewrite(key, new TimeRange(START, core.now()), delta);
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const read = (shortest: boolean): (() => number) => {
+        const source = factory.create(
+          telem.streamChannelValue({ channel: key, units: "bar", shortest }),
+        ) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return () => source.value().data;
+      };
+      const [exact, short] = [read(false), read(true)];
+      await expect.poll(short, POLL).toBe(0.1);
+      await expect.poll(exact, POLL).toBeCloseTo(0.1, 12);
+      expect(exact()).not.toBe(0.1);
     });
 
     it.each([

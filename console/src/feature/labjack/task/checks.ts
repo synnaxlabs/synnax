@@ -52,11 +52,10 @@ export const mux80AddressLinesZ = (model: Device.Model): z.ZodType =>
     if (model !== Device.T7_MODEL) return;
     const mux80 = channels.find(({ port }) => Device.isMux80Port(port));
     if (mux80 == null) return;
-    channels.forEach(({ port }, i) => {
+    for (const [i, { port }] of channels.entries())
       if (Device.MUX80_ADDRESS_LINES.includes(port))
         report(
           ["channels", i, "port"],
           `${port} addresses the Mux80 that ${mux80.port} uses`,
         );
-    });
   });

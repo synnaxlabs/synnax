@@ -172,7 +172,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			CheckReferences: s.checkReferences,
 			Slots:           s.readSlots,
 			Points:          readPoints,
-			HashedTables:    append(camera.HashedTables(), "channel"),
+			HashedTables:    camera.HashedTables(),
 		},
 	); !ok(err, s.Read) {
 		return nil, err

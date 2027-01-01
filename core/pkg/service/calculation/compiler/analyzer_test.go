@@ -987,7 +987,7 @@ var _ = Describe("Scopes", func() {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
-			Expression: "sensor := 1.0\nsensor + 1",
+			Expression: "sensor := 1.0\nx := sensor + 1",
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
 		Expect(res.ChanDataType).To(BeZero())

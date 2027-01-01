@@ -9,7 +9,11 @@
 
 package api
 
-import "github.com/synnaxlabs/synnax/pkg/api/batch"
+import (
+	"maps"
+
+	"github.com/synnaxlabs/synnax/pkg/api/batch"
+)
 
 // Paths of the endpoints that a batch accepts. A transport serves each one under its
 // API root, and a batch request names one as its endpoint.
@@ -82,7 +86,7 @@ const (
 // its own route. Channel create and delete stay out: they write Cesium, outside the
 // transaction.
 func (l *Layer) batchRoutes() batch.Routes {
-	return batch.Routes{
+	routes := batch.Routes{
 		PathGroupCreate:             batch.Route(l.Group.Create),
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
@@ -124,6 +128,17 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),
 		PathICDCreate:               batch.Route(l.ICD.Create),
 		PathICDDispatch:             batch.Route(l.ICD.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
+		PathLinkDispatch:            batch.Route(l.Link.Dispatch),
+		PathReplicationRuleDispatch: batch.Route(l.Replication.Dispatch),
+	}
+	maps.Copy(routes, l.deviceRoutes())
+	return routes
+}
+
+// deviceRoutes returns the part of batchRoutes for the records that tasks connect to.
+func (l *Layer) deviceRoutes() batch.Routes {
+	return batch.Routes{
 		PathLabJackDeviceDispatch:   batch.Route(l.LabJackDevice.Dispatch),
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
@@ -135,9 +150,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
-		PathLinkDispatch:            batch.Route(l.Link.Dispatch),
-		PathReplicationRuleDispatch: batch.Route(l.Replication.Dispatch),
-		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

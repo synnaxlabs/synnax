@@ -205,6 +205,15 @@ class TestTaskClient:
         assert tasks[0].name == t1.name
         assert tasks[1].name == t2.name
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a task with the given handle, and retrieve it by it."""
+        handle = f"t_{uuid4().hex}"
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", handle=handle)
+        )
+        assert task.handle == handle
+        assert client.tasks.retrieve(handle=handle).key == task.key
+
     def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the internal flag of a passed task."""
         task = client.tasks.create(
@@ -1153,6 +1162,36 @@ class TestTaskClient:
         assert sent[filled]["args"] == {"a": 1}
         assert sent[kept]["config_hash"] == "old"
 
+    def test_execute_command_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should send the command of a caller that cannot read the status of the
+        rack."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        assert tsk.rack is not None
+        owner = sy.rack.resource_id(tsk.rack)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            key = sent.execute_command("test")
+            assert _sent_command(s, key)["task"] == str(tsk.key)
+
+    @pytest.mark.parametrize("config_hash", [None, "hash"])
+    def test_execute_commands_without_read_access(
+        self, client: sy.Synnax, config_hash: str | None
+    ) -> None:
+        """Should send the commands when the caller cannot retrieve the tasks, with
+        the config hash of the command or none."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
+        cmd = sy.task.NewCommand(task=tsk.key, type="test", config_hash=config_hash)
+        with client.open_streamer("sy_task_cmd") as s:
+            [key] = user_client.tasks.execute_commands([cmd])
+            assert _sent_command(s, key)["config_hash"] == (config_hash or "")
+
     def test_execute_command_without_args_sends_empty_object(
         self, client: sy.Synnax
     ) -> None:
@@ -1302,6 +1341,29 @@ class TestTaskClient:
             )
             tsk = client.tasks.retrieve(key=tsk.key)
             assert tsk.channel_group == want
+
+    @pytest.mark.parametrize("typed", [False, True])
+    def test_configure_changes_the_handle(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
+    ) -> None:
+        """Should set the handle that the script changed, and keep one that another user
+        set when the script did not."""
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
+        first, second = (f"t_{uuid4().hex}" for _ in range(2))
+        tsk.handle = first
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == first
+        other = client.tasks.retrieve(key=tsk.key)
+        other.handle = second
+        client.tasks.configure(other)
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == second
 
     def test_configure_sends_the_folder_again_after_a_failure(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]

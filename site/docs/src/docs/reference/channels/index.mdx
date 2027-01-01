@@ -302,10 +302,10 @@ icon or press **Alt+C** (**Option+C** on macOS).
 - Click <Icon.Search /> in the toolbar header and type part of a name to find channels
   of the open project and global channels.
 - Double-click a channel to add it to the focused
-  [log](/reference/visualize/logs#create-a-log) if you can edit the log, or to the
-  focused line plot if it can show the channel. Otherwise, the Console opens a new line
-  plot for a channel it can plot and a new log for other channels. A video channel
-  always opens in a new [video view](/reference/visualize/video).
+  [line plot](/reference/visualize/line-plots) or [log](/reference/visualize/logs), if
+  you can edit it and it can show the channel. Otherwise, the page of the channel opens.
+  To make a new line plot, log, or [video view](/reference/visualize/video) for a
+  channel, right-click it and select **Plot**, **Log**, or **Video**.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to edit, rename, or delete it. To move channels into a folder,
@@ -351,9 +351,9 @@ change. The move does not happen when it breaks one of these rules:
 
 Yes, for a data channel or a virtual channel. In the Console, right-click the channel,
 select **Open**, and pick the type under **Details**. Samples that are already stored
-keep their data type, and a running task writes the new type after its next deploy. For
-a calculated channel, Synnax sets the type from the expression and operations. An edit
-of the calculation can change that type.
+keep their data type. A running task that uses the channel shows **Redeploy**, and takes
+the new type when you redeploy it. For a calculated channel, Synnax sets the type from
+the expression and operations. An edit of the calculation can change that type.
 
 A running Arc automation reads and writes the old type until you deploy or start it
 again. It also takes the new type when the Driver or Core that runs it restarts. When an

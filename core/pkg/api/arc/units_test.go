@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -156,6 +157,27 @@ var _ = Describe("UnitChanges", func() {
 			return resource.ID{Type: resource.TypeCalculation}
 		}),
 	)
+
+	It("Should give the unit of each channel with the program", func(ctx SpecContext) {
+		a := program(ctx, "program_units")
+		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, a.ResourceID())
+		res := MustSucceed(retrieve(
+			AuthedCtx(ctx, reader),
+			apiarc.RetrieveRequest{
+				Where: &arc.Where{
+					Key: &filter.Set[arc.Key]{In: []arc.Key{a.Base().Key}},
+				},
+				IncludeProgram: true,
+			},
+		))
+		Expect(res.Arcs).To(HaveLen(1))
+		automation, ok := res.Arcs[0].Variant.(arc.AutomationArc)
+		Expect(ok).To(BeTrue())
+		Expect(automation.ProgramUnits).To(ConsistOf(
+			channel.UnitUse{Channel: pressure.Key(), Unit: 0},
+			channel.UnitUse{Channel: limit.Key(), Unit: 0},
+		))
+	})
 
 	It("Should return nothing for an Arc that ignores no unit", func(ctx SpecContext) {
 		a := program(ctx, "unit_changes_follows")
