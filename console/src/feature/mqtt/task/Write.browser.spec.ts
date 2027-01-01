@@ -27,6 +27,7 @@ import {
   createTextFormat,
   focusedIn,
   isDimmed,
+  moveToFolder,
   pickMessage,
   pickMessageFormat,
   removeField,
@@ -375,7 +376,7 @@ describe("MQTT Write form", () => {
     const second = await renderWrite([pump.target], { dev: first.dev });
     const { name } = await client.channels.retrieve(held);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
     const redeployed = await deployAndAwaitTask(
       client,
       second.container,
@@ -414,7 +415,7 @@ describe("MQTT Write form", () => {
     );
     const [, second] = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${ch.name}_2`);
+    await screen.findByPlaceholderText(`${ch.name}_2`);
     await selectFromDropdown("New channel", ch.name, "Search channels...");
     await waitFor(async () =>
       expect(await retrieveTargets(draft.key)).toMatchObject([
@@ -451,9 +452,9 @@ describe("MQTT Write form", () => {
     const prefix = `${channel.escapeInvalidName(dev.name)}_plant_valve_set`;
     const [, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${prefix}_speed_cmd_2`);
+    await screen.findByPlaceholderText(`${prefix}_speed_cmd_2`);
     fireEvent.change(screen.getByDisplayValue("speed"), { target: { value: "rate" } });
-    expect(await screen.findByDisplayValue(`${prefix}_rate_cmd_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${prefix}_rate_cmd_2`)).toBeTruthy();
   });
 
   describe("the topic of a plain target", () => {
@@ -725,6 +726,110 @@ describe("MQTT Write form", () => {
     });
   });
 
+  describe("folder of the command channel of a tag", () => {
+    const renderCommand = async (command: mqtt.WriteCommand) => {
+      const { draft } = await renderWrite([
+        createTagTarget("s1", "setpoint", { command }),
+      ]);
+      const awaitCommands = async (...commands: mqtt.WriteCommand[]) =>
+        await waitFor(async () =>
+          expect(await retrieveTargets(draft.key)).toMatchObject(
+            commands.map((command) => ({ command })),
+          ),
+        );
+      const item = await screen.findByRole("treeitem", { name: /setpoint/ });
+      return { item, awaitCommands };
+    };
+
+    const createFolder = async () =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    it("should be the picked one for a new channel", async () => {
+      const { name } = await createFolder();
+      const { item, awaitCommands } = await renderCommand({
+        type: "create",
+        name: "tank.set",
+      });
+      await moveToFolder(item, name);
+      await awaitCommands({ type: "create", name: `${name}.set` });
+    });
+
+    it("should be the picked one for a channel with no name", async () => {
+      const { name } = await createFolder();
+      const { item, awaitCommands } = await renderCommand({ type: "none" });
+      await moveToFolder(item, name);
+      await awaitCommands({ type: "create", name: `${name}.` });
+    });
+
+    it("should be the picked one for a channel that exists", async () => {
+      const folder = await createFolder();
+      const ch = await client.channels.create({
+        name: uniqueName("mqtt_cmd"),
+        dataType: "float32",
+        virtual: true,
+      });
+      const command: mqtt.WriteCommand = { type: "channel", channel: ch.key };
+      const { item, awaitCommands } = await renderCommand(command);
+      await moveToFolder(item, folder.name);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).group).toBe(folder.key),
+      );
+      await awaitCommands(command);
+    });
+
+    it("should be that of the copied tag for a duplicate", async () => {
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { item, awaitCommands } = await renderCommand(command);
+      fireEvent.contextMenu(item);
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitCommands(command, { type: "create", name: "tank." });
+    });
+
+    it("should be that of the last tag for one added with a topic selected", async () => {
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { draft } = await renderWrite([
+        createTagTarget("s1", "setpoint", { command }),
+        await createPlainTarget("t1", "plant/valve/set"),
+      ]);
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
+      );
+      await addTag();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[2]).toMatchObject({
+          command: { type: "create", name: "tank." },
+        }),
+      );
+    });
+
+    it("should be that of the selected field of a topic for an added one", async () => {
+      const setpoint = createField("valve", "float");
+      const { target } = await createFormatTarget([setpoint]);
+      target.message.bindings = [
+        { type: "channel", field: setpoint.key, channel: 0, name: "kiln.valve" },
+      ];
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { draft } = await renderWrite([
+        target,
+        createTagTarget("s1", "setpoint", { command }),
+      ]);
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^valve/ }));
+      await addTag();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[2]).toMatchObject({
+          command: { type: "create", name: "kiln." },
+        }),
+      );
+    });
+
+    it("should be that of the last tag for an added one", async () => {
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { awaitCommands } = await renderCommand(command);
+      await addTag();
+      await awaitCommands(command, { type: "create", name: "tank." });
+    });
+  });
+
   describe("binding the fields of a plain target", () => {
     /** Selects a field in the tree, and returns the section that fills it. */
     const fieldGroup = async (name: string) => {
@@ -911,6 +1016,30 @@ describe("MQTT Write form", () => {
             ],
           },
         }),
+      );
+    });
+
+    it("should put a field on a channel in the folder of the last one", async () => {
+      const setpoint = createField("setpoint", "float");
+      const ramp = createField("ramp", "float", { default: 0 });
+      const { target } = await createFormatTarget([setpoint, ramp]);
+      target.message.bindings = [
+        { type: "channel", field: setpoint.key, channel: 0, name: "tank.set" },
+      ];
+      const { draft } = await renderWrite([target]);
+      const group = await fieldGroup(ramp.name);
+      fireEvent.click(await group.findByRole("button", { name: "Channel" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            message: {
+              bindings: [
+                { field: setpoint.key, name: "tank.set" },
+                { field: ramp.key, name: "tank." },
+              ],
+            },
+          },
+        ]),
       );
     });
 
@@ -1265,7 +1394,7 @@ describe("MQTT Write form", () => {
           f.key === mode.key ? f : icd.binaryFieldZ.parse({ ...f, default: "0" }),
         );
         const { draft, keys } = await renderBound(defaulted, [
-          { type: "channel", field: low.key, channel: 0, name: "" },
+          { type: "channel", field: low.key, channel: 0, name: "tank.low" },
         ]);
         await setField(client, keys, icd.binaryFieldZ.parse({ ...mode, default: "2" }));
         await screen.findByText("Task cannot start");
@@ -1299,10 +1428,41 @@ describe("MQTT Write form", () => {
           const [saved] = await retrieveTargets(draft.key);
           const bindings = saved.type === "plain" ? saved.message.bindings : [];
           expect(bindings).toEqual([
-            { type: "channel", field: high.key, channel: 0, name: "" },
+            { type: "channel", field: high.key, channel: 0, name: "tank." },
           ]);
         });
         await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
+      });
+
+      it("should put a field that the default of the multiplexor selects in the folder of the multiplexor", async () => {
+        const { mode, low, high, fields } = createMultiplexed({ default: "1" });
+        const count = fields[3];
+        const defaulted = fields.map((f) =>
+          f.key === low.key || f.key === high.key
+            ? icd.binaryFieldZ.parse({ ...f, default: "0" })
+            : f,
+        );
+        const { draft, keys } = await renderBound(defaulted, [
+          { type: "channel", field: mode.key, channel: 0, name: "tank.mode" },
+          { type: "channel", field: count.key, channel: 0, name: "count" },
+        ]);
+        // With no default, low needs a channel when the multiplexor selects it.
+        await setField(client, keys, low);
+        await screen.findByText("Task cannot start");
+        const group = await fieldGroup(mode.name);
+        fireEvent.click(await group.findByRole("button", { name: "Default" }));
+        await waitFor(async () =>
+          expect(await retrieveTargets(draft.key)).toMatchObject([
+            {
+              message: {
+                bindings: [
+                  { field: count.key, name: "count" },
+                  { field: low.key, name: "tank." },
+                ],
+              },
+            },
+          ]),
+        );
       });
 
       it("should keep a fixed value of the multiplexor that selects no field on a channel in the form, unsaved, until the next edit", async () => {

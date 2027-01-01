@@ -287,18 +287,6 @@ describe("ICD", () => {
         );
       });
     });
-
-    describe("unbindMessage", () => {
-      it("should put each field, on or off, on a new channel and keep its scale", () => {
-        const { bindings, disabledBindings } = ICD.unbindMessage(
-          createRead([other], [scaled]),
-        );
-        expect(bindings).toEqual([bind(other.field)]);
-        expect(disabledBindings).toEqual([
-          { ...scaled, channel: 0, raw: { channel: 0 } },
-        ]);
-      });
-    });
   });
 
   describe("fieldsToBind", () => {

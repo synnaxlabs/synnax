@@ -157,7 +157,6 @@ interface Sent {
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
   key: id.create(),
-  message: ICD.Write.unbind(target.message),
 });
 
 interface TargetsProps {
