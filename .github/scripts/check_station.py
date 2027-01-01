@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -16,7 +16,8 @@ and an `items` table. Each item has these fields:
 - `name`: what to read, such as a package or a path from the home directory.
 - `version`: the version it must have, as precise as it is written. For software that a
   person installs.
-- `minimum`: the oldest version it may have. For software that updates itself.
+- `minimum`: the oldest version it may have, for software that updates itself, or the
+  smallest amount.
 - `value`: the exact text of a setting.
 
 An item with none of the last three must only be present. The check then prints what it
@@ -150,6 +151,8 @@ _WINDOWS = {
     "task": "$t = New-Object -ComObject Schedule.Service; $t.Connect();"
     " try { [string]$t.GetFolder('\\').GetTask({name}).Enabled }"
     " catch [System.IO.FileNotFoundException] { return }",
+    # The free space of a drive, in GB.
+    "free-space": "[math]::Floor((Get-PSDrive {name}).Free / 1GB)",
     # A processor setting of the active power plan on AC power, in percent.
     "power": "$o = powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name};"
     ' if ($LASTEXITCODE) { throw "powercfg failed with $LASTEXITCODE" };'
