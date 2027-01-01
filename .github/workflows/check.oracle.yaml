@@ -37,6 +37,8 @@ jobs:
 
       # The versions gate finds the shipped release from the tags HEAD descends from.
       - name: Fetch the history
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch_history.sh
 
       - name: Set up Go

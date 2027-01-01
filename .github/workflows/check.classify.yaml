@@ -110,6 +110,8 @@ jobs:
       # The merge base needs the history. A full checkout never retries a fetch that
       # hangs.
       - name: Fetch the history
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch_history.sh
 
       # A force-push to a stacked parent can drop the event's base SHA from every

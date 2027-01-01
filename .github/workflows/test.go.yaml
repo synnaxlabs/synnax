@@ -186,6 +186,7 @@ jobs:
       # only. When Git cannot fetch an old file of it, every line counts as new.
       - name: Fetch the history
         env:
+          GH_TOKEN: ${{ github.token }}
           MODULE: ${{ inputs.directory }}
         run: |
           if [ "$NEW_COMPLEXITY_ONLY" = true ]; then

@@ -44,6 +44,7 @@ cpp: &cpp
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/cpp_lint_targets.py
   - .github/scripts/git.py
+  - .github/scripts/git_auth.sh
   - .github/scripts/lint_inputs_moved.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
@@ -55,6 +56,7 @@ cpp: &cpp
 
 go: &go
   - .github/scripts/fetch_history.sh
+  - .github/scripts/git_auth.sh
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py

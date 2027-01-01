@@ -439,13 +439,14 @@ jobs:
           CHANGED_ONLY:
             ${{ github.event_name == 'pull_request' || github.event_name ==
             'merge_group' }}
+          GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ inputs.targets }}
         run: |
           read -ra targets <<< "$TARGETS"
           file="$RUNNER_TEMP/lint_targets"
           if [ "$CHANGED_ONLY" = true ]; then
-            python3 .github/scripts/cpp_lint_targets.py "$(git rev-parse HEAD^1)" \
-              "${targets[@]}" > "$file"
+            .github/scripts/git_auth.sh python3 .github/scripts/cpp_lint_targets.py \
+              "$(git rev-parse HEAD^1)" "${targets[@]}" > "$file"
           else
             printf '%s\n' "${targets[@]}" > "$file"
           fi

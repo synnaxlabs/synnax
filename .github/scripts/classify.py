@@ -45,6 +45,7 @@ CLASSIFIER_PATHS = (
     ".github/scripts/fetch_history.sh",
     ".github/scripts/gh.py",
     ".github/scripts/gh_api.sh",
+    ".github/scripts/git_auth.sh",
     ".github/scripts/pick_surfaces.py",
     ".github/scripts/surface.sh",
     ".github/workflows/check.classify.yaml",

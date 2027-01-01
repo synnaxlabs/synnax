@@ -216,9 +216,11 @@ jobs:
       # The runner empties its temporary directory after each job, so prune drops the
       # checkout of the last job.
       - name: Check out the head
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git worktree prune
-          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          .github/scripts/git_auth.sh git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
           git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
 
       - name: Install Claude Code

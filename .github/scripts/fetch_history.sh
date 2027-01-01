@@ -17,10 +17,14 @@
 # stream can stay slow for the whole job. With a ref and a folder, the script also reads
 # the diff of the folder against the merge base with the ref, because Git never retries
 # the fetch of old blobs that a command starts. A failed fetch or read runs again, up to
-# three attempts in total.
+# three attempts in total. Each request carries the token in GH_TOKEN.
 # Usage: fetch_history.sh [ref folder]
 
 set -euo pipefail
+
+: "${GH_TOKEN:?}"
+
+GIT_AUTH="$(dirname "$0")/git_auth.sh"
 
 fetch() {
     # A fetch that stops after its transfer leaves a complete repository, and Git refuses
@@ -28,14 +32,15 @@ fetch() {
     if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
         set -- --unshallow
     fi
-    timeout -k 10 120 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
+    "$GIT_AUTH" timeout -k 10 120 \
+        git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
         --quiet --no-tags --no-recurse-submodules --filter=blob:none "$@" origin \
         '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
 }
 
 read_diff() {
-    timeout -k 10 120 git -C "$2" diff --relative "$(git merge-base "$1" HEAD)" \
-        > /dev/null
+    "$GIT_AUTH" timeout -k 10 120 git -C "$2" diff --relative \
+        "$(git merge-base "$1" HEAD)" > /dev/null
 }
 
 retry() {

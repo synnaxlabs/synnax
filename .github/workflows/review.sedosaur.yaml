@@ -282,13 +282,14 @@ jobs:
       - name: Take the policy of the policy ref
         id: policy
         env:
+          GH_TOKEN: ${{ github.token }}
           POLICY: ${{ inputs.policy }}
         run: |
           if [ -z "$POLICY" ]; then
             echo "sha=$(git log -1 --format=%H -- .sedosaur)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git fetch --no-tags origin "$POLICY"
+          .github/scripts/git_auth.sh git fetch --no-tags origin "$POLICY"
           rm -r .sedosaur/rules
           git checkout FETCH_HEAD -- .sedosaur/prompt.md .sedosaur/rules \
             .sedosaur/config.toml
@@ -309,9 +310,11 @@ jobs:
       # The diff needs the base commit. The runner empties its temporary directory after
       # each job, so prune drops the checkout of the last review.
       - name: Check out the head
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git worktree prune
-          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          .github/scripts/git_auth.sh git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
           git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
 
       # The runners on one machine review at the same time, so each review gets its own

@@ -307,11 +307,13 @@ jobs:
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
           REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
           jobs='[]'
           if [[ "$REUSE" != true ]]; then
-            jobs=$(uv run --locked --no-dev --project .github/scripts \
+            jobs=$(.github/scripts/git_auth.sh \
+              uv run --locked --no-dev --project .github/scripts \
               python .github/scripts/changed_jobs.py "$BASE")
           fi
           echo "$jobs"
@@ -321,8 +323,10 @@ jobs:
         id: spec
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          spec_only=$(uv run --locked --no-dev --project .github/scripts \
+          spec_only=$(.github/scripts/git_auth.sh \
+            uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/spec_only.py "$BASE")
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
@@ -1169,8 +1173,9 @@ jobs:
         id: modules
         env:
           BASE: ${{ needs.changes.outputs.base }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE"
+          .github/scripts/git_auth.sh git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
           shopt -s nullglob
           pending_files=(.github/exports-go/*.json)
