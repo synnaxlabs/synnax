@@ -1,0 +1,38 @@
+name: Temporary - menu demo pictures
+on:
+  push:
+    branches: [tmp-core-menu-demo]
+permissions:
+  contents: read
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - working-directory: menu_demo
+        run: |
+          sw_vers
+          swiftc -Onone main.swift -o menu_demo
+          for theme in Dark Light; do
+            if [ $theme = Dark ]; then defaults write -g AppleInterfaceStyle Dark; else defaults delete -g AppleInterfaceStyle; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $([ $theme = Dark ] && echo true || echo false)" || true
+            sleep 2
+            for look in plain icons; do
+              SHOOT=$look perl -e 'alarm 60; exec @ARGV' ./menu_demo || true
+              mkdir -p shots; for f in $look-*.png; do [ -e "$f" ] && mv "$f" "shots/$theme-$f"; done
+            done
+          done
+          ls -la shots
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: menu-shots-${{ matrix.os }}
+          path: menu_demo/shots
+          retention-days: 3
