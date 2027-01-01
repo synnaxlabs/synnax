@@ -245,9 +245,24 @@ var _ = Describe("Task commands", func() {
 			resource.TypeHTTPServer,
 			resource.TypeModbusServer,
 		),
+		Entry("CAN", "can_scan", resource.TypeCANBus, resource.TypeModbusServer),
+		Entry(
+			"Serial",
+			"serial_scan",
+			resource.TypeSerialPort,
+			resource.TypeModbusServer,
+		),
+		Entry("TCP", "tcp_scan", resource.TypeTCPServer, resource.TypeUDPSocket),
+		Entry("UDP", "udp_scan", resource.TypeUDPSocket, resource.TypeTCPServer),
+		Entry(
+			"WebSocket",
+			"websocket_scan",
+			resource.TypeWebsocketServer,
+			resource.TypeHTTPServer,
+		),
 	)
 
-	DescribeTable("HTTP and EtherCAT commands",
+	DescribeTable("HTTP, WebSocket, and EtherCAT commands",
 		func(
 			ctx SpecContext,
 			taskType, cmdType string,
@@ -273,6 +288,9 @@ var _ = Describe("Task commands", func() {
 			msgpack.EncodedJSON{"server": uuid.New().String()}),
 		Entry("HTTP command with a grant", "http_scan", "other",
 			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"grant": uuid.New().String()}),
+		Entry("WebSocket command with a grant", "websocket_scan", "other",
+			resource.TypeWebsocketServer,
 			msgpack.EncodedJSON{"grant": uuid.New().String()}),
 		Entry("EtherCAT test_interface", "ethercat_scan", "test_interface",
 			resource.TypeEtherCATMaster,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { tcp } from "@synnaxlabs/client";
+import { type rack, type task, tcp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -16,11 +16,19 @@ import { describe, expect, it } from "vitest";
 import { TCP } from "@/feature/tcp";
 import { expectNarrowPort, pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 import { resizePage } from "@/testutil";
 
 const client = createTestClient();
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: TCP.Server.SCAN_TYPE, rack }),
+  );
 
 const portInput = (): HTMLInputElement =>
   screen.getByLabelText<HTMLInputElement>(/^Port/);
@@ -61,13 +69,15 @@ describe("TCP.Server.useConnectModal", () => {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(portInput(), "5030");
-    pressSubmit();
+    const { args } = await submitAndPass(rack.key);
+    const address = { host: "fe80::1", port: 5030 };
+    expect(args).toEqual({ device: { name, rack: rack.key, address } });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     expect(await client.tcp.servers.retrieve({ key })).toMatchObject({
       name,
       rack: rack.key,
-      address: { host: "fe80::1", port: 5030 },
+      address,
     });
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -84,7 +94,10 @@ describe("TCP.Server.useConnectModal", () => {
       { client },
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5030"), "5031");
-    pressSubmit();
+    const { args } = await submitAndPass(server.rack);
+    expect(args).toMatchObject({
+      device: { key: server.key, address: { host: "10.0.0.7", port: 5031 } },
+    });
     expect(await result()).toBe(server.key);
     const stored = await client.tcp.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(server.name);
@@ -107,7 +120,7 @@ describe("TCP.Server.useConnectModal", () => {
       tcp.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.tcp.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -177,7 +190,7 @@ describe("TCP.Server.useConnectModal", () => {
       "70000",
     );
     await waitFor(() => expect(portInput().value).toBe("65535"));
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.tcp.servers.retrieve({ key: server.key });
     expect(stored.address.port).toBe(65535);

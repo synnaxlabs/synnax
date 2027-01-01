@@ -21,23 +21,21 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CreateFolder creates d in the folder parent, giving d a key when it has none.
-// When parent is not the root, d takes the project of parent.
+// CreateFolder creates d in the folder parent, giving d a key when it has none,
+// and a handle from its name when it has none. When parent is not the root, d takes the
+// project of parent.
 func (w Writer) CreateFolder(
 	ctx context.Context,
 	d *folder.Folder,
 	parent folder.Key,
 ) error {
-	at, err := w.placeEntry(
-		ctx,
-		placement{},
-		placement{folder: parent, project: d.Project},
-		true,
-		folder.ResourceID(d.Key),
-		d.Name,
-		true,
+	at, err := w.place(
+		ctx, placement{}, placement{folder: parent, project: d.Project},
 	)
 	if err != nil {
+		return err
+	}
+	if d.Handle, err = w.createEntry(ctx, at, folderEntry(*d)); err != nil {
 		return err
 	}
 	d.Parent, d.Project = &at.folder, at.project
@@ -54,8 +52,8 @@ func (w Writer) CreateFolder(
 // transaction of w. A move into another folder takes the folder into the project
 // of its parent, and a new project alone moves it to the root. Everything below the
 // folder takes its new project. A second batch with an empty dispatch key holds the
-// changes that acts do not name. A change to the root, and a name that the folder's
-// parent cannot hold, are validation errors.
+// changes that acts do not name. A change to the root, and a name or a handle that the
+// folder's parent cannot hold, are validation errors.
 func (w Writer) ApplyFolder(
 	ctx context.Context,
 	key folder.Key,
@@ -67,7 +65,9 @@ func (w Writer) ApplyFolder(
 	var (
 		added []folder.Action
 		moved bool
-		proj  *project.Key
+		// pathChanged is false for a new name alone, which no import path holds.
+		pathChanged bool
+		proj        *project.Key
 	)
 	if err := w.folders.NewWriter(w.tx).Update(ctx, key, func(
 		d folder.Folder,
@@ -82,13 +82,7 @@ func (w Writer) ApplyFolder(
 			)
 		}
 		at, err := w.placeEntry(
-			ctx,
-			placement{folder: lo.FromPtr(d.Parent), project: d.Project},
-			placement{folder: *next.Parent, project: next.Project},
-			next.Name != d.Name,
-			folder.ResourceID(key),
-			next.Name,
-			true,
+			ctx, folderEntry(d), folderEntry(next),
 		)
 		if err != nil {
 			return folder.Folder{}, err
@@ -103,6 +97,8 @@ func (w Writer) ApplyFolder(
 			added = append(added, newFolderProjectAction(at.project))
 		}
 		moved, proj = !sameProject(at.project, d.Project), at.project
+		pathChanged = moved || next.Handle != d.Handle ||
+			at.folder != lo.FromPtr(d.Parent)
 		next.Parent, next.Project = &at.folder, at.project
 		return next, nil
 	}); err != nil {
@@ -112,7 +108,9 @@ func (w Writer) ApplyFolder(
 	if len(added) > 0 {
 		w.folderDispatcher.WithDispatchKey("").Attach(w.tx, key, added...)
 	}
-	w.pathChanges.Add(w.tx, struct{}{})
+	if pathChanged {
+		w.pathChanges.Add(w.tx, struct{}{})
+	}
 	if !moved {
 		return nil
 	}

@@ -30,6 +30,17 @@ class TestArcFolder:
         assert d.name == name
         client.arcs.folders.delete(d.key)
 
+    def test_handle(self, client: sy.Synnax) -> None:
+        """Should take a given handle, or make one from the name."""
+        dirs = client.arcs.folders
+        root = dirs.root()
+        id_ = uuid4().hex
+        made = dirs.create(f"My lib {id_}", parent=root)
+        assert made.handle == f"My_lib_{id_}"
+        given = dirs.create(f"Other lib {id_}", parent=root, handle=f"lib_{id_}")
+        assert given.handle == f"lib_{id_}"
+        dirs.delete([made.key, given.key])
+
     def test_create_in_project(self, client: sy.Synnax) -> None:
         """Should give a folder in a project's folder the same project."""
         folders = client.arcs.folders
