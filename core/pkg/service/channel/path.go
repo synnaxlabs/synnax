@@ -329,15 +329,6 @@ func (s *Service) PlaceAt(
 	)
 	for folder := range strings.SplitSeq(parents, string(PathSeparator)) {
 		made := handle.From(folder, "")
-		if made == "" {
-			if folder == "" {
-				return Place{}, validate.Errorf("a folder in '%s' has no name", path)
-			}
-			return Place{}, validate.Errorf(
-				"the folder name %q has no letter or digit that a handle can hold",
-				folder,
-			)
-		}
 		if len(p.Missing) == 0 {
 			key, to, err := r.folderNamed(ctx, snap, at, folder, made, known)
 			if err != nil {
@@ -347,6 +338,15 @@ func (s *Service) PlaceAt(
 				p.Group, at = key, to
 				continue
 			}
+		}
+		if folder == "" {
+			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
+		}
+		if made == "" {
+			return Place{}, validate.Errorf(
+				"the folder name %q has no letter or digit that a handle can hold",
+				folder,
+			)
 		}
 		p.Missing = append(p.Missing, group.Group{
 			Handle: made, Name: folder, Scope: resource.TypeChannel,

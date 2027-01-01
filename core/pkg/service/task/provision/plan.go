@@ -435,9 +435,9 @@ func (p planner) keep(st *step, ch channel.Channel) {
 
 // create gives st a new channel with a free handle, beside the channel of input or, for
 // a nil input, in the folder that the name of the slot gives. The name gives the
-// handle,
-// and stays as the name of the channel when the two differ. The channel has no handle
-// when its slot has no name, or when it cannot go into the folder.
+// handle, and stays as the name of the channel when the two differ. The channel has no
+// handle when its slot has no name, when the name gives none, or when it cannot go into
+// the folder.
 func (p planner) create(
 	ctx context.Context,
 	snap gorp.Snapshot,

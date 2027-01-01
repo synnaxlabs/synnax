@@ -101,6 +101,13 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(at).To(Equal(channel.Place{Handle: name}))
 		})
 
+		It("Should keep the case of the handle", func(ctx SpecContext) {
+			name := strings.ToUpper(UniqueChannelName())
+			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, stand+"."+name))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: name}))
+		})
+
 		It("Should number a name that a channel or a folder holds", func(
 			ctx SpecContext,
 		) {
@@ -199,6 +206,26 @@ var _ = Describe("Paths", Ordered, func() {
 		) {
 			Expect(at(ctx, strings.ReplaceAll(stand, "_", " ")+".pt_1")).
 				To(Equal(channel.Place{Group: standKey, Handle: "pt_1"}))
+		})
+
+		It("Should prefer the folder that has the text itself as its handle", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			made := MustSucceed(x.tryHandle(ctx, name, nil))
+			Expect(at(ctx, "_"+name+".pt_1")).
+				To(Equal(channel.Place{Group: &made.Key, Handle: "pt_1"}))
+			own := MustSucceed(x.tryHandle(ctx, "_"+name, nil))
+			Expect(at(ctx, strings.ToUpper("_"+name)+".pt_1")).
+				To(Equal(channel.Place{Group: &own.Key, Handle: "pt_1"}))
+		})
+
+		It("Should find a folder whose handle has no letter or digit", func(
+			ctx SpecContext,
+		) {
+			g := MustSucceed(x.tryHandle(ctx, "__", standKey))
+			Expect(at(ctx, stand+".__.pt_1")).
+				To(Equal(channel.Place{Group: &g.Key, Handle: "pt_1"}))
 		})
 
 		It("Should give a missing folder a handle and keep its name", func(

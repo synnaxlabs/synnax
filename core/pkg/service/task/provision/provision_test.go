@@ -1635,6 +1635,7 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			Expect(made.Handle).To(HavePrefix(id + "_rig_"))
+			Expect(made.Name).To(HavePrefix(id + "_Rig_"))
 			Expect(made.Group).To(BeNil())
 		})
 
