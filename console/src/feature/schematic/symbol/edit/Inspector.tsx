@@ -394,7 +394,7 @@ const MotionControl = (): ReactElement => {
 };
 
 const LEVEL_ISSUES: Record<
-  Spec.LevelIssue,
+  Schematic.Node.Custom.LevelIssue,
   Pick<Status.SummaryProps, "message" | "description">
 > = {
   shapes: {
@@ -471,7 +471,7 @@ export const Inspector = ({
   const issue =
     part == null
       ? undefined
-      : Spec.levelIssues({ drawing, parts, looks }).get(part.key);
+      : Schematic.Node.Custom.levelIssues({ drawing, parts, looks }).get(part.key);
   const shapes =
     part == null
       ? "Every shape"

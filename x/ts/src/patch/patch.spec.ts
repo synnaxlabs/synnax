@@ -48,10 +48,10 @@ describe("patch", () => {
         },
       ];
 
-      actions.forEach((action) => {
+      for (const action of actions)
         it(`should not change Object.prototype: ${JSON.stringify(action)}`, () => {
           const docs = [{ a: {} }, JSON.parse('{"__proto__": {}, "a": {}}')];
-          docs.forEach((doc) => {
+          for (const doc of docs) {
             try {
               patch.apply(doc, action);
             } catch {
@@ -59,9 +59,8 @@ describe("patch", () => {
             }
             expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
             expect(Object.getPrototypeOf(doc)).toBe(Object.prototype);
-          });
+          }
         });
-      });
 
       it("should hold constructor and prototype as data", () => {
         const doc: Record<string, unknown> = {};
@@ -126,7 +125,7 @@ describe("patch", () => {
         type: "insert",
         insert: { path: ["l"], value: { key: "a" }, guards: [] },
       });
-      inverse.forEach((a) => patch.apply(doc, a));
+      for (const a of inverse) patch.apply(doc, a);
       expect(doc).toEqual({ l: null });
     });
 
@@ -150,7 +149,7 @@ describe("patch", () => {
         remove: { path: ["labels"], key: "b", guards: [] },
       });
       expect(doc).toEqual({ labels: ["a"] });
-      inverse.forEach((a) => patch.apply(doc, a));
+      for (const a of inverse) patch.apply(doc, a);
       expect(doc).toEqual({ labels: ["a", "b"] });
     });
 

@@ -35,7 +35,7 @@ var _ = Describe("ChannelMigration", func() {
 		renames := map[string]string{
 			"sy_range_kv_set":        "sy_range_metadata_set",
 			"sy_range_kv_delete":     "sy_range_metadata_delete",
-			"sy_range_kv_action_set": metadata.ActionChannelName,
+			"sy_range_kv_action_set": "sy_range_metadata_action_set",
 		}
 		old := []channel.Channel{
 			{Name: "sy_range_kv_set", DataType: telem.JSONT},
@@ -62,15 +62,10 @@ var _ = Describe("ChannelMigration", func() {
 			Channel: channels,
 			Framer:  n.Framer,
 		}))
-		svc := MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{
+		MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{
 			DB:      n.DB,
 			Signals: sigs,
 		}))
-		Expect(sigs.PublishActions(ctx, signals.ActionConfig[string, metadata.Action]{
-			Name:     metadata.ActionChannelName,
-			Actions:  svc.Actions(),
-			Resource: metadata.RangeOf,
-		})).To(Succeed())
 		for _, o := range old {
 			var res []channel.Channel
 			Expect(channels.NewRetrieve().

@@ -144,8 +144,41 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     timeout-minutes: 10
     steps:
+      - &checkout
+        name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - &checkout-2
+        name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - &checkout-3
+        name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A second dispatch does no harm: Agent - Rerun reruns an attempt at most one time.
       - name: Start Agent - Rerun
         env:
           GH_TOKEN: ${{ github.token }}
@@ -154,8 +187,8 @@ jobs:
           REF: ${{ github.event.repository.default_branch }}
         run: |
           read -r RUN ATTEMPT <<< "$CI"
-          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[run]=$RUN" \
-            -f "inputs[attempt]=$ATTEMPT" \
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            -f "inputs[run]=$RUN" -f "inputs[attempt]=$ATTEMPT" \
             "repos/$GITHUB_REPOSITORY/actions/workflows/agent.rerun.yaml/dispatches"
 
   requeue:
@@ -169,15 +202,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     timeout-minutes: 10
     steps:
+      - *checkout
+      - *checkout-2
+      - *checkout-3
+
       - name: Start Merge - Auto
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
+          .github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
 
   # The Review gate of an agent pull request waits for the answer to each review body,
@@ -193,15 +232,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     timeout-minutes: 10
     steps:
+      - *checkout
+      - *checkout-2
+      - *checkout-3
+
       - name: Start Check - Review
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
             "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches"
 
       - name: Start Merge - Auto
@@ -210,5 +254,5 @@ jobs:
           PR: ${{ inputs.pr }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
             "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches"
