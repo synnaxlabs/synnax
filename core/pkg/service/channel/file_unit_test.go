@@ -118,7 +118,7 @@ var _ = Describe("File units", Ordered, func() {
 					Expect(u.Channel).To(Equal(moved))
 					found = append(found, u.Unit)
 				}
-				Expect(found).To(Equal(expected))
+				Expect(found).To(HaveExactElements(expected))
 			},
 			Entry("that the channel has now", "bar"),
 			Entry("that the channel had", "psi", channel.UnitKey(0)),
