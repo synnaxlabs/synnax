@@ -31,7 +31,10 @@ export const usePick = (): ((key: Core.ActionKey) => void) => {
       asking.current = true;
       let confirmed = false;
       try {
-        confirmed = await bridge.ask(installation.describeRestart(interrupted), "Restart");
+        confirmed = await bridge.ask(
+          installation.describeRestart(interrupted),
+          "Restart",
+        );
       } catch (e) {
         console.error(e);
       }
