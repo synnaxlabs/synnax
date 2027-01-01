@@ -94,7 +94,7 @@ type undecided struct {
 func New(deletes *engine.Deletes, commits Commits) *Coverage {
 	return &Coverage{
 		deletes: deletes,
-		commits: commits,
+		commits: Commits{delivered: commits.delivered},
 		tracked: make(set.Set[channel.Key]),
 		copying: make(set.Set[channel.Key]),
 		ends:    make(map[channel.Key]telem.TimeStamp),
