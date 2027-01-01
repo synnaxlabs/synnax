@@ -39,9 +39,7 @@ func MoveImports(src string, to func(path string) (string, bool)) []Edit {
 	return edits
 }
 
-func lastSegment(
-	path string,
-) string {
+func lastSegment(path string) string {
 	return path[strings.LastIndexByte(path, '.')+1:]
 }
 
