@@ -56,6 +56,16 @@ var _ = Describe("C++ PB Plugin", func() {
 	}, GoldenCases("testdata"))
 
 	Describe("Generate", func() {
+		It("Should generate no file for a schema of only array wrappers", func() {
+			resp := MustGenerate(`
+				@cpp output "arc/cpp/types"
+				@pb output "x/go/types/pb"
+
+				Channels uint32[]
+			`, "types", loader, pbPlugin)
+			Expect(resp.Files).To(BeEmpty())
+		})
+
 		It("Should translate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, pbPlugin)
