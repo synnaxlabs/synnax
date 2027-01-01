@@ -5169,14 +5169,16 @@ describe("MQTT read form", () => {
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
     };
 
-    it("should add a tag in the folder of the last one when a topic is last", async () => {
+    it("should add a tag in the folder of the last one when a topic is selected", async () => {
       const { draft } = await renderRead({
         entries: [
           createTagEntry("flow", { name: "tank.flow" }),
           await createEntry({ fields: [createField("pressure", "float")] }),
         ],
       });
-      await screen.findByRole("treeitem", { name: /flow/ });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }),
+      );
       await addTagByName();
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([

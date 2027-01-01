@@ -785,13 +785,15 @@ describe("MQTT Write form", () => {
       await awaitCommands(command, { type: "create", name: "tank." });
     });
 
-    it("should be that of the last tag for one added after a topic", async () => {
+    it("should be that of the last tag for one added with a topic selected", async () => {
       const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
       const { draft } = await renderWrite([
         createTagTarget("s1", "setpoint", { command }),
         await createPlainTarget("t1", "plant/valve/set"),
       ]);
-      await screen.findByRole("treeitem", { name: /setpoint/ });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
+      );
       await addTag();
       await waitFor(async () =>
         expect((await retrieveTargets(draft.key))[2]).toMatchObject({
