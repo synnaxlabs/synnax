@@ -103,7 +103,7 @@ const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
   const resource = editorResource(folder, open);
   return (
     <>
-      <Form.Field path={calculatedPath.expression}>
+      <Form.Field path={calculatedPath.expression} grow>
         {({ value, onChange }) => (
           <ExpressionEditor
             // The editor reads its resource only on mount.

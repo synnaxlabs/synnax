@@ -115,16 +115,6 @@ describe("channel/Toolbar", () => {
     if (tab.variant !== "view") throw new Error("focused tab is not a view");
     expect(tab.type).toBe(Channel.Explorer.TAB_TYPE);
   });
-
-  it("opens the create calculated channel modal from the toolbar action", async () => {
-    await renderChannelToolbar();
-    const button = await waitFor(() =>
-      getIconButton(document.body, "calculated-channel-create"),
-    );
-    await act(async () => fireEvent.click(button));
-    expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
-    expect(await screen.findByText("Derivative")).toBeTruthy();
-  });
 });
 
 describe("channel/Toolbar folders", () => {
@@ -161,7 +151,6 @@ describe("channel/Toolbar permissions", () => {
     const header = document.querySelector(".console-toolbar__header");
     assertDefined(header);
     expect(getIconButtons(header, "add")).toHaveLength(0);
-    expect(queryIcon(header, "calculated-channel-create")).toBeNull();
   });
 
   it("should hide the toolbar itself from a subject who cannot read channels", async () => {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, type group, type project } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -53,16 +53,20 @@ interface OpenModalOptions {
 }
 
 const openModal = async (
-  params?: Channel.CalculatedModalParams,
+  params?: Channel.CreateParams,
   { analytics, onStatuses, open }: OpenModalOptions = {},
 ): Promise<ModalOpenerHandle<void>> => {
-  const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
-    client,
-    analytics,
-    preloadedState: open == null ? undefined : { project: createActiveState(open) },
-    extra:
-      onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
-  });
+  const handle = await renderModalOpener(
+    Channel.useCreateModal,
+    [{ kind: "calculated", ...params }],
+    {
+      client,
+      analytics,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
+      extra:
+        onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
+    },
+  );
   await screen.findByPlaceholderText("Channel name");
   // The expression editor suspends until Monaco loads, and Monaco draws its text layer
   // after the editor mounts. A suspension during the synchronous act of a later
@@ -109,7 +113,7 @@ const pressCreate = async (): Promise<void> => {
   });
 };
 
-describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
   it.each([
     [1280, 800],
     [900, 700],
@@ -120,6 +124,72 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     const body = getBySelector(document, ".lyra-modal__body");
     expect(body.scrollHeight).toBe(body.clientHeight);
     expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
+  describe("kind", () => {
+    const KINDS = ["Data", "Virtual", "Calculated"];
+
+    const selectKind = async (name: string): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+      await waitFor(() => expect(getKind()).toEqual([name]));
+    };
+
+    const getKind = (): string[] =>
+      KINDS.filter(
+        (name) =>
+          screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true",
+      );
+
+    it("should open as a calculated channel", async () => {
+      await openModal();
+      expect(getKind()).toEqual(["Calculated"]);
+    });
+
+    it("should keep the name, the folder, and the description in each kind", async () => {
+      const folder = await createChannelGroup(client);
+      await openModal({ group: folder.key });
+      typeName("tank_dp");
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "Across the filter" },
+      });
+      for (const name of [...KINDS, ...KINDS]) {
+        await selectKind(name);
+        expect(nameInput().value).toBe("tank_dp");
+        expect(screen.getByDisplayValue("Across the filter")).toBeTruthy();
+        expect(await screen.findByText(folder.name)).toBeTruthy();
+      }
+    });
+
+    it("should keep the expression while another kind is picked", async () => {
+      await openModal();
+      await typeExpression("return 42");
+      await selectKind("Data");
+      expect(document.querySelector(".pluto-editor")).toBeNull();
+      await selectKind("Calculated");
+      await waitFor(() => expect(expressionText()).toBe("return 42"), {
+        timeout: MONACO_TIMEOUT,
+      });
+    });
+
+    it("should show no error when the kind of an empty dialog changes", async () => {
+      await openModal();
+      for (const name of KINDS) {
+        await selectKind(name);
+        expect(screen.queryByText("Name is required")).toBeNull();
+      }
+    });
+
+    it("should give each line its full height in a dialog that is still growing", async () => {
+      await openModal();
+      const lines = ["Expression", "Operation"].map((label) => getInputItem(label));
+      const heights = lines.map((line) => line.offsetHeight);
+      const body = getBySelector(document.body, ".lyra-modal__body");
+      body.style.height = "200px";
+      body.style.flex = "none";
+      expect(lines.map((line) => line.offsetHeight)).toEqual(heights);
+    });
   });
 
   describe("operation selection", () => {
