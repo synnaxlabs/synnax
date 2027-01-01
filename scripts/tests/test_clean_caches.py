@@ -70,7 +70,7 @@ class TestCaches:
     def cache(path: Path) -> Path:
         for i in range(3):
             (path / f"0{i}").mkdir(parents=True)
-        (path / "trim.txt").write_text("1")
+        (path / "README").write_text("This directory holds cached build artifacts")
         return path
 
     @staticmethod
@@ -109,7 +109,7 @@ class TestCaches:
         age(cache / "00" / "1-d", DAY)
         run(home)
         assert not (cache / "00" / "1-d").exists()
-        assert (cache / "trim.txt").exists()
+        assert (cache / "README").exists()
 
     def test_dry_run(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         """Should only print what it would free."""
