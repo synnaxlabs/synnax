@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
+import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -322,6 +322,28 @@ describe("layouts.ListAndDetails", () => {
       fireEvent.click(await screen.findByText("item-a"));
       fireEvent.click(getIconButton(container, "add"));
       await awaitName(`${folder.name}.`);
+    });
+
+    it("should be none next to a channel in a folder of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("other") });
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+        parent: project.resourceID(other.key),
+      });
+      const foreign = await client.channels.create({
+        name: uniqueName("tank"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      await client.groups.retrieve({ ancestorsOf: [folder.key] });
+      const { container, awaitName } = await renderInputs([
+        input("a", "", foreign.key),
+      ]);
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await awaitName("");
     });
 
     it("should be none next to a channel that is in no folder", async () => {

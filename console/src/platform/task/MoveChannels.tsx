@@ -24,8 +24,8 @@ export interface MoveChannelsProps {
 }
 
 /**
- * A submenu that moves channels of a task to a folder. The name of a new channel takes
- * the folder, and a channel that exists moves.
+ * A submenu that moves channels of a task to a folder. A channel that exists moves, and
+ * then the name of a new channel takes the folder.
  */
 export const MoveChannels = ({
   channels,
@@ -48,8 +48,9 @@ export const MoveChannels = ({
         (below, { name }) => `${name}${Channel.SEPARATOR}${below}`,
         "",
       );
-      if (hasNew) onRename((name) => prefix + Channel.splitPath(name).name);
-      if (keys.length > 0) move(await client.channels.retrieve(keys), folder);
+      move(await client.channels.retrieve(keys), folder, () => {
+        if (hasNew) onRename((name) => prefix + Channel.splitPath(name).name);
+      });
     }, "Failed to move channels");
   const [first] = existing;
   const isShared =

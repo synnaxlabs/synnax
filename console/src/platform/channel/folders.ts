@@ -32,6 +32,20 @@ export const splitPath = (path: string): PathParts => {
 };
 
 /**
+ * @returns the path of a folder in the cache, as the name of a channel of the project
+ * holds it. Undefined for a folder of another project, which no such name can reach.
+ */
+export const folderPath = (
+  client: Client,
+  key: group.Key,
+  projectKey?: project.Key,
+): string | undefined => {
+  const { parent } = client.groups.getCachedChain(key).groups.at(-1) ?? {};
+  if (parent?.type === "project" && parent.key !== projectKey) return undefined;
+  return client.groups.getCachedPath(key)?.join(SEPARATOR);
+};
+
+/**
  * @returns the paths of the folders that a channel of the project can go in, in order:
  * those of the project and the global ones. Undefined until they load.
  */
@@ -39,12 +53,11 @@ export const useFolders = (projectKey?: project.Key): string[] | undefined => {
   const client = Synnax.use();
   const { data } = Group.useResultList({ where: FOLDERS });
   if (client == null || data == null) return undefined;
-  const pathOf = ({ key }: group.Group): string | undefined => {
-    const { parent } = client.groups.getCachedChain(key).groups.at(-1) ?? {};
-    if (parent?.type === "project" && parent.key !== projectKey) return undefined;
-    return client.groups.getCachedPath(key)?.join(SEPARATOR);
-  };
-  const paths = new Set(data.map(pathOf).filter((path) => path != null));
+  const paths = new Set(
+    data
+      .map(({ key }) => folderPath(client, key, projectKey))
+      .filter((path) => path != null),
+  );
   return [...paths].sort((a, b) => a.localeCompare(b));
 };
 
