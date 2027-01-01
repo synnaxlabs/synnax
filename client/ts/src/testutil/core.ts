@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -471,7 +471,7 @@ export class SyntheticCore {
    */
   async adapt(keys: channel.Key[], frame: framer.Frame): Promise<framer.Frame> {
     const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
-    return adapter.adapt(frame);
+    return await adapter.adapt(frame);
   }
 
   /**

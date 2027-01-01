@@ -750,8 +750,8 @@ class TestUnitOfWrite:
 
     @pytest.mark.parametrize(("ch", "unit"), [(_P1, None), (_BARE, None), (_P1, "V")])
     def test_two_units(self, ch: Payload, unit: str | None) -> None:
-        """Should refuse samples of one channel in two units, also when the channel has no
-        unit or the writer names one."""
+        """Should refuse samples of one channel in two units, also when the channel has
+        no unit or the writer names one."""
         adapter = _writer([ch.key], [ch], unit=unit)
         mixed = [_series_in("V"), _series_in("psi")]
         written: list[Any] = [
@@ -759,7 +759,7 @@ class TestUnitOfWrite:
             sy.Frame([ch.key, ch.key], mixed),
         ]
         for data in written:
-            with pytest.raises(sy.ValidationError, match="in several units: V, psi$"):
+            with pytest.raises(sy.ValidationError, match=r"in several units: V, psi$"):
                 adapter.adapt(data)
 
     @pytest.mark.parametrize(

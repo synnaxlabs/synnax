@@ -71,7 +71,7 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
 
 // read adapts frame as a read of keys.
 const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
-  (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
+  await (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
 it("should throw NotFoundError for a time that the read did not bring", async () => {
   const fr = await read([3], new Frame([3], [values([1, 2], 0n, 1)]));
