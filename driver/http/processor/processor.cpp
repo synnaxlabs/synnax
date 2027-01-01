@@ -289,7 +289,8 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     else if (t.refused_repeat)
         err = parse_curl_error(CURLE_GOT_NOTHING, tls);
     else if (result_code != CURLE_OK)
-        err = parse_curl_error(result_code, tls);
+        // A server that sent a challenge has accepted the client certificate.
+        err = parse_curl_error(result_code, tls && !t.logged_in);
     return {
         Response{
             .status_code = static_cast<int>(status_code),
@@ -355,6 +356,9 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // of the first try only when the handle has a user name.
     if (req.digest.has_value()) {
         curl_easy_setopt(handle, CURLOPT_HTTPAUTH, CURLAUTH_NONE);
+        // A device can close the connection just after its challenge. A command sent on
+        // it then gets no response, and nobody knows if it ran. log_in opens a new one.
+        if (!t.idempotent) curl_easy_setopt(handle, CURLOPT_FORBID_REUSE, 1L);
         curl_easy_setopt(handle, CURLOPT_USERNAME, req.digest->username.c_str());
         curl_easy_setopt(handle, CURLOPT_PASSWORD, req.digest->password.c_str());
     }
@@ -481,6 +485,10 @@ bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
     t.logged_in = true;
     t.response_body.clear();
     curl_easy_setopt(t.handle, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
+    if (!t.idempotent) {
+        curl_easy_setopt(t.handle, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(t.handle, CURLOPT_FORBID_REUSE, 0L);
+    }
     curl_multi_add_handle(this->multi, t.handle);
     return true;
 }

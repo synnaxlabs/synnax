@@ -188,6 +188,10 @@ struct HangupConfig {
     /// @brief when true, each connection starts with a CONNECT request, as if the
     /// server were its own HTTP proxy. The server answers it and does not count it.
     bool tunnel = false;
+    /// @brief when true, a connection answers one request, and hangs up on the next one
+    /// without counting it, like a device that closes after each response but whose
+    /// close reaches the client too late.
+    bool single_use = false;
 };
 
 /// @brief a server that reads each request and then ends the connection with no
