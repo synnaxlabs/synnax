@@ -1086,6 +1086,7 @@ struct ReportRecorder {
         auto [state, open_err] = state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
         std::vector<arc::types::ChannelKey> reads;
+        reads.reserve(digests.size());
         for (const auto &digest: digests)
             reads.push_back(digest.key);
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
