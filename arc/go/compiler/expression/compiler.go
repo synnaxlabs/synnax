@@ -113,7 +113,9 @@ func compilePower(
 ) (types.Type, error) {
 	postfix := ctx.AST.PostfixExpression()
 	validateNonZero(postfix, "power")
-
+	if ctx.AST.CARET() != nil {
+		ctx = ctx.WithHint(types.WithUnit(ctx.Hint, ctx.TypeMap[postfix].Unwrap().Unit))
+	}
 	baseType, err := compilePostfix(ctx.Child(postfix))
 	if err != nil {
 		return types.Type{}, err
