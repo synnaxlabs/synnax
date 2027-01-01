@@ -10,6 +10,7 @@
 package imex
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 
@@ -37,27 +38,52 @@ func (p Part) versionField() string { return p.Field + "_version" }
 // Join returns the file of record with the file of part in it: its version before the
 // name of record, and its own fields in p.Field. Freeze must have returned both files.
 func (p Part) Join(record, part Envelope) (Envelope, error) {
-	fields, err := childrenOf(part.encoded)
+	add, err := p.joiner(part.encoded)
 	if err != nil {
 		return Envelope{}, err
 	}
-	value, err := joined('{', slices.DeleteFunc(fields, func(c child) bool {
+	return record.editFields(add)
+}
+
+// JoinText returns what Join does, for the texts of the two files that Envelope.Unpack
+// returned for one entry of a list.
+func (p Part) JoinText(record, part string) (string, error) {
+	add, err := p.joiner(jsontext.Value(part))
+	if err != nil {
+		return "", err
+	}
+	fields, err := childrenOf(jsontext.Value(record))
+	if err != nil {
+		return "", err
+	}
+	text, err := joined('{', add(fields))
+	return string(text), err
+}
+
+// joiner returns a function that adds part, the file of a part, to the fields of the
+// file of the record that holds it.
+func (p Part) joiner(part jsontext.Value) (func(fields []child) []child, error) {
+	all, err := childrenOf(part)
+	if err != nil {
+		return nil, err
+	}
+	version := child{name: p.versionField()}
+	own := slices.DeleteFunc(all, func(c child) bool {
+		if c.name == "version" {
+			version.value = c.value
+		}
 		return p.Outside(c.name)
-	}))
-	if err != nil {
-		return Envelope{}, err
-	}
-	version, err := json.Marshal(part.Version)
-	if err != nil {
-		return Envelope{}, err
-	}
-	return record.editFields(func(fields []child) []child {
-		at := slices.IndexFunc(fields, func(c child) bool { return c.name == "name" })
-		fields = slices.Insert(
-			fields, at, child{name: p.versionField(), value: version},
-		)
-		return append(fields, child{name: p.Field, value: value})
 	})
+	value, err := joined('{', own)
+	if err != nil {
+		return nil, err
+	}
+	return func(fields []child) []child {
+		at := slices.IndexFunc(fields, func(c child) bool { return c.name == "name" })
+		return append(
+			slices.Insert(fields, at, version), child{name: p.Field, value: value},
+		)
+	}, nil
 }
 
 // Outside reports whether the field name of the part stands outside p.Field.

@@ -71,6 +71,19 @@ var _ = Describe("Part", func() {
 		Expect(string(MustSucceed(json.Marshal(packed)))).To(Equal(list))
 	})
 
+	It("Should join the texts that a list file gave for one entry", func() {
+		Expect(part.JoinText(channel, calculation)).To(Equal(both))
+	})
+
+	DescribeTable("Should refuse to join a text that is no file",
+		func(record, held string) {
+			Expect(part.JoinText(record, held)).Error().
+				To(MatchError(ContainSubstring("unexpected EOF")))
+		},
+		Entry("of the record", `{"name":`, calculation),
+		Entry("of the part", channel, `{"name":`),
+	)
+
 	DescribeTable("Outside", func(field string, outside bool) {
 		Expect(part.Outside(field)).To(Equal(outside))
 	},

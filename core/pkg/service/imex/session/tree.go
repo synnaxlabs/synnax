@@ -57,21 +57,50 @@ func readTree(
 	if !ok {
 		return env, nil, nil
 	}
-	stored, err := exportFor(ctx, registry, snap, id, env)
-	if err != nil {
+	if env, err = keepLeftOut(
+		ctx,
+		registry,
+		channels,
+		snap,
+		recs,
+		id,
+		env,
+	); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
+	return env, &id, nil
+}
+
+// keepLeftOut returns env, the file of the stored record id with a key in each link,
+// with what an export of the record leaves out: each marked field, and each link that
+// no path of recs can name.
+func keepLeftOut(
+	ctx context.Context,
+	registry *imex.Service,
+	channels *channel.Service,
+	snap gorp.Snapshot,
+	recs *records,
+	id resource.ID,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	stored, err := exportFor(ctx, registry, snap, id, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	format, err := registry.Format(env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return env.Keep(stored, recordLinks(format), func(
+		l imex.Link,
+		key string,
+	) (bool, error) {
 		name, err := recs.nameOf(l, key)
 		if err != nil {
 			return false, err
 		}
 		return name == imex.Name{}, nil
-	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
-	if err != nil {
-		return imex.Envelope{}, nil, err
-	}
-	return env, &id, nil
+	}, channels.LinkWriter(ctx, snap, recs.readable))
 }
 
 // openFile returns env, a file of a tree, as its importer takes it: with beside, the

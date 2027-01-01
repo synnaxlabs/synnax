@@ -47,6 +47,35 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// createPages makes two schematics in owner that open each other, and returns the
+// first one.
+func createPages(
+	ctx SpecContext, on core, owner *project.Key,
+) schematic.Schematic {
+	GinkgoHelper()
+	pair := []schematic.Schematic{
+		{Key: uuid.New(), Name: "Overview", Project: owner},
+		{Key: uuid.New(), Name: "Detail", Project: owner},
+	}
+	on.write(ctx, func(tx gorp.Tx) error {
+		for i := range pair {
+			ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+			ref.Page = schematic.Page{
+				Type: schematic.PageTypeSchematic, Key: pair[1-i].Key.String(),
+			}
+			pair[i].Nodes = []schematic.Node{{
+				Key: "page", Config: schematic.NodeConfig{Variant: ref},
+			}}
+			err := on.Schematic.NewWriter(tx).Create(ctx, &pair[i])
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return pair[0]
+}
+
 func copierOf(c core) *session.Copier {
 	GinkgoHelper()
 	return MustSucceed(session.NewCopier(session.CopierConfig{
@@ -96,7 +125,7 @@ var _ = Describe("Copier", func() {
 	createDevice := func(ctx SpecContext, on core) device.Device {
 		GinkgoHelper()
 		dev := device.Device{
-			Rack:       coreRack,
+			Rack:       embeddedRack,
 			Name:       "T7",
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
@@ -168,7 +197,7 @@ var _ = Describe("Copier", func() {
 				return err
 			}
 			if _, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
-				Rack: new(coreRack), AutoStart: new(true),
+				Rack: new(embeddedRack), AutoStart: new(true),
 			}); err != nil {
 				return err
 			}
@@ -243,34 +272,6 @@ var _ = Describe("Copier", func() {
 		return p
 	}
 
-	// createPages makes two schematics in owner that open each other, and returns the
-	// first one.
-	createPages := func(
-		ctx SpecContext, on core, owner *project.Key,
-	) schematic.Schematic {
-		GinkgoHelper()
-		pair := []schematic.Schematic{
-			{Key: uuid.New(), Name: "Overview", Project: owner},
-			{Key: uuid.New(), Name: "Detail", Project: owner},
-		}
-		on.write(ctx, func(tx gorp.Tx) error {
-			for i := range pair {
-				ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
-				ref.Page = schematic.Page{
-					Type: schematic.PageTypeSchematic, Key: pair[1-i].Key.String(),
-				}
-				pair[i].Nodes = []schematic.Node{{
-					Key: "page", Config: schematic.NodeConfig{Variant: ref},
-				}}
-				err := on.Schematic.NewWriter(tx).Create(ctx, &pair[i])
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		return pair[0]
-	}
 	// createPanel makes a panel in owner with a tab for each of shown.
 	createPanel := func(ctx SpecContext, owner project.Key, shown ...resource.ID) {
 		GinkgoHelper()
@@ -614,6 +615,52 @@ var _ = Describe("Copier", func() {
 			}}))
 		})
 
+		It("Should list a link once for a schematic that also opens another", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			detail := schematic.Schematic{Name: "Detail", Project: &p.Key}
+			site := schematic.Schematic{Name: "Site"}
+			overview := schematic.Schematic{Name: "Overview", Project: &p.Key}
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Schematic.NewWriter(tx)
+				for _, s := range []*schematic.Schematic{&detail, &site} {
+					if err := w.Create(ctx, s); err != nil {
+						return err
+					}
+					ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+					ref.Page = schematic.Page{
+						Type: schematic.PageTypeSchematic, Key: s.Key.String(),
+					}
+					overview.Nodes = append(overview.Nodes, schematic.Node{
+						Key: s.Name, Config: schematic.NodeConfig{Variant: ref},
+					})
+				}
+				if err := w.Create(ctx, &overview); err != nil {
+					return err
+				}
+				_, err := w.Apply(ctx, overview.Key, schematic.NewRemoveAction(
+					schematic.RemovePayload{Key: "project"},
+				))
+				return err
+			})
+			createPanel(ctx, p.Key, overview.ResourceID())
+			next := openCore(ctx)
+			made := MustSucceed(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			Expect(made.Unmatched).To(Equal([]session.Unmatched{{
+				File: "schematics/overview.json",
+				Path: []string{"nodes", "0", "config", "page"},
+				Type: resource.TypeSchematic,
+				Name: "Detail",
+			}}))
+			Expect(export(ctx, next, made.Project.Key)).To(HaveKeyWithValue(
+				"projects/stand 3/schematics/overview.json",
+				ContainSubstring(`"key":"Site"`),
+			))
+		})
+
 		It("Should give a folder and a record a free name when a global one holds it, "+
 			"and keep each link",
 			func(ctx SpecContext) {
@@ -771,6 +818,15 @@ var _ = Describe("Copier", func() {
 				"projects/stand 3/project.json",
 				"synnax.json",
 			}))
+			// Git can check a file out with the line breaks of Windows.
+			windows := maps.Clone(files)
+			for _, at := range []string{"arc/units.arc", "arc/utils.arc"} {
+				windows[at] = strings.ReplaceAll(files[at], "\n", "\r\n")
+			}
+			Expect(windows).ToNot(Equal(files))
+			Expect(MustSucceed(create(
+				ctx, c, windows, session.CopyOptions{RenameIfTaken: true},
+			)).Kept).To(BeEmpty())
 			next := openCore(ctx)
 			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
 			var copied arc.Arc
@@ -1222,13 +1278,13 @@ var _ = Describe("Copier", func() {
 			}, "interlock.arc: needs a .json file beside it"),
 			Entry("two records with one name in a folder", func() {
 				files[root+"lineplots/feed system/other.json"] = files[plot]
-			}, `holds a lineplot with the name "Pressure" in the same folder`),
+			}, `holds a lineplot with the name "Pressure" too`),
 			Entry("a global record that no copy brings", func() {
 				files["labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
 			}, "labels/hot.json: a copy holds no label outside the project"),
 			Entry("a record of a type that no project holds", func() {
 				files[root+"labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
-			}, "labels/hot.json: a copy holds no label in the project"),
+			}, "labels/hot.json: a project holds no label"),
 		)
 
 		It("Should name each wrong file", func() {

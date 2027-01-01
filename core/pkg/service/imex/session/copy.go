@@ -17,14 +17,12 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -40,12 +38,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it. A schematic can name another one.
-var copyTypes = []resource.Type{
+// treeTypes are the types of the records that a tree holds, in the order that they are
+// written. A file of a type names no record of a type after it. A schematic can name
+// another one.
+var treeTypes = []resource.Type{
 	resource.TypeChannel,
 	resource.TypeColor,
+	resource.TypeLabel,
 	resource.TypeEnumeration,
+	resource.TypeSecret,
+	resource.TypeCertificate,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
 	resource.TypeLineplot,
@@ -56,7 +58,19 @@ var copyTypes = []resource.Type{
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
+	resource.TypeRole,
+	resource.TypePolicy,
 }
+
+// copyTypes are those of treeTypes that can be in a project.
+var copyTypes = lo.Without(
+	treeTypes,
+	resource.TypeLabel,
+	resource.TypeSecret,
+	resource.TypeCertificate,
+	resource.TypeRole,
+	resource.TypePolicy,
+)
 
 // carriedTypes are the types of the global records that a copy of a project holds when
 // a file of the copy names them, in the order of copyTypes. No file names a panel. A
@@ -310,15 +324,15 @@ func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 
 // checkTypes returns an error for each record of u whose type is not one of types.
 func checkTypes(u unitFiles, types []resource.Type) error {
-	where := "outside the project"
+	message := "a copy holds no %s outside the project"
 	if u.folder != "" {
-		where = "in the project"
+		message = "a project holds no %s"
 	}
 	var wrong []error
 	for _, rec := range u.records {
 		if !slices.Contains(types, rec.typ) {
 			wrong = append(wrong, rec.at(errors.Wrapf(
-				validate.ErrValidation, "a copy holds no %s %s", rec.typ, where,
+				validate.ErrValidation, message, rec.typ,
 			)))
 		}
 	}
@@ -411,17 +425,15 @@ func (c *Copier) CreateProject(
 		Create(ctx, &proj); err != nil {
 		return Copy{}, errors.Wrap(err, files.file)
 	}
-	w := &copyWriter{
-		cfg:     c.cfg,
-		ctx:     ctx,
-		tx:      tx,
-		opts:    opts,
-		made:    set.New(proj.ResourceID()),
-		folders: make(map[string]resource.ID),
-		out:     Copy{Project: proj},
-	}
-	w.recs = newRecords(ctx, tx, c.cfg.Resource, w.readable, proj.ResourceID())
-	w.imp = NewImport(ctx, c.cfg.ImEx, c.cfg.Channel, tx, proj.Key, w.readable)
+	w := &copyWriter{out: Copy{Project: proj}}
+	w.writer = newWriter(ctx, tx, c.cfg, writerOptions{
+		project:     &proj.Key,
+		freeNames:   true,
+		retrievable: opts.Retrievable,
+		allows:      opts.Allows,
+		leave:       w.leave,
+		change:      w.startOnce,
+	})
 	missing, err := w.missing(files.carried)
 	if err != nil {
 		return Copy{}, err
@@ -430,6 +442,9 @@ func (c *Copier) CreateProject(
 	for _, t := range copyTypes {
 		ofType := lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
 		if err = w.create(ofType); err != nil {
+			return Copy{}, err
+		}
+		if err = w.complete(t); err != nil {
 			return Copy{}, err
 		}
 		if t != resource.TypeChannel {
@@ -454,25 +469,30 @@ func (c *Copier) CreateProject(
 
 // copyWriter writes the records of one copy.
 type copyWriter struct {
-	cfg  CopierConfig
-	ctx  context.Context
-	tx   gorp.Tx
-	opts CopyOptions
-	recs *records
-	imp  *Import
-	// made holds the project and each new record and folder.
-	made set.Set[resource.ID]
-	// folders holds each new folder by its scope and path.
-	folders map[string]resource.ID
+	*writer
 	// starting holds the devices of the tasks that start with the Driver and that this
 	// Core had before the copy. It is nil until startingDevices reads them.
 	starting set.Set[resource.ID]
 	out      Copy
 }
 
-// readable reports whether a file can name the record id.
-func (w *copyWriter) readable(id resource.ID) bool {
-	return w.made.Contains(id) || w.opts.Retrievable == nil || w.opts.Retrievable(id)
+// leave leaves out a link that names no record of this Core, and lists it, unless a
+// copy carries the records of its type.
+func (w *copyWriter) leave(
+	rec fileRecord,
+	t resource.Type,
+	at []string,
+	name imex.Name,
+) bool {
+	// A new record of the project names no project, so it cannot keep a link that a
+	// global record has to a record of a project.
+	if name.Project == "" && slices.Contains(carriedTypes, t) {
+		return false
+	}
+	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
+		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name.Text,
+	})
+	return true
 }
 
 // missing returns the records of carried that this Core does not have. A link of a file
@@ -485,7 +505,7 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 		w.cfg.Channel,
 		w.cfg.Resource,
 		w.tx,
-		w.opts.Retrievable,
+		w.opts.retrievable,
 		resource.ID{},
 	)
 	var out []fileRecord
@@ -563,78 +583,26 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 	if len(files) > 1 {
 		beside = files[1].Text
 	}
-	if (beside == nil) != (rec.beside == nil) ||
-		beside != nil && *beside != *rec.beside {
-		return false, nil
-	}
 	encoded, err := json.Marshal(files[0].Envelope)
 	if err != nil {
 		return false, err
 	}
-	stored, read := jsontext.Value(encoded), jsontext.Value(rec.text)
-	if err = errors.Join(stored.Canonicalize(), read.Canonicalize()); err != nil {
+	stored, err := contentOf(rec.typ, string(encoded), beside)
+	if err != nil {
 		return false, err
 	}
-	return string(stored) == string(read), nil
-}
-
-// partsOf returns the part of each of recs that has one.
-func partsOf(recs []fileRecord) []fileRecord {
-	return lo.FilterMap(recs, func(r fileRecord, _ int) (fileRecord, bool) {
-		return lo.FromPtr(r.part), r.part != nil
-	})
-}
-
-// checkChannels returns a validation error that names each channel link of recs, and of
-// their parts, whose path matches no channel.
-func (w *copyWriter) checkChannels(recs []fileRecord) error {
-	var wrong []error
-	for _, rec := range slices.Concat(recs, partsOf(recs)) {
-		format, err := w.cfg.ImEx.Format(rec.env)
-		if err != nil {
-			return rec.at(err)
-		}
-		links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-			return l.Type != resource.TypeChannel
-		})
-		if _, err = rec.env.MapLinks(links, func(
-			_ imex.Link,
-			at []string,
-			name imex.Name,
-		) (imex.Name, bool, error) {
-			text, err := json.Marshal(name.Text)
-			if err != nil {
-				return name, true, err
-			}
-			var key channel.Key
-			err = json.Unmarshal(text, &key, w.imp.options)
-			if err == nil && key == 0 {
-				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
-					validate.ErrValidation, "no channel is at %q", name.Text,
-				), at...)))
-			}
-			return name, true, err
-		}); err != nil {
-			return rec.at(err)
-		}
+	read, err := contentOf(rec.typ, rec.text, rec.beside)
+	if err != nil {
+		return false, rec.at(err)
 	}
-	return errors.Join(wrong...)
+	return files[0].Envelope.Name == rec.env.Name && stored.same(read), nil
 }
 
-// create makes the records of recs, which have one type, and the folders that hold
-// them. It writes a record that names another one of its type again once each of them
-// is there, since two schematics can open each other.
+// create makes the records of recs, and the folders that hold them.
 func (w *copyWriter) create(recs []fileRecord) error {
-	type half struct {
-		rec fileRecord
-		id  resource.ID
-	}
-	var (
-		wrong  []error
-		halves []half
-	)
+	var wrong []error
 	for _, rec := range recs {
-		id, whole, err := w.createOne(rec)
+		id, err := w.write(rec, nil)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return rec.at(err)
 		}
@@ -642,222 +610,27 @@ func (w *copyWriter) create(recs []fileRecord) error {
 			wrong = append(wrong, rec.at(err))
 			continue
 		}
-		w.made.Add(id)
 		w.recs.match(rec.path(), id, w.out.Project.ResourceID())
 		w.out.Records = append(w.out.Records, id)
-		if !whole {
-			halves = append(halves, half{rec: rec, id: id})
-		}
 	}
-	if len(wrong) > 0 || len(halves) == 0 {
-		return errors.Join(wrong...)
-	}
-	made := newRecords(
-		w.ctx, w.tx, w.cfg.Resource, w.readable, w.out.Project.ResourceID(),
-	)
-	for _, h := range halves {
-		stored, _, err := made.get(h.id)
-		if err != nil {
-			return err
-		}
-		if err = w.complete(h.rec, stored.Resource); err != nil {
-			return h.rec.at(err)
-		}
-	}
-	return nil
-}
-
-// calculationOrder returns the indexes of the calculations calcs in the order to write
-// them: each one after those that it reads.
-func (w *copyWriter) calculationOrder(calcs []fileRecord) ([]int, error) {
-	files := make([]calculation.ImportFile, len(calcs))
-	for i, rec := range calcs {
-		opts, err := w.options(rec, nil)
-		if err != nil {
-			return nil, err
-		}
-		files[i] = calculation.ImportFile{
-			Envelope: rec.env.WithDecodeOptions(w.imp.options), Options: opts,
-		}
-	}
-	return w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
-}
-
-// createOne makes the record of rec. It leaves out each link to a record of its own
-// type, since that record may not be there yet. whole is false when it left out one.
-func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err error) {
-	env, format, err := w.open(rec)
-	if err != nil {
-		return resource.ID{}, false, err
-	}
-	whole = true
-	if env, err = env.MapLinks(recordLinks(format), func(
-		l imex.Link,
-		_ []string,
-		name imex.Name,
-	) (imex.Name, bool, error) {
-		own := l.Type == rec.typ && name.Project == ""
-		whole = whole && !own
-		return name, !own, nil
-	}); err != nil {
-		return resource.ID{}, false, err
-	}
-	env, unmatched, err := w.resolve(rec, env, format)
-	if err != nil {
-		return resource.ID{}, false, err
-	}
-	w.out.Unmatched = append(w.out.Unmatched, unmatched...)
-	if rec.typ == resource.TypeArc {
-		if env, err = w.withoutTask(rec, env); err != nil {
-			return resource.ID{}, false, err
-		}
-	}
-	if rec.typ == resource.TypeTask {
-		if env, err = w.startOnce(rec, env, format); err != nil {
-			return resource.ID{}, false, err
-		}
-	}
-	if id, err = w.write(rec, env, nil); err != nil {
-		return resource.ID{}, false, err
-	}
-	return id, whole, nil
-}
-
-// complete writes rec to stored, the record that createOne made for it, with its links
-// to the other records of its type.
-func (w *copyWriter) complete(rec fileRecord, stored resource.Resource) error {
-	env, format, err := w.open(rec)
-	if err != nil {
-		return err
-	}
-	if env, _, err = w.resolve(rec, env, format); err != nil {
-		return err
-	}
-	// The record has another name than its file when a global one held its name.
-	env.Name = stored.Name
-	_, err = w.write(rec, env, &stored.ID)
-	return err
-}
-
-// open returns the file of rec as its importer takes it, and its format.
-func (w *copyWriter) open(rec fileRecord) (imex.Envelope, imex.Format, error) {
-	format, err := w.cfg.ImEx.Format(rec.env)
-	if err != nil {
-		return imex.Envelope{}, imex.Format{}, err
-	}
-	env, err := openFile(rec.env, format, rec.beside)
-	if err != nil {
-		return imex.Envelope{}, imex.Format{}, err
-	}
-	return env, format, nil
-}
-
-// resolve returns env, the file of rec, with the key of each record that it names. It
-// leaves out each link to a record that no copy brings, and returns those links.
-func (w *copyWriter) resolve(
-	rec fileRecord,
-	env imex.Envelope,
-	format imex.Format,
-) (imex.Envelope, []Unmatched, error) {
-	var unmatched []Unmatched
-	env, err := resolveLinks(env, recordLinks(format), w.recs, func(
-		l imex.Link,
-		at []string,
-		name imex.Name,
-	) bool {
-		// A new record of the project names no project, so it cannot keep a link that a
-		// global record has to a record of a project.
-		if name.Project == "" && slices.Contains(carriedTypes, l.Type) {
-			return false
-		}
-		unmatched = append(unmatched, Unmatched{
-			File: rec.file,
-			Path: slices.Concat(rec.entry, at),
-			Type: l.Type,
-			Name: name.Text,
-		})
-		return true
-	})
-	if err != nil {
-		return imex.Envelope{}, nil, err
-	}
-	return env, unmatched, nil
-}
-
-// write writes env, the file of rec with its links resolved, to the record at, or to a
-// new one when at is nil. It returns the record.
-func (w *copyWriter) write(
-	rec fileRecord,
-	env imex.Envelope,
-	at *resource.ID,
-) (resource.ID, error) {
-	opts, err := w.options(rec, at)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	write, err := w.imp.Decode(env, rec.file)
-	// Some links are not in the format, such as the channels of a graph Arc.
-	if missing := w.imp.links.TakeErr(); err == nil {
-		err = missing
-	}
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return write(w.ctx, w.tx, opts)
-}
-
-// options returns the options of the write of rec to the record at, or to a new one
-// when at is nil. It makes each folder of rec that is not there yet.
-func (w *copyWriter) options(
-	rec fileRecord,
-	at *resource.ID,
-) (imex.ImportOptions, error) {
-	opts := imex.ImportOptions{
-		Parent:        w.out.Project.ResourceID(),
-		Tree:          true,
-		RenameIfTaken: true,
-		Record:        at,
-		Retrievable:   w.readable,
-		Allows:        w.opts.Allows,
-	}
-	if err := w.place(rec, &opts); err != nil {
-		return imex.ImportOptions{}, err
-	}
-	return opts, nil
-}
-
-// withoutTask returns env, the file of the Arc of rec, without the settings of its
-// task, which needs a rack.
-func (w *copyWriter) withoutTask(
-	rec fileRecord,
-	env imex.Envelope,
-) (imex.Envelope, error) {
-	var body struct {
-		Task *struct{} `json:"task"`
-	}
-	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
-		return imex.Envelope{}, err
-	}
-	if body.Task == nil {
-		return env, nil
-	}
-	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
-		File: rec.file, Path: []string{"task"}, Type: resource.TypeRack,
-	})
-	return env.WithoutFields("task")
+	return errors.Join(wrong...)
 }
 
 // autoStartField is the field of a task file that starts the task with the Driver.
 const autoStartField = "auto_start"
 
-// startOnce returns env, the file of the task of rec with its links resolved, without
-// auto start when a task that this Core had before starts on one of its devices.
+// startOnce returns env, the file of rec with its links resolved. It leaves out the
+// auto start of a task when a task that this Core had before starts on one of its
+// devices.
 func (w *copyWriter) startOnce(
 	rec fileRecord,
 	env imex.Envelope,
 	format imex.Format,
 ) (imex.Envelope, error) {
 	var body map[string]jsontext.Value
+	if rec.typ != resource.TypeTask {
+		return env, nil
+	}
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err
 	}
@@ -923,107 +696,4 @@ func (w *copyWriter) startingDevices() (set.Set[resource.ID], error) {
 		}
 	}
 	return w.starting, nil
-}
-
-// place sets the folder of rec in opts. It makes each folder that is not there yet.
-func (w *copyWriter) place(rec fileRecord, opts *imex.ImportOptions) error {
-	if len(rec.folders) == 0 {
-		return nil
-	}
-	if rec.typ == resource.TypeArc {
-		in, err := w.directory(rec.folders)
-		opts.Folder = in
-		return err
-	}
-	scope := group.ScopeOf(rec.typ)
-	if rec.typ == resource.TypeCalculation {
-		scope = group.ScopeOf(resource.TypeChannel)
-	}
-	if scope == "" {
-		return errors.Wrapf(
-			validate.ErrValidation, "a %s cannot be in a folder", rec.typ,
-		)
-	}
-	in, err := w.group(scope, rec.folders)
-	if err != nil {
-		return err
-	}
-	key, err := group.KeyFromResourceID(in)
-	opts.Group = &key
-	return err
-}
-
-// group returns the group of scope at the path names in the project.
-func (w *copyWriter) group(
-	scope resource.Type,
-	names []string,
-) (resource.ID, error) {
-	if len(names) == 0 {
-		return w.out.Project.ResourceID(), nil
-	}
-	return w.folder(scope, names, func(name string) (resource.ID, error) {
-		parent, err := w.group(scope, names[:len(names)-1])
-		if err != nil {
-			return resource.ID{}, err
-		}
-		g := group.Group{Name: name, Scope: scope, Parent: &parent}
-		err = w.cfg.Group.NewWriter(w.tx).
-			WithRenameIfTaken(scope != resource.TypeChannel).
-			Create(w.ctx, &g)
-		if err != nil {
-			return resource.ID{}, err
-		}
-		return g.ResourceID(), nil
-	})
-}
-
-// directory returns the Arc folder at the path names in the project.
-func (w *copyWriter) directory(names []string) (resource.ID, error) {
-	if len(names) == 0 {
-		var root folder.Folder
-		err := w.cfg.Arc.NewFolderRetrieve().
-			Where(folder.MatchNested(false)).
-			Entry(&root).
-			Exec(w.ctx, w.tx)
-		if err != nil {
-			return resource.ID{}, err
-		}
-		return root.ResourceID(), nil
-	}
-	return w.folder(resource.TypeArc, names, func(name string) (resource.ID, error) {
-		in, err := w.directory(names[:len(names)-1])
-		if err != nil {
-			return resource.ID{}, err
-		}
-		parent, err := folder.KeyFromResourceID(in)
-		if err != nil {
-			return resource.ID{}, err
-		}
-		d := folder.Folder{Name: name, Project: &w.out.Project.Key}
-		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
-		if err != nil {
-			return resource.ID{}, err
-		}
-		return d.ResourceID(), nil
-	})
-}
-
-// folder returns the folder of scope at the path names, which create makes with its
-// name when it is not there yet.
-func (w *copyWriter) folder(
-	scope resource.Type,
-	names []string,
-	create func(name string) (resource.ID, error),
-) (resource.ID, error) {
-	at := string(scope) + "/" + strings.Join(names, "/")
-	if id, ok := w.folders[at]; ok {
-		return id, nil
-	}
-	id, err := create(names[len(names)-1])
-	if err != nil {
-		return resource.ID{}, err
-	}
-	w.folders[at] = id
-	w.made.Add(id)
-	return id, nil
 }

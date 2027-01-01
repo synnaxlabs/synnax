@@ -106,7 +106,8 @@ func (s *Service) Format(typ string) imex.Format {
 // version dispatches through the type's config store: legacy versions upgrade through
 // the same rewrites as the boot migration, and a version newer than the store's returns
 // a validation error. A file with no version header is a legacy Console export at
-// version zero. With opts.Record, the Write replaces only the config of that task.
+// version zero. With opts.Record, the Write replaces only the name and the config of
+// that task.
 //
 // The Write creates the task in the project of a tree file (project.SharedOwner), and
 // as a global task from any other file. It takes no group from its options, because a
@@ -154,9 +155,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			if err != nil {
 				return resource.ID{}, err
 			}
-			if _, err = s.NewWriter(tx).Apply(ctx, key, NewSetAction(SetPayload{
-				Path: []string{"config"}, Value: config,
-			})); err != nil {
+			if _, err = s.NewWriter(tx).Apply(
+				ctx,
+				key,
+				NewSetAction(SetPayload{Path: []string{"name"}, Value: env.Name}),
+				NewSetAction(SetPayload{Path: []string{"config"}, Value: config}),
+			); err != nil {
 				return resource.ID{}, fileError(err)
 			}
 			return *opts.Record, nil

@@ -69,6 +69,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -506,6 +507,8 @@ type Layer struct {
 	ImEx *imex.Service
 	// Impact plans each delete of records and applies it with the caller's picks.
 	Impact *impact.Service
+	// Applier plans and applies the files of a project, or of the global records.
+	Applier *session.Applier
 	// Node serves the host node of the Core as a resource.
 	Node *node.Service
 	// Resource searches and names records of every type.
@@ -2380,13 +2383,33 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		RecordOf: l.TaskHolders.RecordOf,
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
-		Deleters: map[resource.Type]impact.Deleter{
+		Deleters: lo.Assign(map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
 			resource.TypeArc:     arcDeleter(l.Arc),
 			resource.TypeProject: projectDeleter(l.Project, l.Tree),
-		},
+			resource.TypeCertificate: certificateDeleter(
+				l.Certificate, cfg.Distribution.DB,
+			),
+		}, plainDeleters(l, cfg.Distribution.DB)),
 	}); err != nil {
+		return nil, err
+	}
+	if l.Applier, err = session.NewApplier(session.ApplierConfig{
+		ImEx:        l.ImEx,
+		Channel:     l.Channel,
+		Calculation: l.Calculation,
+		Resource:    l.Resource,
+		Project:     l.Project,
+		Group:       l.Group,
+		Arc:         l.Arc,
+		Task:        l.Task,
+		ChannelTree: l.Tree,
+		Impact:      l.Impact,
+		Commit:      l.Commit,
+		Rack:        l.Rack,
+		Status:      l.Status,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	// Every table that links to channels is open now.
@@ -2684,6 +2707,126 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 			return svc.NewWriter(tx).Delete(ctx, keys...)
 		},
 	}
+}
+
+// certificateDeleter returns the impact.Deleter of certificates. The delete of a
+// certificate takes the secret that the Core made for its private key.
+func certificateDeleter(svc *certificate.Service, db *gorp.DB) impact.Deleter {
+	d := plainDeleter(db, resource.TypeCertificate, deleteThrough(svc.NewWriter))
+	d.Entries = func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		removed []resource.ID,
+		_ gorp.DeleteEffects,
+	) ([]impact.Entry, error) {
+		keys, err := uuidKeysOf(removed)
+		if err != nil {
+			return nil, err
+		}
+		owned, err := svc.OwnedSecrets(ctx, snap, keys...)
+		return lo.Map(owned, func(k secret.Key, _ int) impact.Entry {
+			return impact.Entry{
+				Record: secret.ResourceID(k), Effect: impact.EffectCascade,
+			}
+		}), err
+	}
+	return d
+}
+
+// plainDeleters returns the impact.Deleter of each type whose delete does only what the
+// links of the store say.
+func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
+	return lo.MapValues(map[resource.Type]deleteRecords{
+		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
+		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
+		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),
+		resource.TypeLabel:           deleteThrough(l.Label.NewWriter),
+		resource.TypeLineplot:        deleteThrough(l.LinePlot.NewWriter),
+		resource.TypeLog:             deleteThrough(l.Log.NewWriter),
+		resource.TypePanel:           deleteThrough(l.Panel.NewWriter),
+		resource.TypeSchematic:       deleteThrough(l.Schematic.NewWriter),
+		resource.TypeSchematicSymbol: deleteThrough(l.Schematic.Symbol.NewWriter),
+		resource.TypeSecret:          deleteThrough(l.Secret.NewWriter),
+		resource.TypeTable:           deleteThrough(l.Table.NewWriter),
+		resource.TypeVideo:           deleteThrough(l.Video.NewWriter),
+		resource.TypePolicy: deleteThrough(func(tx gorp.Tx) policy.Writer {
+			return l.RBAC.Policy.NewWriter(tx, false)
+		}),
+		resource.TypeRole: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			keys ...uuid.UUID,
+		) error {
+			w := l.RBAC.Role.NewWriter(tx, false)
+			for _, k := range keys {
+				if err := w.Delete(ctx, k); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}, func(del deleteRecords, t resource.Type) impact.Deleter {
+		return plainDeleter(db, t, del)
+	})
+}
+
+// deleteRecords deletes the records of one type with keys in tx.
+type deleteRecords func(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
+
+// deleteThrough returns the deleteRecords that calls the Delete of a writer.
+func deleteThrough[W interface {
+	Delete(ctx context.Context, keys ...uuid.UUID) error
+}](newWriter func(gorp.Tx) W) deleteRecords {
+	return func(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error {
+		return newWriter(tx).Delete(ctx, keys...)
+	}
+}
+
+// plainDeleter returns an impact.Deleter of the records of type t, which del deletes. A
+// key that is not a UUID fails the plan as invalid.
+func plainDeleter(db *gorp.DB, t resource.Type, del deleteRecords) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := uuidKeysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := db.PlanDelete(
+				ctx, snap, string(t), lo.Map(keys, func(k uuid.UUID, _ int) string {
+					return gorp.FormatKey(k)
+				}),
+			)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := uuidKeysOf(removed)
+			if err != nil {
+				return err
+			}
+			return del(ctx, tx, keys...)
+		},
+	}
+}
+
+// uuidKeysOf returns the keys of ids. A key that is not a UUID is a validation error.
+func uuidKeysOf(ids []resource.ID) ([]uuid.UUID, error) {
+	keys := make([]uuid.UUID, len(ids))
+	for i, id := range ids {
+		var err error
+		if keys[i], err = resource.ParseUUIDKey(id); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
 }
 
 // planProjectDelete returns the effects of the delete of the projects keys, less those
