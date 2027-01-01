@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -32,6 +32,16 @@
 /* It takes the place of the number. */
 .pluto-value-preview__missing {
     left: var(--pluto-value-preview-side);
+}
+
+/* The canvas draws the number and leaves room for the units after it. */
+.pluto-value-preview__units {
+    position: absolute;
+    padding-left: 1rem;
+    transform: translateY(-50%);
+
+    /* The canvas leaves room for each space in the units too. */
+    white-space: pre;
 }
 
 .pluto-value-preview__dot {

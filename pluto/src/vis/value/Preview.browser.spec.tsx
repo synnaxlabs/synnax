@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,16 +33,19 @@ interface SetupParams {
   stopped?: TimeSpan;
   /** Turns every sample into NaN. */
   nan?: boolean;
+  /** The unit of the samples. Defaults to none. */
+  unit?: string;
 }
 
 // Renders the preview of a channel on a canvas with no WebGL.
-const setup = async ({ written, stopped, nan = false }: SetupParams) => {
+const setup = async ({ written, stopped, nan = false, unit }: SetupParams) => {
   const now = TimeStamp.now();
   const start = now.sub(written);
   const end = stopped == null ? undefined : now.sub(stopped);
   const core = new SyntheticCore({ rate: Rate.hz(10), start, now, end });
   const { key } = core.data[0];
   if (nan) core.rewrite(key, TimeRange.MAX, NaN);
+  if (unit != null) core.setUnit(key, unit);
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: {
@@ -102,6 +105,36 @@ describe("Value.Preview", () => {
       expect(line.some((c) => !isGray(c))).toBe(true);
     });
     expect(screen.getByText("No data yet").query()).toBeNull();
+  });
+
+  it("should show the unit right after the number, level with it", async () => {
+    const { screen, parent } = await setup({
+      written: TimeSpan.minutes(5),
+      unit: "psi",
+    });
+    await expect.element(screen.getByText("psi", { exact: true })).toBeInTheDocument();
+    const { left: start, top } = parent.getBoundingClientRect();
+    await vi.waitFor(() => {
+      const unit = rectOf(screen, "psi");
+      const left = Math.floor(unit.left - start);
+      const number = drawnBetween(0, NUMBER_HEIGHT, left);
+      expect(number.length).toBeGreaterThan(0);
+      // The number ends where its unit starts.
+      expect(drawnBetween(0, NUMBER_HEIGHT, NUMBER_WIDTH)).toHaveLength(number.length);
+      expect(drawnBetween(0, NUMBER_HEIGHT, left - 12).length).toBeLessThan(
+        number.length,
+      );
+      const middle = (unit.top + unit.bottom) / 2 - top;
+      const above = drawnBetween(0, Math.round(middle), left).length;
+      expect(above / number.length).toBeGreaterThan(0.35);
+      expect(above / number.length).toBeLessThan(0.65);
+    });
+  });
+
+  it("should show only the number of a channel with no unit", async () => {
+    const { screen, parent } = await setup({ written: TimeSpan.minutes(5) });
+    await expect.element(screen.getByText("Live")).toBeInTheDocument();
+    expect(parent.querySelector(".pluto-value-preview__units")).toBeNull();
   });
 
   it("should call a channel that still writes live, and name the ends of the line", async () => {
