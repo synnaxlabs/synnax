@@ -153,6 +153,9 @@ func describe(cause error, l Link) (status.Variant, string) {
 		}
 		return status.VariantWarning, name + " did not answer in time. " +
 			reopening(l, "This link opens again on its own.")
+	case errors.Is(cause, errWaiting):
+		return status.VariantWarning, name + " has not connected yet. " +
+			openedBy(name)
 	case isEnd(cause):
 		return status.VariantWarning, "The connection to " + name + " ended. " +
 			reopening(l, "It opens again on its own.")
@@ -167,8 +170,13 @@ func reopening(l Link, dialed string) string {
 	if _, ok := l.Route.Variant.(AnswerRoute); !ok {
 		return dialed
 	}
-	return l.Name + " opens this link. If it stays closed, look at the link on " +
-		l.Name + "."
+	return openedBy(l.Name)
+}
+
+// openedBy says that the Core with the given name opens a link, and where to look.
+func openedBy(name string) string {
+	return name + " opens this link. If it stays closed, look at the link on " + name +
+		"."
 }
 
 // interruptedError is a freighter.ErrInterrupted that names the Core that may have

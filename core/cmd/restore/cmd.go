@@ -244,7 +244,8 @@ func (r *restore) change(ctx context.Context, store kv.DB) error {
 	if err := skipLostKeys(ctx, store); err != nil || !r.isKeyLost {
 		return err
 	}
-	// The reset deletes each data key, so no later start needs this key.
+	// A random key opens no data key, so the reset deletes each of them. No later start
+	// needs the random key.
 	return layer.ResetSecretsKey(ctx, gorp.Wrap(store), secret.NewEncryptionKey())
 }
 
@@ -276,12 +277,15 @@ func (r *restore) checkKey(ctx context.Context, store kv.DB, keyPath string) err
 			r.keyFile,
 		)
 	}
-	if errors.Is(err, secret.ErrKeyMismatch) {
-		r.isKeyLost = true
-		r.keyText = "\nThe file " + keyPath + " does not open the secrets of this " +
-			"backup.\n" + lostKeyText
+	if err == nil {
+		r.keyText = "\nThe file " + keyPath + " opens the secrets of this backup.\n"
 		return nil
 	}
-	r.keyText = "\nThe file " + keyPath + " opens the secrets of this backup.\n"
-	return err
+	if !errors.Is(err, secret.ErrKeyMismatch) {
+		return err
+	}
+	r.isKeyLost = true
+	r.keyText = "\nThe file " + keyPath + " does not open the secrets of this " +
+		"backup.\n" + lostKeyText
+	return nil
 }

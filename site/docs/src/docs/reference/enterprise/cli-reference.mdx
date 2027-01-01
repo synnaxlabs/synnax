@@ -1060,7 +1060,7 @@ synnax restore synnax-backup.tar --secrets-key-file old/secrets.key
 ```
 
 Without `--secrets-key-file`, the command tries a `secrets.key` in the data folder. When
-neither file opens the secrets, the restore still works, but the first start
+that file is missing or is another key, the restore still works, but the first start
 [clears the secret values and the passwords](/reference/enterprise/cryptography#recover-from-a-lost-secrets-key).
 The command says so before it asks.
 
