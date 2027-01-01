@@ -173,9 +173,10 @@ devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradl
    address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
    channel that uses it.
 3. Click **Change source**, or click **Change and deploy** to also restart the running
-   tasks. Until a task restarts, it uses the old source. If the restart gives a channel
-   a data type that an automation or a calculation cannot use, Synnax lists them first
-   and asks you.
+   tasks. Until a task restarts, it uses the old source. The Console asks first when an
+   automation or calculation
+   [will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+   with the new data type of a channel. If you cancel, the new source stays saved.
 
   </Fragment>
   <Fragment slot="python">

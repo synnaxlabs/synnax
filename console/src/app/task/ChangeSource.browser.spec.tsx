@@ -144,14 +144,17 @@ const stored = async (key: task.Key) => {
   };
 };
 
-const setRunning = async ({ key, name }: task.Task): Promise<void> => {
+const setRunning = async (
+  { key, name }: task.Task,
+  running: boolean = true,
+): Promise<void> => {
   await client.statuses.set({
     owner: task.resourceID(key),
     name,
     variant: "success",
-    message: "Running",
+    message: running ? "Running" : "Stopped",
     time: TimeStamp.now(),
-    details: { running: true, data: {} },
+    details: { running, data: {} },
   });
 };
 
@@ -514,6 +517,21 @@ describe("ChangeSource", () => {
     expect(notices()[0].description).toBeUndefined();
     const { dataType } = await client.channels.retrieve(input.key);
     expect(dataType.isFloat).toBe(true);
+  });
+
+  it("should not ask when the task stopped after the plan", async () => {
+    const on = await createRack();
+    const [ch] = await createChannels(1);
+    const read = await createRead(on, await createLabJack(on), { AIN0: ch });
+    await setRunning(read);
+    const { dialog, pickPort, press, button, notices } = await openDialog(ch);
+    await pickPort(ch.name, /^AIN3$/);
+    await waitFor(() => expect(button(/^Change and deploy$/)).toBeVisible());
+    await setRunning(read, false);
+    await press(/^Change and deploy$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(notices()).toMatchObject([{ message: "Changed source" }]);
+    expect(notices()[0].description).toBeUndefined();
   });
 
   it("should take a typed address, and show why the Core refuses one", async () => {

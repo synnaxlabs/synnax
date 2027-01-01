@@ -131,8 +131,8 @@ interface SaveParams {
   /** Whether the plan that the person saw swaps channels. */
   swap: boolean;
   deploy: boolean;
-  /** Asks about the programs that a deploy of the tasks stops. */
-  confirm: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
+  /** Asks before a deploy of the tasks that keeps a program from starting again. */
+  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
 }
 
 interface SaveResult {
@@ -146,11 +146,11 @@ interface SaveResult {
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   name: "source",
   verbs: VERBS,
-  update: async ({ client, data: { changes, swap, deploy, confirm } }) => {
+  update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
     const saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
     // The check reads the stored configs, so it comes after the save.
-    if (saved.deploy.length > 0 && !(await confirm(client, saved.deploy)))
+    if (saved.deploy.length > 0 && !(await confirmDeploy(client, saved.deploy)))
       return { changes: saved, deployed: false };
     try {
       await client.tasks.redeploy(saved);
@@ -266,7 +266,7 @@ export const createChangeSourceProvider = (
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
     const report = useReport(word);
-    const confirm = PlatformTask.useConfirmDeploy();
+    const confirmDeploy = PlatformTask.useConfirmDeploy();
     const keys = lines.flatMap(({ channels }) => channels.map(({ key }) => key));
     const names = unique.unique(lines.map(nameOfLine));
     const name =
@@ -353,7 +353,7 @@ export const createChangeSourceProvider = (
     const ready = !busy && plan?.changes != null;
     const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;
     const handleSave = (deploy: boolean): void =>
-      save({ changes, swap, deploy, confirm });
+      save({ changes, swap, deploy, confirmDeploy });
     const restarts =
       plan?.changes != null &&
       plan.changes.stop.length + plan.changes.deploy.length > 0;
