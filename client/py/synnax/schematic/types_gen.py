@@ -22,6 +22,7 @@ from synnax import (
     enumeration as enumeration_,
     group as group_,
     project as project_,
+    resource,
     text as text_,
     vis,
 )
@@ -495,7 +496,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class EdgeLabel(BaseModel):
@@ -1139,7 +1140,7 @@ class Schematic(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     ends: Ends | None = None
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)

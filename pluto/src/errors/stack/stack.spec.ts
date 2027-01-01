@@ -25,7 +25,7 @@ const buildMap = (
   }[],
 ): string => {
   const gen = new SourceMapGenerator({ file: "bundle.js" });
-  mappings.forEach((m) => gen.addMapping(m));
+  for (const m of mappings) gen.addMapping(m);
   return gen.toString();
 };
 

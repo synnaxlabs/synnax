@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { group, groupEnd, log } from "@/debug";
 import {
+  INITIAL_MAIN_WINDOW_STATE,
   INITIAL_PRERENDER_WINDOW_STATE,
   INITIAL_WINDOW_STATE,
   MAIN_WINDOW,
@@ -145,12 +146,7 @@ export const ZERO_SLICE_STATE: SliceState = {
     defaultWindowProps: {},
   },
   windows: {
-    main: {
-      ...INITIAL_WINDOW_STATE,
-      key: MAIN_WINDOW,
-      reserved: true,
-      ordinal: 1,
-    },
+    main: INITIAL_MAIN_WINDOW_STATE,
   },
   labelKeys: {
     main: MAIN_WINDOW,
@@ -175,7 +171,7 @@ export const assignLabel = <T extends MaybeKeyPayload | LabelPayload>(
     return a as PayloadAction<T & LabelPayload>;
   }
   if ("label" in a.payload) return a as PayloadAction<T & LabelPayload>;
-  let label = s.label;
+  let label: string | undefined = s.label;
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
   const { key } = a.payload as MaybeKeyPayload;
@@ -223,14 +219,14 @@ const alreadyHasPreRender = (s: SliceState): boolean =>
 export const SLICE_NAME = "drift";
 
 const maybePositionInCenter = (
-  mainWin: WindowState,
+  mainWin: WindowState | undefined,
   position?: xy.XY,
   size?: dimensions.Dimensions,
 ): xy.XY | undefined => {
   // Without the new window's size there is nothing to center, so leave placement to
   // the runtime.
   if (
-    mainWin.position != null &&
+    mainWin?.position != null &&
     mainWin.size != null &&
     position == null &&
     size != null
@@ -255,9 +251,11 @@ const reduceCreateWindow = (
 
   group(s.config.debug, "reducer create window");
 
-  if (key in s.keyLabels) {
+  const existingLabel = s.keyLabels[key];
+  if (existingLabel != null) {
     log(s.config.debug, "window already exists, un-minimize and focus it");
-    const win = s.windows[s.keyLabels[key]];
+    const win = s.windows[existingLabel];
+    if (win == null) throw new Error(`[drift] - bug - no window at ${existingLabel}`);
     win.visible = true;
     win.focusCount += 1;
     win.minimized = false;
@@ -510,21 +508,20 @@ export const reducer: Reducer<SliceState, Action> = slice.reducer;
  */
 export const restoreWindows = (current: SliceState, stored: SliceState): SliceState => {
   const windows: Record<string, WindowState> = {};
-  Object.entries(current.windows).forEach(([label, win]) => {
+  for (const [label, win] of Object.entries(current.windows))
     if (label === MAIN_WINDOW || !win.reserved) windows[label] = win;
-  });
-  Object.entries(stored.windows).forEach(([label, win]) => {
-    if (label === MAIN_WINDOW || !win.reserved) return;
+  for (const [label, win] of Object.entries(stored.windows)) {
+    if (label === MAIN_WINDOW || !win.reserved) continue;
     windows[label] = resetTransientState(win);
-  });
+  }
   const labelKeys: Record<string, string> = {};
   const keyLabels: Record<string, string> = {};
   // Pre-rendered windows share the prerender key, so they never enter the maps.
-  Object.entries(windows).forEach(([label, win]) => {
-    if (!win.reserved) return;
+  for (const [label, win] of Object.entries(windows)) {
+    if (!win.reserved) continue;
     labelKeys[label] = win.key;
     keyLabels[win.key] = label;
-  });
+  }
   const next: SliceState = {
     ...current,
     windows,
@@ -544,14 +541,13 @@ export const restoreWindows = (current: SliceState, stored: SliceState): SliceSt
  */
 export const ensureOrdinals = (s: SliceState): void => {
   let next = s.nextOrdinal ?? 1;
-  Object.values(s.windows).forEach(({ ordinal }) => {
+  for (const { ordinal } of Object.values(s.windows))
     if (ordinal != null && ordinal >= next) next = ordinal + 1;
-  });
-  Object.entries(s.windows).forEach(([label, win]) => {
-    if (!win.reserved || win.ordinal != null) return;
+  for (const [label, win] of Object.entries(s.windows)) {
+    if (!win.reserved || win.ordinal != null) continue;
     s.windows[label] = { ...win, ordinal: next };
     next += 1;
-  });
+  }
   s.nextOrdinal = next;
 };
 

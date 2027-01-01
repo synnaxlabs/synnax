@@ -33,13 +33,15 @@ export const onFirstInput = (
 ): destructor.Destructor => {
   const controller = new AbortController();
   const stops: destructor.Destructor[] = [() => controller.abort()];
-  const stop = (): void => stops.splice(0).forEach((s) => s());
+  const stop = (): void => {
+    for (const s of stops.splice(0)) s();
+  };
   const handle = (): void => {
     stop();
     listener();
   };
   const options = { capture: true, passive: true, signal: controller.signal };
-  EVENTS.forEach((type) => window.addEventListener(type, handle, options));
+  for (const type of EVENTS) window.addEventListener(type, handle, options);
   window.addEventListener(
     "keydown",
     (e) => {

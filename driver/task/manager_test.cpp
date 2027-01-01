@@ -4864,9 +4864,27 @@ TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
     EXPECT_LT((x::telem::Timestamp::now() - before).milliseconds(), 3000);
 }
 
+/// @brief the last context that a manager gave a factory. Thread-safe, since each
+/// worker of the manager configures tasks.
+class CapturedContext {
+    mutable std::mutex mu;
+    std::shared_ptr<Context> ctx;
+
+public:
+    void set(const std::shared_ptr<Context> &ctx) {
+        std::lock_guard lock(this->mu);
+        this->ctx = ctx;
+    }
+
+    [[nodiscard]] std::shared_ptr<Context> get() const {
+        std::lock_guard lock(this->mu);
+        return this->ctx;
+    }
+};
+
 class ContextCaptureFactory final : public Factory {
 public:
-    std::shared_ptr<Context> captured_ctx;
+    CapturedContext captured_ctx;
 
     std::pair<std::unique_ptr<Task>, bool> configure_task(
         const std::shared_ptr<Context> &ctx,
@@ -4875,7 +4893,7 @@ public:
         x::breaker::Breaker &
     ) override {
         if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
-        this->captured_ctx = ctx;
+        this->captured_ctx.set(ctx);
         return {std::make_unique<MockEchoTask>(ctx, task), true};
     }
 
@@ -4885,7 +4903,7 @@ public:
         const synnax::rack::Rack &,
         x::breaker::Breaker &
     ) override {
-        this->captured_ctx = ctx;
+        this->captured_ctx.set(ctx);
         return {};
     }
 };
@@ -4893,13 +4911,13 @@ public:
 /// @brief it should give tasks the rack's new name after the rack is renamed.
 TEST_F(TaskManagerTest, RackRenameUpdatesContext) {
     auto *f = start_manager_with<ContextCaptureFactory>();
-    ASSERT_NE(f->captured_ctx, nullptr);
-    ASSERT_EQ(f->captured_ctx->rack_name(), "test_rack");
+    ASSERT_NE(f->captured_ctx.get(), nullptr);
+    ASSERT_EQ(f->captured_ctx.get()->rack_name(), "test_rack");
     ASSERT_NIL(client->racks.dispatch(
         rack.key,
         {synnax::rack::set({.path = {"name"}, .value = "renamed_rack"})}
     ));
-    ASSERT_EVENTUALLY_EQ(f->captured_ctx->rack_name(), "renamed_rack");
+    ASSERT_EVENTUALLY_EQ(f->captured_ctx.get()->rack_name(), "renamed_rack");
 }
 
 /// @brief it should keep the control states in the task context current as control
@@ -4920,7 +4938,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
         return s.details.running;
     });
 
-    auto states = factory_ptr->captured_ctx->control_states();
+    auto states = factory_ptr->captured_ctx.get()->control_states();
     ASSERT_NE(states, nullptr);
 
     auto data_ch = ASSERT_NIL_P(client->channels.create(
@@ -4987,7 +5005,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
         return s.details.running;
     });
 
-    auto states = factory_ptr->captured_ctx->control_states();
+    auto states = factory_ptr->captured_ctx.get()->control_states();
     ASSERT_NE(states, nullptr);
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
     ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
@@ -5244,7 +5262,7 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
     send_start(client, moved);
     WAIT_FOR_TASK_STATUS(streamer, moved, with_message("Failed to configure task"));
 
-    ASSERT_TRUE(f->captured_ctx->latest_status(moved.key).has_value());
+    ASSERT_TRUE(f->captured_ctx.get()->latest_status(moved.key).has_value());
     auto other = ASSERT_NIL_P(client->racks.create("move_target"));
     edit_task(
         client,
@@ -5252,10 +5270,12 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
         {synnax::task::set({.path = {"rack"}, .value = other.key})}
     );
     // The manager drops the status of a task once it handles the move.
-    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
+    ASSERT_EVENTUALLY_FALSE(
+        f->captured_ctx.get()->latest_status(moved.key).has_value()
+    );
 
     const auto since = x::telem::Timestamp::now();
-    ASSERT_NIL(f->captured_ctx->resend_statuses());
+    ASSERT_NIL(f->captured_ctx.get()->resend_statuses());
     const auto kept_owner = synnax::task::resource_id(kept.key);
     const auto statuses = read_statuses_since(since, [&](const auto &s) {
         return s.contains(kept_owner);
@@ -5269,7 +5289,7 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
 /// released, then finds no integration for it.
 class BlockingUnhandledFactory final : public Factory {
 public:
-    std::shared_ptr<Context> captured_ctx;
+    CapturedContext captured_ctx;
     std::atomic<bool> started{false};
     std::atomic<bool> released{false};
 
@@ -5293,7 +5313,7 @@ public:
         const synnax::rack::Rack &,
         x::breaker::Breaker &
     ) override {
-        this->captured_ctx = ctx;
+        this->captured_ctx.set(ctx);
         return {};
     }
 };
@@ -5323,10 +5343,12 @@ TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
     f->released = true;
     WAIT_FOR_TASK_STATUS(streamer, moved, with_message("Failed to configure task"));
-    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
+    ASSERT_EVENTUALLY_FALSE(
+        f->captured_ctx.get()->latest_status(moved.key).has_value()
+    );
 
     const auto since = x::telem::Timestamp::now();
-    ASSERT_NIL(f->captured_ctx->resend_statuses());
+    ASSERT_NIL(f->captured_ctx.get()->resend_statuses());
     expect_no_driver_status(moved, false, since);
 }
 
@@ -5464,7 +5486,7 @@ TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
     transport->held = synnax::task::resource_id(held.key);
     send_start(client, held);
     ASSERT_EVENTUALLY_TRUE(transport->holding.load());
-    const auto ctx = f->captured_ctx;
+    const auto ctx = f->captured_ctx.get();
     send_start(client, deleted, unique_key("s1"));
     ASSERT_EVENTUALLY_TRUE(
         ctx->latest_status(deleted.key).value_or(synnax::task::Status{}).details.running
@@ -5502,13 +5524,15 @@ TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     send_start(client, deleted);
     WAIT_FOR_TASK_STATUS(streamer, deleted, is_running);
 
-    ASSERT_TRUE(f->captured_ctx->latest_status(deleted.key).has_value());
+    ASSERT_TRUE(f->captured_ctx.get()->latest_status(deleted.key).has_value());
     ASSERT_NIL(rack.tasks.del(deleted.key));
     // The manager drops the status of a task once it handles the delete.
-    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(deleted.key).has_value());
+    ASSERT_EVENTUALLY_FALSE(
+        f->captured_ctx.get()->latest_status(deleted.key).has_value()
+    );
 
     const auto since = x::telem::Timestamp::now();
-    ASSERT_NIL(f->captured_ctx->resend_statuses());
+    ASSERT_NIL(f->captured_ctx.get()->resend_statuses());
     const auto kept_owner = synnax::task::resource_id(kept.key);
     const auto statuses = read_statuses_since(since, [&](const auto &s) {
         return s.contains(kept_owner);
@@ -5777,8 +5801,8 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     ASSERT_NO_FATAL_FAILURE(
         start_manager(std::move(factory), {}, scripted_client(stream))
     );
-    ASSERT_NE(f->captured_ctx, nullptr);
-    const auto states = f->captured_ctx->control_states();
+    ASSERT_NE(f->captured_ctx.get(), nullptr);
+    const auto states = f->captured_ctx.get()->control_states();
     // The scripted stream never delivers this transfer or this rename.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
@@ -5798,7 +5822,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     grpc::framer::StreamerResponse missed;
     missed.set_missed(true);
     stream->push(missed);
-    ASSERT_EVENTUALLY_EQ(f->captured_ctx->rack_name(), "missed_rack");
+    ASSERT_EVENTUALLY_EQ(f->captured_ctx.get()->rack_name(), "missed_rack");
     ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
     ASSERT_FALSE(states->is_authorized(data_ch.key, {"other", "other-3"}));
     ASSERT_NIL(writer.close());
@@ -5847,7 +5871,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
         started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    const auto states = f->captured_ctx->control_states();
+    const auto states = f->captured_ctx.get()->control_states();
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
     pipe->pause();
     grpc::framer::StreamerResponse missed;
@@ -6052,7 +6076,7 @@ protected:
     }
 
     [[nodiscard]] std::shared_ptr<control::States> states() const {
-        return this->scripted.factory->captured_ctx->control_states();
+        return this->scripted.factory->captured_ctx.get()->control_states();
     }
 
     void miss() const {

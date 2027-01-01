@@ -33,6 +33,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
@@ -140,7 +141,8 @@ read_cluster(const std::filesystem::path &path) {
 }
 
 bool rejected(const x::errors::Error &err) {
-    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
+    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED &&
+           !synnax::auth::refuses_login(err);
 }
 
 Outbox::Outbox(Config cfg): cfg(std::move(cfg)) {}

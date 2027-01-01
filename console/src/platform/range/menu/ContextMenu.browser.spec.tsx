@@ -10,7 +10,7 @@
 import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -114,6 +114,16 @@ describe("Range.ContextMenu", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     await renderSuspended(<Range.ContextMenu keys={[]} />, { wrapper });
     await screen.findByRole("menuitem", { name: "Reload Console" });
+    expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
+  });
+
+  it("should keep the items of the surface for a deleted range", async () => {
+    const { wrapper } = await createConsoleWrapper({ client });
+    await renderSuspended(
+      <Range.ContextMenu keys={[uuid.create()]} primaryMenuItems="Surface items" />,
+      { wrapper },
+    );
+    expect(await screen.findByText("Surface items")).toBeDefined();
     expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
   });
 
