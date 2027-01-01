@@ -65,6 +65,13 @@ func (mv Memory) EncodeOrc(w *orc.Writer) error {
 			w.Uint32(uint32(mv.Lost[i]))
 		}
 	}
+	w.Bool(mv.Thinned != nil)
+	if mv.Thinned != nil {
+		w.Uint32(uint32(len(mv.Thinned)))
+		for i := range mv.Thinned {
+			w.Uint32(uint32(mv.Thinned[i]))
+		}
+	}
 	w.Bool(mv.Deletes != nil)
 	if mv.Deletes != nil {
 		w.Uint32(uint32(len(mv.Deletes)))
@@ -198,6 +205,28 @@ func (mv *Memory) DecodeOrc(r *orc.Reader) error {
 						return err
 					}
 					mv.Lost[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Thinned = make([]channel.Key, n)
+			for i := range mv.Thinned {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					mv.Thinned[i] = channel.Key(rawV)
 				}
 			}
 		}

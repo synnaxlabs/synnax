@@ -81,6 +81,11 @@ type Memory struct {
 	// lost it when it was rebuilt from a backup, or a person asked to copy everything
 	// again.
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
+	// Thinned are the channels on this Core whose copy got only each Nth sample at some
+	// time. Nothing on such a copy shows it, so this Core replaces what the copy holds
+	// when a person asks to copy everything again. A channel stays here as long as the
+	// link, also once its policy copies every sample.
+	Thinned []channel.Key `json:"thinned" msgpack:"thinned"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 	// ReadBack is the last read-back that a person asked for. Absent when every sample

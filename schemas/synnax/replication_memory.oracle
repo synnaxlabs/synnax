@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,6 +111,14 @@ Memory struct {
             are the channels on this Core whose copy must be made again: the other Core
             lost it when it was rebuilt from a backup, or a person asked to copy
             everything again.
+        """
+    }
+    thinned   channel.Key[]             {
+        @doc value """
+            are the channels on this Core whose copy got only each Nth sample at some
+            time. Nothing on such a copy shows it, so this Core replaces what the copy
+            holds when a person asks to copy everything again. A channel stays here as
+            long as the link, also once its policy copies every sample.
         """
     }
     deletes   Span[]                    {
