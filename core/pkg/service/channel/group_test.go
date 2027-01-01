@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -203,17 +203,20 @@ var _ = Describe("Group", Ordered, func() {
 				return MustSucceed(x.svc.CountWithin(ctx, x.db, allowed, keys...))
 			}
 
-			It("Should count the channels of each group and of every group under it", func(
-				ctx SpecContext,
-			) {
-				create(ctx, nil)
-				create(ctx, top)
-				create(ctx, mid)
-				create(ctx, low)
-				create(ctx, low)
-				Expect(count(ctx, anything, *low, *top, *beside, *mid, *low)).
-					To(Equal([]uint32{2, 4, 0, 3, 2}))
-			})
+			It(
+				"Should count the channels of each group and of every group under it",
+				func(
+					ctx SpecContext,
+				) {
+					create(ctx, nil)
+					create(ctx, top)
+					create(ctx, mid)
+					create(ctx, low)
+					create(ctx, low)
+					Expect(count(ctx, anything, *low, *top, *beside, *mid, *low)).
+						To(Equal([]uint32{2, 4, 0, 3, 2}))
+				},
+			)
 
 			It("Should count zero for a key with no group", func(ctx SpecContext) {
 				create(ctx, low)
