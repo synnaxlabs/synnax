@@ -49,6 +49,31 @@ var _ = Describe("GenerateConstants", func() {
 		))
 	})
 
+	It("Should sort the files by path", func() {
+		req := MustGenerateRequest(`
+			@go output "x/go/zeta"
+
+			Last const string[] = ["z"]
+		`, "zeta", loader)
+		other := MustGenerateRequest(`
+			@go output "x/go/alpha"
+
+			First const string[] = ["a"]
+		`, "alpha", NewMockFileLoader())
+		req.Resolutions.Constants = append(
+			req.Resolutions.Constants,
+			other.Resolutions.Constants...,
+		)
+		resp := MustSucceed(common.GenerateConstants(
+			req, "go", "constants.gen.go", names,
+		))
+		Expect(resp.Files).To(HaveLen(2))
+		Expect(resp.Files[0].Path).To(Equal("x/go/alpha/constants.gen.go"))
+		Expect(string(resp.Files[0].Content)).To(Equal("First"))
+		Expect(resp.Files[1].Path).To(Equal("x/go/zeta/constants.gen.go"))
+		Expect(string(resp.Files[1].Content)).To(Equal("Last"))
+	})
+
 	It("Should emit no file for a language with no output path", func() {
 		req := MustGenerateRequest(`
 			@go output "x/go/words"
@@ -68,9 +93,11 @@ var _ = Describe("GenerateConstants", func() {
 			Names const string[] = ["a"]
 		`, "words", loader)
 		err := errors.New("render failed")
-		Expect(common.GenerateConstants(
+		resp, genErr := common.GenerateConstants(
 			req, "go", "constants.gen.go",
 			func(string, []resolution.Constant) ([]byte, error) { return nil, err },
-		)).Error().To(MatchError(err))
+		)
+		Expect(genErr).To(MatchError(err))
+		Expect(resp).To(BeNil())
 	})
 })
