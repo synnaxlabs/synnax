@@ -17,10 +17,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlSize, NSFont, NSFontWeight,
-    NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration, NSImageView,
-    NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSProgressIndicator,
-    NSStatusItem, NSTextField, NSView,
+    NSAccessibility as _, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlSize, NSFont,
+    NSFontWeight, NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
+    NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString,
+    NSProgressIndicator, NSStatusItem, NSTextField, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use serde::Deserialize;
@@ -35,9 +35,11 @@ const PICK: &str = "pick";
 
 /// The width of a line that only informs. The system makes the menu wider for an action
 /// that needs it, and the lines then grow.
-const WIDTH: f64 = 264.0;
+const WIDTH: f64 = 280.0;
 /// The space at both sides of a line, which the system gives its own items.
 const SIDE: f64 = 16.0;
+/// The same space for a label, which draws its text 2 points inside its frame.
+const TEXT_SIDE: f64 = SIDE - 2.0;
 /// The space between two parts of one line.
 const GAP: f64 = 6.0;
 const TEXT_SIZE: f64 = 13.0;
@@ -215,10 +217,11 @@ impl Native {
             Entry::Title { text } => draw_title(text, mtm),
             Entry::Recording { text, end } => draw_recording(text, end.as_deref(), mtm),
         };
-        // No one can pick it. The system does not draw its label, but VoiceOver reads it.
-        let item = new_item(&entry.label(), mtm);
+        // No one can pick it. A title would widen the menu, so VoiceOver gets a label.
+        let item = new_item("", mtm);
         item.setEnabled(false);
         item.setView(Some(&view));
+        item.setAccessibilityLabel(Some(&NSString::from_str(&entry.label())));
         item
     }
 
@@ -310,7 +313,7 @@ fn draw_line(
 ) -> Retained<NSView> {
     let height = text.frame().size.height;
     let line = draw_box(top + height + bottom, mtm);
-    let mut right = WIDTH - SIDE;
+    let mut right = WIDTH - TEXT_SIDE;
     for part in end.iter().rev() {
         let size = part.frame().size;
         right -= size.width;
@@ -321,8 +324,8 @@ fn draw_line(
         right -= GAP;
     }
     text.setFrame(NSRect::new(
-        NSPoint::new(SIDE, bottom),
-        NSSize::new(right - SIDE, height),
+        NSPoint::new(TEXT_SIDE, bottom),
+        NSSize::new(right - TEXT_SIDE, height),
     ));
     text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
     line.addSubview(text);
@@ -365,7 +368,7 @@ fn draw_state(
 }
 
 fn draw_title(text: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let color = NSColor::tertiaryLabelColor();
+    let color = NSColor::secondaryLabelColor();
     let text = draw_text(text, SMALL_SIZE, bold(), &color, mtm);
     draw_line(&text, &[], 4.0, 2.0, mtm)
 }
@@ -401,7 +404,7 @@ fn draw_note(
     )));
     field.setTextColor(Some(&color));
     field.setSelectable(false);
-    let room = NSSize::new(WIDTH - 2.0 * SIDE, f64::MAX);
+    let room = NSSize::new(WIDTH - 2.0 * TEXT_SIDE, f64::MAX);
     field.setFrameSize(field.sizeThatFits(room));
     draw_line(&field, &[], 0.0, 2.0, mtm)
 }
@@ -421,14 +424,13 @@ fn draw_progress(value: f64, label: &str, mtm: MainThreadMarker) -> Retained<NSV
     bar.sizeToFit();
     let (text, height) = (label.frame().size.height, bar.frame().size.height);
     let view = draw_box(text + GAP + height, mtm);
-    let width = WIDTH - 2.0 * SIDE;
     label.setFrame(NSRect::new(
-        NSPoint::new(SIDE, 2.0),
-        NSSize::new(width, text),
+        NSPoint::new(TEXT_SIDE, 2.0),
+        NSSize::new(WIDTH - 2.0 * TEXT_SIDE, text),
     ));
     bar.setFrame(NSRect::new(
         NSPoint::new(SIDE, 2.0 + text),
-        NSSize::new(width, height),
+        NSSize::new(WIDTH - 2.0 * SIDE, height),
     ));
     for part in [&*label as &NSView, &*bar] {
         part.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);

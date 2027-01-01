@@ -21,6 +21,8 @@ for dark in true false; do
 done
 theme true
 ./state pretend $CORE recording; sleep 2.2
+./shoot; sleep 1; echo "VoiceOver speaks:"
+osascript -e 'tell application "System Events" to tell process "synnax-manager" to get {name, description, enabled} of every menu item of menu 1 of menu bar item 1 of menu bar 2' 2>&1 | cut -c1-900; close
 ./shoot; sleep 1; ./shoot; sleep 1; snap second-click; close
 ./shoot; sleep 1; ./shoot type Restart; sleep 2; snap ask-restart; close
 ./shoot; sleep 1; snap after-cancel; close
