@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -109,12 +109,16 @@ describe("line plot units", () => {
         [await createChannel("psi")],
         [lineplot.setAxisUnits({ key: "y1", units: "kPa" })],
       );
-      await waitFor(() => expect(result.current).toMatchObject({ units: "kPa", others: [] }));
+      await waitFor(() =>
+        expect(result.current).toMatchObject({ units: "kPa", others: [] }),
+      );
     });
 
     it("should give no unit when no channel has one", async () => {
       const { result } = await renderUnits([await createChannel("")]);
-      await waitFor(() => expect(result.current).toMatchObject({ units: "", others: [] }));
+      await waitFor(() =>
+        expect(result.current).toMatchObject({ units: "", others: [] }),
+      );
     });
 
     it("should give no unit to an axis of time", async () => {

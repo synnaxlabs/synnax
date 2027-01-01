@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,11 +79,7 @@ import { useKey } from "@/lineplot/Suspended";
 import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
-import {
-  pinAxisUnits,
-  useAxisUnits,
-  useLineUnits,
-} from "@/lineplot/units";
+import { pinAxisUnits, useAxisUnits, useLineUnits } from "@/lineplot/units";
 import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
 import { Project } from "@/project";
 import { Ranger } from "@/ranger";
