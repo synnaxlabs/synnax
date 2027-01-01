@@ -130,11 +130,6 @@ const segments = (recorder: canvasTest.Recorder): Segment[] => {
   return out;
 };
 
-const spans = (segs: Segment[]): boolean =>
-  segs.some(
-    ({ from, to }) => from.x === to.x && Math.abs(to.y - from.y) === box.height(BOX),
-  );
-
 const ZOOM = 2;
 // The context transform a diagram zoom of ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
