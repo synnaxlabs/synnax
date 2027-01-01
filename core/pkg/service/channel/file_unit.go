@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -127,12 +127,12 @@ func (w Writer) fileUses(
 	for _, c := range channels {
 		text := texts[c.Key()]
 		if text == "" {
-			uses = PinUnit(uses, c.Key(), UnitKey(telem.UnknownUnit))
+			uses = pinUnit(uses, c.Key(), UnitKey(telem.UnknownUnit))
 			continue
 		}
 		found, ok := c.Distribution().FindUnit(text)
 		if key := UnitKey(found); ok && key != c.Unit {
-			uses = PinUnit(uses, c.Key(), key)
+			uses = pinUnit(uses, c.Key(), key)
 		}
 	}
 	return uses, nil
@@ -152,7 +152,7 @@ func (s *Service) PinFirstUnits(
 		return nil, err
 	}
 	for _, key := range slices.Sorted(maps.Keys(moves)) {
-		uses = PinUnit(uses, key, moves[key].Key)
+		uses = pinUnit(uses, key, moves[key].Key)
 	}
 	return uses, nil
 }

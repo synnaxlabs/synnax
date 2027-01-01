@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -77,7 +77,7 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 		if m.Old == m.New {
 			return uses
 		}
-		return PinUnit(uses, key, m.Key)
+		return pinUnit(uses, key, m.Key)
 	}
 	if m.Healed == nil || uses[at].Unit == UnitKey(telem.UnknownUnit) {
 		return uses
