@@ -355,6 +355,7 @@ func newIndexes() indexes {
 			Table:    "certificate",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Server) []certificate.Key {
 				var targets []certificate.Key
 				switch v1 := e.Connection.Security.Variant.(type) {

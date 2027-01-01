@@ -403,28 +403,29 @@ func pemError(format string, args ...any) error {
 	)
 }
 
-// checkPrivateKey returns a validation error unless key holds a PEM private key that
-// matches leaf, and no broken block. It skips the blocks before the key, such as EC
-// PARAMETERS.
-func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
+// checkPrivateKey returns a validation error on field unless key holds a PEM private
+// key that matches leaf, and no broken block. It skips the blocks before the key, such
+// as EC PARAMETERS.
+func checkPrivateKey(leaf *x509.Certificate, key []byte, field string) error {
 	blocks, whole := xpem.DecodeAll(key)
 	i := slices.IndexFunc(blocks, func(b *pem.Block) bool {
 		return strings.HasSuffix(b.Type, "PRIVATE KEY")
 	})
 	if !whole && (i >= 0 || beginsPrivateKey.Match(key)) {
-		return keyError(damagedKey)
+		return keyError(field, damagedKey)
 	}
 	if i < 0 {
 		return keyError(
+			field,
 			"must be PEM text with a line such as -----BEGIN PRIVATE KEY-----",
 		)
 	}
 	priv, err := parsePrivateKey(blocks[i])
 	if err != nil {
-		return validate.PathedError(err, "private_key_pem")
+		return validate.PathedError(err, field)
 	}
 	if !samePublicKey(priv.Public(), leaf.PublicKey) {
-		return keyError("does not match the certificate")
+		return keyError(field, "does not match the certificate")
 	}
 	return nil
 }
@@ -463,11 +464,8 @@ func isWholeDER(b []byte) bool {
 	return err == nil && len(rest) == 0
 }
 
-func keyError(msg string) error {
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, msg),
-		"private_key_pem",
-	)
+func keyError(field, msg string) error {
+	return validate.PathedError(errors.Wrap(validate.ErrValidation, msg), field)
 }
 
 // samePublicKey reports whether a and b are the same public key.

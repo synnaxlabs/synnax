@@ -1,0 +1,40 @@
+{
+  "version": 3,
+  "type": "channel",
+  "calculation_version": 0,
+  "channels": [
+    {
+      "name": "clock",
+      "data_type": "timestamp",
+      "virtual": false,
+      "description": "Channel clock"
+    },
+    {
+      "name": "flow",
+      "data_type": "float64",
+      "virtual": false,
+      "description": "Channel flow"
+    },
+    {
+      "name": "flow_peak",
+      "data_type": "float64",
+      "virtual": true,
+      "description": "Channel flow_peak",
+      "calculation": {
+        "expression": "return Plant.flow",
+        "operations": [
+          {
+            "type": "max",
+            "reset": "Plant.reset"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reset",
+      "data_type": "boolean",
+      "virtual": false,
+      "description": "Channel reset"
+    }
+  ]
+}

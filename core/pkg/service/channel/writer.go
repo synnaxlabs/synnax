@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -409,9 +409,9 @@ func (w Writer) CreateMany(
 
 // ChangeDataType persists dataType to the existing channel with the given key and
 // attaches a set of the data type. It is the write path of the calculation graph, which
-// derives the data type of each calculation output, so unlike Apply it does not refuse
-// a calculated channel. It returns an error wrapping validate.ErrValidation for a
-// built-in channel or an unknown data type.
+// derives the data type of each calculation output, and of an import, so unlike Apply
+// it does not refuse a calculated channel. It returns an error wrapping
+// validate.ErrValidation for a built-in channel or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -666,7 +666,7 @@ func (w Writer) takeProject(
 	}
 	if ch.Project != nil && *ch.Project != lo.FromPtr(p) {
 		return project.ValidateGroup(
-			ctx, w.tx, *ch.Project, ch.Group, resource.TypeChannel,
+			ctx, w.tx, ch.Project, ch.Group, resource.TypeChannel,
 		)
 	}
 	ch.Project = p
@@ -827,11 +827,11 @@ func (w Writer) allocateAndWrite(
 		return nil, err
 	}
 	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
-	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	keys, err := w.allocate(ctx, len(newIndices)-free, false)
 	if err != nil {
 		return nil, err
 	}
-	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	freeKeys, err := w.allocate(ctx, free, true)
 	if err != nil {
 		return nil, err
 	}
@@ -859,25 +859,59 @@ func (w Writer) allocateAndWrite(
 	return KeysFromChannels(toCreate), nil
 }
 
-// recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeClock is true, it then gives storage the recorded clocks.
+// allocate returns the keys of n new channels. When the transaction closes with no
+// commit, as the one of a plan does, a later create gets the keys. A failed commit can
+// leave a key in storage, so its keys stay used.
+func (w Writer) allocate(ctx context.Context, n int, free bool) (Keys, error) {
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, n, free)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+	committing := false
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		committing = true
+		return nil
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if !committing {
+			w.svc.cfg.Channel.Release(keys)
+		}
+	})
+	return keys, nil
+}
+
+// recordCreated counts keys toward the channel limit in each later create of the
+// transaction, and keeps them in the external non-virtual set when it commits. When
+// madeClock is true, it then gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
+	w.svc.mu.Lock()
+	created := &w.svc.mu.created
+	if created.tx != w.tx {
+		created.tx, created.count = w.tx, 0
+	}
+	created.count += len(keys)
+	w.svc.mu.Unlock()
+	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
+		added = true
 		return nil
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			if madeClock {
-				w.svc.syncRecordedClocks(context.Background())
-			}
-			return
-		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		if created.tx == w.tx {
+			created.tx, created.count = nil, 0
+		}
+		// With no commit, another transaction can have the released keys by now.
+		if added && !committed {
+			w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		}
 		w.svc.mu.Unlock()
+		if committed && madeClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 	})
 }
 
@@ -919,9 +953,12 @@ func (w Writer) checkLimit(
 		return nil
 	}
 	w.svc.mu.RLock()
-	count := w.svc.mu.externalNonVirtualSet.Size()
+	count := int(w.svc.mu.externalNonVirtualSet.Size())
+	if w.svc.mu.created.tx == w.tx {
+		count += w.svc.mu.created.count
+	}
 	w.svc.mu.RUnlock()
-	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
+	return w.svc.cfg.Limit(types.Uint20(count + externalNewCount))
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one

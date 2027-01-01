@@ -209,6 +209,7 @@ emptyable
 endable
 endgroup
 enumerationv
+enumerationversions
 errchkjson
 errgroup
 errmatch
@@ -353,6 +354,7 @@ imagebuilder
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -411,6 +413,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -687,6 +690,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -757,6 +761,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcauth
 svcs
@@ -789,6 +794,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 temurin
 ternaryf
 tescom
@@ -847,6 +853,7 @@ undrawn
 undurable
 unfavoriting
 unfetched
+unfiled
 unflushed
 ungated
 ungroup
@@ -936,6 +943,7 @@ xcontrol
 xcrun
 xhttp
 xjson
+xjsonschema
 xmsgpack
 xstg
 xtce

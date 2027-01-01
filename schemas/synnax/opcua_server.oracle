@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,6 +99,7 @@ Trust union on type {
     pinned {
         certificate certificate.Key {
             @doc value         "is the only server certificate that the Driver trusts."
+            @ref direction     write
             @ref kind          use
             @ref on_delete     restrict
             @ref same          rack
