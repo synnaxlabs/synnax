@@ -4038,6 +4038,7 @@ var _ = Describe("Compiler", func() {
 			Entry("in a declaration", "b f64 ms := math.abs(a)\nreturn b"),
 			Entry("in an assignment", "b f64 ms := 0ms\nb = math.abs(a)\nreturn b"),
 			Entry("in an argument", "return g(math.abs(a))"),
+			Entry("in a sum", "return math.abs(a) + 0ms"),
 		)
 	})
 
