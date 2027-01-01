@@ -113,3 +113,4 @@ class NanMinMax(ArcCase):
                 frame = stream.read(timeout=10)
                 got = None if frame is None else frame["mem_series_out"].to_numpy()
                 self.log(f"SERIESPROBE rack={self.rack.key} passes={n} out={got}")
+        self.fail("the probe is done: this failure prints the values above")
