@@ -68,8 +68,8 @@ def run(home: Path, cap: int = 0, dry_run: bool = False) -> None:
 class TestCaches:
     @staticmethod
     def cache(path: Path) -> Path:
-        for i in range(3):
-            (path / f"0{i}").mkdir(parents=True)
+        for name in ("00", "01", "02", "ff"):
+            (path / name).mkdir(parents=True)
         (path / "README").write_text("This directory holds cached build artifacts")
         return path
 
@@ -122,6 +122,15 @@ class TestCaches:
         """Should count a cache once when two of the folders hold it."""
         entry = self.entry(self.cache(home / "cache"), "00/1-a", 30)
         clean([home.parent, home], 150, home, NOW, 6 * HOUR, False)
+        assert entry.exists()
+
+    def test_other_folder(self, home: Path) -> None:
+        """Should keep the files of a folder that only looks like a cache."""
+        folder = home / "data"
+        (folder / "00").mkdir(parents=True)
+        (folder / "README").touch()
+        entry = self.entry(folder, "00/1-a", 30)
+        run(home)
         assert entry.exists()
 
     def test_other_file(self, home: Path) -> None:
