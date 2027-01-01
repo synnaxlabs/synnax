@@ -351,7 +351,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(screen.getByText("Digest"));
     expect(await screen.findByDisplayValue("ops")).toBeTruthy();
     expect(await screen.findByText(password.name)).toBeTruthy();
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({
@@ -370,7 +370,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue("ops")).toBeTruthy();
     fireEvent.click(screen.getByText("Basic"));
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({ type: "basic", username: "ops" });
