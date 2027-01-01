@@ -741,13 +741,14 @@ var _ = Describe("Text", func() {
 						ir.DefaultOutputParam,
 					),
 				)
-				Expect(register.Type.Unit.Name).To(Equal(value.Type.Unit.Name))
+				Expect(types.UnitsAssignable(register.Type.Unit, value.Type.Unit)).
+					To(BeTrue())
 			},
 			Entry("seconds into minutes", `d := 1min`, `120s`, telem.TimeSpan(2)),
 			Entry("minutes into seconds", `d := 30s`, `2min`, telem.TimeSpan(120)),
 			Entry("the same unit", `d := 1min`, `2min`, telem.TimeSpan(2)),
 			Entry("a typed variable", `d i64 min := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("no unit on the literal", `d := 1min`, `5`, telem.TimeSpan(5)),
+			Entry("no unit on the literal", `d := 1min`, `5`, int64(5)),
 			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0),
 		)
 

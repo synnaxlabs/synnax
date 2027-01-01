@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,6 +64,10 @@ var _ = Describe("Units of channels", func() {
 		Entry("from a channel", "p_psi -> out_bar", bar),
 		Entry("from a calculation", "p_psi * 2.0 -> out_bar", 2*bar),
 		Entry("from a literal", "p_psi -> 50psi -> out_bar", bar),
+		Entry("from a ratio of two literals, which has no unit",
+			"p_psi -> 3.0psi / 2.0psi -> out_bar", 1.5),
+		Entry("from a number divided by a literal, which has no unit",
+			"p_psi -> 3.0 / 2.0psi -> out_bar", 1.5),
 		Entry("from a sum that starts with a literal in the other unit",
 			"1bar + p_psi + p_psi -> out_bar", 1+2*bar),
 		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),
