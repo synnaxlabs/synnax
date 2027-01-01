@@ -198,6 +198,11 @@ export class Controller
    * the wanted authorities and then waits on the Core.
    */
   private readonly requests = sync.createMutex({});
+  /**
+   * The newest change of authority in progress on each channel. The Core can still
+   * refuse it, so until it ends the wanted authority is not certain.
+   */
+  private readonly changes = new Map<channel.Key, Promise<unknown>>();
   /** The commands not sent yet. A release waits for them, as it closes the writer. */
   private readonly commands = new Set<Promise<void>>();
   /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
@@ -538,11 +543,38 @@ export class Controller
   private async claim(key: channel.Key, tenure: symbol | null): Promise<void> {
     const { client } = this.internal;
     if (client == null || !this.hasWriter) return;
-    if (!this.writers.has(key)) await this.checkTakeable(client, key);
-    if (this.authorityOf(key) >= this.state.authority) return;
+    let change = this.changes.get(key);
+    while (change != null) {
+      await Promise.allSettled([change]);
+      change = this.changes.get(key);
+    }
+    if (this.writers.has(key) && this.authorityOf(key) >= this.state.authority) return;
+    await this.track([key], this.takeBack(client, key, tenure));
+  }
+
+  /** Keeps a change of authority in {@link changes} until it ends. */
+  private track<T>(channels: channel.Key[], change: Promise<T>): Promise<T> {
+    channels.forEach((key) => this.changes.set(key, change));
+    const clear = (): void =>
+      channels.forEach((key) => {
+        if (this.changes.get(key) === change) this.changes.delete(key);
+      });
+    void change.then(clear, clear);
+    return change;
+  }
+
+  private async takeBack(
+    client: Synnax,
+    key: channel.Key,
+    tenure: symbol | null,
+  ): Promise<void> {
+    if (!this.writers.has(key)) {
+      await this.checkTakeable(client, key);
+      if (this.authorityOf(key) >= this.state.authority) return;
+    }
     if ((await this.othersOn(client, [key])).length > 0) return;
     this.checkTenure(tenure);
-    const { failures } = await this.changeAuthority([key], this.state.authority);
+    const { failures } = await this.applyAuthority([key], this.state.authority);
     for (const [keys, err] of failures)
       throw err instanceof UnsentError ? err : await this.unsent(keys, err);
   }
@@ -942,6 +974,15 @@ export class Controller
    * @throws {UnsentError} if no writer opens and there is no message.
    */
   private async changeAuthority(
+    channels: channel.Key[],
+    value: control.Authority,
+    message?: string,
+  ): Promise<AuthorityChange> {
+    return await this.track(channels, this.applyAuthority(channels, value, message));
+  }
+
+  /** {@link changeAuthority} for a caller that tracks the change itself. */
+  private async applyAuthority(
     channels: channel.Key[],
     value: control.Authority,
     message?: string,

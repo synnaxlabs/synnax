@@ -1877,6 +1877,76 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(() => controller.authorityOf(b.key)).toEqual(0);
     });
 
+    describe("a command while the Core answers a change on its channel", () => {
+      const setupRefusal = async (refusals: number) => {
+        const answered = Promise.withResolvers<void>();
+        let left = refusals;
+        const change = vi.fn(async () => {
+          await answered.promise;
+          if (left-- > 0) throw new Error("refused");
+        });
+        const pair = await setupPair(
+          async (client, config) =>
+            await openWrapped(client, config, (w) => ({
+              setAuthority: async (...args: Parameters<typeof w.setAuthority>) => {
+                await change();
+                await w.setAuthority(...args);
+              },
+            })),
+        );
+        pair.setAuthority(5);
+        pair.controller.takeChannels({ channels: [pair.a.key] });
+        await expect.poll(pair.authorities).toEqual([5, 0]);
+        return { ...pair, change, answered };
+      };
+
+      it("should claim again when the Core refuses the claim of the first", async () => {
+        const { controller, b, authorities, change, answered } = await setupRefusal(1);
+        const first = controller.command(b.key, [3]);
+        await expect.poll(() => change.mock.calls.length).toEqual(1);
+        const second = controller.command(b.key, [4]);
+        answered.resolve();
+        await expect(first).rejects.toThrow("was not sent");
+        await second;
+        await expect.poll(async () => await valuesOf(b.key)).toEqual([4]);
+        await expect.poll(authorities).toEqual([5, 5]);
+        expect(change).toHaveBeenCalledTimes(2);
+      });
+
+      it("should fail when the Core refuses its own claim too", async () => {
+        const { controller, b, change, answered } = await setupRefusal(2);
+        const first = controller.command(b.key, [3]);
+        await expect.poll(() => change.mock.calls.length).toEqual(1);
+        const second = controller.command(b.key, [4]);
+        answered.resolve();
+        await expect(first).rejects.toThrow("was not sent");
+        await expect(second).rejects.toThrow("was not sent");
+        expect(controller.authorityOf(b.key)).toEqual(0);
+      });
+
+      it("should claim the channel when the Core refuses a take", async () => {
+        const { controller, b, authorities, change, answered } = await setupRefusal(1);
+        controller.takeChannels({ channels: [b.key] });
+        await expect.poll(() => change.mock.calls.length).toEqual(1);
+        const sent = controller.command(b.key, [4]);
+        answered.resolve();
+        await sent;
+        await expect.poll(async () => await valuesOf(b.key)).toEqual([4]);
+        await expect.poll(authorities).toEqual([5, 5]);
+      });
+
+      it("should send the commands in order when the Core accepts the claim", async () => {
+        const { controller, b, change, answered } = await setupRefusal(0);
+        const first = controller.command(b.key, [3]);
+        await expect.poll(() => change.mock.calls.length).toEqual(1);
+        const rest = [4, 5].map(async (v) => await controller.command(b.key, [v]));
+        answered.resolve();
+        await Promise.all([first, ...rest]);
+        await expect.poll(async () => await valuesOf(b.key)).toEqual([3, 4, 5]);
+        expect(change).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it("should keep a take that the Core accepts after it refused a claim", async () => {
       const answered = Promise.withResolvers<void>();
       const change = vi.fn(async () => await answered.promise);
