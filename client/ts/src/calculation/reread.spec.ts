@@ -9,6 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -215,13 +216,18 @@ describe("the re-read of a calculation create and delete", () => {
     "should cache every created calculation from the re-read alone",
     { retry: RECONCILE_RETRY },
     async () => {
-      const [a, b, other] = await cacheOutputs(3);
+      const outputs = await cacheOutputs(3);
+      const a = mustAt(outputs, 0);
+      const b = mustAt(outputs, 1);
+      const other = mustAt(outputs, 2);
       const count = await countRequests(client);
       frames.hold();
-      const [first, second] = await client.calculations.create([
+      const created = await client.calculations.create([
         { output: a, expression: INITIAL },
         { output: b, expression: "return i64(2)" },
       ]);
+      const first = mustAt(created, 0);
+      const second = mustAt(created, 1);
       expect(cached(a)).toEqual({
         calculated: true,
         dataType: "int32",
@@ -233,7 +239,7 @@ describe("the re-read of a calculation create and delete", () => {
         calculation: second.key,
       });
       expect(cached(other)).toMatchObject(NONE);
-      expect(retrievesOf(count, [a, b, other])).toHaveLength(1);
+      expect(retrievesOf(count, outputs)).toHaveLength(1);
     },
   );
 
@@ -285,7 +291,9 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should cache no calculation after a delete, from the re-read alone", async () => {
-    const [a, b] = await cacheOutputs(2);
+    const outputs = await cacheOutputs(2);
+    const a = mustAt(outputs, 0);
+    const b = mustAt(outputs, 1);
     const made = await client.calculations.create([
       { output: a, expression: INITIAL },
       { output: b, expression: INITIAL },
@@ -334,7 +342,9 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should drop an output that went before its calculation", async () => {
-    const [output, kept] = await cacheOutputs(2);
+    const outputs = await cacheOutputs(2);
+    const output = mustAt(outputs, 0);
+    const kept = mustAt(outputs, 1);
     const made = await client.calculations.create([
       { output, expression: INITIAL },
       { output: kept, expression: INITIAL },

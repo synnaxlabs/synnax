@@ -96,7 +96,7 @@ const DOMAINS: Domain[] = [
 ];
 
 describe("table fetch", () => {
-  DOMAINS.forEach(({ name, create, del, retrieveKeys }) => {
+  for (const { name, create, del, retrieveKeys } of DOMAINS)
     describe(name, () => {
       it("resolves uncached keys against the cluster", async () => {
         const key = await create();
@@ -121,5 +121,4 @@ describe("table fetch", () => {
         }
       });
     });
-  });
 });

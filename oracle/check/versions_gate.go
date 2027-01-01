@@ -10,6 +10,7 @@
 package check
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -134,7 +135,7 @@ func checkLiveDrift(r *GateReport, env Env, chain versions.Chain, merged []byte)
 		})
 		return
 	}
-	if string(onDisk) == string(merged) {
+	if bytes.Equal(onDisk, merged) {
 		return
 	}
 	finding := Finding{

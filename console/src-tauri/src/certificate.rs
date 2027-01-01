@@ -368,17 +368,30 @@ pub(crate) mod testutil {
         /// Makes a CA that signs with the algorithm, for hosts with keys of the same one.
         pub(crate) fn with(algorithm: &'static SignatureAlgorithm) -> Self {
             let key = KeyPair::generate_for(algorithm).unwrap();
-            let mut params = CertificateParams::default();
-            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
-            params
-                .distinguished_name
-                .push(DnType::CommonName, "Synnax spec CA");
+            let params = Self::params();
             let certificate = params.self_signed(&key).unwrap().der().clone();
             Self {
                 certificate,
                 issuer: Issuer::new(params, key),
                 algorithm,
             }
+        }
+
+        fn params() -> CertificateParams {
+            let mut params = CertificateParams::default();
+            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
+            params.use_authority_key_identifier_extension = true;
+            params
+                .distinguished_name
+                .push(DnType::CommonName, "Synnax spec CA");
+            params
+        }
+
+        /// Signs the key of next, the CA that replaces this one.
+        pub(crate) fn cross_sign(&self, next: &Self) -> CertificateDer<'static> {
+            let params = Self::params();
+            let cross = params.signed_by(next.issuer.key(), &self.issuer).unwrap();
+            cross.der().clone()
         }
 
         pub(crate) fn fingerprint(&self) -> Fingerprint {
@@ -491,6 +504,38 @@ mod tests {
         assert_eq!(
             verdict(Authority::new().sign(), accepted).await,
             Verdict::Changed
+        );
+    }
+
+    #[tokio::test]
+    async fn trusts_a_replaced_ca_that_the_accepted_one_signed() {
+        let (old, new) = (Authority::new(), Authority::new());
+        let identity = || {
+            let mut identity = new.sign();
+            identity.chain = vec![
+                identity.chain[0].clone(),
+                old.cross_sign(&new),
+                old.certificate.clone(),
+                new.certificate.clone(),
+            ];
+            identity
+        };
+        for accepted in [old.fingerprint(), new.fingerprint()] {
+            assert_eq!(verdict(identity(), Some(accepted)).await, Verdict::Trusted);
+        }
+        let ca = new.fingerprint().to_string();
+        assert_eq!(verdict(identity(), None).await, Verdict::Unknown { ca });
+    }
+
+    #[tokio::test]
+    async fn refuses_a_replaced_ca_that_the_accepted_one_did_not_sign() {
+        let (old, new) = (Authority::new(), Authority::new());
+        let mut identity = new.sign();
+        identity.chain.insert(1, old.certificate.clone());
+        let verdict = verdict(identity, Some(old.fingerprint())).await;
+        assert!(
+            matches!(verdict, Verdict::NoCa | Verdict::Invalid { .. }),
+            "{verdict:?}"
         );
     }
 
