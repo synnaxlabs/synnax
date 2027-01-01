@@ -86,22 +86,30 @@ const explained = (report: Report): Report => {
 };
 
 /**
- * Reports what is wrong with a part, by its key, while anything is. A deleted channel
- * counts as deleted alone, whatever else the part lost from it.
+ * Reports what is wrong with parts that all have the same problems, by their keys. A
+ * deleted channel counts as deleted alone, whatever else the parts lost from it.
  * @returns the report, which stays the same object until something in it changes.
  */
-export const useReport = (key: string, report: Report): Report => {
+export const useSharedReport = (keys: readonly string[], report: Report): Report => {
   const store = use(StoreContext);
+  const parts = useMemoArray(keys);
   // A part can draw again on each live value, which must wake no reader.
   const stable = useMemoDeepEqual(explained(report));
   const isWrong = isShown(stable) || stable.unset === true;
   // A layout effect, so a part with no name never repeats a badge for a frame.
-  useLayoutEffect(
-    () => (isWrong ? store?.report(key, stable) : undefined),
-    [store, key, stable, isWrong],
-  );
+  useLayoutEffect(() => {
+    if (!isWrong || store == null) return;
+    return store.report(parts, stable);
+  }, [store, parts, stable, isWrong]);
   return stable;
 };
+
+/**
+ * Reports what is wrong with a part, by its key.
+ * @returns the report, which stays the same object until something in it changes.
+ */
+export const useReport = (key: string, report: Report): Report =>
+  useSharedReport([key], report);
 
 // How often the reader of all reports draws again at most. The channels of one failed
 // task go stale one after another.
@@ -115,7 +123,7 @@ export const useReportsOf = (
   useEffect(() => {
     if (store == null) return;
     const read = scheduler.throttle(() => {
-      if (!store.isWaiting()) setReports(new Map(store.all()));
+      if (!store.isWaiting()) setReports(store.all());
     }, READ_PERIOD);
     read();
     const unsubscribe = store.subscribe(read);

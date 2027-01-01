@@ -25,6 +25,8 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is a unique identifier for a policy, represented as a UUID.
 type Key = v2.Key
 
@@ -37,7 +39,7 @@ type Policy struct {
 	// Handle names the policy in files, links, and scripts. It is unique in the Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the policy.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Objects is the list of resources this policy applies to.
 	Objects []resource.ID `json:"objects" msgpack:"objects"`
 	// Actions is the list of actions this policy permits.
@@ -55,6 +57,9 @@ func (p Policy) Validate() error {
 	v.MaxLength("handle", p.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", p.Name)
+	if p.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(p.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range p.Objects {
 		v.Exec(func() error { return validate.PathedError(p.Objects[i].Validate(), "objects", strconv.Itoa(i)) })
 	}

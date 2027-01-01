@@ -62,7 +62,7 @@ Enumeration struct {
         @patch
         @search
     }
-    name    string         {
+    name    resource.Name  {
         @doc value     "is the name of the enumeration."
         @index sibling project
         @index sorted
