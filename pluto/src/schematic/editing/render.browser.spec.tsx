@@ -77,7 +77,7 @@ describe("Schematic editing", () => {
   });
 
   describe("what draws again", () => {
-    const renderCounted = async (options?: RenderOptions) => {
+    const renderCounted = async (options?: RenderOptions, extra: NewNode[] = []) => {
       const drawn = countDraws();
       // A part has no state, so no late answer from the Core draws it again.
       const view = await renderSchematic(
@@ -86,6 +86,7 @@ describe("Schematic editing", () => {
           part("b", { x: 300, y: 100 }),
           part("c", { x: 100, y: 300 }),
           part("d", { x: 300, y: 300 }),
+          ...extra,
         ],
         [pipe("ab", ["a", "2"], ["b", "1"]), pipe("cd", ["c", "2"], ["d", "1"])],
         [],
@@ -118,15 +119,23 @@ describe("Schematic editing", () => {
       expect(drawn()).toEqual({});
     });
 
-    it("should draw nothing when a color that no symbol shows changes", async () => {
-      const { drawn } = await renderCounted();
-      const { key } = await act(
-        async () =>
-          await client.colors.create({
-            name: `render_${uuid.create()}`,
-            light: "#112233",
-          }),
-      );
+    it("should draw only the symbol that shows a color that changes", async () => {
+      const { key } = await client.colors.create({
+        name: `render_${uuid.create()}`,
+        light: "#112233",
+      });
+      const { drawn } = await renderCounted(undefined, [
+        {
+          key: "e",
+          position: { x: 500, y: 100 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "flame_arrestor" },
+            orientation: "left",
+            color: { type: "named", key },
+          },
+        },
+      ]);
       await act(
         async () =>
           await client.colors.dispatch(
@@ -134,13 +143,7 @@ describe("Schematic editing", () => {
             color.set({ path: ["light"], value: xcolor.construct("#445566") }),
           ),
       );
-      // The schematic reads its colors from the cache of this client.
-      await waitFor(() =>
-        expect(client.colors.watch(key).getCached()).toMatchObject({
-          light: xcolor.construct("#445566"),
-        }),
-      );
-      expect(drawn()).toEqual({});
+      await waitFor(() => expect(Object.keys(drawn())).toEqual(["e"]));
     });
 
     it("should draw only the symbol that a click selects", async () => {
