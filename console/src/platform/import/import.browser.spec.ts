@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -103,8 +103,8 @@ const findGroupOf = async (title: string): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: title });
 
 /**
- * Returns the text of a schematic file of about size bytes, as an export of a schematic
- * with many text boxes writes it, under the name name.
+ * Returns the text of a schematic file of size bytes that is named name. Line breaks at
+ * its end make up the size, because every client on the Core decodes a new schematic.
  */
 const largeSchematicFile = async (
   proj: project.Project,
@@ -114,39 +114,12 @@ const largeSchematicFile = async (
   const one = await client.schematics.create({
     project: proj.key,
     name: uniqueName("template"),
-    nodes: [
-      {
-        key: "node-0",
-        position: { x: 0, y: 0 },
-        config: { variant: "text_box", value: "PT-101 discharge pressure" },
-      },
-    ],
   });
   const stream = await client.imex.export(schematic.resourceID(one.key), {
     encoding: "JSON",
   });
-  const exported = JSON.parse(await new Response(stream).text()) as {
-    name: string;
-    nodes: { key: string; position: { x: number; y: number } }[];
-  };
-  const [node] = exported.nodes;
-  const withNodes = (count: number): string =>
-    JSON.stringify(
-      {
-        ...exported,
-        name,
-        nodes: Array.from({ length: count }, (_, i) => ({
-          ...node,
-          key: `node-${i}`,
-          position: { x: (i % 100) * 150, y: Math.floor(i / 100) * 60 },
-        })),
-      },
-      null,
-      2,
-    );
-  const base = withNodes(1).length;
-  const perNode = withNodes(2).length - base;
-  return withNodes(1 + Math.floor((size - base) / perNode));
+  const exported = JSON.parse(await new Response(stream).text()) as { name: string };
+  return JSON.stringify({ ...exported, name }).padEnd(size, "\n");
 };
 
 /** Deletes the channel with key through the other Console. */
