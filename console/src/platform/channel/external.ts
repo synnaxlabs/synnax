@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ export {
   keysOf,
   leavesOf,
   nameChoices,
+  type Sizes,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
