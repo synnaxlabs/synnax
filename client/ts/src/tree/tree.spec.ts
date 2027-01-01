@@ -185,6 +185,16 @@ describe("Tree", () => {
     });
   });
 
+  describe("schema", () => {
+    it("should return one JSON Schema that knows the types of the files", async () => {
+      const schema = JSON.parse(await client.tree.schema());
+      expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
+      expect(schema.properties.type.enum).toEqual(
+        expect.arrayContaining(["log", "modbus_read", "project"]),
+      );
+    });
+  });
+
   describe("find", () => {
     it("should find the project by its name, then its last commit", async () => {
       const { project, unit } = await createRig();

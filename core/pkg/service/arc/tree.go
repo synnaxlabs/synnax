@@ -11,9 +11,11 @@ package arc
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
@@ -30,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,6 +52,31 @@ const taskField = "task"
 type taskSettings struct {
 	AutoStart   bool                     `json:"auto_start"`
 	Performance taskversions.Performance `json:"performance"`
+}
+
+// taskSchema returns the schema of taskSettings.
+func taskSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Description: "task holds the settings of the task that runs the Arc. An Arc " +
+			"with no task has none.",
+		Types: jsonschema.Types{jsonschema.TypeObject},
+		Properties: map[string]*jsonschema.Schema{
+			"auto_start": {
+				Description: "auto_start starts the task when the Driver starts.",
+				Types:       jsonschema.Types{jsonschema.TypeBoolean},
+				Default:     jsontext.Value("false"),
+			},
+			"performance": {
+				Description: "performance sets how closely the runtime holds timer " +
+					"deadlines.",
+				Ref: jsonschema.DefRef("arc_task.Performance"),
+				Default: jsontext.Value(
+					strconv.Quote(string(taskversions.PerformanceAuto)),
+				),
+			},
+		},
+		AdditionalProperties: &jsonschema.Schema{Never: true},
+	}
 }
 
 // UnmarshalJSON fills in the default of each setting that the file leaves out.

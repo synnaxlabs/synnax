@@ -48,6 +48,55 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// applyTree applies the tree in the folder dir, whose project and values of the secrets
+// a person makes first. It returns the units of the tree.
+func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
+	GinkgoHelper()
+	c.createSecret(ctx, "PLC password", "hunter2")
+	c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
+	stand := c.createProject(ctx, "Stand 3")
+	units := []session.Unit{
+		{Files: map[string]string{}, Commit: firstCommit},
+		{
+			Path: standFolder, Project: &stand.Key,
+			Files: map[string]string{}, Commit: firstCommit,
+		},
+	}
+	// Only one rack takes an Arc, so the apply picks that one by itself.
+	racks := make([][]impact.UnitPick, len(units))
+	for at, content := range LoadBundle(dir) {
+		i := 0
+		rest, inStand := strings.CutPrefix(at, standFolder+"/")
+		if inStand {
+			i = 1
+		}
+		units[i].Files[at] = string(content)
+		top, _, _ := strings.Cut(rest, "/")
+		if path.Ext(at) == ".json" && slices.Contains(
+			[]string{"certificates", "secrets", "tasks"}, top,
+		) {
+			racks[i] = append(racks[i], impact.UnitPick{
+				Path: rest, Rack: new(embeddedRack),
+			})
+		}
+	}
+	applier := c.applier()
+	for i, unit := range units {
+		read := MustSucceed(applier.Read(ctx, unit))
+		c.write(ctx, func(tx gorp.Tx) error {
+			res, err := applier.Apply(
+				ctx, tx, read, session.UnitOptions{Picks: racks[i]},
+			)
+			if err != nil {
+				return err
+			}
+			Expect(res.Lines).ToNot(BeEmpty())
+			return nil
+		})
+	}
+	return units
+}
+
 var _ = Describe("Files of an older version", func() {
 	var (
 		c       core
@@ -112,39 +161,7 @@ var _ = Describe("Files of an older version", func() {
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
-		// A person makes the project and the values of the secrets.
-		c.createSecret(ctx, "PLC password", "hunter2")
-		c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
-		stand := c.createProject(ctx, "Stand 3")
-		units := []session.Unit{
-			{Files: map[string]string{}, Commit: firstCommit},
-			{
-				Path: standFolder, Project: &stand.Key,
-				Files: map[string]string{}, Commit: firstCommit,
-			},
-		}
-		// Only one rack takes an Arc, so the apply picks that one by itself.
-		racks := make([][]impact.UnitPick, len(units))
-		for at, content := range LoadBundle(dir) {
-			i := 0
-			rest, inStand := strings.CutPrefix(at, standFolder+"/")
-			if inStand {
-				i = 1
-			}
-			units[i].Files[at] = string(content)
-			top, _, _ := strings.Cut(rest, "/")
-			if path.Ext(at) == ".json" && slices.Contains(
-				[]string{"certificates", "secrets", "tasks"}, top,
-			) {
-				racks[i] = append(racks[i], impact.UnitPick{
-					Path: rest, Rack: new(embeddedRack),
-				})
-			}
-		}
-		for i, unit := range units {
-			Expect(apply(ctx, unit, racks[i]...).Lines).ToNot(BeEmpty())
-		}
-		for _, unit := range units {
+		for _, unit := range c.applyTree(ctx, dir) {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}

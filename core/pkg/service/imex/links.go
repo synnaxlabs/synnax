@@ -20,6 +20,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -64,6 +65,14 @@ type Format struct {
 	Type resource.Type
 	// Version is the version that the export stamps on the file.
 	Version Version
+	// Definition is the name of the schema of the record in the schemas that Oracle
+	// writes. It is "" for a type with no file in a tree.
+	Definition string
+	// Absent are the top-level fields of Definition that no file holds.
+	Absent []string
+	// Added are the schemas of the top-level fields of the file that Definition does
+	// not hold, by their names.
+	Added map[string]*jsonschema.Schema
 	// Links are the fields of the file that name other records.
 	Links []Link
 	// Text describes the text that a tree keeps in a file beside the file of a record.

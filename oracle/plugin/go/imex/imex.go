@@ -18,7 +18,8 @@
 // sequence per resource, and the ladder extends itself on every version bump. Import
 // stays hand-written: every resource parents and persists differently, and a decoder of
 // shapes older than the first export builds the first exported shape and calls
-// liftFirst, so a version bump never edits it. A resource whose file carries more than
+// liftFirst, so a version bump never edits it. Definition names the JSON Schema of the
+// type, which the jsonschema plugin writes. A resource whose file carries more than
 // its record declares `@go imex hand` and gets all of this but Export and Lift, which
 // it writes by hand. A resource whose record changes before it is encoded, such as a
 // table that names the units of its numbers, declares `@go imex prepare`: Export calls
@@ -44,8 +45,8 @@ import (
 	"text/template"
 
 	"github.com/samber/lo"
+	imexdomain "github.com/synnaxlabs/oracle/domain/imex"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
-	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -124,7 +125,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		targets  = refdomain.NewTargets(req.Resolutions)
 	)
 	for _, typ := range req.Resolutions.TypesWithDomain("go") {
-		if !domain.HasExprFromType(typ, "go", "imex") {
+		if m, ok := imexdomain.MarkerOf(typ); !ok || m == imexdomain.Schema {
 			continue
 		}
 		outputPath := output.GetPath(typ, "go")
@@ -247,20 +248,20 @@ func newTarget(
 	if err != nil {
 		return target{}, err
 	}
-	marker := domain.GetStringFromType(typ, "go", "imex")
+	marker, _ := imexdomain.MarkerOf(typ)
 	found, err := pathsOf(typ, req.Resolutions, targets)
 	if err != nil {
 		return target{}, err
 	}
 	omit, links := found.omit, found.links
-	if marker == handMarker && len(omit) > 0 {
+	if marker == imexdomain.Hand && len(omit) > 0 {
 		return target{}, errors.Newf(
 			"%s: @go imex omit at %s has no effect, since its Export is hand-written",
 			typ.QualifiedName, omit[0],
 		)
 	}
-	if marker != bodyMarker {
-		places := referenceNames(typ, req.Resolutions)
+	if marker != imexdomain.Body {
+		places := imexdomain.Places(typ, req.Resolutions)
 		omit = lo.Uniq(append(places, omit...))
 		links = slices.DeleteFunc(links, func(l link) bool {
 			name, _, _ := strings.Cut(l.Path, ".")
@@ -272,9 +273,9 @@ func newTarget(
 		goName:   naming.GetGoName(typ),
 		omit:     omit,
 		links:    links,
-		body:     marker == bodyMarker,
-		hand:     marker == handMarker,
-		prepare:  marker == prepareMarker,
+		body:     marker == imexdomain.Body,
+		hand:     marker == imexdomain.Hand,
+		prepare:  marker == imexdomain.Prepare,
 		livePath: livePath,
 		current:  current,
 		floor:    floor,
@@ -334,49 +335,9 @@ func decodingSteps(
 	return decodes, nil
 }
 
-// referenceNames returns the wire name of every field of typ that holds a Gorp
-// reference to where the record sits, such as its group. An exported file keeps a
-// reference of kind use, such as a channel. For a union, these are the fields of its
-// variants.
-func referenceNames(typ resolution.Type, table *resolution.Table) []string {
-	var fields []resolution.Field
-	if form, ok := typ.Form.(resolution.UnionForm); ok {
-		for _, v := range form.Variants {
-			for _, of := range resolver.VariantFields(form, v, "go", table) {
-				fields = append(fields, of.Field)
-			}
-		}
-	} else {
-		fields = resolution.UnifiedFields(typ, table)
-	}
-	var (
-		names []string
-		seen  = make(set.Set[string])
-	)
-	for _, f := range fields {
-		name := casing.FieldSnake(f.Name)
-		used := domain.GetStringFromField(f, "ref", "kind") == "use"
-		if refdomain.Declares(f) && !used && !seen.Contains(name) {
-			seen.Add(name)
-			names = append(names, name)
-		}
-	}
-	return names
-}
-
-const (
-	// bodyMarker is the @go imex argument that marks a type another resource exports.
-	bodyMarker = "body"
-	// handMarker is the @go imex argument that marks a type whose Export is
-	// hand-written.
-	handMarker = "hand"
-	// prepareMarker is the @go imex argument that marks a type whose service changes
-	// the record before Export encodes it.
-	prepareMarker = "prepare"
-	// decodesMarker is the @go migrate argument of a version whose step decodes an
-	// opaque payload, so the ladder passes it the decode options of an import.
-	decodesMarker = "decodes"
-)
+// decodesMarker is the @go migrate argument of a version whose step decodes an opaque
+// payload, so the ladder passes it the decode options of an import.
+const decodesMarker = "decodes"
 
 func (p *Plugin) generatePackage(
 	req *plugin.Request,
@@ -509,7 +470,7 @@ func versionSubject(
 	}
 	var names []string
 	for _, def := range surf {
-		if domain.HasExprFromType(def.Type, "go", "imex") {
+		if _, ok := imexdomain.MarkerOf(def.Type); ok {
 			names = append(names, naming.GetGoName(def.Type))
 		}
 	}
@@ -527,6 +488,7 @@ func versionSubject(
 func (p *Plugin) executeChain(buf *bytes.Buffer, t target, imports []string) error {
 	return chainTemplate.Execute(buf, &chainData{
 		Type:       t.goName,
+		Name:       t.typ.QualifiedName,
 		CurrentPkg: versioning.Dir(t.current),
 		Arms:       chainArms(t, envelopeDecode, "env.DecodeOptions()..."),
 		First:      firstLift(t),
@@ -701,7 +663,7 @@ func firstImexVersion(
 			return 0, err
 		}
 		def, member := surf[name]
-		if !member || !domain.HasExprFromType(def.Type, "go", "imex") {
+		if _, marked := imexdomain.MarkerOf(def.Type); !member || !marked {
 			break
 		}
 		floor = k
@@ -896,7 +858,9 @@ type liftData struct {
 }
 
 type chainData struct {
-	Type       string
+	Type string
+	// Name is the qualified name of the type in its schema.
+	Name       string
 	CurrentPkg string
 	Imports    []string
 	Arms       []chainArm
@@ -942,6 +906,9 @@ import (
 // Latest is the portable schema version stamped on exported {{.Type}} envelopes and the
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = {{.CurrentPkg}}.Version
+
+// Definition names the generated JSON Schema of {{.Type}}.
+const Definition = "{{.Name}}"
 
 // Links are the fields of an exported {{.Type}} that name other records.
 var Links = []imex.Link{
@@ -1014,6 +981,7 @@ const Latest = {{.CurrentPkg}}.Version
 var {{.Type}}Ladder = imex.Ladder[{{.Type}}]{
 	First:  {{.FirstPkg}}.Version,
 	Latest: Latest,
+	Definition: "{{.Name}}",
 {{- if .Omit}}
 	Omit:   []string{ {{- range $i, $p := .Omit}}{{if $i}}, {{end}}{{printf "%q" $p}}{{end -}} },
 {{- end}}

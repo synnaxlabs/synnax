@@ -71,6 +71,10 @@ var _ = Describe("Part", func() {
 		Expect(string(MustSucceed(json.Marshal(packed)))).To(Equal(list))
 	})
 
+	It("Should name the field that holds the version of a part", func() {
+		Expect(part.VersionField()).To(Equal("calculation_version"))
+	})
+
 	It("Should join the texts that a list file gave for one entry", func() {
 		Expect(part.JoinText(channel, calculation)).To(Equal(both))
 	})

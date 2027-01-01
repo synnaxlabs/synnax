@@ -28,8 +28,9 @@ const Latest = v0.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "logix.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "logix_controller"},
 		{Path: "channels.*.channel", Type: "channel"},
@@ -55,8 +56,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "logix.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "logix_controller"},
 		{Path: "channels.*.cmd_channel", Type: "channel"},
@@ -80,9 +82,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "logix.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

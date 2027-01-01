@@ -354,6 +354,7 @@ imagebuilder
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -689,6 +690,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -792,6 +794,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 temurin
 ternaryf
 tescom
@@ -940,6 +943,7 @@ xcontrol
 xcrun
 xhttp
 xjson
+xjsonschema
 xmsgpack
 xstg
 xtce

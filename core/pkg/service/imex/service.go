@@ -174,6 +174,15 @@ func (s *Service) Format(envelope Envelope) (Format, error) {
 	return importer.Format(envelope.Type), nil
 }
 
+// Formats returns the Importer.Format of each type that has an Importer, by the type.
+func (s *Service) Formats() map[string]Format {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return lo.MapValues(s.importers, func(i Importer, typ string) Format {
+		return i.Format(typ)
+	})
+}
+
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
 // when envelope has none.
 func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {

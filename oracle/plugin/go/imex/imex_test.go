@@ -1333,6 +1333,22 @@ Log struct {
 			})
 		})
 
+		It("Should emit nothing for a type with only a schema", func() {
+			const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	@go imex schema
+}
+`
+			resp := MustSucceed(p.Generate(chainRequest(
+				GinkgoT().TempDir(), live, map[int]string{0: logChain(false)},
+			)))
+			Expect(resp.Files).To(BeEmpty())
+		})
+
 		It("Should prepare the record of a type that asks for it", func() {
 			root := GinkgoT().TempDir()
 			Expect(os.MkdirAll(

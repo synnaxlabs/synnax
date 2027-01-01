@@ -225,9 +225,10 @@ var _ = Describe("ImEx", func() {
 
 	It("Should report the form of the files that an export writes", func() {
 		Expect(svc.Format("video")).To(Equal(imex.Format{
-			Type:    resource.TypeVideo,
-			Version: versions.Latest,
-			Links:   versions.Links,
+			Type:       resource.TypeVideo,
+			Version:    versions.Latest,
+			Definition: "video.Video",
+			Links:      versions.Links,
 		}))
 	})
 

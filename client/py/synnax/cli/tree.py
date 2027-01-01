@@ -60,6 +60,20 @@ def add_commands(
         help="Delete each file of the tree that the export did not write.",
     )
     export.set_defaults(run=_with_client(_run_export))
+    schema = commands.add_parser(
+        "schema",
+        allow_abbrev=False,
+        help="Write a JSON Schema, with which an editor checks the files.",
+        description=(
+            "Writes one JSON Schema for every JSON file of a tree. An editor that uses "
+            "it completes the fields of a file, and marks a wrong one. Write it again "
+            "after each update of the Core."
+        ),
+    )
+    schema.add_argument(
+        "file", help="The file to write, such as .vscode/synnax.schema.json."
+    )
+    schema.set_defaults(run=_with_client(_run_schema))
     plan = commands.add_parser(
         "plan",
         allow_abbrev=False,
@@ -226,6 +240,15 @@ def _run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> boo
                 name = f'"{link.name}"'
             prompt.error(f"  {link.path}  {link.field}  {link.target.type} {name}")
         prompt.error("An apply to this Core keeps them. Another Core gets none.")
+    return True
+
+
+def _run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+    """Writes the JSON Schema of the files of a tree to args.file."""
+    file = Path(args.file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(client.tree.schema(), encoding="utf-8", newline="\n")
+    prompt.info(f"Wrote the schema to {file}.")
     return True
 
 

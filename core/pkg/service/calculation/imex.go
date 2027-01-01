@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -46,11 +47,19 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeCalculation,
-		Version: versions.Latest,
-		Links:   versions.Links,
+		Type:       resource.TypeCalculation,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{readsField, channelversions.UnitsField},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
 	}
 }
+
+// readsField holds the channels that a compile finds, so a file leaves it out.
+const readsField = "reads"
 
 // file is the body of the file of a calculation, which has the name of its output.
 type file struct {
@@ -62,8 +71,7 @@ type file struct {
 }
 
 // Export retrieves the calculation identified by id from snap and serializes it with
-// the name and the data type of its output, stamping versions.Latest. The file leaves
-// out the output, and the reads, which a compile finds. Export returns
+// the name and the data type of its output, stamping versions.Latest. Export returns
 // query.ErrNotFound if no calculation has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -110,7 +118,7 @@ func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: name,
 	}
-	if err := env.Encode(f, "output", "reads"); err != nil {
+	if err := env.Encode(f, "output", readsField); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

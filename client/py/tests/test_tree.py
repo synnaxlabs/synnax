@@ -29,6 +29,19 @@ def rig(client: sy.Synnax, tmp_path: Path) -> Rig:
 
 
 @pytest.mark.tree
+class TestSchema:
+    def test_schema(self, client: sy.Synnax) -> None:
+        """Should return one JSON Schema that knows the types of the files."""
+        text = client.tree.schema()
+        schema = json.loads(text)
+        assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+        assert {"log", "modbus_read", "project"} <= set(
+            schema["properties"]["type"]["enum"]
+        )
+        assert text.endswith("}\n")
+
+
+@pytest.mark.tree
 class TestExport:
     def test_one_project(self, rig: Rig) -> None:
         """Should write the files of only the project that the call names."""

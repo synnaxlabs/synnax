@@ -293,6 +293,14 @@ TreeExportRequest struct {
     @doc value "names the units of a tree to export. With none, it exports every unit."
 }
 
+TreeSchemaResponse struct {
+    text string {
+        @doc value "is the text of the JSON Schema."
+    }
+
+    @doc value "holds one JSON Schema for every JSON file of a tree."
+}
+
 UnitFindRequest struct {
     path     string              {
         @doc value """

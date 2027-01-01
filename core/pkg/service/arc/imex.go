@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -48,13 +49,24 @@ func (*Service) Match(body map[string]any) bool {
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
-func (*Service) Format(string) imex.Format {
-	return imex.Format{
-		Type:    resource.TypeArc,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Text:    textFile,
+func (*Service) Format(typ string) imex.Format {
+	f := imex.Format{
+		Type:       resource.TypeArc,
+		Version:    versions.Latest,
+		Definition: versions.DefinitionOf(typ),
+		Absent: []string{
+			"folder", "reads", "writes", channelversions.UnitsField,
+		},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
+		Text:  textFile,
 	}
+	if typ != versions.FileType(TypeModule) {
+		f.Added[taskField] = taskSchema()
+	}
+	return f
 }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping

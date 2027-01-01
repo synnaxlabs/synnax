@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/jsonschema"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -33,11 +34,20 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypePolicy,
-		Version: versions.Latest,
-		Links:   links,
+		Type:       resource.TypePolicy,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{internalField},
+		Added: map[string]*jsonschema.Schema{"role": {
+			Description: "role is the name of the role that grants the policy.",
+			Types:       jsonschema.Types{jsonschema.TypeString},
+		}},
+		Links: links,
 	}
 }
+
+// internalField marks a policy that every Core has. No file holds one.
+const internalField = "internal"
 
 // links are the fields of a policy file that name other records. An object can be a
 // record of any type and of any project.
@@ -83,7 +93,7 @@ func (s *Service) envelopeOf(p Policy) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: p.Name,
 	}
-	if err := env.Encode(p, "internal"); err != nil {
+	if err := env.Encode(p, internalField); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

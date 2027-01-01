@@ -9,6 +9,8 @@
 
 package v3
 
+import "github.com/synnaxlabs/x/jsonschema"
+
 // UnitsField is the field of the file of a program that holds its units.
 const UnitsField = "units"
 
@@ -20,4 +22,32 @@ type FileUnit struct {
 	// Unit is the text of the unit. Empty text means that the numbers are from before
 	// the channel had a unit.
 	Unit string `json:"unit"`
+}
+
+// FileUnitsSchema returns the schema of the field UnitsField.
+func FileUnitsSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Description: "units are the units that the numbers of the program are in, at " +
+			"most one for each channel. A channel with none here keeps the unit that " +
+			"the record reads it in, and a new record reads it in its first unit.",
+		Types: jsonschema.Types{jsonschema.TypeArray},
+		Items: &jsonschema.Schema{
+			Types: jsonschema.Types{jsonschema.TypeObject},
+			Properties: map[string]*jsonschema.Schema{
+				"channel": {
+					Description: "channel is the channel.",
+					Types: jsonschema.Types{
+						jsonschema.TypeString, jsonschema.TypeInteger,
+					},
+				},
+				"unit": {
+					Description: "unit is the text of the unit. Empty means that the " +
+						"numbers are from before the channel had a unit.",
+					Types: jsonschema.Types{jsonschema.TypeString},
+				},
+			},
+			Required:             []string{"channel", "unit"},
+			AdditionalProperties: &jsonschema.Schema{Never: true},
+		},
+	}
 }

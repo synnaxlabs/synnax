@@ -1358,9 +1358,10 @@ var _ = Describe("Service", func() {
 	Describe("Format", func() {
 		It("Should report the latest version and the links of the ladder", func() {
 			Expect(svc.Format()).To(Equal(imex.Format{
-				Type:    resource.TypeTask,
-				Version: arcversions.Latest,
-				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
+				Type:       resource.TypeTask,
+				Version:    arcversions.Latest,
+				Definition: "arc_task.Config",
+				Links:      []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
 			}))
 		})
 	})

@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v3.Version
 
+// Definition names the generated JSON Schema of Channel.
+const Definition = "channel.Channel"
+
 // Links are the fields of an exported Channel that name other records.
 var Links = []imex.Link{}
 

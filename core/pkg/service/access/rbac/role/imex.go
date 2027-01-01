@@ -32,8 +32,9 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeRole,
-		Version: versions.Latest,
+		Type:       resource.TypeRole,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
 	}
 }
 

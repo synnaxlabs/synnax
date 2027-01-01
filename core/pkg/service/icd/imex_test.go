@@ -117,8 +117,9 @@ var _ = Describe("ImEx", func() {
 
 	It("Should report the form of the files that an export writes", func() {
 		Expect(svc.Format("icd")).To(Equal(imex.Format{
-			Type:    resource.TypeICD,
-			Version: versions.Latest,
+			Type:       resource.TypeICD,
+			Version:    versions.Latest,
+			Definition: "icd.ICD",
 			Links: []imex.Link{{
 				Path: "messages.*.payload.fields.*.states.enumeration",
 				Type: resource.TypeEnumeration,

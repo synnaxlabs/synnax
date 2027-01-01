@@ -331,6 +331,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	)
 })
 
+var _ = DescribeTable("DefinitionOf", func(fileType, want string) {
+	Expect(versions.DefinitionOf(fileType)).To(Equal(want))
+},
+	Entry("an automation", "arc-automation", "arc.Arc.automation"),
+	Entry("a module", "arc-module", "arc.Arc.module"),
+	Entry("a header that no export writes", "arc", ""),
+)
+
 var _ = Describe("RewriteText", func() {
 	automation := func(src versions.Source) versions.Arc {
 		return versions.Arc{Variant: versions.AutomationArc{Base: versions.Base{
