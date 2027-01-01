@@ -1331,6 +1331,7 @@ func (p *printer) needsNewlineAfter(tokType, idx int, tokens []antlr.Token) bool
 		nextTok.GetLine() == lastLine(tokens[idx]) &&
 		(nextType == parser.ArcLexerFUNC || nextType == parser.ArcLexerSEQUENCE ||
 			nextType == parser.ArcLexerSTAGE || nextType == parser.ArcLexerAUTHORITY ||
+			nextType == parser.ArcLexerEXPORT || nextType == parser.ArcLexerSTRUCT ||
 			nextType == antlr.TokenEOF)
 }
 

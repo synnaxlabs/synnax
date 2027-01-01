@@ -1932,6 +1932,16 @@ start_cmd == 1 => fill()
 			"func a() {}\nsequence s {}\n",
 		),
 		Entry(
+			"starts an exported function on a new line",
+			"func a() {} export func b() {}",
+			"func a() {}\nexport func b() {}\n",
+		),
+		Entry(
+			"starts a struct on a new line",
+			"func a() {} struct t { x f32 }",
+			"func a() {}\nstruct t {x f32}\n",
+		),
+		Entry(
 			"keeps a space before a flow",
 			"stage s { a -> b } start -> s",
 			"stage s {\n    a -> b\n} start -> s\n",
