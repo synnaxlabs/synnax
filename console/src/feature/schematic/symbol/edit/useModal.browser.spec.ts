@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3192,6 +3192,19 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () =>
         expect(await savedParts(symbol.key)).toEqual([{ ...BODY, selectors: [] }]),
       );
+    });
+
+    it("keeps the shape of a group picked on a double click on a right click", async () => {
+      await openPainted({
+        drawing: { type: "svg", markup: GROUPED },
+        parts: [{ ...BODY, selectors: ["#g"] }],
+      });
+      await clickShape("#c", { detail: 2 });
+      await waitFor(() => expect(isShapeMarked(getPreviewShape("#c"))).toBe(true));
+      await openShapeMenu("#c");
+      await screen.findByRole("menuitem", { name: "Remove from Body" });
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(true);
+      expect(isShapeMarked(getPreviewShape("#g"))).toBe(false);
     });
 
     it("selects the text of a span clicked", async () => {
