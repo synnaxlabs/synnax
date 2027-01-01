@@ -149,7 +149,7 @@ func (r *reporter) compare(ctx context.Context) {
 		}
 		return
 	}
-	if v := stored.Variant; v == status.VariantWarning || v == status.VariantError {
+	if v := r.shown.variant; v == status.VariantWarning || v == status.VariantError {
 		return
 	}
 	r.stop(ctx, status.VariantSuccess, comparing)

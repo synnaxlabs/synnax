@@ -741,12 +741,12 @@ func (w *worker) report(
 			to.progress.save(ctx)
 		case <-looks.C:
 			s, owes := e.State(), to.progress.owes()
-			if s.Counted != counted || owes != owed {
+			if s.Counted != counted {
 				counted, owed = s.Counted, owes
 				to.progress.save(ctx)
 			}
 			w.reporter.show(
-				ctx, to, s, w.ranges.State(to.id.ClusterKey), w.changed.Load(),
+				ctx, to, s, w.ranges.State(to.id.ClusterKey), false,
 			)
 		}
 	}
