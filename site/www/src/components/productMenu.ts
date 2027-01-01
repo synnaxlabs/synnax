@@ -21,11 +21,18 @@ export const start = (): void => {
   if (menu == null) throw new Error(`the page has no ${MENU}`);
   const reopen = (): void => menu.removeAttribute(CLOSED);
   menu.addEventListener("pointerenter", reopen);
-  menu.addEventListener("focusin", ({ relatedTarget }) => {
-    if (!menu.contains(relatedTarget as Node | null)) reopen();
+  let focused = false;
+  menu.addEventListener("focusin", () => {
+    if (!focused) reopen();
+    focused = true;
+  });
+  // A window that loses the focus keeps its active element, and gives it focus again.
+  menu.addEventListener("focusout", () => {
+    focused = menu.contains(document.activeElement);
   });
   document.addEventListener("keydown", ({ key }) => {
     if (key !== "Escape" || !menu.matches(":is(:hover, :focus-within)")) return;
+    // Before the menu closes, because focus that moves to the button opens it.
     if (menu.contains(document.activeElement))
       menu.querySelector<HTMLElement>(LINK)?.focus();
     menu.setAttribute(CLOSED, "");

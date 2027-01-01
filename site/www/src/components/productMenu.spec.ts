@@ -48,6 +48,14 @@ describe("productMenu", () => {
     expect(closed()).toBe(false);
   });
 
+  it("should stay closed when the window loses the focus and gets it back", () => {
+    get(".nav-link").focus();
+    escape();
+    fireEvent.focusOut(get(".nav-link"));
+    fireEvent.focusIn(get(".nav-link"));
+    expect(closed()).toBe(true);
+  });
+
   it("should open again when the pointer comes back", () => {
     get(".nav-link").focus();
     escape();

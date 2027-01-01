@@ -271,6 +271,11 @@ import { contactHref } from "@/components/contact/link";
             transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
+    /* Escape closes the menu at once. */
+    .nav-dropdown-wrap[data-closed] .product-dropdown {
+        transition: none;
+    }
+
     .product-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
