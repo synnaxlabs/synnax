@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2062,6 +2062,40 @@ TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
         "Waiting for the first valid value of /value (/api/a) and /value (/api/b)."
     );
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should skip a value with decimals that an integer channel cannot hold,
+/// with no warning, and write the other fields.
+TEST(HTTPReadTask, SkipsDecimalsOfIntegerChannelWithNoWarning) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"count": 1.5, "value": 2.5})")},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto ep = message_endpoint(
+        "/api/data",
+        synnax::icd::JSONPayload{
+            .fields =
+                {
+                    field<synnax::icd::FloatJSONField>("/count"),
+                    field<synnax::icd::FloatJSONField>("/value"),
+                },
+        },
+        {
+            {.key = 2, .name = "count", .data_type = x::telem::INT32_T},
+            {.key = 3, .name = "value", .data_type = x::telem::FLOAT64_T},
+        },
+        Sent{}
+    );
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    const auto [fr, res] = read_local(ep, server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_TRUE(res.truncated.empty());
+    EXPECT_EQ(res.note, "Waiting for the first valid value of /count (/api/data).");
+    EXPECT_FALSE(fr.contains(2));
+    EXPECT_EQ(fr.at<double>(3, 0), 2.5);
 }
 
 /// @brief it should start each run with no note of the run before.
