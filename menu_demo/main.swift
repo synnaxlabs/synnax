@@ -56,9 +56,9 @@ func info(_ lines: [NSView], top: CGFloat = 4, bottom: CGFloat = 4) -> NSMenuIte
   stack.orientation = .vertical
   stack.alignment = .leading
   stack.spacing = 2
-  stack.edgeInsets = NSEdgeInsets(top: top, left: 14, bottom: bottom, right: 14)
+  stack.edgeInsets = NSEdgeInsets(top: top, left: 16, bottom: bottom, right: 16)
   stack.translatesAutoresizingMaskIntoConstraints = false
-  for view in lines { view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true }
+  for view in lines { view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
   let box = NSView(frame: NSRect(x: 0, y: 0, width: 264, height: 10))
   box.addSubview(stack)
   NSLayoutConstraint.activate([
@@ -180,7 +180,7 @@ final class Demo: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
       menu.addItem(.separator())
       let note = scene == .recording ? "Interrupts 3 recordings" : nil
-      add(menu, "Restart Core", "arrow.clockwise", #selector(restart), note: note)
+      add(menu, "Restart Core", "arrow.clockwise", #selector(restart))
       add(menu, "Stop Core", "stop.fill", #selector(stop), note: note, color: .systemRed)
       menu.addItem(.separator())
     }
