@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { color, type direction, xy } from "@synnaxlabs/x";
+import { box, color, type direction, xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { renderHook } from "@testing-library/react";
 
 import type { Borders } from "@/table/borders";
@@ -35,6 +36,37 @@ export const createTable = (rows: object[][], width: number): table.Table =>
       cells: cells.map((cell, x) => ({ key: `${"abcdef"[x]}${y + 1}`, ...cell })),
     })),
   });
+
+/** @returns the element that the selector selects. */
+export const get = <E extends Element = HTMLElement>(selector: string): E => {
+  const el = document.querySelector<E>(selector);
+  assertDefined(el, `${selector} did not render`);
+  return el;
+};
+
+/** @returns the element that scrolls the table. */
+export const view = (): Element => get(".pluto-table-surface__scroll");
+
+/** Resolves after the browser draws two frames. */
+export const nextFrame = async (): Promise<void> =>
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+
+/** Scrolls the table to the offset, then waits for it to draw. */
+export const scrollTo = async (x: number, y: number): Promise<void> => {
+  view().scrollTo(x, y);
+  await nextFrame();
+};
+
+/** The fields of a press of the primary pointer. */
+export const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
+
+/** @returns a point in the space that shows the table, for a pointer event. */
+export const at = (left: number, top: number): { clientX: number; clientY: number } => {
+  const { x, y } = box.topLeft(box.construct(view()));
+  return { clientX: x + left, clientY: y + top };
+};
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 
