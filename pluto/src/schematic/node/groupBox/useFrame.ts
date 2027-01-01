@@ -57,6 +57,8 @@ export const useFrame = ({
     members.flatMap((k) => (unseen.has(k) ? [[k, seenIn(k, parentOf, unseen)]] : [])),
   );
   const extents = Keepout.useExtents();
+  // A tee has no extent. It is part of its lines, so a layout gives it no place.
+  const isTee = (key: string): boolean => extents != null && !extents.has(key);
   const held = new Set(Held.useMembers().map(String));
   const label = extents?.get(nodeKey)?.label;
   const measuring = extents != null && label == null && labelOf(config, name) !== "";
@@ -79,11 +81,12 @@ export const useFrame = ({
       for (const key of members) {
         const b = boxOf(key);
         if (b == null) continue;
+        if (laidOut && isTee(key)) continue;
         const extent = extents?.get(key);
-        // A tee has no extent. It is part of its lines, so a layout gives it no place.
-        if (laidOut && extents != null && extent == null) continue;
         if (groups.has(key)) {
-          const bodies = (seen.get(key) ?? []).flatMap((k) => boxOf(k) ?? []);
+          const bodies = (seen.get(key) ?? []).flatMap((k) =>
+            isTee(k) ? [] : (boxOf(k) ?? []),
+          );
           parts.push({
             key,
             ...(bodies.length > 0 ? partIn(b, box.bound(bodies)) : { box: b }),
@@ -95,6 +98,7 @@ export const useFrame = ({
           key,
           box: b,
           reach: names ? withIconRoom(extent, icon) : undefined,
+          tee: isTee(key),
         });
       }
       const position = self.internals.positionAbsolute;

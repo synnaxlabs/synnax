@@ -43,6 +43,13 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const { evenly } = Schematic.Node.GroupBox;
 
+const tee = (position: xy.XY, parent?: string): NewNode => ({
+  key: "tee",
+  position,
+  parent,
+  config: { variant: "symbol", spec: { type: "builtin", name: "t_junction" } },
+});
+
 const NOZZLES: Record<string, schematic.Nozzle> = {
   "1": { edge: "top", at: 0.5, blind: true },
 };
@@ -325,13 +332,20 @@ describe("Schematic editing", () => {
       expect(held).toBeCloseTo(frameOf("g").height, 0);
     });
 
-    it("should line up by the parts of a group that draws nothing, in a drag too", async () => {
-      const inner = xy.translate(AT, { x: 72, y: 0 });
+    const inner = xy.translate(AT, { x: 72, y: 0 });
+    it.each<[string, NewNode[]]>([
+      ["the parts of a group that draws nothing", []],
+      [
+        "the parts, and not a tee over them",
+        [tee(xy.translate(inner, { x: 20, y: -60 }), "inner")],
+      ],
+    ])("should line up by %s, in a drag too", async (_, tees) => {
       const s = await renderSchematic([
         group("g", AT, { layout: ROW }),
         tile("a", AT, "g", 150),
         group("inner", inner, { layout: COLUMN }, "g"),
         { ...tile("b", inner, "inner"), name: "Supply" },
+        ...tees,
         tile("c", xy.translate(AT, { x: 150, y: 0 }), "g"),
       ]);
       await enter("c");

@@ -32,6 +32,7 @@ const {
   isContainer,
   isLaidOut,
   isPlain,
+  isSeen,
   paddingOf,
 } = Node.GroupBox;
 
@@ -399,10 +400,10 @@ export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
 export const unseenOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(
     nodes
-      .filter(({ config, name }) => {
-        const { isConfig, isContainer, isSeen } = Node.GroupBox;
-        return isConfig(config) && !isContainer(config) && !isSeen(config, name);
-      })
+      .filter(
+        ({ config, name }) =>
+          isConfig(config) && !isContainer(config) && !isSeen(config, name),
+      )
       .map((n) => n.key),
   );
 

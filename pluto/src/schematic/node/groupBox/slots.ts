@@ -21,6 +21,8 @@ export interface Part {
 /** Item is a part of a group, by its key. */
 export interface Item extends Part {
   key: string;
+  /** tee is true for a tee of the lines. A group fits it but does not line up by it. */
+  tee?: boolean;
 }
 
 /** drawnBox returns the box that a part draws in, with its names and its readout. */

@@ -86,6 +86,8 @@ export interface Frame {
   box: box.Box;
   /** content is the box around the parts. */
   content: box.Box;
+  /** body is the box around the bodies of the parts, or the frame when it has none. */
+  body: box.Box;
   /** gaps are the spaces between the parts of a layout. Their boxes are in the
    * diagram. */
   gaps: Gap[];
@@ -111,17 +113,21 @@ const placed = (
   origin: xy.XY,
   parts: readonly Item[],
   held: ReadonlySet<string>,
-): Pick<Frame, "content" | "gaps"> => {
+): Pick<Frame, "content" | "gaps"> & { bodies: box.Box[] } => {
   // A held part has the place that it takes when the person lets go.
   const isHeld = (key: string): boolean => held.has(key);
-  const { size, gaps } = slotsOf(withMoving(parts, isHeld, origin, layout), layout);
+  const order = withMoving(parts, isHeld, origin, layout);
+  const { at, size, gaps } = slotsOf(order, layout);
+  const placedAt = (p: Item, i: number): box.Box =>
+    box.construct(xy.translate(origin, at[i]), box.dims(p.box));
   // At rest the content is where the parts are, so a live value that outgrows its place
   // widens it only by what it covers.
-  const content = parts.some((p) => held.has(p.key))
-    ? box.construct(origin, size)
-    : box.bound([origin, ...parts.map(drawnBox)]);
+  const moving = parts.some((p) => isHeld(p.key));
   return {
-    content,
+    content: moving
+      ? box.construct(origin, size)
+      : box.bound([origin, ...parts.map(drawnBox)]),
+    bodies: moving ? order.map(placedAt) : parts.map((p) => p.box),
     gaps: gaps.map((g) => ({ ...g, box: box.translate(g.box, origin) })),
   };
 };
@@ -143,11 +149,13 @@ export const frameOf = ({
   const origin = xy.translate(position, { x: padding.left, y: padding.top });
   if (parts.length === 0) {
     const b = box.construct(position, EMPTY);
-    return { box: b, content: b, gaps: [] };
+    return { box: b, content: b, body: b, gaps: [] };
   }
   let content = box.bound(parts.map(drawnBox));
+  let bodies = parts.filter((p) => !p.tee).map((p) => p.box);
   let gaps: Gap[] = [];
-  if (isLaidOut(config)) ({ content, gaps } = placed(config, origin, parts, held));
+  if (isLaidOut(config))
+    ({ content, bodies, gaps } = placed(config, origin, parts, held));
   else if (!fitsNames(config))
     content = box.construct(origin, box.bottomRight(content));
   const text = labelOf(config, name) === "" ? undefined : label;
@@ -155,15 +163,12 @@ export const frameOf = ({
   const left = box.left(content) - padding.left;
   const top = box.top(content) - padding.top - room;
   const width = Math.max(box.width(content), text?.width ?? 0);
-  return {
-    content,
-    gaps,
-    box: box.construct(
-      { x: left, y: top },
-      {
-        width: width + padding.left + padding.right,
-        height: box.bottom(content) - top + padding.bottom,
-      },
-    ),
-  };
+  const b = box.construct(
+    { x: left, y: top },
+    {
+      width: width + padding.left + padding.right,
+      height: box.bottom(content) - top + padding.bottom,
+    },
+  );
+  return { box: b, content, body: bodies.length > 0 ? box.bound(bodies) : b, gaps };
 };

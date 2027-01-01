@@ -89,16 +89,8 @@ class Boxes {
     const parts = this.partsOf(key, config);
     if (parts == null) return null;
     const label = this.drawnOf(key)?.label;
-    const { box: b } = frameOf({
-      config,
-      name,
-      position,
-      parts,
-      label,
-      held: this.held,
-    });
-    if (isSeen(config, name) || parts.length === 0) return { box: b };
-    return partIn(b, box.bound(parts.map((p) => p.box)));
+    const frame = frameOf({ config, name, position, parts, label, held: this.held });
+    return isSeen(config, name) ? { box: frame.box } : partIn(frame.box, frame.body);
   }
 
   /** partsOf returns the parts that the frame of a group fits, or null when the canvas
@@ -108,11 +100,12 @@ class Boxes {
     const names = fitsNames(config);
     const parts: Node.GroupBox.Item[] = [];
     for (const k of this.children.get(key) ?? []) {
+      const tee = Node.isJunction(this.nodes.get(k)?.config);
       // A tee is part of its lines, so it takes no place in a layout.
-      if (laidOut && Node.isJunction(this.nodes.get(k)?.config)) continue;
+      if (laidOut && tee) continue;
       const part = this.of(k, { laidOut, names });
       if (part == null) return null;
-      parts.push({ key: k, ...part });
+      parts.push({ key: k, tee, ...part });
     }
     return parts;
   }

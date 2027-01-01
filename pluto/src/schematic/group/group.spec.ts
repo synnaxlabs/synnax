@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -407,6 +407,25 @@ describe("group", () => {
     it("should return the keys of the locked nodes", () => {
       const nodes = [{ ...group("g1"), locked: true }, group("g2"), node("s1")];
       expect(Group.lockedOf(nodes)).toEqual(new Set(["g1"]));
+    });
+  });
+
+  describe("unseenOf", () => {
+    it("should return the keys of the groups that draw nothing of their own", () => {
+      const { createConfig } = Node.GroupBox;
+      const wall = schematic.wallZ.parse({
+        kind: "sealed",
+        outline: { type: "builtin", name: "outline_can" },
+        dimensions: { width: 200, height: 100 },
+      });
+      const nodes = [
+        group("old"),
+        node("tank", 0, 0, undefined, createConfig({ assembly: true })),
+        node("vessel", 0, 0, undefined, createConfig({ wall })),
+        { ...node("named", 0, 0, undefined, createConfig()), name: "Pumps" },
+        node("s1"),
+      ];
+      expect(Group.unseenOf(nodes)).toEqual(new Set(["old", "tank"]));
     });
   });
 

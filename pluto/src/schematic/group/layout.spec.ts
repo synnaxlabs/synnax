@@ -21,6 +21,11 @@ const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
 const ROW = schematic.groupLayoutZ.parse({ type: "row", gap: 10 });
 const COLUMN = schematic.groupLayoutZ.parse({ type: "column", gap: 10 });
 
+const TEE = {
+  variant: "symbol",
+  spec: { type: "builtin", name: "t_junction" },
+} as const;
+
 type NodeInput = z.input<typeof schematic.nodeZ>;
 type Extra = Partial<Pick<NodeInput, "parent" | "config" | "name">>;
 
@@ -343,6 +348,37 @@ describe("Group.layOut", () => {
       });
     });
 
+    it("should not line up by a tee in it", () => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        group("inner", 50, 0, {}, "outer"),
+        part("tee", 50, 0, { parent: "inner", config: TEE }),
+        part("a", 50, 60, { parent: "inner" }),
+      );
+      expect(run(s, [at("outer", 0, 0)])).toMatchObject({ c: [0, 60], a: [50, 60] });
+    });
+
+    it.each([
+      ["b", 70, 50],
+      ["b", 30, 62],
+      ["a", 50, 32],
+    ])("should hold still while a person drags %s in it to (%d, %d)", (key, x, y) => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 18, { parent: "outer" }),
+        group("inner", 50, 0, { layout: COLUMN }, "outer"),
+        part("a", 50, 18, { parent: "inner" }),
+        part("b", 50, 68, { parent: "inner" }),
+        part("d", 100, 18, { parent: "outer" }),
+      );
+      expect(run(s, [at(key, x, y)], { drawnOf: named, held: true })).toMatchObject({
+        c: [0, 18],
+        d: [100, 18],
+        [key]: [x, y],
+      });
+    });
+
     it.each([
       ["a fill", nested({ fillColor: RED, padding: Node.GroupBox.evenly(0) })],
       ["a border", nested({ strokeColor: RED, padding: Node.GroupBox.evenly(0) })],
@@ -382,10 +418,7 @@ describe("Group.layOut", () => {
   });
 
   it("should not place the tees of the lines in a group", () => {
-    const spec = { type: "builtin", name: "t_junction" } as const;
-    const s = row(
-      part("tee", 70, 90, { parent: "g", config: { variant: "symbol", spec } }),
-    );
+    const s = row(part("tee", 70, 90, { parent: "g", config: TEE }));
     expect(run(s, [at("a", 60, 30)])).toMatchObject({ tee: [70, 90], a: [50, 0] });
   });
 

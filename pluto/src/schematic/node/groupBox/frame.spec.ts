@@ -199,13 +199,28 @@ describe("GroupBox.frameOf", () => {
 
   it("should keep the place of a held part, and not follow the pointer", () => {
     const config = createConfig({ layout: ROW });
-    const { box: b } = frameOf({
+    const { box: b, body } = frameOf({
       ...base,
       config,
       parts: [part("a", 0, 0), part("b", 300, 500)],
       held: new Set(["b"]),
     });
     expect(b).toEqual(box.construct(xy.ZERO, { width: 90, height: 40 }));
+    expect(body).toEqual(b);
+  });
+
+  it("should fit the names and the tees of its parts, but not in its body", () => {
+    const named = {
+      ...part("a", 0, 0),
+      reach: { above: 18, below: 0, left: 0, right: 0 },
+    };
+    const tee = { ...part("tee", 0, 60), tee: true };
+    const config = createConfig();
+    const { box: b, body } = frameOf({ ...base, config, parts: [named, tee] });
+    expect(b).toEqual(box.construct({ x: 0, y: -18 }, { width: 40, height: 118 }));
+    expect(body).toEqual(named.box);
+    const alone = frameOf({ ...base, config, parts: [tee] });
+    expect(alone.body).toEqual(alone.box);
   });
 
   it("should give a group with no parts a size that a person can see", () => {
