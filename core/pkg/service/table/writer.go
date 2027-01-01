@@ -253,7 +253,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
-	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }

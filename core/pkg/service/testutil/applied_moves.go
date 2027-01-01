@@ -454,7 +454,7 @@ func (s *appliedMoves[K, E, A, W]) itCreatesInTierOfGroup() {
 		func(ctx ginkgo.SpecContext) {
 			inGroup := s.m.NewInGroup("in_project", s.g.Key, nil)
 			wide := s.m.createCoreWideGroup(ctx)
-			inWide := s.m.NewInGroup("Core-wide", wide.Key, &s.m.Project)
+			inWide := s.m.NewInGroup("core_wide", wide.Key, &s.m.Project)
 			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := s.m.NewWriter(tx)
 				if err := w.Create(ctx, inGroup); err != nil {

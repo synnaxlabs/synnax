@@ -74,9 +74,9 @@ var _ = Describe("Path rename", func() {
 				Expect(MustSucceed(w.Rewrite(ctx, calculation(text))).Text).
 					To(Equal(expected))
 			},
-			Entry("at the top level", "return 'pt-01' * 2", "", "return pt_01 * 2"),
+			Entry("at the top level", "return 'pt-01' * 2", "", "return 'pt_01' * 2"),
 			Entry("in a folder",
-				"return 'pt-01' * 2", "plant.pt_01", "return plant.pt_01 * 2"),
+				"return 'pt-01' * 2", "plant.pt_01", "return 'plant.pt_01' * 2"),
 			Entry("for its new name at the top level",
 				"return pt_01 * 2", "", "return pt_01 * 2"),
 			Entry("for its new name in a folder",
@@ -93,7 +93,7 @@ var _ = Describe("Path rename", func() {
 			)
 			Expect(MustSucceed(
 				w.Rewrite(ctx, calculation("return pt_01 * 'pt-01'")),
-			).Text).To(Equal("return plant.pt_01 * rig.pt_01"))
+			).Text).To(Equal("return plant.pt_01 * 'rig.pt_01'"))
 		})
 
 		It("Should bind a name to the channel with the highest key", func(

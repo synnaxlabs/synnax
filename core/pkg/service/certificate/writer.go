@@ -254,13 +254,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
-	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if stored, ok := next.Variant.(StoredCertificate); ok {
 		if err := w.renameKey(ctx, stored, prev.Base().Name); err != nil {
 			return nil, err
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, broadcast...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if err := w.writeStatus(ctx, prev, next); err != nil {
 		return nil, err
 	}

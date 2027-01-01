@@ -71,11 +71,11 @@ var _ = Describe("Dashed name upgrade", func() {
 		)
 		l := open(ctx, n)
 		Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt_01"))
-		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return pt_01 * 2"))
+		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pt_01' * 2"))
 		Expect(sourceOf(ctx, n, module)).
-			To(Equal("export func f() f32 { return pt_01 }"))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := pt_01 * 2"))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return pt_01 }"))
+			To(Equal("export func f() f32 { return 'pt_01' }"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'pt_01' * 2"))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'pt_01' }"))
 		Expect(readsOf(ctx, l, arcs[0])).To(ConsistOf(stored[0].Key()))
 	})
 
@@ -95,7 +95,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := " + expected + " * 2"))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		},
-		Entry("with a dash in the channel name", "pt-01", "plant", "plant.pt_01"),
+		Entry("with a dash in the channel name", "pt-01", "plant", "'plant.pt_01'"),
 		Entry("with a dash in the folder name", "pt", "rig-1", "rig_1.pt"),
 		Entry("with a line break in the folder name", "pt", "rig\n1", "rig_1.pt"),
 	)
@@ -177,7 +177,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			stored := storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
 			l := open(ctx, n)
 			key := importText(ctx, n, l, "arc", "dashed", "x := pt-01 * 2")
-			Expect(sourceOf(ctx, n, key)).To(Equal("x := pt_01 * 2"))
+			Expect(sourceOf(ctx, n, key)).To(Equal("x := 'pt_01' * 2"))
 			Expect(readsOf(ctx, l, key)).To(ConsistOf(stored[0].Key()))
 		},
 	)
@@ -213,7 +213,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		)
 		l := open(ctx, n)
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
-			"func my_fn(x f32) f32 {\n    return x\n}\ny := my_fn(tank_pt)",
+			"func my_fn(x f32) f32 {\n    return x\n}\ny := my_fn('tank_pt')",
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})

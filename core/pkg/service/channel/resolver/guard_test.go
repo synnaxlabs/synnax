@@ -48,6 +48,12 @@ var _ = Describe("BareGuard", Ordered, func() {
 	folder := func(ctx context.Context, name string) *group.Key {
 		GinkgoHelper()
 		g := MustSucceed(groups.CreateOrRetrieve(ctx, name, resource.TypeChannel))
+		if g.Handle != name {
+			// No writer gives a folder the handle of a word that Arc reserves.
+			g.Handle = name
+			Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).
+				To(Succeed())
+		}
 		return &g.Key
 	}
 	create := func(ctx context.Context, name string, g *group.Key) channel.Key {

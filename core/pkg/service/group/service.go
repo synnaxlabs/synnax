@@ -403,13 +403,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return SiblingError(err)
 	}
-	AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if moved {
 		if err := w.moveMembers(ctx, []Key{key}, top); err != nil {
 			return err
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 
