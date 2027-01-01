@@ -678,6 +678,67 @@ var _ = Describe("Service", func() {
 			})
 	})
 
+	DescribeTable("Should report the kind of a delete for each of many channels",
+		func(
+			ctx SpecContext,
+			del func(
+				*framer.Service,
+				context.Context,
+				channel.Keys,
+				telem.TimeRange,
+				...telem.TimeRange,
+			) error,
+			kind cesium.HistoryKind,
+		) {
+			// A delete takes from at most 500 channels at once.
+			chs := make([]channel.Channel, 501)
+			for i := range chs {
+				chs[i] = channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Float32T,
+				}
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			keys := channel.KeysFromChannels(chs)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				TimeGroups:     []channel.Keys{keys},
+				ControlSubject: testSubject,
+			}))
+			fr := framer.Frame{}.Append(
+				w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(1, 2, 3),
+			)
+			for _, key := range keys {
+				fr = fr.Append(key, telem.NewSeriesV[float32](1, 2, 3))
+			}
+			Expect(w.Write(fr)).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+
+			var changes []framer.HistoryChange
+			DeferCleanup(framerSvc.OnHistoryChange(
+				func(_ context.Context, c framer.HistoryChange) {
+					changes = append(changes, c)
+				},
+			))
+			tr := telem.NewRangeSeconds(1, 2)
+			Expect(del(framerSvc, ctx, keys, tr)).To(Succeed())
+			Expect(changes).To(ConsistOf(lo.Map(
+				keys,
+				func(key channel.Key, _ int) framer.HistoryChange {
+					return framer.HistoryChange{Key: key, TimeRange: tr, Kind: kind}
+				},
+			)))
+			Expect(stored(ctx, chs[0])).To(Equal([]float32{2, 3}))
+			Expect(stored(ctx, chs[500])).To(Equal([]float32{2, 3}))
+		},
+		Entry("with DeleteTimeRange",
+			(*framer.Service).DeleteTimeRange, framer.HistoryDeleted),
+		Entry("with ExpireTimeRange",
+			(*framer.Service).ExpireTimeRange, framer.HistoryExpired),
+	)
+
 	Describe("DeleteTimeRange", func() {
 		It("Should delete samples within the given range", func(ctx SpecContext) {
 			ch := createStored(ctx)

@@ -305,6 +305,20 @@ class TestOpenLink:
         with fresh_client.links.open(key) as again:
             assert _call(again).key != 0
 
+    def test_revoked_session(
+        self, client: sy.Synnax, fresh_client: sy.Synnax, linked: sy.Synnax
+    ) -> None:
+        """Should refuse calls once a person ends the session of the client that opened
+        the link, and work again once that client logs in."""
+        _call(linked)
+        assert fresh_client.auth.session is not None
+        client.auth.sessions.delete(fresh_client.auth.session.key)
+        for _ in range(2):
+            with pytest.raises(sy.SessionRevoked):
+                _call(linked)
+        fresh_client.auth.authenticate()
+        assert _call(linked).key != 0
+
     def test_close(self, fresh_client: sy.Synnax, key: link.Key) -> None:
         """Should keep the login of the client that opened the link."""
         assert fresh_client.auth.session is not None
