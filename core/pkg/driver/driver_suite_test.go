@@ -79,8 +79,8 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	Expect(cmd.Run()).To(Succeed())
 	return []byte(dir)
 }, func(ctx SpecContext, dir []byte) {
-	mockFS = os.DirFS(string(dir))
 	ShouldNotLeakGoroutines()
+	mockFS = os.DirFS(string(dir))
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { kafka } from "@synnaxlabs/client";
+import { type kafka, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -145,11 +145,40 @@ const SecurityFields = (): ReactElement => {
   );
 };
 
+// The Core gives each stage of the test at most this long.
+const STAGE_TIMEOUT = TimeSpan.seconds(5);
+// The stages after a broker answers: TLS, the login, and the brokers of the cluster.
+const STAGES = 3;
+const MARGIN = TimeSpan.seconds(2);
+
+const test = async (
+  client: Synnax,
+  { key: _, handle: __, status: ___, ...cluster }: FormValues,
+): Promise<void> => {
+  const { rack, brokers, auth, transport } = cluster;
+  await Device.testConnection(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      // The Core dials the brokers one after another until one answers.
+      timeout: STAGE_TIMEOUT.mult(brokers.length + STAGES).add(MARGIN),
+      args: { cluster },
+      sources: {
+        secrets: [auth.mechanism === "none" ? undefined : auth.password],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "Kafka",
   initialValues: ZERO_FORM_VALUES,
+  test,
 });
 
 const Connect = (props: Device.ConnectProps): ReactElement => {

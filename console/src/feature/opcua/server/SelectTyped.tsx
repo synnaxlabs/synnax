@@ -38,6 +38,7 @@ const SelectList = Device.createTypedList<
  */
 export const TYPED_SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: opcua.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.opcua.servers.retrieve({ key });
     return { rack, configured: true };

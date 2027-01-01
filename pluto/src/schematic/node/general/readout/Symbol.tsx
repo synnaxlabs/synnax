@@ -48,15 +48,14 @@ export const Preview = ({
   units,
   inlineSize,
 }: schematic.ReadoutNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
-  const fill = resolve(fillColor);
   const look = PText.useLook(textStyle, textColor);
   // Text on no fill takes the color of the page, as a drag preview has no theme.
   const autoColor = fill && theme.textOn(t, t.colors.gray.l11, fill);
   return (
     <Primitive.Readout
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       orientation={orientation}
       units={units}

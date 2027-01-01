@@ -277,7 +277,7 @@ func taskConnection(
 		}
 		var err error
 		conn, err = clusterConnection(
-			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+			ctx, snap, cfg.Certificate, cfg.Secret.Lookup(ctx, snap), c,
 		)
 		return err
 	})
