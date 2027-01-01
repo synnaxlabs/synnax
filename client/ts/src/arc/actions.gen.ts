@@ -16,6 +16,7 @@ import { actions } from "@/actions";
 import { graph } from "@/arc/graph";
 import { ir } from "@/arc/ir";
 import { type Arc, arcZ, keyZ } from "@/arc/types.gen";
+import { channel } from "@/channel";
 
 /**
  * Create replaces the document with the given created state. Emitted by the Core on
@@ -146,6 +147,16 @@ export const setFolderPayloadZ = z.object({
 
 export type SetFolderPayload = z.infer<typeof setFolderPayloadZ>;
 
+/**
+ * FollowUnit takes the numbers of the Arc for the channel to be in the unit that the
+ * channel has, in place of the one that units names.
+ */
+export const followUnitPayloadZ = z.object({
+  channel: channel.keyZ,
+});
+
+export type FollowUnitPayload = z.infer<typeof followUnitPayloadZ>;
+
 /** Set replaces the Arc's name, or the value at a path in the graph's node inputs. */
 export const setPayloadZ = patch.setZ;
 
@@ -182,6 +193,7 @@ export type Action =
   | { type: "delete_char"; deleteChar: DeleteCharPayload }
   | { type: "forget_chars"; forgetChars: ForgetCharsPayload }
   | { type: "set_folder"; setFolder: SetFolderPayload }
+  | { type: "follow_unit"; followUnit: FollowUnitPayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -206,6 +218,7 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("delete_char"), deleteChar: deleteCharPayloadZ }),
   z.object({ type: z.literal("forget_chars"), forgetChars: forgetCharsPayloadZ }),
   z.object({ type: z.literal("set_folder"), setFolder: setFolderPayloadZ }),
+  z.object({ type: z.literal("follow_unit"), followUnit: followUnitPayloadZ }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -251,6 +264,9 @@ export const forgetChars: (payload: z.input<typeof forgetCharsPayloadZ>) => Acti
 export const setFolder: (payload: z.input<typeof setFolderPayloadZ>) => Action =
   /* @__PURE__ */ build("set_folder", "setFolder");
 
+export const followUnit: (payload: z.input<typeof followUnitPayloadZ>) => Action =
+  /* @__PURE__ */ build("follow_unit", "followUnit");
+
 export const set: (payload: z.input<typeof setPayloadZ>) => Action =
   /* @__PURE__ */ build("set", "set");
 
@@ -283,6 +299,7 @@ export interface Handlers {
   deleteChar: (state: Draft<Arc>, payload: DeleteCharPayload) => HandlerResult;
   forgetChars: (state: Draft<Arc>, payload: ForgetCharsPayload) => HandlerResult;
   setFolder: (state: Draft<Arc>, payload: SetFolderPayload) => HandlerResult;
+  followUnit: (state: Draft<Arc>, payload: FollowUnitPayload) => HandlerResult;
   set: (state: Draft<Arc>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Arc>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Arc>, payload: InsertPayload) => HandlerResult;
@@ -316,6 +333,8 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.forgetChars(state, action.forgetChars);
       case "set_folder":
         return handlers.setFolder(state, action.setFolder);
+      case "follow_unit":
+        return handlers.followUnit(state, action.followUnit);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

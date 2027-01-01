@@ -128,7 +128,12 @@ const Body = ({
         />
       ) : (
         <Flex.Box y grow empty className={CSS.BE("icd-editor", "message")}>
-          <Message key={current} path={path} autoFocus={current === added} />
+          <Message
+            key={current}
+            path={path}
+            autoFocus={current === added}
+            savable={savable}
+          />
         </Flex.Box>
       )}
     </Task.Views.Panes>

@@ -83,11 +83,12 @@ constexpr uint16_t SYNC1_ACTIVE = 0x0400;
 /// writes no cycle registers.
 constexpr uint16_t PDI_SYNC_UNIT = 0x0001;
 /// @brief the largest time a 32-bit DC register holds.
-const x::telem::TimeSpan REGISTER_LIMIT(std::numeric_limits<uint32_t>::max());
+inline constexpr x::telem::TimeSpan
+    REGISTER_LIMIT(std::numeric_limits<uint32_t>::max());
 /// @brief the shortest SYNC0 cycle whose events mark when a slave takes or applies
 /// process data, the period of the fastest bus rate. A faster SYNC0 clocks hardware in
 /// the slave, such as an ADC.
-const x::telem::TimeSpan MIN_EVENT_CYCLE = x::telem::MICROSECOND * 100;
+inline constexpr x::telem::TimeSpan MIN_EVENT_CYCLE = x::telem::MICROSECOND * 100;
 
 /// @brief values for the DC registers of a slave at one bus cycle.
 struct Registers {

@@ -114,15 +114,14 @@ export const place = ({
   prev,
 }: PlaceProps): Placement => {
   const tracks: Tracks = {};
-  axes.forEach(({ key, loc, ticks: nextTicks, label: nextLabel }) => {
+  for (const { key, loc, ticks: nextTicks, label: nextLabel } of axes) {
     const p = prev[key];
     const x = isX(loc);
     const ticks = settle(p?.ticks, nextTicks, x ? undefined : Y_TICKS_SHRINK_THRESHOLD);
     const label = x ? settle(p?.label, nextLabel) : nextLabel;
     tracks[key] = { key, loc, order: AXIS_ORDER, size: ticks + label, ticks, label };
-  });
-  strips.forEach(({ key, size }) => {
+  }
+  for (const { key, size } of strips)
     tracks[key] = { key, loc: "top", order: STRIP_ORDER, size, ticks: 0, label: 0 };
-  });
   return { tracks, plot: grid.visualizationBox(tracks, container) };
 };

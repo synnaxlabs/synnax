@@ -56,6 +56,6 @@ export const createFactory = (
     new NoopFactory(),
     new RemoteFactory(client),
   ]);
-  extra.forEach((e) => f.add(e));
+  for (const e of extra) f.add(e);
   return f;
 };

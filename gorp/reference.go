@@ -938,14 +938,19 @@ func (r *reference[K, E, T]) check(
 	}
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
-	var added []T
+	var (
+		added []T
+		// An entry can hold one target many times.
+		checked = make(set.Set[T])
+	)
 	for i, v := range held {
-		if current || (known && indexedAt(stored, i, v)) {
+		if current || (known && indexedAt(stored, i, v)) || checked.Contains(v) {
 			continue
 		}
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
+		checked.Add(v)
 		if checksOwner {
 			added = append(added, v)
 		}

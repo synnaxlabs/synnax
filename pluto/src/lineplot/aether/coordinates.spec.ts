@@ -102,13 +102,12 @@ describe("lineplot.Coordinates", () => {
     });
 
     it("should map positions inside each segment back to their values", () => {
-      [5, 1020, 5030].forEach((v) =>
-        expect(layout.reverseHome(layout.home(v))).toBeCloseTo(v),
-      );
+      for (const v of [5, 1020, 5030])
+        expect(layout.reverseHome(layout.home(v))).toBeCloseTo(v);
     });
 
     it("should give each segment one scale per unit of value", () => {
-      layout.segments.forEach(({ scale }) => expect(scale.dim(10)).toBeCloseTo(0.1));
+      for (const { scale } of layout.segments) expect(scale.dim(10)).toBeCloseTo(0.1);
     });
 
     it("should give the bounds from the first segment to the last", () => {

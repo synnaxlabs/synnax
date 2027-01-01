@@ -40,8 +40,10 @@ var (
 	mockFS fs.FS
 	keys   *apikey.Service
 	// keyClock is the clock of keys. It does not move, so specs know key expiries.
-	keyClock = timetestutil.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	signer   svctestutil.Signer
+	keyClock = timetestutil.NewClock(
+		time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+	)
+	signer svctestutil.Signer
 	// licenses covers the Core, so the mock Driver registers its rack.
 	licenses *license.Service
 )
@@ -77,8 +79,8 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	Expect(cmd.Run()).To(Succeed())
 	return []byte(dir)
 }, func(ctx SpecContext, dir []byte) {
-	mockFS = os.DirFS(string(dir))
 	ShouldNotLeakGoroutines()
+	mockFS = os.DirFS(string(dir))
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{

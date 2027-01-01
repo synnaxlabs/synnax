@@ -23,7 +23,7 @@ import { Device as PlatformDevice } from "@/platform/device";
 const banksOf = (model: Device.Model): PlatformDevice.PortBank[] => {
   const banks = new Map<string, PlatformDevice.PortBank>();
   const ports: Device.Port[] = Object.values(Device.PORTS[model]).flat();
-  ports.forEach((port) => {
+  for (const port of ports) {
     const [prefix, number] = split(port);
     const connector = connectorOf(port) ?? undefined;
     const key = `${connector ?? ""}/${prefix}`;
@@ -31,7 +31,7 @@ const banksOf = (model: Device.Model): PlatformDevice.PortBank[] => {
     if (bank == null) banks.set(key, { prefix, numbers: [number], connector });
     // Ports of two types can share a terminal.
     else if (!bank.numbers.includes(number)) bank.numbers.push(number);
-  });
+  }
   return [...banks.values()];
 };
 
@@ -69,6 +69,6 @@ export const devicePorts = (
       connector == null || numbers.some((n) => used.has(`${prefix}${n}`)),
   );
   if (banks.some(({ connector }) => connector != null))
-    terminals(Device.MUX80_ADDRESS_LINES).forEach((line) => used.add(line));
+    for (const line of terminals(Device.MUX80_ADDRESS_LINES)) used.add(line);
   return { banks, used };
 };

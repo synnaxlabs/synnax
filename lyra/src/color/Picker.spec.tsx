@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -77,7 +78,7 @@ describe("Picker", () => {
       const onChange = vi.fn();
       const c = renderPicker({ value: [255, 0, 0, 128], onChange });
       fireEvent.change(hexInput(c), { target: { value: "0000ff" } });
-      expect(onChange.mock.calls[0][0]).toEqual([0, 0, 255, 128]);
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([0, 0, 255, 128]);
     });
 
     it("should make a typed hex opaque when the color is transparent", () => {
@@ -88,14 +89,14 @@ describe("Picker", () => {
         onChange,
       });
       fireEvent.change(hexInput(c), { target: { value: "0000ff" } });
-      expect(color.opacity(onChange.mock.calls[0][0])).toEqual(1);
+      expect(color.opacity(mustAt(onChange.mock.calls, 0)[0])).toEqual(1);
     });
 
     it("should take the alpha from an eight digit hex", () => {
       const onChange = vi.fn();
       const c = renderPicker({ value: "#ff0000", onChange });
       fireEvent.change(hexInput(c), { target: { value: "0000ff00" } });
-      expect(onChange.mock.calls[0][0]).toEqual([0, 0, 255, 0]);
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([0, 0, 255, 0]);
     });
 
     it("should apply a pasted CSS color", () => {
@@ -104,7 +105,7 @@ describe("Picker", () => {
       fireEvent.paste(hexInput(c), {
         clipboardData: { getData: () => "rgb(0 0 255 / 50%)" },
       });
-      expect(onChange.mock.calls[0][0]).toEqual([0, 0, 255, 128]);
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([0, 0, 255, 128]);
     });
 
     it("should restore the current color when the input is not a color", () => {
@@ -132,9 +133,10 @@ describe("Picker", () => {
     it("should pick a preset with one click", () => {
       const onChange = vi.fn();
       const c = renderPicker({ value: "#ff0000", onChange });
-      const [first] = c.container.querySelectorAll<HTMLElement>(
+      const swatches = c.container.querySelectorAll<HTMLElement>(
         `.${CSS.BE("color-swatches", "grid")} .${CSS.B("color-swatch")}`,
       );
+      const first = mustAt(swatches, 0);
       fireEvent.click(first);
       expect(lastHex(onChange)).toEqual(first.getAttribute("aria-label"));
     });
@@ -167,7 +169,7 @@ describe("Picker", () => {
         key: "ArrowRight",
         shiftKey: true,
       });
-      const [h] = color.hsva(onChange.mock.calls[0][0]);
+      const [h] = color.hsva(mustAt(onChange.mock.calls, 0)[0]);
       expect(h).toBeCloseTo(36, 0);
     });
 
@@ -177,7 +179,7 @@ describe("Picker", () => {
       fireEvent.keyDown(c.getByRole("slider", { name: "Alpha" }), {
         key: "ArrowLeft",
       });
-      expect(color.opacity(onChange.mock.calls[0][0])).toBeCloseTo(0.99);
+      expect(color.opacity(mustAt(onChange.mock.calls, 0)[0])).toBeCloseTo(0.99);
     });
 
     it("should make a transparent color opaque when the plane moves", () => {
@@ -186,7 +188,7 @@ describe("Picker", () => {
       fireEvent.keyDown(c.getByRole("slider", { name: "Saturation and brightness" }), {
         key: "ArrowUp",
       });
-      expect(color.opacity(onChange.mock.calls[0][0])).toEqual(1);
+      expect(color.opacity(mustAt(onChange.mock.calls, 0)[0])).toEqual(1);
     });
 
     it("should keep the hue through a move to gray", () => {

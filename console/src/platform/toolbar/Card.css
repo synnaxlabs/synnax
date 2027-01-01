@@ -1,0 +1,62 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A card that a toolbar item shows beside it on hover: a head with the item's mark,
+   name, and one fact, then sections under a divider. */
+.console-toolbar-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 46rem;
+    padding: 0.5rem 0;
+    color: var(--pluto-gray-l10);
+    font-family: var(--pluto-font-family);
+    font-size: var(--pluto-small-size);
+}
+
+.console-toolbar-card__head {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+}
+
+.console-toolbar-card__name {
+    overflow: hidden;
+    flex: 1;
+    min-width: 0;
+    color: var(--pluto-gray-l11);
+    font-size: var(--pluto-p-size);
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A long fact, such as a panel name, cuts at half of the head, so the name keeps room. */
+.console-toolbar-card__fact {
+    overflow: hidden;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 50%;
+    color: var(--pluto-gray-l9);
+    font-size: var(--pluto-tiny-size);
+
+    & svg {
+        width: 1.75rem;
+        height: 1.75rem;
+    }
+}
+
+.console-toolbar-card__section {
+    padding-top: 1rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
+}
