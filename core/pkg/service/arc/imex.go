@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -58,7 +59,9 @@ func (*Service) Format(string) imex.Format {
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. The file
-// of an Arc with a task holds the settings of the task. Export returns
+// names the unit that the Arc reads each of its channels in, and the file of an Arc
+// with a
+// task holds the settings of the task. Export returns
 // query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -77,10 +80,15 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
+	file := v5.File{Arc: a, Units: units}
+	if err = env.Encode(file); err != nil {
 		return imex.Envelope{}, err
 	}
 	settings, err := s.settingsOf(ctx, snap, key)
@@ -113,8 +121,15 @@ type RetiredIndexes struct {
 // or changes the Arc opts.Record, and gives the Arc the task of the file. It refuses a
 // file older than versions.PathVersion there, whose text names channels in another way.
 // From any other file, it makes a new global Arc in the root folder, with no task.
+//
+// An Arc reads a channel in its first unit when the file names no unit for it. A file
+// with no list of units does not change the ones of opts.Record.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	units, err := versions.DecodeUnits(env)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +148,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	b := a.Base()
 	b.Project = nil
 	a.SetBase(b)
+	fields.units = units
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
@@ -172,6 +188,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
+		uses, err := s.unitsOfFile(ctx, tx, a, units, Base{})
+		if err != nil {
+			return resource.ID{}, err
+		}
+		b := a.Base()
+		b.Units = uses
+		a.SetBase(b)
 		w := s.NewWriter(tx)
 		if err := w.Create(ctx, &a); err != nil {
 			return resource.ID{}, err
