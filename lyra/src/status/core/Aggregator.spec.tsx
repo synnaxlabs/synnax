@@ -192,7 +192,7 @@ describe("Aggregator", () => {
       const { statuses } = result.current.statuses;
       expect(statuses).toHaveLength(3);
       expect(statuses.map(({ name }) => name)).toEqual(["3", "2", "1"]);
-      statuses.forEach(({ count }) => expect(count).toBe(1));
+      for (const { count } of statuses) expect(count).toBe(1);
     });
 
     it("should keep statuses with distinct descriptions separate", () => {
@@ -212,7 +212,7 @@ describe("Aggregator", () => {
         "The channel no longer exists.",
         "The device is unreachable.",
       ]);
-      statuses.forEach(({ count }) => expect(count).toBe(1));
+      for (const { count } of statuses) expect(count).toBe(1);
     });
   });
 

@@ -685,11 +685,11 @@ describe("Stepped tags", () => {
     const group = container.querySelector<HTMLElement>("[data-testid=group]")!;
     const tags = group.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
     const inner = tags.getBoundingClientRect();
-    visible(group).forEach((tag) => {
+    for (const tag of visible(group)) {
       const { left, right } = tag.getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(inner.left - 0.5);
       expect(right).toBeLessThanOrEqual(inner.right + 0.5);
-    });
+    }
   });
 
   it("should keep a pressed group on the shared step", async () => {

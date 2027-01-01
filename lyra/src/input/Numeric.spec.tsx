@@ -37,12 +37,12 @@ const pointer = (x: number) => ({
 // A drag sends its moves once per frame, so each move below runs the next frame.
 const dragTo = (el: HTMLElement, ...xs: number[]): void => {
   fireEvent.pointerDown(el, pointer(0));
-  xs.forEach((x) => {
+  for (const x of xs) {
     fireEvent.pointerMove(el, pointer(x));
     act(() => {
       vi.advanceTimersToNextFrame();
     });
-  });
+  }
 };
 
 const release = (el: HTMLElement, x: number): void => {
