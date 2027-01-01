@@ -127,6 +127,8 @@ export interface UseTreeReturn {
    * target the pane that targetPane gives. Undefined for a group or no selection.
    */
   pane?: Pane;
+  /** The first selected node. Undefined for a group or no selection. */
+  current?: Node;
   /** The group of the first selected node, or the node itself when it is a group. */
   currentGroup?: string;
 }
@@ -610,6 +612,7 @@ export const useTree = <T extends Target>({
     contextMenu,
     renderItem,
     pane: node == null || target == null ? undefined : paneOf(node, target),
+    current: node,
     currentGroup:
       (target == null ? undefined : groups?.of(target)) ??
       (first == null ? undefined : groupNames.get(first)),
