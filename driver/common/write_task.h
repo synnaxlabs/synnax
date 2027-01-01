@@ -696,11 +696,13 @@ class WriteTask final : public driver::task::Task {
             this->internal->answers_logged = skipped.has_value();
             const auto foreign = this->drop_foreign(frame);
             // The frame can still hold the index of a dropped command.
-            const auto is_command = [this](const auto &entry) {
-                return std::ranges::contains(this->internal->cmd_channels, entry.first);
+            const auto in_frame = [&frame](const synnax::channel::Key key) {
+                return frame.contains(key);
             };
-            const bool sent = foreign.empty() ||
-                              std::any_of(frame.begin(), frame.end(), is_command);
+            const bool sent = foreign.empty() || std::ranges::any_of(
+                                                     this->internal->cmd_channels,
+                                                     in_frame
+                                                 );
             x::errors::Error err;
             if (sent) err = this->internal->write(frame);
             auto warning = this->internal->take_warning();
