@@ -23,11 +23,10 @@ from x import net, random_name
 
 def _files(root: Path) -> dict[str, bytes]:
     """Returns the content of each file of the tree at root, by its path."""
-    paths = {p.relative_to(root): p for p in root.rglob("*") if p.is_file()}
     return {
-        rel.as_posix(): path.read_bytes()
-        for rel, path in paths.items()
-        if rel.parts[0] != ".git"
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(root).parts
     }
 
 
@@ -154,8 +153,7 @@ class ConfigAsCode(HardwareCase):
         }
         got = set(_files(self.root))
         assert got == want, f"The export should write {want}, got {got}"
-        lines = _indented_lines(done.stderr)
-        left_out = [line for line in lines if line.startswith(self.unit)]
+        left_out = _indented_lines(done.stderr)
         # A tree has no ranges, so no file can name one.
         fill = (
             f"{self.unit}/panels/operations.json root.tabs.0.resource range "
@@ -221,8 +219,11 @@ class ConfigAsCode(HardwareCase):
         )
         self._commit()
         refusal = self._sy("apply", self.folder, "--yes", code=1).stderr
-        for part in (f"{self.unit}/tasks/daq read.json", f'"{missing}"'):
-            assert part in refusal, f"The refusal should name {part}, got:\n{refusal}"
+        want = (
+            f"{self.unit}/tasks/daq read.json: channels.0.channel: "
+            f'no channel is at "{missing}"'
+        )
+        assert want in refusal, f"The refusal should hold {want!r}, got:\n{refusal}"
         config = self._task_config()
         assert config == before, f"The config should stay {before}, got {config}"
         got = self.client.logs.retrieve(key=self.events.key).timestamp_precision
@@ -277,9 +278,10 @@ class ConfigAsCode(HardwareCase):
         return done
 
     def _git(self, *args: str) -> None:
-        who = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
+        config = ["user.name=Ada", "user.email=ada@example.com", "commit.gpgsign=false"]
+        options = [part for entry in config for part in ("-c", entry)]
         done = subprocess.run(
-            ["git", *who, *args], cwd=self.root, capture_output=True, text=True
+            ["git", *options, *args], cwd=self.root, capture_output=True, text=True
         )
         assert done.returncode == 0, f"git {args[0]} failed: {done.stderr}"
 
