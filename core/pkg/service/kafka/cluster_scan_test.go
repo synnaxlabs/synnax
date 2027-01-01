@@ -158,7 +158,7 @@ var _ = Describe("Cluster scan", func() {
 		// retries a refused dial for about as long as the ping timeout.
 		Expect(stat.Description).To(Or(
 			ContainSubstring("actively refused"),
-			ContainSubstring("context deadline exceeded"),
+			MatchRegexp("(?i)context deadline exceeded"),
 		))
 	})
 
