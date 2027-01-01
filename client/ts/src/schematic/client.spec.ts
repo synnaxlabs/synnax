@@ -9,6 +9,7 @@
 
 import { HTTPClient } from "@synnaxlabs/freighter";
 import { binary, url, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
 import type { group } from "@/group";
@@ -53,7 +54,7 @@ describe("schematic.Client", () => {
         .mockResolvedValue({ actions: [] });
       const client = createClient(send);
       await client.retrieve(doc.key);
-      const { config } = doc.edges[0];
+      const { config } = mustAt(doc.edges, 0);
       const frame = (x: number, length: number): schematic.Action[] => [
         schematic.setNodePosition({ key: "a", position: { x, y: 0 } }),
         ...schematic.setChanged({

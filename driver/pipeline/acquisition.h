@@ -186,7 +186,7 @@ public:
 /// @brief the default time that a writer reopens while the Core refuses it because
 /// another writer holds its control subject. The Core holds the subject of a writer
 /// whose connection broke until it drops that connection.
-const x::telem::TimeSpan SUBJECT_WAIT = x::telem::MINUTE;
+inline constexpr x::telem::TimeSpan SUBJECT_WAIT = x::telem::MINUTE;
 
 /// @brief a streak of writer opens that the Core refuses because another writer holds
 /// the control subject (x::errors::SUBJECT_TAKEN). Not safe for concurrent use.

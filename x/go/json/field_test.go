@@ -219,7 +219,9 @@ var _ = Describe("Field", func() {
 				},
 				`"2026-01-02T03:04:05.000000006Z"`,
 				sample(
-					telem.NewTimeStamp(time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)),
+					telem.NewTimeStamp(
+						time.Date(2026, time.January, 2, 3, 4, 5, 6, time.UTC),
+					),
 				),
 			),
 			Entry(
@@ -230,7 +232,9 @@ var _ = Describe("Field", func() {
 				},
 				`"2026-01-02 03:04:05z"`,
 				sample(
-					telem.NewTimeStamp(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)),
+					telem.NewTimeStamp(
+						time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC),
+					),
 				),
 			),
 			Entry(

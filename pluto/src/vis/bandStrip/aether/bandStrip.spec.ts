@@ -68,7 +68,7 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
   let fill = "";
   let points: number[][] = [];
   let scissors = 0;
-  calls.forEach(({ op, args }) => {
+  for (const { op, args } of calls)
     if (op === "set:fillStyle") fill = args[0] as string;
     else if (op === "scissor") scissors++;
     else if (op === "release") scissors--;
@@ -76,7 +76,7 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
     else if (op === "moveTo" || op === "lineTo") points.push(args as number[]);
     else if (op === "fillRect") {
       const [x, y, width, height] = args as number[];
-      if (width <= 0) return;
+      if (width <= 0) continue;
       const edges = { left: x, right: x + width, top: y, bottom: y + height };
       shapes.push({ color: fill, ...edges, isArrow: false, scissors });
     } else if (op === "fill") {
@@ -92,7 +92,6 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
         scissors,
       });
     }
-  });
   return shapes;
 };
 
@@ -254,12 +253,12 @@ describe("BandStrip", () => {
         });
         if (layout == null || gap == null || pointer == null)
           throw new Error("expected a layout and a pointer");
-        [...fills, gap, pointer].forEach((shape) => {
+        for (const shape of [...fills, gap, pointer]) {
           expect(shape.left).toBeGreaterThanOrEqual(box.left(layout.box));
           expect(shape.right).toBeLessThanOrEqual(box.right(layout.box));
           expect(shape.top).toBeGreaterThanOrEqual(box.top(layout.box) - 1e-6);
           expect(shape.bottom).toBeLessThanOrEqual(box.bottom(layout.box) + 1e-6);
-        });
+        }
       },
     );
   });

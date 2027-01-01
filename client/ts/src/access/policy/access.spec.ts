@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { policy } from "@/access/policy";
@@ -39,7 +40,7 @@ describe("policy", () => {
         name: `holder ${id.create()}`,
         description: "",
       });
-      const [held, other] = await client.access.policies.create([
+      const policies = await client.access.policies.create([
         {
           role: r.key,
           name: `held ${id.create()}`,
@@ -53,6 +54,8 @@ describe("policy", () => {
           actions: ["retrieve"],
         },
       ]);
+      const held = mustAt(policies, 0);
+      const other = mustAt(policies, 1);
       const u = await client.users.create({
         name: "test",
         role: r.key,

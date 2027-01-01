@@ -101,11 +101,10 @@ describe("natural", () => {
       expected: ["", "a", "ab", "ab1"],
     },
   ];
-  SPECS.forEach(({ name, input, expected }) => {
+  for (const { name, input, expected } of SPECS)
     it(`should sort ${name}`, () => {
       expect(input.sort(compare.natural)).toEqual(expected);
     });
-  });
 
   it("should not equate strings that differ only in a separator", () => {
     expect(compare.natural("a-1", "a1")).not.toBe(0);
