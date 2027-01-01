@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,10 +19,10 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel as PChannel, Resource } from "@synnaxlabs/pluto";
-import { deep, destructor, location, search } from "@synnaxlabs/x";
+import { deep, destructor, location, search, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { ContextMenu } from "@/feature/channel/ContextMenu";
+import { ContextMenu, type ContextMenuProps } from "@/feature/channel/ContextMenu";
 import { TAB_TYPE } from "@/feature/channel/explorer/external";
 import { Filter } from "@/feature/channel/explorer/filter";
 import {
@@ -32,10 +32,12 @@ import {
   type EntryKey,
   isHeadingKey,
   type Line as ChannelLine,
+  measure,
   recordIDs,
   type Records,
   settle,
   toLines,
+  totalOf,
 } from "@/feature/channel/explorer/groups";
 import {
   Heading,
@@ -49,6 +51,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
+import { SavedData } from "@/platform/saved-data";
 import { View } from "@/platform/view";
 import { Session } from "@/session";
 
@@ -86,9 +89,17 @@ const EmptyContent = (): ReactElement => {
 const EMPTY_CONTENT = <EmptyContent />;
 
 interface ListMenuProps
-  extends Menu.ContextMenuMenuProps, Pick<HeadingMenuProps, "onOpenAll"> {}
+  extends
+    Menu.ContextMenuMenuProps,
+    Pick<HeadingMenuProps, "onOpenAll">,
+    Pick<ContextMenuProps, "onDataDeleted"> {}
 
-const ListMenu = ({ keys, target, onOpenAll }: ListMenuProps): ReactElement => {
+const ListMenu = ({
+  keys,
+  target,
+  onOpenAll,
+  onDataDeleted,
+}: ListMenuProps): ReactElement => {
   const [first] = keys;
   if (first != null && isHeadingKey(first))
     return <HeadingMenu itemKey={first} onOpenAll={onOpenAll} />;
@@ -96,6 +107,7 @@ const ListMenu = ({ keys, target, onOpenAll }: ListMenuProps): ReactElement => {
     <ContextMenu
       keys={channelKeysOf(keys)}
       onRename={({ key }) => Text.edit(List.itemNameID(first ?? key), target)}
+      onDataDeleted={onDataDeleted}
       extraMenuItems={
         <>
           <Menu.Divider />
@@ -192,6 +204,20 @@ const useRecords = (channels?: channel.Channel[]): Records | undefined => {
   return new Map(records.map((record) => [record.key, record]));
 };
 
+/**
+ * @returns the line of each channel, the largest first when the sizes are known. A hook
+ * of its own, so that the compiler does not sort the lines again for each search key.
+ */
+const useLines = (
+  channels?: channel.Channel[],
+  records?: Records,
+  sizes?: Channel.Sizes,
+): ChannelLine[] => {
+  if (records == null) return [];
+  const lines = toLines(channels ?? NONE, records);
+  return sizes == null ? lines : measure(lines, sizes);
+};
+
 // The entries come from one answer, so a change to any of them gives new entries.
 const subscribe = () => destructor.NOOP;
 
@@ -199,19 +225,29 @@ const NO_MORE = (): void => {};
 
 const isSelectable = (key: EntryKey): boolean => !isHeadingKey(key);
 
-interface LinesProps {
+interface LinesProps
+  extends Pick<HeadingMenuProps, "onOpenAll">, Pick<ContextMenuProps, "onDataDeleted"> {
   grouping: view.ChannelGrouping;
+  sort: view.ChannelSort;
+  /** The size that fills a bar. Absent in order of name, which shows no sizes. */
+  most?: number;
   onOpenChange: (key: string, open: boolean) => void;
-  onOpenAll: HeadingMenuProps["onOpenAll"];
 }
 
-const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement => {
+const Lines = ({
+  grouping,
+  sort,
+  most,
+  onOpenChange,
+  onOpenAll,
+  onDataDeleted,
+}: LinesProps): ReactElement => {
   const { data } = List.useData<EntryKey>();
   const visible = Session.Panel.useSelectIsTabVisible();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     ref.current?.scrollTo({ top: 0 });
-  }, [grouping]);
+  }, [grouping, sort]);
   const handleOpenChange = (key: string, open: boolean): void => {
     // The heading stays under the pointer when its lines above the screen go away.
     const box = ref.current;
@@ -224,7 +260,9 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
       <View.SelectAllKeys />
       <View.Items<EntryKey>
         ref={ref}
-        contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}
+        contextMenu={(props) => (
+          <ListMenu {...props} onOpenAll={onOpenAll} onDataDeleted={onDataDeleted} />
+        )}
         emptyContent={EMPTY_CONTENT}
         className={CSS.BE(B, "list")}
         role="list"
@@ -244,6 +282,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
               key={itemKey}
               itemKey={itemKey}
               grouping={grouping}
+              most={most}
               translate={translate}
               {...rest}
             />
@@ -272,13 +311,37 @@ const SettleSelection = ({ lines, grouping }: SettleSelectionProps): null => {
   return null;
 };
 
+interface SelectedSizeProps {
+  lines: readonly ChannelLine[];
+}
+
+/** Says how much the selected channels saved. */
+const SelectedSize = ({ lines }: SelectedSizeProps): string => {
+  const selected = new Set(channelKeysOf(Select.useSelected<EntryKey>()));
+  const size = totalOf(lines.filter(({ channel: { key } }) => selected.has(key)));
+  return size == null ? "" : `, ${SavedData.nameSize(size)}`;
+};
+
+// With 10,000 channels, each read takes the Core about a second of work.
+const REFRESH = TimeSpan.seconds(30);
+
 const Internal = (): ReactElement => {
   const { editable } = View.useContext();
   const { term } = View.useSearch();
   const initial = View.useInitialView("channel");
   const [where, setWhere] = useState(initial.where);
   const [grouping, setGrouping] = View.useField("channel", "grouping");
+  const [sort, setSort] = View.useField("channel", "sort");
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const visible = Session.Panel.useSelectIsTabVisible();
+  const {
+    last: sizes,
+    error,
+    retry,
+  } = Channel.useSizes({
+    disabled: sort !== "largest",
+    refresh: visible ? REFRESH : undefined,
+  });
   const result = PChannel.useResultList({
     where,
     order: BY_NAME,
@@ -287,11 +350,19 @@ const Internal = (): ReactElement => {
   });
   const channels = useHeld(result.data);
   const records = useRecords(channels);
-  View.useReportLoading(result.variant === "loading");
+  const lines = useLines(channels, records, sizes);
+  const measuring = sort === "largest" && sizes == null && error == null;
+  View.useReportLoading(result.variant === "loading" || measuring);
   const openCreate = Channel.useCreateModal();
   const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
-  const lines = records == null ? [] : toLines(channels ?? NONE, records);
-  const entries = arrange(lines, { grouping, term, closed });
+  const most = sizes == null ? undefined : (lines.at(0)?.size ?? 0);
+  const entries = arrange(lines, {
+    grouping,
+    // The list stays in order of name until the sizes come.
+    sort: sizes == null ? "name" : sort,
+    term,
+    closed,
+  });
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const getItem = List.createGetItem<EntryKey, Entry>(
     (key) => byKey.get(key),
@@ -319,7 +390,16 @@ const Internal = (): ReactElement => {
       isSelectable={isSelectable}
       itemHeight={ITEM_HEIGHT}
     >
-      <View.Toolbar properties={Filter.PROPERTIES}>
+      <View.Toolbar
+        properties={Filter.PROPERTIES}
+        selectionDetail={<SelectedSize lines={lines} />}
+      >
+        <View.SortSelect
+          sorts={view.CHANNEL_SORTS}
+          value={sort}
+          onChange={setSort}
+          preview={!editable}
+        />
         <GroupingSelect value={grouping} onChange={setGrouping} preview={!editable} />
         {canCreate && (
           <Button.Button
@@ -333,6 +413,11 @@ const Internal = (): ReactElement => {
           </Button.Button>
         )}
       </View.Toolbar>
+      {error != null && (
+        <div className={CSS.BE(B, "failure")}>
+          <SavedData.Failure error={error} retry={retry} />
+        </div>
+      )}
       {result.variant === "error" ? (
         <Status.Summary
           className={CSS.BE(B, "message")}
@@ -343,7 +428,10 @@ const Internal = (): ReactElement => {
       ) : (
         <Lines
           grouping={grouping}
+          sort={sort}
+          most={most}
           onOpenChange={handleOpenChange}
+          onDataDeleted={retry}
           onOpenAll={search.isBlank(term) ? handleOpenAll : undefined}
         />
       )}

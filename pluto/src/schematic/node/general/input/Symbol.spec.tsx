@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,6 +50,11 @@ describe("Input.Symbol", () => {
   it("should size the readout from the field's size", async () => {
     expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
     expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
+  });
+
+  it("should show dashes while no command is known", () => {
+    const { getByRole } = renderNode(Wrapper, createNode());
+    expect(getByRole("textbox")).toHaveProperty("placeholder", "--");
   });
 });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ import { color } from "@synnaxlabs/x";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { staleness } from "@/vis/staleness/aether";
 
 const STATE = CSS.variable("table-state");
 
@@ -42,14 +41,10 @@ export const Bar = ({ className, style, ...rest }: BarProps): ReactElement => {
 export interface StateFillProps {
   /** The color of the state. A state with no color leaves the bar empty. */
   value?: color.Crude;
-  stale: boolean;
 }
 
 /** StateFill fills a {@link Bar} with the color of the state that a device reports. */
-export const StateFill = ({ value, stale }: StateFillProps): ReactElement => {
-  const style: CSSProperties = {
-    [STATE]: color.hex(value),
-    opacity: stale ? staleness.OPACITY : undefined,
-  };
+export const StateFill = ({ value }: StateFillProps): ReactElement => {
+  const style: CSSProperties = { [STATE]: color.hex(value) };
   return <div className={CSS.BE("table", "state")} style={style} />;
 };
