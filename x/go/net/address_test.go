@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,15 @@ var _ = Describe("Address", func() {
 		Entry("bare IPv4", "10.0.0.5", net.Address{Host: "10.0.0.5"}),
 		Entry("bare IPv6", "::1", net.Address{Host: "::1"}),
 		Entry("bracketed IPv6", "[fe80::1]", net.Address{Host: "fe80::1"}),
+		Entry(
+			"bare IPv6 with a zone",
+			"fe80::1%eth0",
+			net.Address{Host: "fe80::1%eth0"},
+		),
+		Entry("bracketed IPv6 with a zone and port", "[fe80::1%eth0]:9090", net.Address{
+			Host: "fe80::1%eth0",
+			Port: new(uint16(9090)),
+		}),
 	)
 
 	DescribeTable("Parse errors",
