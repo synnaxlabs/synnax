@@ -301,6 +301,63 @@ const MOTIONS: { [K in Kind]: Entry<Of<K>> } = {
   },
 };
 
+const select = (root: Element, def: schematic.symbol.Part): SVGElement[] => [
+  ...new Set(
+    def.selectors.flatMap((s) => Array.from(root.querySelectorAll<SVGElement>(s))),
+  ),
+];
+
+const outermostOf = (elements: SVGElement[]): SVGElement[] =>
+  elements.filter((el) => !elements.some((o) => o !== el && o.contains(el)));
+
+const CLIP_STYLE = /(^|;)\s*clip-path\s*:\s*(?!none\s*(;|$))[^;\s]/;
+
+const clipped = (el: Element): boolean => {
+  const clip = el.getAttribute(MOTIONS.level.attribute)?.trim() ?? "none";
+  return (
+    !["", "none"].includes(clip) || CLIP_STYLE.test(el.getAttribute("style") ?? "")
+  );
+};
+
+/**
+ * LevelIssue is why a level motion cannot draw a part. Level clips each outermost shape
+ * or group of the part by its own box, so "shapes" is a part of more than one. It also
+ * replaces the clip-path of the shape, so "clip" is a shape that has its own.
+ */
+export type LevelIssue = "shapes" | "clip";
+
+/** @returns each part whose level motion cannot draw, mapped to the reason. */
+export const levelIssues = ({
+  drawing,
+  parts,
+  looks,
+}: Pick<schematic.symbol.Spec, "drawing" | "parts" | "looks">): Map<
+  string,
+  LevelIssue
+> => {
+  const issues = new Map<string, LevelIssue>();
+  const levels = new Set(
+    looks.flatMap((l) =>
+      // A look on no value never applies.
+      l.motion?.type === "level" && l.part != null && l.when?.values.length !== 0
+        ? [l.part]
+        : [],
+    ),
+  );
+  if (levels.size === 0) return issues;
+  const root = new DOMParser().parseFromString(
+    drawing.markup,
+    "image/svg+xml",
+  ).documentElement;
+  for (const part of parts) {
+    if (!levels.has(part.key)) continue;
+    const shapes = outermostOf(select(root, part));
+    if (shapes.length > 1) issues.set(part.key, "shapes");
+    else if (shapes.some(clipped)) issues.set(part.key, "clip");
+  }
+  return issues;
+};
+
 const transformOf = (el: Element): DOMMatrix => {
   const m = new DOMMatrix();
   if (!(el instanceof SVGGraphicsElement)) return m;
@@ -598,9 +655,7 @@ class Part implements Mover {
     private readonly space: Space,
     private readonly shapeOf: (el: SVGElement, attribute: Attribute) => Shape,
   ) {
-    this.outermost = elements.filter(
-      (el) => !elements.some((other) => other !== el && other.contains(el)),
-    );
+    this.outermost = outermostOf(elements);
   }
 
   get moving(): boolean {
@@ -647,12 +702,6 @@ class Part implements Mover {
     for (const track of this.tracks.values()) track.restore();
   }
 }
-
-const select = (drawing: SVGGElement, def: schematic.symbol.Part): SVGElement[] => [
-  ...new Set(
-    def.selectors.flatMap((s) => Array.from(drawing.querySelectorAll<SVGElement>(s))),
-  ),
-];
 
 /**
  * Motion moves the parts of one drawing on a loop, by the looks of its spec. Copy the
