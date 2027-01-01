@@ -35,11 +35,50 @@ import (
 	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const displayLimit = 16 << 10
 
 var _ = Describe("Discover", func() {
+	Describe("SettingsFailure", func() {
+		DescribeTable("Should say what is wrong and what to edit",
+			func(err error, description string) {
+				Expect(driver.SettingsFailure("broker", err)).To(Equal(driver.Failure{
+					Message:     "Invalid broker settings",
+					Description: description,
+				}))
+			},
+			Entry("an error with no field",
+				validate.Errorf("the Core has no secrets folder"),
+				"The Core has no secrets folder. Edit the broker settings.",
+			),
+			Entry("an error with a field, whose case stays",
+				validate.PathedError(validate.Errorf("required"), "address", "host"),
+				"address.host: required. Edit the broker settings.",
+			),
+			Entry("a full sentence",
+				errors.New("Copy the whole certificate again."),
+				"Copy the whole certificate again. Edit the broker settings.",
+			),
+		)
+	})
+
+	Describe("CertificateFailure", func() {
+		It("Should describe a certificate that the client rejects", func() {
+			f := MustBeOK(driver.CertificateFailure(
+				errors.Wrap(x509.UnknownAuthorityError{}, "dial"),
+			))
+			Expect(f.Message).To(Equal("Certificate not trusted"))
+		})
+
+		It("Should leave any other error", func() {
+			f, ok := driver.CertificateFailure(net.ErrClosed)
+			Expect(ok).To(BeFalse())
+			Expect(f).To(Equal(driver.Failure{}))
+		})
+	})
+
 	Describe("Handshake", func() {
 		noop := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 

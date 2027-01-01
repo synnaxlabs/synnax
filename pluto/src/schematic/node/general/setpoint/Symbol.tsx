@@ -101,7 +101,7 @@ export const Symbol = (
       inlineSize,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   // The field, its last command, and the command it sends are all in this unit.
   const { unit } = Readout.useUnit(commandChannel, units);
   const sink = control.setChannelValue({ channel: commandChannel, units: unit });
@@ -130,7 +130,7 @@ export const Symbol = (
         onSend={guard(set)}
         value={value}
         units={unit}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         orientation={orientation}
         disabled={disabled}
         size={size}
@@ -156,11 +156,11 @@ export const Preview = ({
   fillColor,
   ...rest
 }: schematic.SetpointNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Setpoint
       {...rest}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       onSend={() => {}}
       className={CSS.BM("setpoint", "preview")}
       disabled

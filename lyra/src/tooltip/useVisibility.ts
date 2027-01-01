@@ -32,9 +32,27 @@ export interface UseVisibilityReturn {
   hover: (anchor: HTMLElement) => void;
   /** Opens beside the anchor at once. */
   open: (anchor: HTMLElement) => void;
-  /** Closes the tooltip, skipping its exit when immediate. */
+  /**
+   * Opens beside the anchor at once and holds it open. A hover that ends and a scroll
+   * that keeps the anchor in view leave it open, and when another tooltip takes its
+   * place, it opens again once that one closes. An immediate close ends the hold.
+   */
+  hold: (anchor: HTMLElement) => void;
+  /**
+   * Closes the tooltip, skipping its exit when immediate. A held tooltip closes only
+   * when immediate.
+   */
   close: (immediate?: boolean) => void;
 }
+
+const inView = (anchor: HTMLElement, scrolled: EventTarget): boolean => {
+  const a = anchor.getBoundingClientRect();
+  const view =
+    scrolled instanceof Element
+      ? scrolled.getBoundingClientRect()
+      : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  return a.bottom > view.top && a.top < view.bottom;
+};
 
 /**
  * Runs the open and close cycle of one tooltip: the hover delay, the warm window, one
@@ -43,7 +61,8 @@ export interface UseVisibilityReturn {
 export const useVisibility = ({
   yielding = false,
 }: UseVisibilityProps = {}): UseVisibilityReturn => {
-  const { delay, isWarm, isOpen, isYielding, markClosed, acquire } = useConfig();
+  const { delay, isWarm, isOpen, isYielding, markClosed, acquire, forget } =
+    useConfig();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [closing, setClosing] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
@@ -51,6 +70,7 @@ export const useVisibility = ({
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const releaseRef = useRef<destructor.Destructor | null>(null);
   const visibleRef = useRef(false);
+  const reopenRef = useRef<(() => void) | null>(null);
   const delayRef = useSyncedRef(delay);
 
   const clearOpenTimeout = (): void => {
@@ -64,7 +84,7 @@ export const useVisibility = ({
     closeTimeoutRef.current = null;
   };
 
-  const close = (immediate: boolean = false): void => {
+  const hide = (immediate: boolean): void => {
     clearOpenTimeout();
     if (!visibleRef.current) return;
     markClosed();
@@ -86,7 +106,15 @@ export const useVisibility = ({
       setAnchor(null);
     }, CLOSE_DURATION.milliseconds);
   };
-  const closeNow = (): void => close(true);
+  const close = (immediate: boolean = false): void => {
+    if (immediate && reopenRef.current != null) {
+      forget(reopenRef.current);
+      reopenRef.current = null;
+    } else if (reopenRef.current != null) return;
+    hide(immediate);
+  };
+  // Another tooltip takes the place of this one, which keeps its hold.
+  const yieldPlace = (): void => hide(true);
 
   const show = (): void => {
     releaseRef.current?.();
@@ -94,7 +122,7 @@ export const useVisibility = ({
     if (yielding && isOpen()) return close(true);
     clearCloseTimeout();
     setClosing(false);
-    releaseRef.current = acquire(closeNow, yielding);
+    releaseRef.current = acquire(yieldPlace, yielding, reopenRef.current ?? undefined);
     visibleRef.current = true;
     setAnchor(anchorRef.current);
   };
@@ -103,6 +131,11 @@ export const useVisibility = ({
     clearOpenTimeout();
     anchorRef.current = next;
     show();
+  };
+
+  const hold = (next: HTMLElement): void => {
+    reopenRef.current = () => hold(next);
+    open(next);
   };
 
   const hover = (next: HTMLElement): void => {
@@ -119,10 +152,12 @@ export const useVisibility = ({
     if (anchor == null) return;
     const handleScroll = (e: Event): void => {
       if (
-        e.target instanceof Node &&
-        (e.target === anchor || e.target.contains(anchor))
+        !(e.target instanceof Node) ||
+        (e.target !== anchor && !e.target.contains(anchor))
       )
-        close(true);
+        return;
+      if (reopenRef.current != null && inView(anchor, e.target)) return;
+      close(true);
     };
     window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
     return () => window.removeEventListener("scroll", handleScroll, { capture: true });
@@ -144,10 +179,11 @@ export const useVisibility = ({
     () => () => {
       clearOpenTimeout();
       clearCloseTimeout();
+      if (reopenRef.current != null) forget(reopenRef.current);
       releaseRef.current?.();
     },
-    [clearOpenTimeout, clearCloseTimeout],
+    [clearOpenTimeout, clearCloseTimeout, forget],
   );
 
-  return { anchor, closing, hover, open, close };
+  return { anchor, closing, hover, open, hold, close };
 };

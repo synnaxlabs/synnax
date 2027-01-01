@@ -14,7 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ import { Range } from "@/feature/range";
 import { focusResource } from "@/platform/panel/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { renderPane } from "@/platform/search/testutil";
-import { createResource } from "@/platform/tree/testutil";
+import { createResource, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createConsoleWrapper,
   createTestClientWithGrants,
@@ -184,5 +184,19 @@ describe("range/search", () => {
       expect(await screen.findByText("Rename")).toBeTruthy();
       expect(screen.queryByText("Plot")).toBeNull();
     });
+  });
+});
+
+describe("range/search menu", () => {
+  it("should offer the rename of the palette once", async () => {
+    const rng = await createTestRange(client);
+    const Item = Range.SEARCH_LIST_ITEMS.range;
+    assertDefined(Item);
+    await renderResourceMenu(
+      <Item.ContextMenu item={createResource(ranger.resourceID(rng.key), rng.name)} />,
+      { client },
+    );
+    await screen.findByText("Labels");
+    expect(screen.getAllByText("Rename")).toHaveLength(1);
   });
 });
