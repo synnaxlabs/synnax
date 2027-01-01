@@ -13,7 +13,7 @@ import synnax as sy
 from conftest import Client, Writer
 from publisher import ANCHOR, Publisher, Stamped, on_change
 
-NOW = sy.TimeStamp.now() + sy.TimeSpan.MINUTE
+NOW = sy.TimeStamp.now()
 
 
 class Core(Client):
@@ -51,15 +51,17 @@ class TestPublisher:
     def test_should_write_each_group_with_its_own_times(self, core: Core) -> None:
         p = publisher(core)
         p.retarget_timed({"t": ["a", "b"], "u": ["c"]})
-        steps = [NOW, NOW + ANCHOR]
+        # After the start of the writer, which opens during the test.
+        now = sy.TimeStamp.now() + sy.TimeSpan.MINUTE
+        steps = [now, now + ANCHOR]
         assert p.write_stamped(
             [
-                Stamped("t", at=NOW, values={"a": 1, "b": 2}),
+                Stamped("t", at=now, values={"a": 1, "b": 2}),
                 Stamped("u", at=steps, values={"c": [3, 4]}),
             ]
         )
         assert core.opened == [(["t", "a", "b", "u", "c"], False)]
-        assert core.frames == [{"t": NOW, "a": 1, "b": 2, "u": steps, "c": [3, 4]}]
+        assert core.frames == [{"t": now, "a": 1, "b": 2, "u": steps, "c": [3, 4]}]
 
     def test_should_leave_out_a_group_without_channels(self, core: Core) -> None:
         p = publisher(core)

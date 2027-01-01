@@ -38,7 +38,7 @@ export const createDrift = <S extends StoreState, A extends Action = UnknownActi
       })
     : new NoopRuntime<S, A>();
 
-/** True when the app opens no `synnax://` links, so a copied link opens nothing. */
+/** True when nobody else can reach the app's Core, so a link to it opens nothing. */
 export const LINKS_DISABLED = DESKTOP;
 
 /** True when the app runs its own Core, so it has no login and no Core to pick. */
@@ -107,7 +107,7 @@ const askTLSProxyFailure = async (): Promise<void> => {
   } catch (error) {
     console.error("Failed to read the state of the TLS proxy", error);
   }
-  if (tlsProxyError != null) tlsProxyErrorListeners.forEach((notify) => notify());
+  if (tlsProxyError != null) for (const notify of tlsProxyErrorListeners) notify();
 };
 
 const subscribeTLSProxyError = (notify: () => void): (() => void) => {

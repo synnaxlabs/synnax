@@ -436,6 +436,29 @@ describe("calculation", () => {
       expect(requestsTo(send, "/calculation/retrieve")).toEqual([]);
     });
 
+    it("should apply the units that the Core sets on the stream at a first unit", async () => {
+      const source = await newVirtualChannel(client);
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name} + 1psi`,
+      });
+      const watcher = createTestClient();
+      await watcher.connect();
+      await waitForStreamLive(watcher.connection);
+      await watcher.calculations.retrieve({ key: calc.key });
+      const live = watcher.calculations.watch({ key: calc.key });
+      expect(live.getCached()).toMatchObject({ units: [] });
+      const send = spyOnSend(watcher);
+      await client.channels.dispatch(
+        source.key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      );
+      await expect
+        .poll(() => live.getCached())
+        .toMatchObject({ units: [{ channel: source.key, unit: 65535 }] });
+      expect(requestsTo(send, "/calculation/retrieve")).toEqual([]);
+    });
+
     it("should cache the expression and output data type that another client sets", async () => {
       const { calc, source } = await createReading();
       const reader = createTestClient();
@@ -444,7 +467,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(calc.output);
       const calcs = reader.calculations.watch({ key: calc.key });
       const chans = reader.channels.watch({ key: calc.output });
-      [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
+      for (const w of [calcs, chans]) onTestFinished(w.onChange(() => {}));
       const next = `return ${source.name} > 1`;
       await client.calculations.setExpression(calc.key, next);
       await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);

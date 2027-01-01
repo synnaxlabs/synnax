@@ -32,7 +32,6 @@ export const checkDevices = async (
   const devices = await Device.retrieveViews(client, keys);
   PlatformDevice.checkFound(keys, devices);
   Task.assertPasses(hardwareZ(devices), config);
-  devices.forEach(({ name, identifier }) =>
-    PlatformDevice.checkConfigured({ name, configured: identifier != null }),
-  );
+  for (const { name, identifier } of devices)
+    PlatformDevice.checkConfigured({ name, configured: identifier != null });
 };

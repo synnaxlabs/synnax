@@ -5,7 +5,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 These idioms make Arc automations safe and predictable. Each one gives the reason in one
@@ -21,7 +21,7 @@ When more than one transition in a stage is true in the same cycle, the first on
 code wins. Put the abort checks at the top of each stage, and the normal transitions
 after them.
 
-```arc channels="tank_pt, abort_cmd, press_vlv_cmd" bodies="abort, hold"
+```arc channels="tank_pt, abort_cmd, press_vlv_cmd" bodies="abort, hold" fragment
 stage pressurize {
     1 -> press_vlv_cmd
     tank_pt > 450 => abort

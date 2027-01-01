@@ -204,13 +204,13 @@ timestamp := time.now() // i64 ns
 - **Addition/Subtraction**: Operands must have compatible dimensions
 - **Multiplication/Division**: Always valid; two values with units give no unit, and so
   does a number divided by a value with a unit
-- **Exponentiation**: If base has dimensions, exponent must be a literal integer
+- **Exponentiation**: The exponent must have no unit, and the result has none
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
 speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit (literal exponent required)
+area := distance ^ 2 // f64 with no unit
 ```
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
@@ -223,10 +223,31 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+A channel can have a unit too. A read gives a value in that unit. A write converts to
+it, as a write to a variable does. When the channel or the value has no unit, a write
+takes the number as it is. A `chan` parameter with no unit takes a channel in any unit,
+and its values have none in the function.
+
 An integer that converts to a unit in which it does not fit its type wraps, as integer
 math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
 units uses the values before they wrap, and its arithmetic result wraps: `a > s`
 compares 180 with `s`.
+
+A series converts as a number does, element by element, in a write and in a calculation.
+The result is a new series:
+
+```arc
+delays := [1s, 2s] // series i64 s
+limits series i64 ms := delays // [1000, 2000]
+limits += delays // [2000, 4000]
+late := delays > 1500ms // [false, true]
+```
+
+An integer that converts by a factor that is not whole, or to a larger unit, truncates
+toward zero with warning `W2002`. An element that does not fit its type wraps, with each
+factor, in a write and before an operator uses it. A 64-bit element that converts by a
+factor that is not whole stops at the bounds of the type instead. A series of time spans
+does not take a rate or a series of rates (`E2008`).
 
 ## Variables
 
@@ -478,12 +499,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -770,6 +794,10 @@ sensor -> window() -> peak() -> highest
   series for a cycle that brings many samples.
 - Each reader has its own series. A write to an element does not change what another
   reader gets.
+- A channel takes a series of its value type and gets each element, 1 ns apart. The
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
 - A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
   end with it.
 - The series that a func gives in one cycle can pass those that it takes by at most 64
@@ -1116,8 +1144,8 @@ These simplify implementation while maintaining expressiveness:
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
-- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
-  non-literal exponent with dimensioned base
+- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations, an
+  exponent with a unit
 - **Operands**: Non-`bool` logical operands, series literals of different lengths
   (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type

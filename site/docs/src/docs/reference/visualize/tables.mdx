@@ -7,10 +7,10 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -149,6 +149,10 @@ Console asks first. `timestamp`, `uuid`, and `video` channels do not fill a cell
 To pick the channel in a list instead, drag **Readout** from the **Cells** tab of the
 component toolbar onto a cell. Then open the **Properties** tab, open **Telemetry**, and
 select the **Channel**.
+
+To show the value in another unit, right-click the cell, point at **Units**, and click
+the unit. The cell works as a symbol of a schematic does. See
+[show a value in another unit](/reference/visualize/schematics#show-a-value-in-another-unit).
 
 <Divider.Divider x />
 
@@ -290,10 +294,10 @@ uses it. The **Text** group sets the text style, the color, and the alignment of
 and readouts. **Number format** applies only to readout cells, and **Staleness** also to
 switches, setpoints, and selects.
 
-To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
-the settings of the cells, not their values. The table grows to fit the paste. When you
-paste onto a selected block, the copy starts at its top left and repeats to fill it if
-it fits a whole number of times.
+To copy cells, press **Ctrl+C** (**Cmd+C** on macOS), then select a cell and press
+**Ctrl+V** (**Cmd+V** on macOS). A copy holds the settings of the cells, not their
+values. The table grows to fit the paste. When you paste onto a selected block, the copy
+starts at its top left and repeats to fill it if it fits a whole number of times.
 
 ### Copy and paste with a spreadsheet
 
@@ -347,8 +351,8 @@ The fill replaces what the cells held. One undo reverses it.
 To paste only some of the properties, click **Style**, **Telemetry**, **Redline**, or
 **Control** under **Paste properties**. **Style** includes the fill, the borders, and
 the alignment. A paste does not copy text, channels, units, or enumerations, and skips
-each property that a cell does not have. A copied block repeats over a larger selection.
-One undo reverses it.
+each property that a cell does not have. A copied redline converts to the unit of the
+cell. A copied block repeats over a larger selection. One undo reverses it.
 
 <Divider.Divider x />
 
@@ -403,24 +407,24 @@ channel shows as text. A channel of numbers shows the name of its state when the
 has an enumeration, and shows the number when it has none. **Averaging window**,
 **Format**, **Sparkline**, and **Redline** apply only to a number.
 
-| Tab       | Group     | Field            | Description                                                                            |
-| --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
-| Telemetry | Source    | Channel          | The channel to show.                                                                   |
-| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
-| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
-| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
-| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
-| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.   |
-| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.      |
-| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.         |
-| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
-| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
-| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
-| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
-| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                       |
-| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                     |
-| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
+| Tab       | Group     | Field            | Description                                                                                             |
+| --------- | --------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
+| Telemetry | Source    | Channel          | The channel to show.                                                                                    |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.                           |
+| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                                    |
+| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                                   |
+| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                                  |
+| Telemetry | Format    | Units            | The unit of the number, such as psi. A visible sparkline hides it, unless the cell converts the number. |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.                    |
+| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.                       |
+| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.                          |
+| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.                           |
+| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off.                  |
+| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                                            |
+| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                                  |
+| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                                        |
+| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                                      |
+| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                                                |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
 If that sample is older than the timeout, the cell shows the stale indicator, a clock in

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Command oracle generates the Go, TypeScript, Python, C++, and Protocol Buffers types
+// of the Synnax schemas. Run it with no arguments for the list of commands.
 package main
 
 import (

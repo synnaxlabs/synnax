@@ -30,7 +30,6 @@ mod updater;
 use desktop::certificate;
 use desktop::{background::Background, crypto, fips, tls_proxy};
 use tauri::{Manager, State};
-use tokio_rustls::TlsConnector;
 
 use tauri_plugin_prevent_default::Flags;
 use tauri_plugin_prevent_default::KeyboardShortcut;
@@ -64,6 +63,7 @@ fn main() {
         release::updater_check_latest,
         release::updater_download,
         release::updater_install,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -75,6 +75,7 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -103,7 +104,7 @@ fn main() {
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
     #[cfg(target_os = "macos")]
     let mut relaunch = relaunch::Relaunch::default();
-    builder
+    let builder = builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
         .plugin(prevent)
@@ -116,13 +117,15 @@ fn main() {
                 let _ = win.set_focus();
             }
         }))
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    #[cfg(feature = "desktop")]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    builder
         .setup(|app| {
             // It takes up to a second at the first start, so the window does not wait.
             let dir = app.path().app_local_data_dir();
@@ -133,7 +136,7 @@ fn main() {
             });
             app.manage(openssl.clone());
             app.manage(ProxyTls(proxy.ok().map(|(proxy, _)| {
-                let tls = proxy.connector(&openssl);
+                let tls = proxy.connectors(&openssl);
                 tauri::async_runtime::spawn(proxy.serve(tls.clone()));
                 tls
             })));
@@ -153,7 +156,7 @@ fn main() {
             // The .deb registers the app's scheme in its desktop file, but an AppImage
             // installs none, so it registers the scheme itself. A host without the
             // desktop tools only loses links to the app.
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "desktop"))]
             if std::env::var_os("APPIMAGE").is_some() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(e) = app.deep_link().register_all() {
@@ -219,7 +222,7 @@ async fn core_certificate(
 }
 
 /// The TLS of the proxy, or None when the proxy did not start.
-struct ProxyTls(Option<Background<TlsConnector>>);
+struct ProxyTls(Option<Background<tls_proxy::Connectors>>);
 
 /// Returns why the TLS of a proxy that started failed, or None when it works. Waits
 /// while it starts. A page asks for it, since it can open before the answer is known.

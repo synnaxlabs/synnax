@@ -50,8 +50,6 @@ const joinMarks = (html: string): string => html.replace(/<\/b>(\s+)<b>/g, "$1")
 const locate = (href: string): Pick<Result, "section" | "path" | "ancestors"> => {
   if (href.startsWith("/releases"))
     return { section: "Releases", path: [], ancestors: ["releases"] };
-  if (href.startsWith("/blog"))
-    return { section: "Blog", path: [], ancestors: ["blog"] };
   const chain = Nav.ancestry(REFERENCE_PAGES, href);
   // The index is rebuilt after the site deploys, so it can briefly hold a page that
   // the nav no longer lists.

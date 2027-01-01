@@ -26,6 +26,7 @@ import {
   MIN_WIDTHS,
   Select,
   Setpoint,
+  SETPOINT_WIDTHS,
   Switch,
 } from "@/table/cells/Controls";
 import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
@@ -45,8 +46,8 @@ export interface Spec<V extends Variant = Variant> {
   Icon: Icon.FC;
   Form: FC<FormProps>;
   Content: FC<VariantProps<ConfigOf<V>>>;
-  /** The least width in px of a column that shows every part of the cell. */
-  minWidth?: number;
+  /** @returns the least width in px of a column that shows every part of the cell. */
+  minWidth?: (config: ConfigOf<V>) => number;
   /** Whether the cell can align its content. A control fills its cell instead. */
   alignable?: boolean;
   schema: z.ZodType<ConfigOf<V>>;
@@ -75,7 +76,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Click,
     Form: ButtonForm,
     Content: Button,
-    minWidth: MIN_WIDTHS.button,
+    minWidth: () => MIN_WIDTHS.button,
     schema: table.CELL_CONFIG_SCHEMAS.button,
   },
   switch: {
@@ -83,7 +84,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Boolean,
     Form: SettableForm,
     Content: Switch,
-    minWidth: MIN_WIDTHS.switch,
+    minWidth: () => MIN_WIDTHS.switch,
     schema: table.CELL_CONFIG_SCHEMAS.switch,
   },
   setpoint: {
@@ -91,7 +92,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Sliders,
     Form: SetpointForm,
     Content: Setpoint,
-    minWidth: MIN_WIDTHS.setpoint,
+    minWidth: ({ level }) => SETPOINT_WIDTHS[level].state,
     schema: table.CELL_CONFIG_SCHEMAS.setpoint,
   },
   select: {
@@ -99,7 +100,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Enumeration,
     Form: SelectForm,
     Content: Select,
-    minWidth: MIN_WIDTHS.select,
+    minWidth: () => MIN_WIDTHS.select,
     schema: table.CELL_CONFIG_SCHEMAS.select,
   },
 };
@@ -112,12 +113,31 @@ export const resolveSpec = (variant: string): Spec => {
 };
 
 /**
+ * @returns the least width in px of a column that shows every part of a cell, or 0 for
+ * a type that needs none.
+ */
+export const minWidthOf = (config: Config): number =>
+  resolveSpec(config.variant).minWidth?.(config) ?? 0;
+
+/**
  * defaultConfig returns the default configuration for a cell variant, derived by
  * parsing the variant's schema with its declared field defaults. The renderer fills in
  * a text color that the schema leaves absent.
  */
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant });
+
+/**
+ * @returns whether a cell must stay on the page while it is out of view. A control
+ * holds the control of its channel for the table, and a value that waits to be sent. A
+ * sparkline and an average hold the samples that they are made of. While nobody edits,
+ * each readout tells the table when its reading is no good, so all of them stay.
+ */
+export const staysMounted = (config: Config, editable: boolean): boolean => {
+  if (config.variant === "text") return false;
+  if (config.variant !== "readout" || !editable) return true;
+  return config.rollingAverage > 1 || config.sparkline.visible;
+};
 
 /**
  * @returns the config with each channel changed. The slot names where the config holds

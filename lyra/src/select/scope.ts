@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { AriaAttributes, Dispatch, SetStateAction } from "react";
+import {
+  type AriaAttributes,
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+} from "react";
 
 import { context } from "@/context";
 import type { KeyboardHandlers } from "@/select/useCursor";
@@ -36,13 +41,23 @@ export const [ShownContext, useShownContext] = context.create<Dispatch<
   displayName: "Select.ShownContext",
 });
 
+const [HoldsContext, useHoldsContext] = context.create<
+  Dispatch<SetStateAction<number>>
+>({ displayName: "Select.HoldsContext", providerName: "Select.Frame" });
+export { HoldsContext };
+
 /**
- * Tells the selection whether its dialog shows a view in place of its options. The
- * hover answers no keys while a view shows.
+ * Keeps keys from the options while something shows over them that takes the keys, such
+ * as a view in their place or a context menu.
  */
-export const [ViewingContext, useViewingContext] = context.create<
-  (viewing: boolean) => void
->({ displayName: "Select.ViewingContext", providerName: "Select.Frame" });
+export const useHoldKeys = (held: boolean): void => {
+  const setHolds = useHoldsContext("Select.useHoldKeys");
+  useEffect(() => {
+    if (!held) return;
+    setHolds((n) => n + 1);
+    return () => setHolds((n) => n - 1);
+  }, [held, setHolds]);
+};
 
 /** The accessible name of the enclosing `Select.Dialog`, which its list takes too. */
 export const [DialogLabelContext, useDialogLabel] = context.create<string | null>({

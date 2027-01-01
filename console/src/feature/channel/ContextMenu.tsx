@@ -17,6 +17,7 @@ import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -35,6 +36,8 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
+  /** Downloads channels to a file of the name. Without it, the download form opens. */
+  onDownload?: PChannel.MenuProps["onDownload"];
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -49,6 +52,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  onDownload,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -68,10 +72,14 @@ export const ContextMenu = ({
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
-  // A click on empty space, or channels that still load, leave nothing to act on.
+  const openDownload = Framer.useDownloadModal();
+  // A click on empty space, or channels that still load or are deleted, leave only the
+  // items of the surface.
   if (channels.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );
@@ -80,6 +88,17 @@ export const ContextMenu = ({
   const movable = channels.filter(({ builtin }) => !builtin);
   const downloadable = channels.filter(Framer.isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
+  const handleDownload = () => {
+    const download = {
+      channels: downloadable.map(({ key }) => key),
+      name:
+        downloadable.length === 1
+          ? downloadable[0].name
+          : `${downloadable.length} channels`,
+    };
+    if (onDownload != null) return onDownload(download);
+    openDownload({ ...download, icon: <Icon.Channel /> });
+  };
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -117,17 +136,17 @@ export const ContextMenu = ({
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
           <Impact.MoveToTierItem ids={ids} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}
       <Menu.Divider />
       <Copy channels={channels} />
       {downloadable.length > 0 && (
-        <Framer.DownloadDataMenuItem
-          channels={downloadable.map(({ key }) => key)}
-          name={single?.name ?? `${downloadable.length} channels`}
-          icon={<Icon.Channel />}
-        />
+        <Menu.Item itemKey="download" onClick={handleDownload}>
+          <Icon.DownloadData />
+          Download data
+        </Menu.Item>
       )}
       {single != null && stored.length > 0 && (
         <Retention.RuleMenuItem

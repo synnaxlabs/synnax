@@ -5,10 +5,11 @@ desktopVersion: "1.1.0"
 breakingChanges: true
 ---
 
-import { Hero } from "@/components/hero";
-import { Video } from "@/components/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 
 export const components = mdxOverrides;
 
@@ -264,10 +265,11 @@ The devices toolbar finds a device by its name, location, make, or model, and sh
 short part of each location, such as the host of a server.
 
 A folder of 12,896 channels opens in about 255 ms and shows **Show more** to load the
-rest. Ctrl+C or Cmd+C copies the names of the selected tree items, and a paste into chat
-or email gives links. In the schematic tree, **Copy** is now **Duplicate**.
+rest. <Keys keys="Mod+C" /> copies the names of the selected tree items, and a paste
+into chat or email gives links. In the schematic tree, **Copy** is now **Duplicate**.
 
-Trees move and open with the arrow keys and Enter, and Shift+F10 opens a context menu.
+Trees move and open with the arrow keys and <Keys keys="Enter" />, and <Keys
+keys="Shift+F10" /> opens a context menu.
 
 #### Pick plot ranges faster
 

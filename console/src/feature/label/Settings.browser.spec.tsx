@@ -96,7 +96,7 @@ describe("Label.Settings", () => {
     await renderLabels();
     await clickAndSettle("Create label");
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -111,7 +111,7 @@ describe("Label.Settings", () => {
     await renderLabels();
     await clickAndSettle("Create label");
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -120,7 +120,7 @@ describe("Label.Settings", () => {
     await screen.findByText(name);
     // The list can show the label before the create resolves and remounts the item.
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("Label name")).toHaveProperty("value", ""),
+      expect(screen.getByLabelText("Label name")).toHaveProperty("value", ""),
     );
   });
 
@@ -128,7 +128,7 @@ describe("Label.Settings", () => {
     const existing = await createLabel();
     await renderLabels();
     await clickAndSettle("Create label");
-    const field = await screen.findByPlaceholderText("Label name");
+    const field = await screen.findByLabelText("Label name");
     const controls = [
       field,
       screen.getByLabelText("Label color"),
@@ -169,7 +169,7 @@ describe("Label.Settings", () => {
     await search(prefix);
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     await act(async () => {
@@ -187,7 +187,7 @@ describe("Label.Settings", () => {
     const release = holdLabelCreates();
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     await act(async () => {
@@ -196,7 +196,7 @@ describe("Label.Settings", () => {
     await waitFor(() => expect(optionNames()).toEqual([created, `${prefix}-a`]));
     release();
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("Label name")).toHaveProperty("value", ""),
+      expect(screen.getByLabelText("Label name")).toHaveProperty("value", ""),
     );
     expect(optionNames()).toEqual([created, `${prefix}-a`]);
   });
@@ -254,15 +254,30 @@ describe("Label.Settings", () => {
       .toEqual({ type: "named", key: named.key });
   });
 
+  it("should offer a label no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const l = await createLabel();
+    await renderLabels();
+    await search(l.name);
+    const line = screen.getByRole("option", { name: l.name });
+    fireEvent.click(within(line).getByRole("button", { name: "Color" }));
+    fireEvent.click(await screen.findByText("Library"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
+  });
+
   it("should delete every selected label at once after confirming", async () => {
     const prefix = uniqueName("bulk");
     const a = await createLabel(`${prefix}-a`);
     const b = await createLabel(`${prefix}-b`);
     await renderLabels();
     await search(prefix, 2);
-    screen
-      .getAllByRole("checkbox", { name: "Select" })
-      .forEach((box) => fireEvent.click(box));
+    for (const box of screen.getAllByRole("checkbox", { name: "Select" }))
+      fireEvent.click(box);
     await openContextMenu(a.name);
     expect(screen.queryByText("Rename")).toBeNull();
     await clickAndSettle("Delete");
@@ -300,7 +315,7 @@ describe("Label.Settings", () => {
     await search(prefix);
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     const create = screen.getByRole("button", { name: "Create" });

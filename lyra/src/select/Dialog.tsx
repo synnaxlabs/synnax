@@ -37,7 +37,7 @@ import {
   ClosedContext,
   DialogLabelContext,
   InlineContext,
-  useViewingContext,
+  useHoldKeys,
 } from "@/select/scope";
 import { useGetElement, useOrder } from "@/select/use";
 
@@ -78,10 +78,17 @@ const subscribe = (): destructor.Destructor => destructor.NOOP;
 const getSnapshot = (): boolean => true;
 const getServerSnapshot = (): boolean => false;
 
-const Closed = ({ children }: PropsWithChildren): ReactNode => {
-  const [detached] = useState(() => document.createElement("div"));
-  return createPortal(<ClosedContext value>{children}</ClosedContext>, detached);
+// React attaches a listener for every event to each new portal container, so all closed
+// dialogs share one. It is made on first use, since the server has no document.
+let detached: HTMLElement | null = null;
+
+const getDetached = (): HTMLElement => {
+  detached ??= document.createElement("div");
+  return detached;
 };
+
+const Closed = ({ children }: PropsWithChildren): ReactNode =>
+  createPortal(<ClosedContext value>{children}</ClosedContext>, getDetached());
 
 // The dialog opens on its first choice, as a native dropdown does. A fetched list can
 // load the choice after the dialog is placed, so the reveal waits for it once, until
@@ -140,9 +147,9 @@ const MenuViews = ({
   children,
 }: MenuViewsProps): ReactNode => {
   const { close } = BaseDialog.useContext();
-  const setViewing = useViewingContext("Select.Dialog");
-  const [viewing, setLocalViewing] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const contextMenu = Menu.useContextMenu();
+  useHoldKeys(viewing || contextMenu.visible);
   const { getState } = useContext();
   const getElement = useGetElement();
   const registry = useRegistryContext("Select.Dialog");
@@ -189,10 +196,7 @@ const MenuViews = ({
   return (
     <BaseDialog.Views
       pack={pack}
-      onViewingChange={(next) => {
-        setLocalViewing(next);
-        setViewing(next);
-      }}
+      onViewingChange={setViewing}
       onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}
     >
@@ -224,7 +228,8 @@ const Views = ({
   pack,
   children,
 }: ViewsProps): ReactNode => {
-  const setViewing = useViewingContext("Select.Dialog");
+  const [viewing, setViewing] = useState(false);
+  useHoldKeys(viewing);
   if (menu != null && open)
     return (
       <MenuViews

@@ -14,6 +14,7 @@ package graph
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -33,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -569,8 +569,8 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		}
 	}
 	channelWriter := g.cfg.Channel.NewWriter(tx)
-	for key, dataType := range p.retyped {
-		if err := channelWriter.ChangeDataType(ctx, key, dataType); err != nil {
+	for key, nd := range p.retyped {
+		if err := channelWriter.ChangeDataType(ctx, key, nd.DataType); err != nil {
 			return err
 		}
 	}
@@ -659,9 +659,9 @@ func (g *Graph) reconcile(ctx context.Context, apply func(*pass) error) {
 	}
 	g.obs.Notify(ctx, entryChanges(p.batch))
 	// Each data type has its own transaction, so one that fails leaves the others.
-	for key, dataType := range p.retyped {
+	for key, nd := range p.retyped {
 		if err = g.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return g.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, key, dataType)
+			return g.retype(ctx, tx, nd)
 		}); err != nil {
 			g.cfg.L.Error(
 				"failed to update channel data type",
@@ -672,6 +672,16 @@ func (g *Graph) reconcile(ctx context.Context, apply func(*pass) error) {
 	}
 }
 
+// retype writes the data type of nd to its output, unless the calculation changed or
+// went since the pass that inspected nd. A later pass handles that change.
+func (g *Graph) retype(ctx context.Context, tx gorp.Tx, nd node) error {
+	c, found, err := g.calculationOf(ctx, tx, nd.Key())
+	if err != nil || !found || !reflect.DeepEqual(c, nd.calculation) {
+		return err
+	}
+	return g.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, nd.Key(), nd.DataType)
+}
+
 // pass inspects calculations in one transaction. The caller holds the lock of the
 // Graph.
 type pass struct {
@@ -680,8 +690,8 @@ type pass struct {
 	analyzer *compiler.Analyzer
 	// queued holds the outputs of the calculations to inspect again.
 	queued set.Set[channel.Key]
-	// retyped holds the data type of each output whose stored one is wrong.
-	retyped map[channel.Key]telem.DataType
+	// retyped holds the node of each output whose stored data type is wrong.
+	retyped map[channel.Key]node
 	// batch holds the changes for the observers of the Graph.
 	batch []channelChange
 }
@@ -693,7 +703,7 @@ func (g *Graph) newPass(tx gorp.Tx) *pass {
 		analyzer: compiler.NewAnalyzer(resolver.ByReader(g.cfg.Channel, tx), tx).
 			WithChannels(g.cfg.Channel, nil),
 		queued:  make(set.Set[channel.Key]),
-		retyped: make(map[channel.Key]telem.DataType),
+		retyped: make(map[channel.Key]node),
 	}
 }
 
@@ -828,6 +838,7 @@ func (p *pass) inspect(
 		ch,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	nd := node{
@@ -840,7 +851,7 @@ func (p *pass) inspect(
 	delete(p.retyped, key)
 	if err == nil && result.ChanDataType != ch.DataType {
 		nd.DataType = result.ChanDataType
-		p.retyped[key] = nd.DataType
+		p.retyped[key] = nd
 	}
 	p.removeNode(key)
 	p.addNode(nd)

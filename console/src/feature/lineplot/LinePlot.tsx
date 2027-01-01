@@ -27,9 +27,11 @@ import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
+import { useChannelMenu } from "@/feature/lineplot/ChannelMenu";
 import { Controls } from "@/feature/lineplot/Controls";
 import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
 import { Zoom } from "@/feature/lineplot/zoom";
@@ -47,33 +49,22 @@ const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 type XBoundsAnswer = ReturnType<Base.FrameRef["getXBounds"]>;
 
 interface RangeAnnotationContextMenuProps {
-  lines: Download.Line[];
   range: Base.Range.MenuProps;
 }
 
 const RangeAnnotationContextMenu = ({
-  lines,
   range,
-}: RangeAnnotationContextMenuProps): ReactElement => {
-  const download = Download.use();
-  return (
-    <Range.ContextMenu
-      keys={[range.key]}
-      primaryMenuItems={
-        <Menu.Item itemKey="zoom" onClick={range.onZoom}>
-          {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
-          {range.zoomed ? "Zoom out" : "Zoom to range"}
-        </Menu.Item>
-      }
-      onDownload={(ranges) =>
-        download({ ranges: ranges.map((r) => r.key), lines, name: range.name })
-      }
-      extraMenuItems={
-        <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
-      }
-    />
-  );
-};
+}: RangeAnnotationContextMenuProps): ReactElement => (
+  <RangeMenu
+    rangeKey={range.key}
+    primaryMenuItems={
+      <Menu.Item itemKey="zoom" onClick={range.onZoom}>
+        {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
+        {range.zoomed ? "Zoom out" : "Zoom to range"}
+      </Menu.Item>
+    }
+  />
+);
 
 interface BreaksMenuItemsProps {
   linePlotRef: RefObject<Base.FrameRef | null>;
@@ -282,8 +273,8 @@ interface ContextMenuContentProps {
   editable: boolean;
   breaks: pLineplot.BreakCounts;
   breaksHidden: boolean;
-  menuKeys: string[];
-  compare: Compare | null;
+  /** The items of a plot on a relative x axis, in place of those of a selection. */
+  compareItems?: ReactElement;
 }
 
 const ContextMenuContent = ({
@@ -292,8 +283,7 @@ const ContextMenuContent = ({
   editable,
   breaks,
   breaksHidden,
-  menuKeys,
-  compare,
+  compareItems,
 }: ContextMenuContentProps): ReactElement => {
   const name = Base.useName({});
   const { undo, canUndo } = Base.useUndo({});
@@ -333,15 +323,8 @@ const ContextMenuContent = ({
         </>
       )}
       {!breaksHidden && <BreaksMenuItems breaks={breaks} linePlotRef={linePlotRef} />}
-      {compare != null && (
-        <CompareMenuItems
-          menuKey={menuKeys[0] ?? ""}
-          compare={compare}
-          linePlotRef={linePlotRef}
-          editable={editable}
-        />
-      )}
-      {compare == null && timeRange != null && (
+      {compareItems}
+      {compareItems == null && timeRange != null && (
         <>
           <Menu.CopyItem
             itemKey="iso"
@@ -401,7 +384,6 @@ const Internal = (): ReactElement => {
   const relative = Base.isRelative(x1);
 
   const derived = Base.useLines();
-  const xChannel = Base.useXAxisChannel({ axisKey: "x1" });
   const scope: Visibility.Scope = {
     ranges: ranges.filter((r) => r.zero != null).map((r) => r.key),
     lines: derived.map((d) => d.key),
@@ -447,10 +429,7 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const downloadLines = Download.useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
+  const downloadLines = Download.useLines(key);
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
@@ -540,37 +519,68 @@ const Internal = (): ReactElement => {
   const rangeProviderProps = {
     visible: vis.annotations.visible,
     onHasAnnotationsChange: setHasAnnotations,
-    menu: (p: Base.Range.MenuProps) => (
-      <RangeAnnotationContextMenu lines={downloadLines} range={p} />
-    ),
+    menu: (p: Base.Range.MenuProps) => <RangeAnnotationContextMenu range={p} />,
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
-  const menuRenderProp = ({ keys }: Menu.ContextMenuMenuProps) => (
-    <ContextMenuContent
-      lines={downloadLines}
-      linePlotRef={linePlotRef}
-      editable={hasUpdatePermission}
-      breaks={breaks}
-      breaksHidden={breaksHidden}
-      menuKeys={keys}
-      compare={
-        relative
-          ? {
-              refs,
-              ranges,
-              hovered: keys.length === 0 ? menuHovered : null,
-              onItemVisibleChange: handleItemVisibleChange,
-              onIsolate: handleIsolate,
-              hidden,
-              scope,
-              zoomed,
-              onShowAll: handleShowAll,
-            }
-          : null
-      }
-    />
-  );
+  const renderChannelMenu = useChannelMenu();
+  const deleted = Channel.useDeletedKeys(derived.map((l) => l.yChannel));
+  // A key is that of a legend entry: a line, a line of one range, or a range. Off the
+  // legend there is none, and the menu is that of the plot.
+  const menuRenderProp = ({ keys: [entryKey] }: Menu.ContextMenuMenuProps) => {
+    const compareItems = relative ? (
+      <CompareMenuItems
+        menuKey={entryKey ?? ""}
+        compare={{
+          refs,
+          ranges,
+          hovered: entryKey == null ? menuHovered : null,
+          onItemVisibleChange: handleItemVisibleChange,
+          onIsolate: handleIsolate,
+          hidden,
+          scope,
+          zoomed,
+          onShowAll: handleShowAll,
+        }}
+        linePlotRef={linePlotRef}
+        editable={hasUpdatePermission}
+      />
+    ) : undefined;
+    if (entryKey != null) {
+      const lineKey = relative ? Base.parseTraceKey(entryKey, ranges)?.line : entryKey;
+      const line = derived.find((l) => l.key === lineKey);
+      // In absolute time, the menu of a deleted channel would have no items.
+      if (
+        line != null &&
+        renderChannelMenu != null &&
+        (relative || !deleted.has(line.yChannel))
+      )
+        return renderChannelMenu({
+          keys: [line.yChannel],
+          primaryMenuItems: compareItems,
+        });
+      if (refs.some((r) => r.variant === "key" && r.key === entryKey))
+        return <RangeMenu rangeKey={entryKey} primaryMenuItems={compareItems} />;
+      // A live window has no zero, so the plot does not draw it or act on it.
+      if (ranges.some((r) => r.key === entryKey && r.zero != null))
+        return (
+          <ContextMenu.Menu>
+            {compareItems}
+            <ContextMenu.ReloadConsoleItem />
+          </ContextMenu.Menu>
+        );
+    }
+    return (
+      <ContextMenuContent
+        lines={downloadLines}
+        linePlotRef={linePlotRef}
+        editable={hasUpdatePermission}
+        breaks={breaks}
+        breaksHidden={breaksHidden}
+        compareItems={compareItems}
+      />
+    );
+  };
 
   return (
     // A plot has no edit mode: its lines keep reading while a person edits it.

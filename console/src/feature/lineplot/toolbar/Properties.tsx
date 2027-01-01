@@ -25,7 +25,7 @@ export const Properties = (): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const { update: rename } = LinePlot.useRename({});
 
-  const handleTitleRename = (name: string): void => rename({ key, name });
+  const handleTitleRename = (name: string): void => rename({ key, name: name.trim() });
 
   const handleTitleVisibilityChange = (visible: boolean): void =>
     dispatch(lineplot.setTitleVisible({ visible }));

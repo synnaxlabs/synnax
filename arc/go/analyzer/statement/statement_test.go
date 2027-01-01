@@ -3547,7 +3547,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Message).To(ContainSubstring(message))
 		},
 		Entry("a name that does not exist", "a := run()\nb := a.nope",
-			codes.ChannelUndefined, "a.nope does not exist"),
+			codes.ChannelUndefined, "channel a.nope does not exist"),
 		Entry("a stage that is also a channel", "a := run()\nb := a.close",
 			codes.PathClash, "a.close (variable a)"),
 	)
@@ -3608,10 +3608,10 @@ var _ = Describe("Unit checks", func() {
 			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 		Entry("a time span for a rate", "x i64 s)", "r i64 hz := 1hz\nr = x",
 			"incompatible dimensions: cannot write s to 'r' (hz)"),
-		Entry("a compound product of an integer series by a factor that is not whole",
-			")", "xs := [5psi]\nxs *= 1Pa",
-			"invalid operand: a series of i64 in psi does not convert to Pa, use a "+
-				"float series or the same unit"),
+		Entry("a series", "xs series i64 s)", "ys := [1psi]\nys = xs",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
+		Entry("a series product", ")", "ys series i64 psi := [1s] * 2",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 	)
 
 	DescribeTable(

@@ -34,12 +34,15 @@ func TypeFromFileType(header string) (t Type, ok bool) {
 	return Type(name), true
 }
 
-// exportBody is the Arc's portable body. The text is the materialized source rather
-// than the operation log that reconstructs it, and the derived program is left off for
-// the importer to recompile. The type is the file's type header.
-type exportBody struct {
-	Name   string       `json:"name"`
-	Type   string       `json:"type"`
+// FileBody is the Arc's portable body. The text is the materialized source rather than
+// the operation log that reconstructs it, and the derived program is left off for the
+// importer to recompile.
+type FileBody struct {
+	// Name is the name of the Arc.
+	Name string `json:"name"`
+	// Type is the file's type header.
+	Type string `json:"type"`
+	// Source is the text or the graph.
 	Source exportSource `json:"source"`
 }
 
@@ -60,7 +63,10 @@ type exportText struct {
 var _ imex.BodyExporter = Arc{}
 
 // ExportBody implements imex.BodyExporter.
-func (a Arc) ExportBody() any {
+func (a Arc) ExportBody() any { return a.FileBody() }
+
+// FileBody returns the body of the file that holds a.
+func (a Arc) FileBody() FileBody {
 	b := a.Base()
 	src := exportSource{Mode: b.Source.Mode()}
 	switch v := b.Source.Variant.(type) {
@@ -69,5 +75,5 @@ func (a Arc) ExportBody() any {
 	case GraphSource:
 		src.Graph = &v.Graph
 	}
-	return exportBody{Name: b.Name, Type: FileType(a.Type()), Source: src}
+	return FileBody{Name: b.Name, Type: FileType(a.Type()), Source: src}
 }

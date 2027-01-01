@@ -89,13 +89,8 @@ type CoreConfig struct {
 	weakPasswordHashes *bool
 	debug              *bool
 	// profilerPort is the port of the profiler, or zero for no profiler.
-	profilerPort         uint16
-	autoCert             *bool
-	memBacked            *bool
-	noDriver             *bool
-	updateBackupDisabled *bool
-	readsChecked         *bool
-	compressionDisabled  *bool
+	profilerPort uint16
+	autoCert     *bool
 	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
 	// encrypted.
 	secretsKeyResetAllowed bool
@@ -103,32 +98,26 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL]
 	alamos.Instrumentation
-	dataPath string
+	storageConfig
+	driverConfig
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
-	serviceConfigPath    string
-	secretsKeyFile       string
-	secretsDir           string
-	licenseKey           string
-	keyExchange          security.KeyExchange
-	rootCredentials      auth.Credentials
-	listeners            listener.Configs
-	disabledIntegrations []string
-	authMethods          []auth.Method
-	oidcProviders        []oidc.Provider
-	enabledIntegrations  []string
-	certFactoryConfig    cert.FactoryConfig
-	taskShutdownTimeout  time.Duration
-	taskPollInterval     time.Duration
-	taskOpTimeout        time.Duration
-	slowConsumerTimeout  time.Duration
-	streamPartSize       int
-	diskReserve          *telem.Size
-	backgroundDiskRate   *telem.Size
-	sessionIdleTimeout   time.Duration
-	idempotencyTTL       time.Duration
-	apiKeyMaxLifetime    time.Duration
-	taskWorkerCount      uint8
-	secretsKey           secret.EncryptionKey
+	serviceConfigPath   string
+	secretsKeyFile      string
+	secretsDir          string
+	licenseKey          string
+	keyExchange         security.KeyExchange
+	rootCredentials     auth.Credentials
+	listeners           listener.Configs
+	authMethods         []auth.Method
+	oidcProviders       []oidc.Provider
+	certFactoryConfig   cert.FactoryConfig
+	slowConsumerTimeout time.Duration
+	streamPartSize      int
+	sessionIdleTimeout  time.Duration
+	idempotencyTTL      time.Duration
+	apiKeyMaxLifetime   time.Duration
+	hstsMaxAge          time.Duration
+	secretsKey          secret.EncryptionKey
 }
 
 var _ config.Config[CoreConfig] = CoreConfig{}
@@ -174,30 +163,25 @@ func (c CoreConfig) Validate() error {
 	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
-	v.NotNil("mem_backed", c.memBacked)
 	v.Exec(c.listeners.Validate)
 	if c.insecure != nil && !*c.insecure && c.driverEnabled() {
 		v.Exec(c.listeners.ValidateAdvertiseSource)
 	}
-	v.NotEmptyString("data_path", c.dataPath)
+	v.Exec(c.storageConfig.Validate)
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.Positive("idempotency_ttl", c.idempotencyTTL)
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
-	v.NotNil("no_driver", c.noDriver)
-	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
-	v.NotNil("reads_checked", c.readsChecked)
-	v.NotNil("compression_disabled", c.compressionDisabled)
 	v.Ternary(
-		"disk_reserve",
-		c.diskReserve != nil && *c.diskReserve < 0,
-		"must not be negative",
+		"hsts_max_age",
+		c.hstsMaxAge != 0 && c.hstsMaxAge < time.Second,
+		"must be zero or at least 1 second",
 	)
 	v.Ternary(
-		"background_disk_rate",
-		c.backgroundDiskRate != nil && *c.backgroundDiskRate <= 0,
-		"must be positive",
+		"hsts_max_age",
+		c.insecure != nil && *c.insecure && c.hstsMaxAge >= time.Second,
+		"must be zero with insecure, which turns off TLS",
 	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
@@ -209,17 +193,7 @@ func (c CoreConfig) Validate() error {
 		"must include api_key while the embedded Driver is on",
 	)
 	v.NotEmptyString("username", c.rootCredentials.Username)
-	v.NonZero("task_op_timeout", c.taskOpTimeout)
-	v.NonZero("task_poll_interval", c.taskPollInterval)
-	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)
-	v.NonZero("task_worker_count", c.taskWorkerCount)
-	v.Ternary(
-		"enable_integrations",
-		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
-		"cannot be used with disable_integrations",
-	)
-	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
-	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
+	v.Exec(c.driverConfig.Validate)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
 }
@@ -253,15 +227,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
 		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
+		storageConfig:   c.storageConfig.Override(other.storageConfig),
+		driverConfig:    c.driverConfig.Override(other.driverConfig),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
 		debug:           override.Nil(c.debug, other.debug),
 		profilerPort:    override.Numeric(c.profilerPort, other.profilerPort),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
-		memBacked:       override.Nil(c.memBacked, other.memBacked),
 		listeners:       override.Slice(c.listeners, other.listeners),
-		dataPath:        override.String(c.dataPath, other.dataPath),
 		serviceConfigPath: override.String(
 			c.serviceConfigPath,
 			other.serviceConfigPath,
@@ -290,51 +264,16 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
 		),
-		noDriver: override.Nil(c.noDriver, other.noDriver),
-		updateBackupDisabled: override.Nil(
-			c.updateBackupDisabled,
-			other.updateBackupDisabled,
-		),
-		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
-		compressionDisabled: override.Nil(
-			c.compressionDisabled,
-			other.compressionDisabled,
-		),
-		diskReserve: override.Nil(c.diskReserve, other.diskReserve),
-		backgroundDiskRate: override.Nil(
-			c.backgroundDiskRate,
-			other.backgroundDiskRate,
-		),
+		hstsMaxAge: override.Numeric(c.hstsMaxAge, other.hstsMaxAge),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
 			other.authMethods,
 			other.authMethods != nil,
 		),
-		oidcProviders: override.Slice(c.oidcProviders, other.oidcProviders),
-		taskOpTimeout: override.Numeric(c.taskOpTimeout, other.taskOpTimeout),
-		taskPollInterval: override.Numeric(
-			c.taskPollInterval,
-			other.taskPollInterval,
-		),
-		taskShutdownTimeout: override.Numeric(
-			c.taskShutdownTimeout,
-			other.taskShutdownTimeout,
-		),
-		taskWorkerCount: override.Numeric(
-			c.taskWorkerCount,
-			other.taskWorkerCount,
-		),
+		oidcProviders:     override.Slice(c.oidcProviders, other.oidcProviders),
 		certFactoryConfig: c.certFactoryConfig.Override(other.certFactoryConfig),
-		enabledIntegrations: override.Slice(
-			c.enabledIntegrations,
-			other.enabledIntegrations,
-		),
-		disabledIntegrations: override.Slice(
-			c.disabledIntegrations,
-			other.disabledIntegrations,
-		),
-		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		keyExchange:       override.String(c.keyExchange, other.keyExchange),
 		weakPasswordHashes: override.Nil(
 			c.weakPasswordHashes,
 			other.weakPasswordHashes,
@@ -347,6 +286,15 @@ const secretsKeyFilename = "secrets.key"
 // RootPasswordFilename is the file in the data folder that gets the password that a new
 // Core makes for the root user.
 const RootPasswordFilename = "root-password"
+
+// rootPasswordFile returns the path of the file that gets a generated root password, or
+// an empty path for a Core in memory, which writes no file.
+func (c CoreConfig) rootPasswordFile() string {
+	if *c.memBacked {
+		return ""
+	}
+	return filepath.Join(c.dataPath, RootPasswordFilename)
+}
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -485,20 +433,18 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
-	serviceLife := b.service.Start(distributionLife, b.lifetimes)
+	serviceLife := b.startService(distributionLife)
 	if runCtx.Err() != nil {
 		return nil
 	}
-	b.startReporters(serviceLife)
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
 	b.warnRefusals(runCtx)
-	router, err := b.openAPI()
+	routerLife, err := b.openAPI(serviceLife)
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
 	if !b.service.AwaitReady(runCtx, b.lifetimes) {
@@ -734,19 +680,15 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 func (b *boot) openService(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepServices)
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
-		Instrumentation: b.cfg.Child("service"),
-		Distribution:    b.distribution,
-		Security:        b.security,
-		CA:              b.ca,
-		Listeners:       b.presented,
-		Storage:         b.storage,
-		ErrorHandler:    b.faults.Handle,
-		RootCredentials: b.cfg.rootCredentials,
-		RootPasswordFile: lo.Ternary(
-			*b.cfg.memBacked,
-			"",
-			filepath.Join(b.cfg.dataPath, RootPasswordFilename),
-		),
+		Instrumentation:    b.cfg.Child("service"),
+		Distribution:       b.distribution,
+		Security:           b.security,
+		CA:                 b.ca,
+		Listeners:          b.presented,
+		Storage:            b.storage,
+		ErrorHandler:       b.faults.Handle,
+		RootCredentials:    b.cfg.rootCredentials,
+		RootPasswordFile:   b.cfg.rootPasswordFile(),
 		ReportRootPassword: b.reportRootPassword,
 		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
@@ -817,6 +759,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		},
 	))
 	b.announce()
+	b.announceRootPassword()
 	close(ready)
 	select {
 	case <-ctx.Done():
@@ -866,6 +809,14 @@ func (b *boot) reportAuthority() {
 	if warning := authority.Warning(time.Now()); warning != "" {
 		b.cfg.L.Warn(warning)
 	}
+}
+
+// startService starts the service layer and the reporters with lifetimes in ctx, and
+// returns the ctx of the service layer.
+func (b *boot) startService(ctx context.Context) context.Context {
+	ctx = b.service.Start(ctx, b.lifetimes)
+	b.startReporters(ctx)
+	return ctx
 }
 
 // startReporters starts the tasks that report on the Core and keep its clock lease,
@@ -936,9 +887,9 @@ func (b *boot) commitUpdate() error {
 	return nil
 }
 
-// openAPI opens the API and its transports, sets the branches of the server, and
-// returns the router of the HTTP branch.
-func (b *boot) openAPI() (*http.Router, error) {
+// openAPI opens the API and its transports, and sets the branches of the server. It
+// runs the router of the HTTP branch on a child of ctx, which it returns.
+func (b *boot) openAPI(ctx context.Context) (context.Context, error) {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
 		Instrumentation: b.cfg.Child("api"),
@@ -976,10 +927,14 @@ func (b *boot) openAPI() (*http.Router, error) {
 	}
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		&server.SecureHTTPBranch{
+			Router:     r,
+			Fallback:   embeddedConsole,
+			HSTSMaxAge: b.cfg.hstsMaxAge,
+		},
 		server.NewHTTPRedirectBranch(),
 	}
-	return r, nil
+	return b.lifetimes.Go(ctx, "router", r.Run, nil), nil
 }
 
 // listen opens the server and runs it on a child of ctx. The server is newer than the
@@ -1084,6 +1039,21 @@ func (b *boot) announce() {
 		console,
 		info.Fingerprint.ActivationURL(hostname),
 	))
+}
+
+// announceRootPassword logs who can log in, and which file holds the password, when
+// this start generated the root password. It comes last, so a new user sees it.
+func (b *boot) announceRootPassword() {
+	file := b.cfg.rootPasswordFile()
+	if !b.service.RootPasswordGenerated || file == "" {
+		return
+	}
+	b.cfg.L.Infof(
+		"\033[32mLog in as %s with the password in the file %s. Change the password "+
+			"after the first login, then delete the file.\033[0m",
+		b.cfg.rootCredentials.Username,
+		file,
+	)
 }
 
 func openWorkDir(cacheDir string) (string, io.Closer, error) {

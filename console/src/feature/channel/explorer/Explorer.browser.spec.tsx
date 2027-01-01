@@ -50,13 +50,14 @@ import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
-import { createTabWrapper } from "@/platform/view/testutil";
+import { createTabWrapper, createTestView } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   captureBrowserDownloads,
   centerOf,
   commitTextEdit,
   createTestClientWithGrants,
+  expectNear,
   getBySelector,
   getCaret,
   openSubmenu,
@@ -169,16 +170,13 @@ const createGrouped = async (): Promise<Grouped> => {
 const createView = async (
   grouping: view.ChannelGrouping,
   where?: channel.Where,
-): Promise<view.View> => {
-  const created = await client.views.create({
+): Promise<view.View> =>
+  await createTestView(client, {
     name: uniqueName("view"),
     type: "channel",
     where,
     grouping,
   });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
-};
 
 /** Creates a view of only the channels. */
 const createViewOf = async (
@@ -294,14 +292,12 @@ describe("channel explorer", () => {
       const name = `${outer.name}.${inner.name}`;
       const heading = await findHeading(name, 2);
       const line = await findLine(alpha);
-      const near = (a: number, b: number): void =>
-        expect(Math.abs(a - b)).toBeLessThan(1);
-      near(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
-      near(
+      expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
+      expectNear(
         centerOf(getBySelector(heading, "svg")),
         centerOf(getBySelector(line, "svg.lyra-icon")),
       );
-      near(
+      expectNear(
         textLeftOf(within(heading).getByText(name)),
         textLeftOf(within(line).getByText(alpha.name)),
       );

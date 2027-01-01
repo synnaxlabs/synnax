@@ -13,11 +13,9 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/samber/lo"
@@ -354,11 +352,7 @@ func (p *Plugin) generateFile(
 	if conflicts := data.Conflicts(); len(conflicts) > 0 {
 		return nil, errors.Newf("import alias conflicts: %v", conflicts)
 	}
-	var buf bytes.Buffer
-	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(translatorFileTemplate, data)
 }
 
 // schemaOf returns the namespace and the schema file of the first type in groups, or
@@ -483,7 +477,7 @@ func (p *Plugin) addEnumTranslators(
 	for k := range data.usedEnums {
 		enumKeys = append(enumKeys, k)
 	}
-	sort.Strings(enumKeys)
+	slices.Sort(enumKeys)
 	for _, k := range enumKeys {
 		enumTranslator := p.generateEnumTranslator(data.usedEnums[k], data)
 		if enumTranslator != nil {

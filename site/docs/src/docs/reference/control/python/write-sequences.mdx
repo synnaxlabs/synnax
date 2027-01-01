@@ -6,7 +6,8 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A control sequence is a Python script that commands channels and waits on sensor values.
@@ -47,8 +48,8 @@ cd synnax/client/py
 python -m examples.simulators.press
 ```
 
-To stop it, press Ctrl+C. With real hardware, skip this step and use the names of your
-channels.
+To stop it, press <Keys keys="Control+C" />. With real hardware, skip this step and use
+the names of your channels.
 
 <Divider.Divider x />
 

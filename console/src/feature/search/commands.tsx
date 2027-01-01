@@ -12,12 +12,15 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 
+const RESULT = "Highlight a result in the search";
+
 const SecondActionCommand = Command.create({
   key: Palette.SECOND_ACTION_COMMAND,
   name: "Run the second action",
   icon: <Icon.Play />,
   keys: ["Mod+Enter"],
   job: "Selection",
+  requires: RESULT,
 });
 
 const ThirdActionCommand = Command.create({
@@ -26,6 +29,7 @@ const ThirdActionCommand = Command.create({
   icon: <Icon.Play />,
   keys: ["Alt+Enter"],
   job: "Selection",
+  requires: RESULT,
 });
 
 const MoreActionsCommand = Command.create({
@@ -34,6 +38,7 @@ const MoreActionsCommand = Command.create({
   icon: <Icon.KebabMenu />,
   keys: ["Mod+K"],
   job: "Selection",
+  requires: RESULT,
 });
 
 /** The keys of the highlighted search result, which the action bar provides. */

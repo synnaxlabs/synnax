@@ -231,10 +231,10 @@ fails its self-test.
 ### 2.8 The Console
 
 Before phase 27, the Console's Rust side did TLS, hashing, and random through aws-lc-rs
-(`console/src-tauri/src/tls_proxy.rs`). Its webview does the rest with WebCrypto, and
-reaches a Core through the webview's TLS unless the Core uses `cnsa2` or a CA that a
-person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`). On Windows that
-TLS is Chromium's BoringSSL, which does not run in FIPS mode.
+(`console/src-tauri/src/tls_proxy.rs`). Before phase 28, its webview did the rest with
+WebCrypto. The webview reaches a Core through its own TLS unless the Core uses `cnsa2`
+or a CA that a person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`).
+On Windows that TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
   both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`, which has no ML-DSA
@@ -260,8 +260,9 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   `console/src-tauri/openssl-src` builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts`) move to a Rust command in both modes. The
-  desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
-  The dev server and a Console in a plain browser keep WebCrypto.
+  desktop Console keeps tokens in the system keychain, so it has no other security use
+  of WebCrypto. The UUIDs that the webview makes are only identifiers. The dev server
+  and a Console in a plain browser keep WebCrypto.
 - **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
   proxy in both modes, from the first request. A Core with no TLS (`insecure`) stays a
   direct connection. Phase 30 measures streaming through the proxy, with analytics
@@ -280,9 +281,10 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
   webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
-  no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
-  signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
-  minisign check, which is not relied on.
+  no 1024-bit DH. The build drops `ring`. The updater installs a file only when the
+  Ed25519 and ML-DSA-87 signatures of phase 8 are valid
+  (`console/src-tauri/src/release.rs`). The plugin checks the minisign signature first,
+  inside its download. That check can only refuse a file, so nothing relies on it.
 
 A Console in a plain browser, and the Python and TypeScript clients, use the
 cryptography of the user's browser, Python, or Node, which we do not choose.

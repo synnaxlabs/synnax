@@ -7,15 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, rack, type resource, type Synnax, type task } from "@synnaxlabs/client";
+import {
+  arc,
+  channel,
+  rack,
+  type resource,
+  type Synnax,
+  type task,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 export const client = createTestClient();
 
-/** Resolves the root Arcs directory, which no other directory holds. */
-export const retrieveRootDirectoryID = async (client: Synnax): Promise<resource.ID> =>
-  arc.directory.resourceID((await client.arcs.directories.retrieveRoot()).key);
+/** Resolves the root Arcs folder, which no other folder holds. */
+export const retrieveRootFolderID = async (client: Synnax): Promise<resource.ID> =>
+  arc.folder.resourceID((await client.arcs.folders.retrieveRoot()).key);
 
 /** Creates an empty text Arc with a unique name. */
 export const createArc = async (c: Synnax = client): Promise<arc.Arc> =>
@@ -37,4 +44,33 @@ export const createBoundArc = async (
   const tsk = await c.arcs.updateTask(a.key, { rack: rck.key });
   if (tsk == null) throw new Error("expected a deployment task");
   return { arc: a, task: tsk };
+};
+
+/**
+ * Creates a bound automation that compares a channel with 50psi, then gives the channel
+ * its first unit. So the automation ignores the unit.
+ */
+export const createArcBeforeUnits = async (
+  unit = "bar",
+): Promise<{ arc: arc.Arc; task: task.Task }> => {
+  const [input, output] = await client.channels.create([
+    { name: uniqueName("pressure"), dataType: "float32", virtual: true },
+    { name: uniqueName("high"), dataType: "boolean", virtual: true },
+  ]);
+  const created = await client.arcs.create({
+    name: uniqueName("arc"),
+    type: "automation",
+    source: { mode: "text", text: { raw: `${input.name} > 50psi -> ${output.name}` } },
+  });
+  const rck = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: [rack.integrationZ.enum.arc],
+  });
+  const tsk = await client.arcs.updateTask(created.key, { rack: rck.key });
+  if (tsk == null) throw new Error("expected a deployment task");
+  await client.channels.dispatch(
+    input.key,
+    channel.labelUnit({ key: channel.UNLABELED_UNIT, unit }),
+  );
+  return { arc: created, task: tsk };
 };

@@ -86,19 +86,12 @@ var _ = Describe("Go Types Plugin", func() {
 		goPlugin = types.New(types.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(goPlugin.Name()).To(Equal("go/types"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(goPlugin.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should have no dependencies", func() {
-			Expect(goPlugin.Requires()).To(BeNil())
-		})
-	})
+	DescribePlugin(
+		types.New(types.DefaultOptions()),
+		"go/types",
+		[]string{"go"},
+		nil,
+	)
 
 	Describe("Generate", func() {
 		It("Should generate the recursive Where of a filter", func() {
