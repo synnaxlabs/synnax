@@ -129,6 +129,9 @@ keeps the select.
   Security, Authentication comes before Encryption, and None is the first choice of
   both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
   `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
+- The host input takes a pasted URL, or a host with a port, and fills each field that it
+  names. A line under Host names the parts that no field took, such as the login. A URL
+  with another scheme pastes as text.
 - A connect form shows a field when Connect might fail on a typical device if nobody
   touches it: the address, the login, the encryption, and what the device dictates, such
   as a baud rate. Every other field sits in a closed section (`Form.OptionalSection`),
