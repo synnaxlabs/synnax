@@ -268,12 +268,31 @@ describe("Menu.Sub", () => {
         expect(sub.left).toBe(6);
       });
 
-      it("should widen again when the window does", async () => {
-        await openBetween(190, options);
+      it.each([
+        ["right", 190],
+        ["left", 240],
+      ])("should widen again from the %s when the window does", async (_, left) => {
+        await openBetween(left, options);
         await page.viewport(1000, 425);
         await expect
           .poll(() => dialog("Wide").getBoundingClientRect().width)
           .toBe(WIDE);
+      });
+
+      it("should move to the side with room for content that grows", async () => {
+        const { menu } = await openBetween(
+          230,
+          <Menu.Dialog aria-label="Wide">
+            <Menu.Menu>
+              <Menu.Item itemKey="up">Up</Menu.Item>
+            </Menu.Menu>
+          </Menu.Dialog>,
+        );
+        expect(menu.right - dialog("Wide").getBoundingClientRect().left).toBe(4);
+        item("Up").style.width = "205px";
+        await expect
+          .poll(() => dialog("Wide").getBoundingClientRect().right - menu.left)
+          .toBe(4);
       });
 
       it("should keep the width of content that is not a list", async () => {

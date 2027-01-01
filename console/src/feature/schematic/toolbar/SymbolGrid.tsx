@@ -308,10 +308,11 @@ const DuplicateTo = ({
             <Menu.Item
               key={g.key}
               itemKey={g.key}
+              textValue={g.name}
               onClick={() => handleDuplicate(g.key)}
             >
               <Icon.Group />
-              {g.name}
+              <Text.Text overflow="fade">{g.name}</Text.Text>
             </Menu.Item>
           ))}
           {canCreateGroup && (
