@@ -124,7 +124,7 @@ export interface FieldProps {
   children: ReactNode;
   /** Shows at the end of the field on hover and focus. */
   actions?: ReactNode;
-  /** Whether the field creates a record, so its errors show under its inputs. */
+  /** Whether the field holds an edit that is not saved, with text under its inputs. */
   draft?: boolean;
 }
 

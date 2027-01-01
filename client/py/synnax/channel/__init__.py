@@ -28,11 +28,11 @@ from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Key, Lookup, Params, lookups
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import (
+    AffectedProgram,
     Cursor,
     Order,
     Payload,
-    UnitChange,
-    UnitEffect,
+    ProgramChange,
     UnitKey,
     UnitUse,
     Where,
@@ -42,6 +42,7 @@ from synnax.channel.writer import Writer
 
 __all__ = [
     "Action",
+    "AffectedProgram",
     "Channel",
     "Client",
     "Cursor",
@@ -53,13 +54,12 @@ __all__ = [
     "Order",
     "Params",
     "Payload",
+    "ProgramChange",
     "RemovePayload",
     "RenamePayload",
     "Retriever",
     "SetPayload",
     "SetUnitPayload",
-    "UnitChange",
-    "UnitEffect",
     "UnitKey",
     "UnitUse",
     "Where",

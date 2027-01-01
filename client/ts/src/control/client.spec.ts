@@ -113,6 +113,32 @@ describe("control client", () => {
       }
     });
 
+    it("should return a channel that is held again after a read found it free", async () => {
+      const ch = await createVirtual();
+      // With no change stream, only a read tells the client of the new holder.
+      const reader = createTestClient({ cache: false });
+      const holders = async () => {
+        const states = await reader.control.store.retrieve([ch.key], { refresh: true });
+        return states.map(({ subject }) => subject.name);
+      };
+      const hold = async (name: string) =>
+        await client.openWriter({
+          start: TimeStamp.now(),
+          channels: [ch.key],
+          controlSubject: { name },
+        });
+      const first = await hold("first");
+      expect(await holders()).toEqual(["first"]);
+      await first.close();
+      expect(await holders()).toEqual([]);
+      const second = await hold("second");
+      try {
+        expect(await holders()).toEqual(["second"]);
+      } finally {
+        await second.close();
+      }
+    });
+
     it("should omit a channel that no subject controls", async () => {
       const ch = await createVirtual();
       expect(await client.control.retrieve([ch.key])).toHaveLength(0);

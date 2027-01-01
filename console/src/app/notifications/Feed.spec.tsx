@@ -13,6 +13,7 @@ import {
   type rack,
   rtsp,
   serial,
+  sift,
   task,
   tcp,
   udp,
@@ -33,6 +34,7 @@ import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createServer } from "@/feature/tcp/testutil";
@@ -206,7 +208,9 @@ describe("Notifications.useForward", () => {
     ["Modbus", Modbus.Device.SCAN_TYPE, createModbusServer],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
     ["OPC UA", OPCUA.Device.SCAN_TYPE, createOPCUAServer],
+    ["RTSP", RTSP.Camera.SCANNER.scanType, async () => {}],
     ["Serial", serial.SCAN_TYPE, async () => {}],
+    ["Sift", sift.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),

@@ -155,6 +155,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			apiChannelSvc.PrepareDispatch,
 			apiChannelSvc.DispatchPrepared,
 		),
+		Provision: svc.TaskProvision,
 		Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 			DB:     db,
 			Task:   svc.Task,

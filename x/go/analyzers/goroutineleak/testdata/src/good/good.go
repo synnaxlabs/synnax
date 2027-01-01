@@ -14,6 +14,8 @@ package good
 func RunSpecs(...any) bool                       { return true }
 func BeforeSuite(...any) bool                    { return true }
 func BeforeAll(...any) bool                      { return true }
+func SynchronizedBeforeSuite(...any) bool        { return true }
+func BeforeEach(...any) bool                     { return true }
 func ShouldNotLeakGoroutines(...any)             {}
 func ShouldNotLeakGoroutinesPerSpec(...any) bool { return true }
 func openFixture()                               {}
@@ -28,6 +30,21 @@ var _ = BeforeSuite(func() {
 })
 
 var _ = BeforeAll(func() {
+	ShouldNotLeakGoroutines()
+	openFixture()
+})
+
+var _ = SynchronizedBeforeSuite(func() []byte {
+	ShouldNotLeakGoroutines()
+	return nil
+}, func([]byte) {
+	ShouldNotLeakGoroutines()
+	openFixture()
+})
+
+// The snapshot of the per-spec check comes after BeforeEach, so BeforeEach may take its
+// own.
+var _ = BeforeEach(func() {
 	ShouldNotLeakGoroutines()
 	openFixture()
 })
