@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,6 +164,24 @@ describe("Primitive.useCanvasBox", () => {
 
   it("should measure again when the slot of the element grows", async () => {
     const { el, slot, shift } = createSlotted();
+    const { result } = renderHook(() => Primitive.useCanvasBox());
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    const by = xy.construct(0, 20);
+    shift(by);
+    slot.style.height = "90px";
+    await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
+  });
+
+  // A readout holds its number in a part of its box, and the box sits in a slot.
+  it("should measure again when a slot around the element's box grows", async () => {
+    const { el, slot, shift } = createSlotted();
+    const holder = document.createElement("div");
+    define(holder, { offsetWidth: WIDTH, offsetHeight: HEIGHT });
+    slot.replaceChildren(holder);
+    holder.appendChild(el);
     const { result } = renderHook(() => Primitive.useCanvasBox());
     act(() => {
       result.current.ref(el);

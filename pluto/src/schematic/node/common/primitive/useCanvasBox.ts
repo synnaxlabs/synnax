@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,8 +60,8 @@ export interface UseCanvasBoxReturn<E extends HTMLElement> {
 
 /**
  * useCanvasBox measures where an element sits in a symbol, so the worker can draw into
- * it. It measures again when the element, its parent, or the symbol resizes, and when
- * layout changes.
+ * it. It measures again when the element, the symbol, or anything between them resizes,
+ * and when layout changes.
  * @param position - The node's position. The symbol's root must sit at it.
  * @param layout - Names what places the element with no resize, such as the insets of
  * the body it sits beside.
@@ -86,12 +86,12 @@ export const useCanvasBox = <E extends HTMLElement>(
       setOffset((prev) => (box.equals(prev, next) ? prev : next));
     };
     const observer = new ResizeObserver(update);
-    // A sibling that grows moves the element without resizing it, but resizes the root,
-    // or the slot that holds both.
-    observer.observe(el);
-    observer.observe(root);
-    if (el.parentElement != null && el.parentElement !== root)
-      observer.observe(el.parentElement);
+    // A sibling that grows moves the element without resizing it, but resizes what holds
+    // both, such as a slot or the root.
+    for (let at: HTMLElement | null = el; at != null; at = at.parentElement) {
+      observer.observe(at);
+      if (at === root) break;
+    }
     updateRef.current = update;
     disconnectRef.current = () => observer.disconnect();
   };

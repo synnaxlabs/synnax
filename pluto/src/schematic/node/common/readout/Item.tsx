@@ -112,7 +112,7 @@ const Number = ({
   return (
     <Primitive.Box
       {...rest}
-      ref={ref}
+      readingRef={ref}
       look={NAME_LOOK}
       width={width}
       minWidth={groupWidth}

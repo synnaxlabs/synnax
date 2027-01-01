@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,10 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type dimensions, type location, xy } from "@synnaxlabs/x";
+import { box, type color, type dimensions, type location, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeTypes,
@@ -24,6 +24,8 @@ import { type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Aether } from "@/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
@@ -31,6 +33,10 @@ import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
+import { level } from "@/vis/level/aether";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { value } from "@/vis/value/aether";
 
 const AT = { x: 100, y: 100 };
 const SIZE = { width: 125, height: 200 };
@@ -506,6 +512,134 @@ describe("Tank supports", () => {
       set(undefined);
       await reported(store, 0);
     });
+  });
+});
+
+describe("Tank number", () => {
+  const LIMITS: color.Scale = {
+    bands: [
+      { key: "ok", threshold: 0, color: [48, 164, 108, 255], normal: true },
+      { key: "high", threshold: 80, color: [229, 72, 77, 255] },
+    ],
+  };
+  const READING = `.${CSS.BE("readout", "reading")}`;
+  const UNITS = `.${CSS.BE("readout", "units")}`;
+  const STRIP = `.${CSS.BE("readout", "strip")}`;
+
+  // renderNumber draws a tank that shows its number with a stand-in for the worker, and
+  // returns where the worker draws the number and its strip.
+  const renderNumber = async (input: Input) => {
+    const boxes: Record<"number" | "strip", box.Box> = {
+      number: box.ZERO,
+      strip: box.ZERO,
+    };
+    const registry = {
+      ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
+      ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
+        boxes.number = s.box;
+      }),
+      ...stalenessTest.createRegistry(
+        bandStrip.BandStrip.TYPE,
+        bandStrip.BandStrip.z,
+        (s) => {
+          boxes.strip = s.box;
+        },
+      ),
+    };
+    const [workerSide, mainSide] = aether.createMockPair();
+    aether.render({ worker: workerSide, registry });
+    const change: {
+      name: (name: string) => void;
+      config: (config: Partial<schematic.TankNodeConfig>) => void;
+    } = { name: NOOP, config: NOOP };
+    const Tank = Node.REGISTRY.tank.Node;
+    const Host = (): ReactElement => {
+      const [name, setName] = useState("TK-1");
+      const [config, setConfig] = useState(() =>
+        schematic.tankNodeConfigZ.parse({
+          variant: "tank",
+          channel: 7,
+          units: "psi",
+          dimensions: SIZE,
+          valueVisible: true,
+          ...input,
+        }),
+      );
+      change.name = setName;
+      change.config = (next) => setConfig((prev) => ({ ...prev, ...next }));
+      return (
+        <div
+          className="react-flow__node"
+          style={{ position: "absolute", left: 0, top: 0 }}
+        >
+          <Tank
+            nodeKey="tank"
+            selected={false}
+            config={config}
+            name={name}
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
+        </div>
+      );
+    };
+    const { container } = await renderThemed(
+      <Aether.Provider worker={mainSide}>
+        <div className={CSS.B("schematic")} style={{ width: 400, height: 400 }}>
+          <div className="react-flow">
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <Host />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </div>
+      </Aether.Provider>,
+    );
+    return { container, boxes, change };
+  };
+
+  const expectLevel = async (
+    container: Element,
+    boxes: Record<"number" | "strip", box.Box>,
+  ): Promise<void> =>
+    await vi.waitFor(() => {
+      const reading = rectOf(container, READING);
+      const units = rectOf(container, UNITS);
+      const strip = rectOf(container, STRIP);
+      expect(box.top(boxes.number)).toBeCloseTo(reading.top, 1);
+      expect(box.height(boxes.number)).toBeCloseTo(reading.height, 1);
+      expect(box.center(boxes.number).y).toBeCloseTo(units.top + units.height / 2, 1);
+      expect(box.bottom(boxes.strip)).toBeCloseTo(strip.bottom, 1);
+    });
+
+  it("should draw level with its units over a strip", async () => {
+    const { container, boxes } = await renderNumber({ redline: LIMITS });
+    await expectLevel(container, boxes);
+  });
+
+  it("should stay level with its units when it gets its first limits", async () => {
+    const { container, boxes, change } = await renderNumber({});
+    await vi.waitFor(() => expect(box.areaIsZero(boxes.number)).toBe(false));
+    change.config({ redline: LIMITS });
+    await expectLevel(container, boxes);
+  });
+
+  it("should follow its box when a name over it grows", async () => {
+    const { container, boxes, change } = await renderNumber({
+      redline: LIMITS,
+      places: {
+        items: [{ item: "label", side: "center", nudge: xy.ZERO }],
+        sides: [],
+      },
+    });
+    await expectLevel(container, boxes);
+    const { top } = rectOf(container, READING);
+    change.name("Liquid oxygen tank on the north side of the stand");
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).top).toBeGreaterThan(top + 4),
+    );
+    await expectLevel(container, boxes);
   });
 });
 
