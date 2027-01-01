@@ -293,7 +293,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
         // A server that sent a challenge has accepted the client certificate.
         err = parse_curl_error(result_code, tls && !t.logged_in);
     // A refusal stays a refusal when its response ends early.
-    if (result_code == CURLE_PARTIAL_FILE)
+    if (result_code == CURLE_PARTIAL_FILE && !t.login_error)
         if (const auto refusal = http::errors::from_status(
                 static_cast<int>(status_code)
             ))
@@ -454,9 +454,12 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
 }
 
 bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
-    if (code != CURLE_OK || t.logged_in || !t.request->digest.has_value()) return false;
+    if (t.logged_in || !t.request->digest.has_value()) return false;
     long status_code = 0;
     curl_easy_getinfo(t.handle, CURLINFO_RESPONSE_CODE, &status_code);
+    // The headers hold the challenge, so a 401 with a cut body is enough.
+    const bool cut_challenge = code == CURLE_PARTIAL_FILE && status_code == 401;
+    if (code != CURLE_OK && !cut_challenge) return false;
     const bool accepted = status_code >= 200 && status_code <= 299;
     if (!t.idempotent && accepted) {
         t.login_error = x::errors::Error(
