@@ -28,11 +28,14 @@ import {
   canUpdate,
   describePlanned,
   describeProgress,
+  describeReload,
   needsLine,
 } from "@/feature/core-link/update";
+import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Version } from "@/platform/version";
+import { Session } from "@/session";
 
 interface PlanProps {
   cores: link.PlannedCore[];
@@ -188,6 +191,16 @@ const Update = ({
   const isLast =
     progress.length > 0 && !progress.some(({ stage }) => stage === "waiting");
   const release = Version.format(version);
+  const selected = Session.Core.useSelectSelected();
+  const isServed =
+    selected != null && Core.servesPage(selected, window.location.origin);
+  const reload = isServed
+    ? describeReload({
+        cores: cores ?? [],
+        updated: included.map(({ key }) => key),
+        to: version,
+      })
+    : null;
   const checkAgain = (): void => {
     setCores(null);
     setError(null);
@@ -247,6 +260,9 @@ const Update = ({
             left={left}
             onLeave={setLeft}
           />
+        )}
+        {phase === "plan" && reload != null && (
+          <Text.Text weight={450}>{reload}</Text.Text>
         )}
         {phase !== "plan" && <Progress progress={progress} version={version} />}
       </Modal.Body>

@@ -7,8 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { AccessDeniedError, link, type rack } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  type connection,
+  link,
+  LinkReleaseError,
+  type rack,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Synnax } from "@synnaxlabs/pluto";
 import { errors } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -19,6 +26,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
 import {
   afterEach,
   assert,
@@ -32,6 +40,7 @@ import {
 
 import { CoreLink } from "@/feature/core-link";
 import { hideOtherProblems, showOwnLinks } from "@/feature/core-link/testutil";
+import { Version } from "@/feature/version";
 import {
   createIdleLink,
   createLinkToItself,
@@ -39,6 +48,7 @@ import {
 } from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -96,6 +106,8 @@ interface ScriptedDriver {
   version: string;
   /** Whether the person may not read its update. */
   isDenied?: boolean;
+  /** Whether the link to its Core passes no update of it, as between two minors. */
+  isHeld?: () => boolean;
 }
 
 const TASK = "0f3b7c55-8f0f-4d2e-9d0b-0a3f1f0f7c11";
@@ -110,6 +122,8 @@ const answerDriver = (
   if (path.endsWith("/rack/update/retrieve")) {
     if (driver.isDenied === true)
       return json(errors.encode(new AccessDeniedError("no")), 400);
+    if (driver.isHeld?.() === true)
+      return json(errors.encode(new LinkReleaseError("another release")), 400);
     const check = {
       version: driver.version,
       platform: "linux",
@@ -184,6 +198,11 @@ const requestUpdate = (core: Scripted, version: string): Response => {
   return json({});
 };
 
+/** A page that the Core of the Console served, behind the guard of its version. */
+interface Page {
+  reload: () => void;
+}
+
 /**
  * Links the test Core to itself, and answers for the service of each side. The linked
  * side names no cluster, so it counts as another Core.
@@ -192,6 +211,7 @@ const renderCores = async (
   here: Scripted,
   there: Scripted,
   newest: Promise<string> = Promise.resolve(NEW),
+  page?: Page,
 ) => {
   const connected = await client.connect();
   assert(connected.variant !== "error");
@@ -204,12 +224,18 @@ const renderCores = async (
   });
   showOwnLinks(client, names);
   const real = globalThis.fetch;
+  let isGone = false;
+  let isHeld = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const [path] = url.split("?");
     if (path.endsWith("/releases/core/latest.json"))
       return json({ version: await newest });
     const core = path.includes(`/link/${key}/`) ? there : here;
+    if (isGone && path.endsWith("/installation/retrieve")) {
+      isHeld = true;
+      return await new Promise<Response>(() => {});
+    }
     if (path.endsWith("/installation/retrieve")) return answerInfo(core);
     if (/\/(rack|task)\//.test(path)) {
       const body = await new Request(input, init).clone().text();
@@ -234,33 +260,58 @@ const renderCores = async (
     const isThere = path.includes(`/link/${key}/`);
     return json({ ...rest, links: isThere ? [] : links });
   });
+  const connectionStatus: connection.Status = {
+    ...connected,
+    details: { ...connected.details, coreName: "Central", nodeVersion: here.version },
+  };
+  const { hostname, port, origin } = window.location;
+  const core = createCore("Central", { host: hostname, port: Number(port) });
   const { wrapper } = await createConsoleWrapper({
     client,
-    connectionStatus: {
-      ...connected,
-      details: {
-        ...connected.details,
-        coreName: "Central",
-        nodeVersion: here.version,
-      },
-    },
+    connectionStatus,
+    preloadedState: page == null ? undefined : createCoreState([core], core.key),
   });
   let modals: Modals.Store | undefined;
   const Probe = (): null => {
     modals = Modals.useStore("Probe");
     return null;
   };
-  render(
-    <>
+  const settings = <CoreLink.Cores service={null} />;
+  const draw = (status: connection.Status): ReactElement => (
+    <Synnax.TestProvider client={client} status={status}>
       <Probe />
-      <CoreLink.Cores service={null} />
+      {page == null ? (
+        settings
+      ) : (
+        <Version.Guard location={{ origin, reload: page.reload }}>
+          {settings}
+        </Version.Guard>
+      )}
       <Modals.Stack />
-    </>,
-    { wrapper },
+    </Synnax.TestProvider>
   );
+  const { rerender } = render(draw(connectionStatus), { wrapper });
   await screen.findByRole("option", { name });
   const isShown = (): boolean => modals?.isShowing(link.resourceID(key)) === true;
-  return { name, isShown };
+  /** Tells the Console that its Core came back with a release of another minor. */
+  const comeBack = (nodeVersion: string): void => {
+    const details = { ...connectionStatus.details, nodeVersion };
+    rerender(
+      draw({
+        ...connectionStatus,
+        details: { ...details, clientServerCompatible: false },
+      }),
+    );
+  };
+  /** Ends the page, as a load does: nothing that it waits for comes any more. */
+  const leave = async (): Promise<void> => {
+    cleanup();
+    isGone = true;
+    await waitFor(() => expect(isHeld).toBe(true), { timeout: 5000 });
+    vi.restoreAllMocks();
+    await deleteMade(client, names.splice(0));
+  };
+  return { name, isShown, comeBack, leave };
 };
 
 const openUpdate = async (): Promise<HTMLElement> => {
@@ -464,6 +515,44 @@ describe("the update of every Core", () => {
     dialog.getByText(
       /The Driver Rig Driver keeps its release until Core B has this one too\.$/,
     );
+  });
+
+  it("should update the Drivers that are left after the page loads again", async () => {
+    const here = createScripted({ hangs: true });
+    const there = createScripted();
+    const driver = await createDriver({ isHeld: () => here.version !== there.version });
+    there.driver = driver;
+    const reload = vi.fn();
+    const { comeBack, leave } = await renderCores(here, there, undefined, { reload });
+    const dialog = await openUpdate();
+    within(dialog).getByText(
+      "This page loads again when Core B is back. To update the Drivers that are left, choose Update Cores again.",
+    );
+    fireEvent.click(findButton("Update 2 Cores"));
+    await waitFor(() => expect(here.asked).toEqual([NEW]));
+    expect(there.version).toBe(NEW);
+    expect(reload).not.toHaveBeenCalled();
+    comeBack(NEW);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    await leave();
+    here.version = NEW;
+    here.update = undefined;
+    here.hangs = false;
+    expect(driver.version).toBe(OLD);
+
+    await renderCores(here, there, undefined, { reload });
+    const again = await openUpdate();
+    expect(within(again).queryByText(/This page loads again/)).toBeNull();
+    fireEvent.click(
+      await within(again).findByRole("button", { name: /^Update Turbines/ }),
+    );
+    await waitFor(() => expect(driver.version).toBe(NEW), { timeout: 5000 });
+    expect(here.asked).toEqual([NEW]);
+  });
+
+  it("should not say that a page from elsewhere loads again", async () => {
+    await renderCores(createScripted(), createScripted());
+    expect(within(await openUpdate()).queryByText(/This page loads again/)).toBeNull();
   });
 
   it("should say that the Drivers of a Core cannot be read", async () => {

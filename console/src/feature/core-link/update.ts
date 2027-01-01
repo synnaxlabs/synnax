@@ -129,6 +129,28 @@ export const describePlanned = (core: link.PlannedCore, plan: Plan): Words => {
   return { message, description: sentences.join(" ") };
 };
 
+const isSameMinor = (a: string, b: string): boolean =>
+  semver.equal(a, b, { patchIgnored: true });
+
+/**
+ * Says that a page from the Core of this Console loads again in the update, which ends
+ * the order. Returns null when the page stays, as between two releases of one minor.
+ */
+export const describeReload = ({ cores, updated, to }: Plan): string | null => {
+  const here = cores.find(({ path }) => path.length === 0);
+  if (here?.version == null || !updated.includes(here.key)) return null;
+  if (isSameMinor(here.version, to)) return null;
+  const sentence = `This page loads again when ${here.name} is back.`;
+  const isLeft = cores.some((core) => {
+    if (!updated.includes(core.key) || (core.drivers ?? []).length === 0) return false;
+    const { behind, left } = link.planRoute(core, cores, updated, to);
+    return core === here || (behind.length > 0 && left.length === 0);
+  });
+  return isLeft
+    ? `${sentence} To update the Drivers that are left, choose Update Cores again.`
+    : sentence;
+};
+
 const STEPS: Partial<Record<string, string>> = {
   download: "Getting the new release",
   stop: "Stopping",

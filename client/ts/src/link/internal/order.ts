@@ -112,8 +112,8 @@ class Stop extends Error {
   readonly reason: UpdateStop;
   readonly detail?: string;
 
-  constructor(reason: UpdateStop, detail?: string) {
-    super(detail);
+  constructor(reason: UpdateStop, detail?: string, options?: ErrorOptions) {
+    super(detail, options);
     this.reason = reason;
     this.detail = detail;
   }
@@ -330,7 +330,7 @@ const withCaller = async (
   try {
     linked = await client.links.open(first);
   } catch (error) {
-    throw new Stop("unreachable", messageOf(error));
+    throw new Stop("unreachable", messageOf(error), { cause: error });
   }
   try {
     await withCaller(linked, rest, act);
@@ -412,9 +412,11 @@ export const updateInOrder = async (
         });
         return;
       } catch (error) {
-        // The last Core came back a moment ago, and its links can still be down.
         if (!(error instanceof Stop) || error.reason !== "unreachable")
           throw errors.fromUnknown(error);
+        // A Core on the way keeps its earlier release, so these Drivers keep theirs.
+        if (LinkReleaseError.matches(error.cause)) return;
+        // The last Core came back a moment ago, and its links can still be down.
         ({ detail } = error);
       }
     while (await watch.wait());
