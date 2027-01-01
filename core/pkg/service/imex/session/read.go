@@ -248,8 +248,7 @@ func (r *fileReader) readProject(unit, p string) error {
 }
 
 // typeOfFile returns the top folder of the file at rest, a path inside its unit, and
-// the
-// type of the records in that folder.
+// the type of the records in that folder.
 func typeOfFile(rest string) (string, resource.Type, error) {
 	top, _, inFolder := strings.Cut(rest, "/")
 	if inFolder && top == devicesFolder {
