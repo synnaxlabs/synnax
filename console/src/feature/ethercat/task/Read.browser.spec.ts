@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -857,9 +857,14 @@ describe("Read", () => {
       identifier: createIdentifier(),
       pdos: { inputs: THREE_INPUTS, outputs: [] },
     });
-    await renderRead({
+    const { draft } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0])],
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0]),
+          name: "engine.fuel",
+        },
+      ],
     });
     fireEvent.contextMenu(await screen.findByRole("option", { name: /0x6000:01/ }));
     fireEvent.click(await screen.findByText(`Add every input of ${slave.name}`));
@@ -868,6 +873,17 @@ describe("Read", () => {
     );
     expect(screen.getByRole("option", { name: /0x6000:03/ })).toBeTruthy();
     expect(screen.getAllByRole("option", { name: /0x6000:01/ })).toHaveLength(1);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+        "engine.",
+      ]);
+    });
     fireEvent.contextMenu(screen.getByRole("option", { name: /0x6000:01/ }));
     await screen.findByText("Duplicate");
     expect(screen.queryByText(/Add every input/)).toBeNull();

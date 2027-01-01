@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -453,10 +453,11 @@ describe("Read", () => {
     };
     await screen.findByText("New channel");
     await expectRefused("New channel", /enter a name for the channel of node/i);
-    await rename("tank.level");
-    await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
+    await rename("tank..level");
+    await expectRefused("level", /a folder in 'tank\.\.' has no name/i);
     const name = uniqueName("tank");
-    await rename(name);
+    // A name alone keeps the folder, so a full path replaces the refused one.
+    await rename(`plant.${name}`);
     await deployAndAwaitTask(client, container, draft.key);
     const [{ channel: key }] = await retrieveChannels(draft.key);
     expect((await client.channels.retrieve(key)).name).toBe(name);
@@ -765,7 +766,7 @@ describe("Read", () => {
 
   it("should add the variables under a dropped folder, named from their path", async () => {
     const folder = createFolder();
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
     const pressure = `${folder.nodeID}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
@@ -821,7 +822,7 @@ describe("Read", () => {
           channel: 0,
           disabled: false,
           dataType: "float64",
-          name: "",
+          name: "engine.",
         },
       ]),
     );
@@ -1195,9 +1196,9 @@ describe("Read malformed node IDs", () => {
 });
 
 describe("Read structure members", () => {
-  it("should add each dropped member of a node once", async () => {
+  it("should add each dropped member of a node once, in the same folder", async () => {
     const { scan, device } = await createScannedDevice(client);
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const draft = await createDraft(client, createReadConfig(device.key, [held]));
     const motor = createVariableNode();
     const root = await answerNextCommand(client, scan, {
@@ -1225,10 +1226,12 @@ describe("Read structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.READ_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeID, field }) => ({ nodeID, field }))).toEqual([
-        { nodeID: held.nodeID, field: "" },
-        { nodeID: motor.nodeID, field: "Speed" },
-        { nodeID: motor.nodeID, field: "Torque" },
+      expect(
+        config.channels.map(({ nodeID, field, name }) => ({ nodeID, field, name })),
+      ).toEqual([
+        { nodeID: held.nodeID, field: "", name: "engine.speed" },
+        { nodeID: motor.nodeID, field: "Speed", name: "engine." },
+        { nodeID: motor.nodeID, field: "Torque", name: "engine." },
       ]);
     });
   });

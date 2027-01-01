@@ -11,6 +11,7 @@
           {
             "channel": 10110,
             "field": "command_modeCode",
+            "name": "",
             "type": "channel"
           },
           {
@@ -60,6 +61,7 @@
           {
             "channel": 10120,
             "field": "value",
+            "name": "",
             "type": "channel"
           },
           {

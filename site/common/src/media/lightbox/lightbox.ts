@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -166,8 +166,7 @@ export const start = (): void => {
     query(root, ".docs-lightbox__stage").append(moved);
     query(root, ".docs-lightbox__caption").textContent = name;
     root.setAttribute("aria-label", name === "" ? "Expanded media" : name);
-    const video = media instanceof HTMLVideoElement;
-    root.classList.toggle("docs-lightbox--video", video);
+    root.classList.toggle("docs-lightbox--video", media instanceof HTMLVideoElement);
     expanded = { media, moved, placeholder, sizes, closing: false };
     root.showModal();
     // On the dialog, not its first button, so Space plays and pauses a video.
@@ -266,8 +265,8 @@ export const start = (): void => {
         return;
       }
       if (target.closest(".docs-lightbox__controls") != null) return;
-      if (target === expanded?.media && expanded.media instanceof HTMLVideoElement) {
-        toggle(expanded.media);
+      if (target === video) {
+        toggle(video);
         return;
       }
       close();
@@ -287,8 +286,12 @@ export const start = (): void => {
       open(target);
       return;
     }
-    if (target instanceof HTMLImageElement && target.matches(".docs-image"))
-      if (target.closest("a") == null) open(target);
+    if (
+      target instanceof HTMLImageElement &&
+      target.matches(".docs-image") &&
+      target.closest("a") == null
+    )
+      open(target);
   });
 
   document.addEventListener("input", (e) => {
@@ -303,12 +306,13 @@ export const start = (): void => {
 
   document.addEventListener("keydown", (e) => {
     if (!(expanded?.media instanceof HTMLVideoElement)) return;
+    if (!(e.target instanceof Element) || e.target.closest("button, input") != null)
+      return;
     const video = expanded.media;
-    const onControl = e.target instanceof Element && e.target.closest("button, input");
-    if (e.key === " " && onControl == null) {
+    if (e.key === " ") {
       e.preventDefault();
       toggle(video);
-    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && onControl == null) {
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       seek(video, video.currentTime + (e.key === "ArrowLeft" ? -STEP : STEP));
     }
