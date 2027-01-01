@@ -630,14 +630,16 @@ var _ = Describe("Ranges", func() {
 			b.settled(ctx)
 			b.proxy.Cut()
 			made := createRange(ctx, b.here, ranger.Range{Name: "During the cut"})
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Added", Equal([]ranger.Key{made.Key})))
 			wake := sync.OnceFunc(func() { close(b.wake) })
 			DeferCleanup(b.here.Link.Connected().OnChange(
 				func(context.Context, link.Key) { wake() },
 			))
 			b.proxy.Restore()
-			b.settled(ctx)
-			Expect(MustSucceed(find(ctx, b.there, made.Key)).Name).
-				To(Equal("During the cut"))
+			Eventually(find).WithArguments(ctx, b.there, made.Key).
+				WithTimeout(arrival).
+				Should(HaveField("Name", "During the cut"))
 		})
 		It("Should keep what changes while the copy is stopped", func(ctx SpecContext) {
 			r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
