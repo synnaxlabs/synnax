@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -861,12 +861,12 @@ const LONG_ENTRIES: MenuEntry[] = [
   { key: "long", name: "A name wider than its field" },
 ];
 
-const LongMultiple = (): ReactElement => {
+const LongMultiple = ({ style }: { style: CSSProperties }): ReactElement => {
   const { data, getItem } = List.useStaticData<string, MenuEntry>({
     data: LONG_ENTRIES,
   });
   return (
-    <div style={{ display: "flex", width: 160 }}>
+    <div data-testid="field" style={style}>
       <Select.Multiple<string, MenuEntry>
         data={data}
         getItem={getItem}
@@ -880,16 +880,49 @@ const LongMultiple = (): ReactElement => {
   );
 };
 
+// A field too narrow for the name, with a select that fits its content.
+const NARROW: CSSProperties = { display: "flex", width: 160 };
+
+const renderLongMultiple = async (
+  style: CSSProperties,
+): Promise<{ field: HTMLElement; group: HTMLElement; count: HTMLElement }> => {
+  const { container } = await renderThemed(<LongMultiple style={style} />);
+  const field = container.querySelector<HTMLElement>("[data-testid=field]");
+  const group = container.querySelector<HTMLElement>(`.${CSS.B("tags")}`);
+  const count = container.querySelector<HTMLElement>(`.${CSS.BE("tags", "more")}`);
+  assert(field != null && group != null && count != null);
+  return { field, group, count };
+};
+
 describe("Select", () => {
-  it("should count a chosen item whose name does not fit, not go blank", async () => {
-    const { container } = await renderThemed(<LongMultiple />);
-    const more = container.querySelector<HTMLElement>(`.${CSS.BE("tags", "more")}`)!;
-    await expect.poll(() => more.dataset.count).toBe("1");
-    await scheduler.nextFrame();
-    await scheduler.nextFrame();
-    expect(getComputedStyle(more).visibility).toBe("visible");
-    const group = container.querySelector(`.${CSS.B("tags")}`)!;
-    expect(group.getBoundingClientRect().width).toBeCloseTo(160, 0);
+  describe("multiple select of one long name", () => {
+    it("should count the item, not go blank, when its name does not fit", async () => {
+      const { field, group, count } = await renderLongMultiple(NARROW);
+      await expect.poll(() => count.dataset.count).toBe("1");
+      // A group that shrinks to its count does so after the count shows.
+      await scheduler.nextFrame();
+      await scheduler.nextFrame();
+      expect(computed(count, "visibility")).toBe("visible");
+      const text = getComputedStyle(count, "::after").content;
+      expect(text.replace(/"\s*"/g, "")).toBe('"1 entry"');
+      expect(group.offsetWidth).toBe(field.offsetWidth);
+    });
+
+    it("should show the name again when its field widens", async () => {
+      const { field, count } = await renderLongMultiple(NARROW);
+      await expect.poll(() => count.dataset.count).toBe("1");
+      field.style.width = "400px";
+      await expect.poll(() => count.dataset.count).toBeUndefined();
+    });
+
+    it("should fill a field wider than its tag", async () => {
+      const { field, group } = await renderLongMultiple({ width: 400 });
+      // The group fills its field until its fit sets the width it asks for.
+      await expect
+        .poll(() => group.style.getPropertyValue("--lyra-tags-full"))
+        .not.toBe("");
+      expect(group.offsetWidth).toBe(field.offsetWidth);
+    });
   });
 
   describe("described options", () => {
