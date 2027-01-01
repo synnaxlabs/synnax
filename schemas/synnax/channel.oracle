@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -186,7 +186,6 @@ Channel struct {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
-        @group tiered
         @ref kind         place
         @ref on_delete    detach
     }
@@ -269,6 +268,7 @@ Channel struct {
         clients should use APIChannel instead.
     """
     @go entry
+    @go imex         hand
     @go marshal
     @go migrate
     @go output       "core/pkg/service/channel"

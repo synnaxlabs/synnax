@@ -687,6 +687,22 @@ Test-Check "A hold keeps the Core stopped until an administrator starts it" {
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
 }
 
+Test-Check "New settings start a Core that is on hold" {
+    & $synnax service stop --hold
+    $set = Invoke-Core "service", "set", "port", "6000"
+    Assert ($set.Code -ne 0) "the Core took a port that browsers block"
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Disabled") "the refused change ended the hold"
+    $set = Invoke-Core "service", "set", "verbose", "on"
+    Assert ($set.Code -eq 0) "the change exited with $($set.Code)"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
+    $set = Invoke-Core "service", "set", "verbose", "off"
+    Assert ($set.Code -eq 0) "the change back exited with $($set.Code)"
+    $null = Wait-Core $newVersion
+}
+
 Test-Check "An undo puts the older Core back and starts it" {
     Copy-Item $synnax $newCore
     $undo = Invoke-Core "update", "undo", "--yes"

@@ -183,7 +183,11 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
       const start: Keyframe = { transform: `translateY(${shift}px)` };
       const end: Keyframe = { transform: "none" };
       const bottom = line.y + line.height;
-      const below = kept.find(({ y }) => y >= bottom - MIN_MOVE);
+      // The line below that starts highest. A change in the middle of a motion can
+      // leave new lines that hold still between the line and the one that covers it.
+      const [below] = kept
+        .filter(({ y }) => y >= bottom - MIN_MOVE)
+        .sort((a, b) => a.y + a.shift - b.y - b.shift);
       // How much of the line the line below starts on top of, and uncovers as it moves.
       const covered = below == null ? 0 : bottom + shift - below.y - below.shift;
       if (below != null && covered >= MIN_MOVE) {

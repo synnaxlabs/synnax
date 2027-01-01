@@ -344,7 +344,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
       stale={stale}
       received={received}
       unmatched={ready && received && entry == null}
-      bar={hasBar ? <StateFill value={entry?.color} stale={stale} /> : undefined}
+      bar={hasBar ? <StateFill value={entry?.color} /> : undefined}
     >
       {entry != null && !deleted && (
         <Text.Text

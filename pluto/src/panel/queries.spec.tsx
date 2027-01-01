@@ -367,9 +367,9 @@ describe("Panel queries", () => {
       expect([...result.current].sort()).toEqual([shared.key, mine.key].sort());
     });
 
-    it("should reject creating a panel without a project", async () => {
-      await expect(client.panels.create({ name: "orphan" })).rejects.toThrow(
-        /must belong to a project/,
+    it("should reject a draft without a project", async () => {
+      await expect(client.panels.create({ name: "orphan", owner: me })).rejects.toThrow(
+        /a draft must belong to a project/,
       );
     });
 

@@ -103,8 +103,8 @@
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
-- A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
-  A line has no glow.
+- A stale reading freezes the marks. Reduce motion holds the marks still. A line has no
+  glow.
 
 ## Default colors
 
@@ -298,6 +298,12 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
+- Old data never changes a color. A symbol, a readout, a gauge, and a table cell keep
+  the colors of the last value, and the stale badge says that it is old. Motion and
+  flashing stop, because they say that something happens now. A video picture still dims
+  (`plots.md`), because nobody picked its colors. Rejected: a fade to 40%, because it
+  changes a color that a person picked, and a limit that was passed then looks like one
+  that was not.
 - Data is stale after 30 s with no sample. A symbol and a table cell can set their own
   timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
   Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a
@@ -550,8 +556,8 @@
   color.
 - A flashing band dims the strip to 25% over the box for the second half of each second,
   never the pointer or the number, and every flashing readout dims on one shared clock.
-  A stale value does not flash: its strip and pointer stay in place, faded to 40% over
-  the box.
+  A stale value does not flash: its strip and pointer stay in place and keep their
+  colors.
 - A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
   px above the bottom of the cell and 16 px in from each side, with gray l3 under the
   zones. The pointer stands out 2 px past both edges. The cell keeps its height, and the
@@ -559,12 +565,12 @@
   bar. A sparkline ends above the bar. The cell keeps the fill that a person picks.
   Rejected: a fill of the whole cell, because the number is hard to read on it, and the
   strip of a readout, because many of them in one table hide the values past a limit.
-- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
-  stale value fades it to 40%. The name and the units stay level with a number until
-  they would touch the bar. A visible sparkline hides the units, because the number then
-  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
-  entry shows as its number. With no data it shows the dashes of a readout, and so does
-  the state beside a setpoint or a select.
+- In a table cell, the color of a name's entry fills the slim bar from end to end. The
+  name and the units stay level with a number until they would touch the bar. A visible
+  sparkline hides the units, because the number then has no fixed place beside them. A
+  cell has no unknown badge: a sample that matches no entry shows as its number. With no
+  data it shows the dashes of a readout, and so does the state beside a setpoint or a
+  select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
   background, and the text keeps its color and place. The badge moves to the top right
   corner in a cell whose reading starts at the left. It is smaller than the badge of a
@@ -618,9 +624,8 @@
   target that a person adds moves nothing.
 - More than 2% past an end, the track stops short and an arrow takes the rest. The
   number stays true.
-- With no data the track is empty and the number is two dashes. Old data fades to 40%,
-  the color too, because a full ring reads as a live one from across a room. Both have
-  the badge of every symbol beside the name.
+- With no data the track is empty and the number is two dashes. Old data keeps its look.
+  Both have the badge of every symbol beside the name.
 - When zero is not an end of the range, a tick and a `0` mark it.
 - The ends of a track are round by 45% of its width, at most 5 px. Breaks between zones
   are square.
@@ -1115,6 +1120,11 @@
   others keep the parts in line with one gap, 12 px until a person sets it, and align
   them to the start, the center, or the end. A grid sets its columns, and starts about
   as wide as it is tall.
+- The bodies of the parts line up, not their names, so a pipe between two of them stays
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.
