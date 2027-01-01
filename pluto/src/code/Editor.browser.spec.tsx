@@ -375,6 +375,56 @@ describe("Editor", () => {
     );
   });
 
+  describe("beside an editor with other options", { timeout: MONACO_TIMEOUT }, () => {
+    type Editor = Code.Monaco.editor.IStandaloneCodeEditor;
+
+    /** @returns what an editor shows that depends on the plain option. */
+    const look = (editor: Editor) => {
+      const { lineNumbersWidth, decorationsWidth, glyphMarginWidth } =
+        editor.getLayoutInfo();
+      const root = editor.getContainerDomNode();
+      const line = root.querySelector(".view-line > span");
+      return {
+        lineNumbers: Array.from(
+          root.querySelectorAll(".line-numbers"),
+          (e) => e.textContent,
+        ),
+        lineNumbersWidth,
+        decorationsWidth,
+        glyphMarginWidth,
+        fontSize: line == null ? null : computed(line, "font-size"),
+        fontFamily: line == null ? null : computed(line, "font-family"),
+        wordWrap: editor.getRawOptions().wordWrap,
+      };
+    };
+
+    const drawn = async (editor: Editor): Promise<void> =>
+      await expect.poll(() => look(editor).fontSize).not.toBeNull();
+
+    it.each([true, false])("should keep its look, with plain %s", async (plain) => {
+      const editor = await renderEditor({ plain });
+      await drawn(editor);
+      const before = look(editor);
+      expect(before.lineNumbers.join("")).toBe(plain ? "" : "1");
+      const other = await renderEditor({ plain: !plain });
+      await drawn(other);
+      expect(look(other)).not.toEqual(before);
+      expect(look(editor)).toEqual(before);
+      await cleanup();
+      const next = await renderEditor({ plain });
+      await drawn(next);
+      expect(look(next)).toEqual(before);
+    });
+
+    it("should keep bracket pairs in one color", async () => {
+      await renderEditor({ plain: true });
+      const editor = await renderEditor({ plain: false });
+      expect(editor.getModel()?.getOptions().bracketPairColorizationOptions).toEqual(
+        expect.objectContaining({ enabled: false }),
+      );
+    });
+  });
+
   it.each(["error", "warning"] as const)(
     "should show the %s of its field on its border, except while focused",
     async (status) => {
