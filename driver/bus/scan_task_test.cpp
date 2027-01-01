@@ -55,8 +55,8 @@ struct Fixture {
             .args = args,
         };
         ScanTask(ctx, this->task, this->scan).exec(cmd, cancel);
-        EXPECT_EQ(ctx->statuses.size(), 1);
-        return ctx->statuses.back();
+        EXPECT_EQ(ctx->snapshot().size(), 1);
+        return ctx->last_status();
     }
 
     /// @returns the reply to a test of server, whose test gives err.

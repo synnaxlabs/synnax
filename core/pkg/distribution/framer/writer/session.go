@@ -113,15 +113,23 @@ func (s *Service) newSession(
 func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
-	sCtx.Go(func(ctx context.Context) (err error) {
-		stop := s.serveSyncs(ctx)
-		// A panic in run that the caller recovers still closes the writer.
-		defer func() {
-			stop()
-			err = s.close(ctx, errors.Combine(err, s.syncer.takeErr()))
-		}()
-		return s.run(ctx, s.exec)
-	}, o.Signal...)
+	sCtx.Go(s.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (s *session) Run(ctx context.Context) error {
+	defer s.Out.Close()
+	return s.serve(ctx)
+}
+
+func (s *session) serve(ctx context.Context) (err error) {
+	stop := s.serveSyncs(ctx)
+	// A panic in run that the caller recovers still closes the writer.
+	defer func() {
+		stop()
+		err = s.close(ctx, errors.Combine(err, s.syncer.takeErr()))
+	}()
+	return s.run(ctx, s.exec)
 }
 
 // close closes the Cesium writer of the session, which leaves its groups, and releases

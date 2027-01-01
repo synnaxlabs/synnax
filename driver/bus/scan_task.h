@@ -31,7 +31,7 @@
 namespace driver::bus {
 /// @brief TEST_CONNECTION_CMD_TYPE is the command that tries the connection of a device
 /// before it is saved.
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 
 /// @brief Command runs cmd and fills in reply, which starts as an error of the task.
 /// grant is the grant that cmd spent, or nothing when it carried none.

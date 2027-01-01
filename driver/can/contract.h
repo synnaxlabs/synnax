@@ -34,9 +34,9 @@
 
 namespace driver::can::contract {
 /// @brief TIMEOUT is the longest that a spec waits for a frame.
-const auto TIMEOUT = x::telem::SECOND;
+inline constexpr auto TIMEOUT = x::telem::SECOND;
 /// @brief QUIET is how long a spec waits to show that no frame arrives.
-const auto QUIET = 100 * x::telem::MILLISECOND;
+inline constexpr auto QUIET = 100 * x::telem::MILLISECOND;
 
 /// @returns the filter of the identifier id, extended when extended is true.
 inline Filter filter_of(const std::uint32_t id, const bool extended = false) {

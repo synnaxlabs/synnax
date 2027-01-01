@@ -55,12 +55,13 @@ interface Index {
 const indexOf = (tree: Branch[]): Index => {
   const parent = new Map<string, string>();
   const branch = new Map<string, Branch>();
-  const visit = (level: Branch[], holder?: string): void =>
-    level.forEach((b) => {
+  const visit = (level: Branch[], holder?: string): void => {
+    for (const b of level) {
       branch.set(b.key, b);
       if (holder != null) parent.set(b.key, holder);
       if (b.children != null) visit(b.children, b.key);
-    });
+    }
+  };
   visit(tree);
   return { parent, branch };
 };
@@ -137,7 +138,8 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       for (const k of selected) {
         const chain: string[] = [];
         for (let p = parent.get(k); p != null; p = parent.get(p)) chain.push(p);
-        if (!chain.some((p) => selectedSet.has(p))) chain.forEach((p) => reveal.add(p));
+        if (!chain.some((p) => selectedSet.has(p)))
+          for (const p of chain) reveal.add(p);
       }
       const closed = [...reveal].filter((k) => !expanded.includes(k));
       if (closed.length > 0) setExpanded([...expanded, ...closed]);
