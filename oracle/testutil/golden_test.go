@@ -84,6 +84,15 @@ var _ = Describe("ExpectGolden", func() {
 			To(MatchError(ContainSubstring("out.golden is stale")))
 	})
 
+	It("Should fail when a generated Go file does not parse", func() {
+		broken := &mockPlugin{files: []plugin.File{
+			{Path: "out/a.go", Content: []byte("package a\n\nvar A =\n")},
+		}}
+		write("out.golden", "-- out/a.go --\npackage a\n\nvar A =\n")
+		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, broken) })).
+			To(MatchError(ContainSubstring("expected operand")))
+	})
+
 	It("Should write the golden file with the update flag", func() {
 		write("out.golden", "old")
 		Expect(flag.Set("update", "true")).To(Succeed())
