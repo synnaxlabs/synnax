@@ -57,7 +57,7 @@ var _ = Describe("Arc folder upgrade", func() {
 			ctx,
 			n.DB,
 			"Arc",
-			arcversions.NewMigrations(root.Key),
+			arcversions.NewMigrations(root.Key, nil),
 			"v63_arc_compile_keys",
 		)
 		a := arcv4.Arc{Variant: arcv4.ModuleArc{Base: arcv4.Base{
