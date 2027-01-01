@@ -795,7 +795,7 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
-    it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
+    it("should create with no primary input when the Core refuses a marked one, and keep it in the form", async () => {
       const source = await newVirtualChannel(client);
       const other = await newVirtualChannel(client);
       const result = openNew({ expression: `return ${source.handle}` });
@@ -806,6 +806,55 @@ describe("queries", () => {
       expect(await save(result)).toBe(true);
       expect((await storedOf(createdKeyOf(result))).primary).toBeUndefined();
       expect(result.current.form.value().primary).toEqual(other.key);
+    });
+
+    it("should create with a primary input that the expression reads despite a mark", async () => {
+      const source = await newVirtualChannel(client);
+      const result = openNew({ expression: `return ${source.name}` });
+      act(() => {
+        result.current.form.set(cpath.primary, source.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(createdKeyOf(result))).primary).toEqual(source.key);
+    });
+
+    it("should keep a stored primary input that the expression reads despite a mark", async () => {
+      const { first, calc, result } = await openSum();
+      const expression = `return ${first.name} + 1`;
+      act(() => {
+        result.current.form.set(cpath.expression, expression);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect(await storedOf(calc.key)).toMatchObject({
+        expression,
+        primary: first.key,
+      });
+    });
+
+    it("should save a new primary input that the expression reads despite a mark", async () => {
+      const { second, calc, result } = await openSum();
+      act(() => {
+        result.current.form.set(cpath.primary, second.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(calc.key)).primary).toEqual(second.key);
+    });
+
+    it("should remove the stored primary input when the Core refuses a marked one", async () => {
+      const { first, second, calc, result } = await openSum();
+      const expression = `return ${first.name} + 1`;
+      act(() => {
+        result.current.form.set(cpath.expression, expression);
+        result.current.form.set(cpath.primary, second.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      const stored = await storedOf(calc.key);
+      expect(stored.expression).toEqual(expression);
+      expect(stored.primary).toBeUndefined();
     });
 
     it("should refuse to create a calculation with a primary input it does not read", async () => {
@@ -833,6 +882,25 @@ describe("queries", () => {
       );
       const result = openNew({ expression: "return 2" }, localWrapper);
       expect(await save(result)).toBe(false);
+      expect(errorOf(result).description).toEqual("The calculation reads itself");
+    });
+
+    it("should report the refusal of a save that leaves out a marked primary input", async () => {
+      const local = createTestClient();
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      const unread = new ValidationError("the expression does not read the channel");
+      const refusal = new ValidationError("the calculation reads itself");
+      const create = vi
+        .spyOn(local.calculations, "create")
+        .mockRejectedValueOnce(new PathError(["calculations", "0", "primary"], unread))
+        .mockRejectedValueOnce(new PathError(["calculations", "0"], refusal));
+      const result = openNew({ expression: "return 2" }, localWrapper);
+      act(() => {
+        result.current.form.set(cpath.primary, 1);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(false);
+      expect(create).toHaveBeenCalledTimes(2);
       expect(errorOf(result).description).toEqual("The calculation reads itself");
     });
 

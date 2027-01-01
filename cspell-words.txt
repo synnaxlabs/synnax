@@ -44,7 +44,9 @@ authenticode
 authorised
 autocapture
 autoclean
+autoenables
 automations
+autoresizing
 autosequence
 aveva
 awst
@@ -219,6 +221,7 @@ ethcat
 ethercat
 etimes
 excit
+execroot
 exhaustruct
 extfile
 failf
@@ -460,6 +463,7 @@ minh
 minisign
 missingperspec
 mjson
+mklink
 mldsa
 mlkem
 mmcss
@@ -557,6 +561,7 @@ omittable
 omitzero
 omron
 ondequeue
+onexc
 onln
 opcua
 opcuatls
@@ -759,6 +764,7 @@ structpb
 styletest
 subpackages
 subtabs
+subview
 suiteconfig
 superproject
 surrogateescape

@@ -258,7 +258,7 @@ func (d folders) key(ctx SpecContext, at string) *group.Key {
 		// A path names a folder of channels by its handle.
 		same := s.Name == g.Name
 		if g.Scope == resource.TypeChannel {
-			same = string(s.Handle) == g.Name
+			same = s.Handle == g.Name
 		}
 		return same && s.Scope == g.Scope &&
 			lo.FromPtr(s.Parent) == lo.FromPtr(g.Parent)
@@ -749,25 +749,6 @@ var _ = Describe("Tree", func() {
 			resource.TypeCalculation,
 			resource.TypeArcFolder,
 			resource.TypeCommit,
-			// No file holds a device yet.
-			resource.TypeCANBus,
-			resource.TypeEtherCATMaster,
-			resource.TypeEtherCATSlave,
-			resource.TypeHTTPServer,
-			resource.TypeKafkaCluster,
-			resource.TypeLabjackDevice,
-			resource.TypeLogixController,
-			resource.TypeModbusServer,
-			resource.TypeMqttBroker,
-			resource.TypeNIChassis,
-			resource.TypeNIDevice,
-			resource.TypeOPCUAServer,
-			resource.TypeRTSPCamera,
-			resource.TypeSerialPort,
-			resource.TypeSiftEnvironment,
-			resource.TypeTCPServer,
-			resource.TypeUDPSocket,
-			resource.TypeWebsocketServer,
 			// No file holds a text style yet.
 			resource.TypeTextStyle,
 		))

@@ -208,6 +208,29 @@ func (w Writer) update(
 	return added, nil
 }
 
+// replace stores d, read from a file, over the device that id names, and fills d with
+// the stored device. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, d *Device) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if _, err = w.update(ctx, key, func(stored Device) (Device, error) {
+		d.Handle = stored.Handle
+		return *d, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Device](key)), d).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Device: *d}))
+	return nil
+}
+
 // Delete removes the devices stored under keys with their statuses. Delete is
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {

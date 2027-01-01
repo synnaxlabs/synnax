@@ -117,7 +117,10 @@ export const calculatedFormSchema = z.object({
   operations: formOperationZ.array(),
   /** The one channel whose samples time the output, or 0 when the user names none. */
   primary: channel.keyZ,
-  /** Whether the expression does not read primary, so that a save names no primary. */
+  /**
+   * Whether the last text that the language server read does not read primary, so that
+   * a save drops a primary that the Core refuses.
+   */
   primaryUnread: z.boolean(),
   /** The channels that the stored expression reads, as its last compile found them. */
   reads: channel.keyZ.array(),
@@ -341,11 +344,24 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
 };
 
 /**
- * @returns the primary that a save of values names, or 0 for none. The Core refuses a
- * named primary that the expression does not read.
+ * Saves with the primary of values, and again with none when the Core refuses a primary
+ * that the form marks as unread. The mark can be out of date, as it comes from the last
+ * text that the language server read. The Core compiles the text of the save.
+ * @param save - Saves with a primary, or with none for 0.
  */
-const namedPrimary = ({ primary, primaryUnread }: CalculatedFormValues): channel.Key =>
-  primaryUnread ? 0 : primary;
+const saveWithPrimary = async <T>(
+  { primary, primaryUnread }: CalculatedFormValues,
+  save: (primary: channel.Key) => Promise<T>,
+): Promise<T> => {
+  try {
+    return await save(primary);
+  } catch (e) {
+    const err = errors.fromUnknown(e);
+    const refused = PathError.matchExact(err) && err.path.at(-1) === "primary";
+    if (!primaryUnread || !refused) throw err;
+    return await save(0);
+  }
+};
 
 /** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
@@ -434,15 +450,15 @@ const cachedCalculatedFormValues = (
 };
 
 /**
- * Creates the calculation of values.
+ * Creates the calculation of values with primary, or with none for 0.
  * @throws the Core's error. A refusal that names no field throws without its path, as
  * that holds only the place of the calculation in the request.
  */
 const createCalculation = async (
   client: Client,
   values: CalculatedFormValues,
+  primary: channel.Key,
 ): Promise<calculation.Calculation> => {
-  const primary = namedPrimary(values);
   try {
     return await client.calculations.create({
       name: nameZ.parse(values.name),
@@ -462,12 +478,14 @@ const createCalculation = async (
 };
 
 /**
- * @returns the actions that save the expression, the operations, and the primary of
- * values to the calculation.
+ * @returns the actions that save the expression and the operations of values, and
+ * primary, to the calculation. They leave out the stored primary, which the Core
+ * removes when the new expression does not read it.
  */
 const calculationEdits = (
   stored: CalculatedFormValues | undefined,
   values: CalculatedFormValues,
+  primary: channel.Key,
 ): calculation.Action[] => {
   const edits: calculation.Action[] = [];
   if (stored?.expression !== values.expression)
@@ -482,7 +500,6 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
-  const primary = namedPrimary(values);
   if ((stored?.primary ?? 0) !== primary)
     edits.push(
       primary === 0
@@ -500,19 +517,21 @@ const updateCalculatedForm = async ({
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
   if (isNew(values)) {
-    const calc = await createNamed(() => createCalculation(client, values));
+    const calc = await createNamed(() =>
+      saveWithPrimary(
+        values,
+        async (primary) => await createCalculation(client, values, primary),
+      ),
+    );
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
     return;
   }
-  const edits = calculationEdits(stored, values);
-  if (edits.length === 0) return;
-  const key = calculationOf(values.calculation);
-  try {
-    await client.calculations.dispatch(key, edits);
-  } catch (e) {
-    throw errors.fromUnknown(e);
-  }
+  await saveWithPrimary(values, async (primary) => {
+    const edits = calculationEdits(stored, values, primary);
+    if (edits.length === 0) return;
+    await client.calculations.dispatch(calculationOf(values.calculation), edits);
+  });
 };
 
 /**

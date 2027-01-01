@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
@@ -113,6 +114,19 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 // result is invalid or has a taken name, or the slave leaves the project of its master.
 // It returns an error wrapping query.ErrNotFound when no slave is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	return w.update(ctx, key, func(s Slave) (Slave, error) {
+		return Reduce(s, acts...)
+	}, acts...)
+}
+
+// update applies change to the slave stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Slave) (Slave, error),
+	acts ...Action,
+) error {
 	var (
 		prev, next Slave
 		followed   *project.Key
@@ -122,7 +136,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Where(gorp.MatchKeys[Key, *Slave](key)).
 		ChangeErr(func(_ gorp.Context, s *Slave) (*Slave, error) {
 			prev = *s
-			updated, err := Reduce(*s, acts...)
+			updated, err := change(*s)
 			if err != nil {
 				return nil, err
 			}
@@ -146,7 +160,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
 	if followed != nil {
 		// With no dispatch key, the client that sent the actions applies it too.
 		w.dispatcher.WithDispatchKey("").
@@ -171,6 +187,29 @@ func (w Writer) follow(
 	prev *project.Key,
 ) (*project.Key, error) {
 	return project.Follow(ctx, w.tx, master.ResourceID(s.Master), prev, s.Project)
+}
+
+// replace stores s, read from a file, over the slave that id names, and fills s with
+// the stored slave. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Slave) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Slave) (Slave, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Slave](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Slave: *s}))
+	return nil
 }
 
 // Delete removes the slaves stored under keys with their statuses. Each master keeps

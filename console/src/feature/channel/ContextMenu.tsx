@@ -43,6 +43,8 @@ export interface ContextMenuProps {
   editName?: Menu.EditName;
   /** Downloads channels to a file of the name. Without it, the download form opens. */
   onDownload?: PChannel.MenuProps["onDownload"];
+  /** Called once a delete of the saved data is done. */
+  onDataDeleted?: () => void;
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -59,6 +61,7 @@ export const ContextMenu = ({
   onRename,
   editName,
   onDownload,
+  onDataDeleted,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -169,7 +172,10 @@ export const ContextMenu = ({
         />
       )}
       {stored.length > 0 && (
-        <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />
+        <Framer.DeleteDataMenuItem
+          channels={stored.map(({ key }) => key)}
+          onDeleted={onDataDeleted}
+        />
       )}
       {extraMenuItems}
       <Menu.Divider />

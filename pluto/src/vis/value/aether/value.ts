@@ -696,12 +696,7 @@ export class Value
     canvas.globalAlpha = live.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
     if (layout.sparkline != null)
-      this.internal.sparkline?.draw(
-        canvas,
-        layout.sparkline,
-        live.fade.opacity,
-        this.state.stale,
-      );
+      this.internal.sparkline?.draw(canvas, layout.sparkline);
     canvas.font = fontString;
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";

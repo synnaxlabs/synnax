@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { run } from "@/cli/common";
+import { parsePositive, run } from "@/cli/common";
 import { loadTimeline, runCapture, runRender } from "@/cli/pipeline";
 import type { Timeline } from "@/timeline";
 
@@ -37,13 +37,8 @@ const usage = `usage: pnpm produce --script <path> --out <dir> [options]
   --headed          run the capture browser headed
   --insecure        accept self-signed certificates from the capture Core
   --skip-capture    reuse <out>/timeline.json and frames from a prior run
-  --capture-only    stop after capture (no render)`;
-
-const parseDim = (flag: string, value: string): number => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) throw new Error(`invalid ${flag}: ${value}`);
-  return n;
-};
+  --capture-only    stop after capture (no render)
+  --rehearse        play the script without recording, to check that it works`;
 
 const main = async (): Promise<void> => {
   const { values } = parseArgs({
@@ -66,6 +61,7 @@ const main = async (): Promise<void> => {
       insecure: { type: "boolean", default: false },
       "skip-capture": { type: "boolean", default: false },
       "capture-only": { type: "boolean", default: false },
+      rehearse: { type: "boolean", default: false },
     },
   });
   if (values.script == null || values.out == null) {
@@ -80,7 +76,7 @@ const main = async (): Promise<void> => {
     console.log("reusing existing capture");
     timeline = await loadTimeline(outDir);
   } else {
-    console.log("capturing...");
+    console.log(values.rehearse ? "rehearsing..." : "capturing...");
     timeline = await runCapture({
       scriptPath: values.script,
       outDir,
@@ -90,14 +86,22 @@ const main = async (): Promise<void> => {
       headed: values.headed,
       insecure: values.insecure,
       hideCaret: values["hide-caret"],
+      rehearsal: values.rehearse,
       core: values.core === "external" ? "external" : "ephemeral",
       coreBin: values["core-bin"],
-      ...(values.port != null && { port: parseDim("--port", values.port) }),
-      ...(values.width != null && { width: parseDim("--width", values.width) }),
-      ...(values.height != null && { height: parseDim("--height", values.height) }),
-      ...(values.dsf != null && { dsf: parseDim("--dsf", values.dsf) }),
+      ...(values.port != null && { port: parsePositive("--port", values.port) }),
+      ...(values.width != null && { width: parsePositive("--width", values.width) }),
+      ...(values.height != null && {
+        height: parsePositive("--height", values.height),
+      }),
+      ...(values.dsf != null && { dsf: parsePositive("--dsf", values.dsf) }),
     });
-    console.log(`captured ${timeline.meta.frames} frames`);
+    if (values.rehearse) {
+      console.log("played to the end");
+      return;
+    }
+    const seconds = (timeline.meta.frames / timeline.meta.fps).toFixed(1);
+    console.log(`captured ${timeline.meta.frames} frames, ${seconds} s of video`);
   }
 
   if (values["capture-only"]) return;

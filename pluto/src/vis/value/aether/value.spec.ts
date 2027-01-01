@@ -30,6 +30,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -355,6 +356,20 @@ describe("value/aether/Value", () => {
       const ops = recorder.upper2d.calls.map(({ op }) => op);
       expect(ops).toContain("stroke");
       expect(ops.indexOf("fillText")).toBeGreaterThan(ops.lastIndexOf("stroke"));
+    });
+
+    it("should draw the line at the opacity of a faded value", () => {
+      const { recorder, draw } = setup({
+        value: 5,
+        state: { sparkline: sparkline(), faded: true },
+      });
+      recorder.clear();
+      draw();
+      const calls = recorder.upper2d.calls.filter(
+        ({ op }) => op === "set:globalAlpha" || op === "stroke",
+      );
+      expect(calls[0]).toEqual({ op: "set:globalAlpha", args: [fade.STRENGTH] });
+      expect(calls.slice(1).map(({ op }) => op)).toEqual(["stroke"]);
     });
 
     it("should keep the area under the line clear of a footer", () => {

@@ -35,6 +35,7 @@ import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
+  findIconButton,
   MONACO_TIMEOUT,
   pickOption,
   queryIcon,
@@ -885,7 +886,9 @@ describe("Channel.Overview", () => {
       await findInDetails("Set by");
       await findInDetails("psi");
       expect(queryUnit()).toBeNull();
-      fireEvent.click(await findInDetails(s.name));
+      const link = await findIconButton(await findSection("Details"), "scale");
+      expect(link).toHaveTextContent(s.name);
+      fireEvent.click(link);
       await waitFor(async () => {
         const tab = await resolveFocusedTab(store, client);
         expect(tab).toMatchObject({ variant: "view", type: "library" });
@@ -899,7 +902,9 @@ describe("Channel.Overview", () => {
       await findInDetails("Set by");
       await findInDetails("V");
       expect(queryUnit()).toBeNull();
-      fireEvent.click(await findInDetails(tsk.name));
+      const link = await findIconButton(await findSection("Details"), "logo-labjack");
+      expect(link).toHaveTextContent(tsk.name);
+      fireEvent.click(link);
       await waitFor(async () => {
         const tab = await resolveFocusedTab(store, client);
         expect(tab).toMatchObject({

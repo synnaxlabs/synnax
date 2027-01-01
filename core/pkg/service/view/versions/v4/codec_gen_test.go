@@ -294,6 +294,7 @@ var _ = Describe("Codec", func() {
 					Global:     new(bool(true)),
 				}),
 				Grouping: v4.ChannelGrouping("folder"),
+				Sort:     v4.ChannelSort("name"),
 			}}),
 		)
 		It("should keep the stored name", func() {
@@ -689,6 +690,7 @@ func FuzzDecodeView(f *testing.F) {
 				Global:     new(bool(true)),
 			}),
 			Grouping: v4.ChannelGrouping("folder"),
+			Sort:     v4.ChannelSort("name"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

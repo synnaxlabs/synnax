@@ -103,6 +103,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
+	return w.update(ctx, key, func(s Port) (Port, error) {
+		return Reduce(s, acts...)
+	}, acts...)
+}
+
+// update applies change to the port stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Port) (Port, error),
+	acts ...Action,
+) error {
 	var prev, next Port
 	var left bool
 	var followed handle.Handle
@@ -110,7 +123,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Where(gorp.MatchKeys[Key, *Port](key)).
 		ChangeErr(func(_ gorp.Context, s *Port) (*Port, error) {
 			prev = *s
-			updated, err := Reduce(*s, acts...)
+			updated, err := change(*s)
 			if err != nil {
 				return nil, err
 			}
@@ -146,8 +159,33 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
+	return nil
+}
+
+// replace stores s, read from a file, over the port that id names, and fills s with the
+// stored port. After the transaction commits, replace broadcasts a create action that
+// carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Port) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Port) (Port, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Port](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Port: *s}))
 	return nil
 }
 
