@@ -227,15 +227,8 @@ func extractRef(
 	if info.Tables, err = targets.Of(field, elem); err != nil {
 		return fail(err.Error())
 	}
-	if onDelete == "Inline" {
-		record, problem := inlineRecord(info, targets)
-		if problem != "" {
-			return fail(problem)
-		}
-		info.TargetGoType = r.ResolveTypeRef(
-			resolution.TypeRef{Name: record.QualifiedName},
-			ctx,
-		)
+	if problem := addInlineTarget(&info, targets, r, ctx); problem != "" {
+		return fail(problem)
 	}
 	if problem := addSameCheck(
 		&info,
@@ -350,6 +343,28 @@ func refMode(field resolution.Field) (onDelete, kind, problem string) {
 		return "", "", "needs kind place or use"
 	}
 	return onDelete, kind, ""
+}
+
+// addInlineTarget sets the Go type of the record that info copies when it is an inline
+// reference. It returns what keeps info from inlining the record, or "".
+func addInlineTarget(
+	info *refInfo,
+	targets refdomain.Targets,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+) string {
+	if info.OnDelete != "Inline" {
+		return ""
+	}
+	record, problem := inlineRecord(*info, targets)
+	if problem != "" {
+		return problem
+	}
+	info.TargetGoType = r.ResolveTypeRef(
+		resolution.TypeRef{Name: record.QualifiedName},
+		ctx,
+	)
+	return ""
 }
 
 // inlineRecord returns the record type that an inline reference copies, or what keeps

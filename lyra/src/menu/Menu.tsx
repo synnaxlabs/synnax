@@ -62,7 +62,7 @@ export const Menu = ({
   const submenus = useSubmenus();
   const onClick = (key: string) => {
     if (typeof onChange === "function") onChange(key);
-    else if (onChange && key in onChange) onChange[key](key);
+    else onChange?.[key]?.(key);
   };
   const ctxValue = {
     onClick,

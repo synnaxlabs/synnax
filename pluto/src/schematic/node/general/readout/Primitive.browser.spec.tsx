@@ -127,10 +127,9 @@ const renderFlow = async (zoom: number, editable: boolean): Promise<Rendered> =>
   const { store, flow } = await vi.waitFor(() => {
     const context = contextRef.current;
     if (context == null) throw new Error("flow not mounted");
-    NODES.forEach(({ id }) => {
+    for (const { id } of NODES)
       if (internalNode(context.store, id).internals.handleBounds == null)
         throw new Error(`node ${id} not measured`);
-    });
     return context;
   });
   return {

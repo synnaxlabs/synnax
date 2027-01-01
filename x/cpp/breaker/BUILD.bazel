@@ -29,6 +29,11 @@ cc_test(
     ],
     deps = [
         "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
         "@googletest//:gtest_main",
     ],
 )
