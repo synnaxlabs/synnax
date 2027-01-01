@@ -683,6 +683,15 @@ describe("viewport/use", () => {
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
+    it("should not commit a select drag that a click ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
     it("should not commit a select drag that a sync ended before its bound", async () => {
       const { h, settle } = bounded();
       drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });

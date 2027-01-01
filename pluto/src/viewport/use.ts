@@ -313,8 +313,8 @@ export const use = ({
   >(null);
   // The bound of the select drag in progress, or null when none is.
   const dragBoundRef = useRef<DragBound | null>(null);
-  // Counts the cancels and the view changes, so a select drag that waits for its bound
-  // drops when one comes after its release.
+  // Counts the cancels, the clicks, and the view changes, so a select drag that waits
+  // for its bound drops when one comes after its release.
   const generationRef = useRef(0);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
@@ -365,6 +365,7 @@ export const use = ({
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
     if (isClick_ && !isContext && !panned) {
+      generationRef.current++;
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
