@@ -11,8 +11,7 @@ import type { table } from "@synnaxlabs/client";
 
 import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
-// The hooks of the merge package read the queries, which use this file.
-import { mergesOf, needOf } from "@/table/merge/merge";
+import { Merge } from "@/table/merge";
 import { widen } from "@/table/sizing";
 
 // steppedIn returns the cells that get a step. One that loses its step needs less room.
@@ -26,10 +25,10 @@ const steppedIn = (actions: table.Action[]): Set<string> =>
   );
 
 /**
- * Adds to an edit of a cell what the edit needs of the table. A column too narrow for
- * the step buttons that a setpoint gets widens.
+ * @returns the actions of an edit, and the ones that widen each column too narrow for
+ * the step buttons of a setpoint that gets a step.
  */
-export const preprocess = (
+export const widenForSteps = (
   current: table.Table,
   actions: table.Action[],
 ): table.Action[] => {
@@ -37,11 +36,11 @@ export const preprocess = (
   if (stepped.size === 0) return actions;
   const edited = after(current, actions);
   const { rows, columns } = edited;
-  const merges = mergesOf(edited);
+  const merges = Merge.mergesOf(edited);
   const needs = rows.flatMap(({ cells }) =>
     cells.flatMap(({ key, config }, x) =>
       stepped.has(key)
-        ? [needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) })]
+        ? [Merge.needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) })]
         : [],
     ),
   );

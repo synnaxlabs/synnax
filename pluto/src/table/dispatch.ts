@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,12 +12,14 @@ import type { table } from "@synnaxlabs/client";
 import { Flux } from "@/flux";
 import { Merge } from "@/table/merge";
 import { Scope } from "@/table/scope";
+import { widenForSteps } from "@/table/steps";
 
 const base = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
-  // Keeps merged cells whole. The form of one cell and the preview of a resize skip
-  // this, because neither changes which cells a merged cell holds.
-  preprocess: Merge.settle,
+  // The form of one cell and the preview of a resize skip the settle, because neither
+  // changes which cells a merged cell holds.
+  preprocess: (current, actions) =>
+    widenForSteps(current, Merge.settle(current, actions)),
   tooLarge: {
     message: "Too many cells to change at once",
     description: "Add or change fewer rows or columns at once.",
