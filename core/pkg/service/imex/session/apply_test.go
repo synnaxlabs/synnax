@@ -2004,12 +2004,6 @@ var _ = Describe("Applier", func() {
 					"feed.pt_1",
 					"feed.pt_01",
 				)
-				edit(
-					unit.Files,
-					standFolder+"/arc/watch.json",
-					"feed.pt_1",
-					"feed.pt_01",
-				)
 				MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 			},
