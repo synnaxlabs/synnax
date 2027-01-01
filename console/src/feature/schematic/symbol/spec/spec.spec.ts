@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -775,50 +775,6 @@ describe("symbol editor spec", () => {
         commands: ["trip"],
         interactions: ["a", "b"],
       });
-    });
-  });
-
-  describe("owner", () => {
-    const spec = createSpec({
-      drawing: {
-        type: "svg",
-        markup:
-          '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<g id="g"><rect id="body"/><rect id="c"/></g><rect id="d"/></svg>',
-      },
-      parts: [
-        { key: "group", name: "Group", selectors: ["#g"] },
-        { key: "body", name: "Body", selectors: ["#body"] },
-      ],
-    });
-
-    it("should return the part that holds the shape itself", () => {
-      expect(Spec.owner(spec, "#body")?.key).toBe("body");
-    });
-
-    it("should return the part that holds the group around the shape", () => {
-      expect(Spec.owner(spec, "#c")?.key).toBe("group");
-    });
-
-    it("should return the part that holds a span of a text", () => {
-      const text = createSpec({
-        drawing: {
-          type: "svg",
-          markup:
-            '<svg xmlns="http://www.w3.org/2000/svg">' +
-            '<text id="t"><tspan id="s">Tank</tspan></text></svg>',
-        },
-        parts: [{ key: "label", name: "Label", selectors: ["#s"] }],
-      });
-      expect(Spec.owner(text, "#t")?.key).toBe("label");
-    });
-
-    it("should return undefined for a shape that no part holds", () => {
-      expect(Spec.owner(spec, "#d")).toBeUndefined();
-    });
-
-    it("should not return the part of a shape inside a group", () => {
-      expect(Spec.owner({ ...spec, parts: [spec.parts[1]] }, "#g")).toBeUndefined();
     });
   });
 

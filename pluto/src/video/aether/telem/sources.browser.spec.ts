@@ -198,7 +198,7 @@ describe("StreamVideo", () => {
     write(...RED);
     await expect.poll(() => waiting?.length).toEqual(RED.length);
     const [next, ...rest] = waiting;
-    rest.forEach((p) => p.close());
+    for (const p of rest) p.close();
     waiting = null;
     behind = true;
     decoded = 0;

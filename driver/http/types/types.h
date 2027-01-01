@@ -160,7 +160,8 @@ struct Request {
     std::string body;
     /// @brief true when sending the request twice has the same effect as once, even
     /// though its method is not idempotent. The processor then follows a 301 or 302
-    /// with the same method and body.
+    /// with the same method and body, and sends the request again when a connection
+    /// that it reuses ends with no response.
     bool idempotent = false;
 
     /// @returns the method and public URL of the request, to name it in a status.
@@ -191,6 +192,10 @@ struct Response {
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
+    /// @brief best estimate of when the server read the values in the body: halfway
+    /// between the send of the last request, after any connect, TLS handshake, or
+    /// redirect, and the start of its response. Always within time_range.
+    x::telem::Timestamp sample_time;
     /// @brief true when any byte of the request reached the wire, so the server may
     /// have acted on it even when the request failed.
     bool sent = false;

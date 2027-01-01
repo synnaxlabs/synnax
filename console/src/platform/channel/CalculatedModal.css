@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -13,23 +13,12 @@
     width: 145rem;
     height: 116rem;
 
-    --pluto-expression-height: 25rem;
-
-    /* The editor takes the space of the folder field, which an edit does not show: its
-    label, control, and gap. */
-    &.console-channel-edit-calculated--edit {
-        --pluto-expression-height: calc(
-            26rem + var(--pluto-small-line-height) + var(--pluto-height-medium) +
-                var(--pluto-field-gap)
-        );
-    }
-
     /* The editor holds its height, so the operation buttons stay still when their row
     grows. The body scrolls when the window is small. */
     & .lyra-field__expression {
         flex-shrink: 0;
-        height: var(--pluto-expression-height);
-        max-height: var(--pluto-expression-height);
+        height: 25rem;
+        max-height: 25rem;
     }
 
     /* Room for the help text of a windowed operation with no scroll. */
@@ -63,10 +52,4 @@
             min-width: 0;
         }
     }
-}
-
-/* Inset by the list's own padding, so the option lines up with its rows. */
-.console-calculated__auto {
-    padding: 1rem;
-    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
 }

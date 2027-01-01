@@ -50,9 +50,8 @@ const TelemForm = (): ReactElement => {
 
 const TextFields = (): ReactElement => {
   const t = Theming.use();
-  const fill = Color.useResolve()(
-    Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
-  );
+  const fillColor = Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined;
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Text.FormFields path={path} fallback={theme.textOn(t, t.colors.gray.l11, fill)} />
   );

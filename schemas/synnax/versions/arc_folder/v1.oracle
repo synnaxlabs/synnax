@@ -17,10 +17,19 @@ Folder struct {
         @key
     }
     name    string       {
-        @doc value "is the name of the folder, one segment of an import path."
+        @doc value "is a human-readable name for the folder."
     }
     parent  Key?         {
         @doc value "is the folder that holds this folder. The root has none."
+    }
+    handle  string = "" {
+        @doc value           """
+            names the folder in files, links, and scripts, and is one segment of an
+            import path. It is unique in its parent. In a create, an empty handle asks
+            the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
     }
     project project.Key? {
         @doc value """

@@ -14,7 +14,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -43,9 +42,7 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("ethercat-slave-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {item.name}
-        </Text.Text>
+        <Select.ItemName itemKey={props.itemKey}>{item.name}</Select.ItemName>
         {slot != null && (
           <Location.Location
             value={formatLocation("", slot)}
@@ -81,6 +78,7 @@ export interface SelectListProps extends Device.SelectListProps {
 export const SelectList = ({
   value,
   onChange,
+  triggerProps,
   resourceName = "EtherCAT slave",
   master,
   ...rest
@@ -111,7 +109,7 @@ export const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -130,6 +128,7 @@ const TaskSelectList = (props: Device.SelectListProps): ReactElement => {
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
   List: TaskSelectList,
+  resourceID: ethercat.slave.resourceID,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
     return { rack, configured: identifier !== "" };

@@ -88,7 +88,8 @@ const Select = ({
         result={result}
         onCreate={
           canCreate
-            ? (name) => openCreate({ name: name === "" ? defaultName : name, rack })
+            ? (name) =>
+                openCreate({ name: name === "" ? defaultName.trim() : name, rack })
             : undefined
         }
         preview={preview}

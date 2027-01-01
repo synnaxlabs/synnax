@@ -12,13 +12,17 @@
 package icd
 
 import (
+	"regexp"
 	"strconv"
 
 	serviceicd "github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Sample is a document that a sample read, as a person reads it.
 type Sample struct {
@@ -71,7 +75,17 @@ type Cursor struct {
 	// Key is the key of the icd at the position.
 	Key serviceicd.Key `json:"key" msgpack:"key"`
 	// Name is the name of the icd at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Name != nil {
+		v.Ternary("name", !validatePattern0.MatchString(string(*c.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
 }
 
 // OrderField is a field that icds can be sorted by.
@@ -129,6 +143,9 @@ func (r RetrieveRequest) Validate() error {
 	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }
