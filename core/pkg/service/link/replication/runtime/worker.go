@@ -388,6 +388,8 @@ func (w *worker) prepare(
 	if err = w.progress.readable(id.ClusterKey); err != nil {
 		return target{}, err
 	}
+	// The worker can come from a wait, in which it follows no change.
+	w.moved.Store(false)
 	p, err := w.cfg.newPlacement(ctx, w.link)
 	if err != nil {
 		return target{}, err
