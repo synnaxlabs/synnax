@@ -255,7 +255,11 @@ func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	covers := r.cfg.changesCoverage(c)
 	for _, w := range r.workers {
+		if covers {
+			w.moved.Store(true)
+		}
 		w.changed.Store(true)
 	}
 	r.look()
@@ -440,8 +444,9 @@ func (r *Runtime) cover(ctx context.Context) (err error) {
 	return err
 }
 
-// closeWorker closes the worker of the link with key, if any. r.workersMu must be held.
-func (r *Runtime) closeWorker(key link.Key) {
+// closeWorker closes the worker of the link with key and returns it, or false when
+// there is none. r.workersMu must be held.
+func (r *Runtime) closeWorker(key link.Key) (*worker, bool) {
 	r.mu.Lock()
 	w, ok := r.workers[key]
 	delete(r.workers, key)
@@ -449,6 +454,7 @@ func (r *Runtime) closeWorker(key link.Key) {
 	if ok {
 		w.close()
 	}
+	return w, ok
 }
 
 // links returns the links with a policy, and those that read samples back.
@@ -642,7 +648,10 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
-	r.closeWorker(key)
+	if w, ok := r.closeWorker(key); ok {
+		// The next worker starts later, and the status must not wait for it.
+		w.reporter.compare(ctx)
+	}
 	return r.progress.forget(ctx, there)
 }
 

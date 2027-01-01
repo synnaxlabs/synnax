@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,6 +111,9 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
+	// moved is set while the worker has not looked at the last change that can make
+	// the policies cover other channels or samples.
+	moved atomic.Bool
 	// waker ends each wait after a failure once the link came up, and once a person
 	// asked for a read-back or stopped one.
 	waker waker
@@ -217,6 +220,7 @@ func (w *worker) copyTo(
 	from *next,
 ) (after *next, err error) {
 	defer from.close()
+	w.reporter.compare(ctx)
 	to, err := w.reach(ctx, there, from)
 	if err != nil || ctx.Err() != nil {
 		return nil, err
@@ -384,6 +388,8 @@ func (w *worker) prepare(
 	if err = w.progress.readable(id.ClusterKey); err != nil {
 		return target{}, err
 	}
+	// The worker can come from a wait, in which it follows no change.
+	w.moved.Store(false)
 	p, err := w.cfg.newPlacement(ctx, w.link)
 	if err != nil {
 		return target{}, err
@@ -685,10 +691,13 @@ func (w *worker) retry(
 	return nil, false
 }
 
-// report saves the progress at each SaveInterval, and when e has counted what the other
-// Core lacks or an attempt of it ended. It shows the problems of e until ctx ends. It
-// returns true when the copy must start again, since the policies do not cover what to
-// holds any more, with what the next start needs when it could find that.
+// report saves the progress at each SaveInterval, when e has counted what the other
+// Core
+// lacks or an attempt of it ended, and when late samples begin or end to wait. It shows
+// the problems of e until ctx ends. It returns true when the copy must start again,
+// since the policies do not cover what to holds any more, with what the next start
+// needs
+// when it could find that.
 func (w *worker) report(
 	ctx context.Context,
 	there *there,
@@ -703,7 +712,7 @@ func (w *worker) report(
 	defer follows.Stop()
 	retries := time.NewTicker(refusalRetries * w.cfg.FollowInterval.Duration())
 	defer retries.Stop()
-	counted := false
+	counted, owed := false, false
 	for {
 		select {
 		case <-ctx.Done():
@@ -712,9 +721,11 @@ func (w *worker) report(
 			if !w.changed.Swap(false) {
 				continue
 			}
+			w.moved.Store(false)
 			if to.failure = nil; !w.follow(ctx, there, &to) {
 				continue
 			}
+			w.reporter.compare(ctx)
 			// This copy goes on until the next one can start at once.
 			after, err := w.ahead(ctx, there, to)
 			if ctx.Err() != nil {
@@ -735,9 +746,13 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
-			s := e.State()
-			if s.Counted != counted {
-				counted = s.Counted
+			if w.moved.Load() {
+				w.reporter.compare(ctx)
+				continue
+			}
+			s, owes := e.State(), to.progress.owes()
+			if s.Counted != counted || owes != owed {
+				counted, owed = s.Counted, owes
 				to.progress.save(ctx)
 			}
 			w.reporter.show(ctx, to, s, w.ranges.State(to.id.ClusterKey))

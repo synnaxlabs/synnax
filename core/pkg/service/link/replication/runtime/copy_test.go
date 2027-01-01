@@ -1894,10 +1894,46 @@ var _ = Describe("Copy", func() {
 		Eventually(here.statusOf).WithArguments(ctx, line).
 			WithTimeout(20 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Message", "Every sample is copied"),
+				HaveField("Message", "Nothing waits to be copied"),
 				HaveField("Details.Channels", uint32(1)),
 			))
 	})
+
+	DescribeTable("Should not say that nothing waits before it compared",
+		func(ctx SpecContext, start func(context.Context)) {
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			here.store(ctx, keys, 1)
+			here.apply(ctx, only(line, channel.ResourceID(keys[0])))
+			here.arrive(ctx, other, keys[:1], 1)
+			Eventually(here.statusOf).WithArguments(ctx, line).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", "Nothing waits to be copied"))
+			asked, release := other.HoldAnswers("/api/v1/connectivity/check")
+			start(ctx)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+			Eventually(here.statusOf).WithArguments(ctx, line).
+				WithTimeout(5 * time.Second).
+				Should(HaveField("Message", "Comparing with the other Core"))
+			release()
+			Eventually(here.statusOf).WithArguments(ctx, line).
+				WithTimeout(20 * time.Second).
+				Should(HaveField("Message", "Nothing waits to be copied"))
+		},
+		Entry("after a person chose to copy again", func(ctx context.Context) {
+			GinkgoHelper()
+			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+			Expect(here.statusOf(ctx, line)).
+				To(HaveField("Message", "Comparing with the other Core"))
+		}),
+		Entry("after this Core started again", func(ctx context.Context) {
+			GinkgoHelper()
+			here.reopen(ctx)
+		}),
+		Entry("after a policy covers one more channel", func(ctx context.Context) {
+			GinkgoHelper()
+			here.apply(ctx, everything())
+		}),
+	)
 
 	It("Should show the time of the newest copied sample once there is one", func(
 		ctx SpecContext,
@@ -1931,7 +1967,7 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1)
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
-				Should(HaveField("Message", "Every sample is copied"))
+				Should(HaveField("Message", "Nothing waits to be copied"))
 			here.close()
 			here.apply(ctx, policies{Link: line})
 			here.reopen(ctx)
@@ -2644,7 +2680,7 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1)
 		Eventually(here.statusOf).WithArguments(ctx, line).
 			WithTimeout(10 * time.Second).
-			Should(HaveField("Message", "Every sample is copied"))
+			Should(HaveField("Message", "Nothing waits to be copied"))
 		// Without a policy, no worker saves.
 		here.apply(ctx, policies{Link: line})
 		here.loseStatus(ctx, line)
