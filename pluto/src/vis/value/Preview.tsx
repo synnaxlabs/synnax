@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,13 +14,14 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, location, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, location, primitive, TimeSpan, xy } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
 import { Canvas } from "@/vis/canvas";
 import { LatestSample } from "@/vis/latestSample";
 import { value } from "@/vis/value/aether";
@@ -136,14 +137,25 @@ interface ContentProps extends PreviewProps {
 
 const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
   const t = Theming.use();
-  const { missing, received, stale, gutter } = use({
+  const size = theme.fontSize(t, "h3");
+  const unitsProps = PText.usePageProps(value.unitsLook(size));
+  const middle = value.middleOf({
+    y: "top",
+    height: box.height(b),
+    footer: 0,
+    fontHeight: size,
+    digitHeight: size,
+    base: t.sizes.base,
+  });
+  const { missing, received, stale, gutter, width, units } = use({
     aetherKey: "value",
     box: b,
     telem: telem.streamChannelValue({ channel }),
-    look: { size: theme.fontSize(t, "h3"), weight: 400 },
+    look: { size, weight: 400 },
     stalenessColor: t.colors.warning.m1,
     location: location.TOP_LEFT,
     side: SIDE,
+    group: {},
     sparkline: {
       ...sparklineSources({ channel, timeSpan: TIME_SPAN }),
       region: regionOf(b),
@@ -159,14 +171,31 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
       </Text.Text>
     );
   if (!received) return null;
-  if (stale) return <Stopped key={channel} channel={channel} gutter={gutter} />;
-  return <Live gutter={gutter} />;
+  return (
+    <>
+      {primitive.isNonZero(units) && (
+        <Text.Text
+          {...unitsProps}
+          color={9}
+          className={CSS.BE("value-preview", "units")}
+          style={{ ...unitsProps.style, top: middle, left: width }}
+        >
+          {units}
+        </Text.Text>
+      )}
+      {stale ? (
+        <Stopped key={channel} channel={channel} gutter={gutter} />
+      ) : (
+        <Live gutter={gutter} />
+      )}
+    </>
+  );
 };
 
 /**
- * Shows the newest value of a channel and how fresh it is, over a plot of its last
- * 2 min of data that starts at its left edge. It fills its parent, and draws on the
- * {@link Canvas.Canvas} above it, which needs no WebGL.
+ * Shows the newest value of a channel with its unit, and how fresh it is, over a plot
+ * of its last 2 min of data that starts at its left edge. It fills its parent, and
+ * draws on the {@link Canvas.Canvas} above it, which needs no WebGL.
  */
 export const Preview = ({ channel }: PreviewProps): ReactElement => {
   const [{ path }, { region }, setState] = Aether.use({

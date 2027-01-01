@@ -13,7 +13,7 @@ package v0
 
 import (
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -241,6 +241,7 @@ func (s *Security) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Server) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
 	if err := s.Connection.EncodeOrc(w); err != nil {
@@ -265,6 +266,9 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 func (s *Server) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(s.Key[:]); err != nil {
+		return err
+	}
+	if s.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

@@ -37,12 +37,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Cluster.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Cluster.Select />;
 
 /** Stands in for the record key of a target whose records have no key. */
 const NO_KEY = "No key";
@@ -157,7 +152,6 @@ interface Sent {
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
   key: id.create(),
-  message: ICD.Write.unbind(target.message),
 });
 
 interface TargetsProps {
@@ -246,9 +240,11 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
             fields: ICD.createFields(shape?.fields ?? []),
           })),
         });
-        fresh.forEach(({ topic }, i) =>
-          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
-        );
+        for (const [i, target] of fresh.entries())
+          created.set(target.topic, {
+            icd: icdKey,
+            message: ICD.Write.create(messages[i]),
+          });
       }
       sent = [];
       // One at a time, so each reuse of a message sees the edits of the last.

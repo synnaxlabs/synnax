@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -70,7 +71,7 @@ func report(t tank) {
 	DescribeTable("Should give a function the channels of the struct that it passes",
 		func(ctx SpecContext, call string) {
 			aCtx := analyze(ctx, "func main() {\n    "+call+"\n}")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			main := MustSucceed(aCtx.Scope.Resolve(ctx, "main"))
 			Expect(main.Channels.Read).To(HaveKey(aPt))
 			Expect(main.Channels.Write).To(HaveKey(aOut))

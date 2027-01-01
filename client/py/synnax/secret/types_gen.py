@@ -64,7 +64,7 @@ class Base(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     uses: list[resource.ID] | None = None
 
@@ -131,7 +131,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class StoredSecret(Base):

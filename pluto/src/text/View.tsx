@@ -108,7 +108,7 @@ const CreateView = ({ draft, onCreate }: CreateViewProps): ReactElement => {
   const { back } = Dialog.useViews();
   const { form, save, variant } = useCreateForm({
     query: null,
-    initialValues: { name: "", ...draft },
+    initialValues: { handle: "", name: "", ...draft },
     beforeSave: async ({ set }) => {
       set(createFormPath.key, uuid.create());
       return true;

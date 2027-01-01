@@ -96,11 +96,11 @@ const buildResults = ({
     key: resource.idToString(id),
     children: resolveItem(id.type).hasChildren ? [] : undefined,
   });
-  ids.forEach((id) => {
+  for (const id of ids) {
     const key = resource.idToString(id);
     const idPaths = paths[key] ?? [];
     // The tree shows only what sits under its root.
-    if (idPaths.length === 0) return;
+    if (idPaths.length === 0) continue;
     const parent = idPaths[0].at(-1);
     above.set(key, idPaths[0].toReversed());
     ancestors.set(key, new Set(idPaths.flatMap((path) => resource.idToString(path))));
@@ -108,11 +108,11 @@ const buildResults = ({
       const group = parent == null ? undefined : names.get(resource.idToString(parent));
       if (group != null) groups.set(key, group);
       nodes.push(toNode(id));
-      return;
+      continue;
     }
-    idPaths.forEach((path) => {
+    for (const path of idPaths) {
       let level = nodes;
-      path.forEach((folderID) => {
+      for (const folderID of path) {
         const folderKey = resource.idToString(folderID);
         expanded.add(folderKey);
         if (!matched.has(folderKey)) fixed.add(folderKey);
@@ -123,10 +123,10 @@ const buildResults = ({
         }
         node.children ??= [];
         level = node.children;
-      });
+      }
       if (!level.some((n) => n.key === key)) level.push(toNode(id));
-    });
-  });
+    }
+  }
   return {
     results: {
       nodes: foldersFirst(

@@ -47,6 +47,8 @@ public:
     /// open gives one channel, because the Driver cannot count them.
     Listing list() override;
 
+    x::errors::Error verify(const synnax::can::bus::Bus &bus) override;
+
     std::pair<std::unique_ptr<Port>, x::errors::Error>
     open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
 };

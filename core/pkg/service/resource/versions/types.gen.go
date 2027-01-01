@@ -128,3 +128,7 @@ const (
 // unique for a particular resource (e.g. channel), it might not be unique across all
 // resources. We need something universally unique across the entire Synnax Core.
 type ID = v0.ID
+
+// Name is the name that a person gives a record. The Core refuses to store one that is
+// empty, that is only whitespace, or that has whitespace at its start or end.
+type Name = v0.Name

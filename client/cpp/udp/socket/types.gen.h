@@ -19,10 +19,12 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
@@ -82,6 +84,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief rack selects by rack.
@@ -129,7 +133,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the socket at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -217,10 +221,13 @@ struct RetrieveRequest {
 struct Socket {
     /// @brief key uniquely identifies the socket.
     Key key;
+    /// @brief handle names the socket in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack whose Driver opens the socket.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the socket.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief local is the local address and port to bind. An absent port is valid only
     /// on a socket with a remote.
     ::x::net::BindAddress local = {};

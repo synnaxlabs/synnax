@@ -36,7 +36,7 @@ const labelZSchema = z.object({
   /** handle names the label in files, links, and scripts. It is unique in the Core. */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the label. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * color is the display color for visual identification of the label, a named color or
    * a fixed color.
@@ -76,7 +76,7 @@ const cursorZSchema = z.object({
   /** key is the key of the label at the position. */
   key: keyZ,
   /** name is the name of the label at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

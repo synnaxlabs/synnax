@@ -22,17 +22,19 @@ name: Preview
 on:
   pull_request:
     # A label on a new pull request also sends labeled, so opened would start a second
-    # deploy in the same group and cancel one of them.
-    types: [synchronize, reopened, labeled, unlabeled, closed]
+    # deploy in the same group and cancel one of them. Sedosaur edits the body with each
+    # new score, so edited only updates the review mark.
+    types: [synchronize, reopened, labeled, unlabeled, edited, closed]
 
 # A new push or the close cancels the run it replaces. A change to the preview/devices
-# label on an open pull request redeploys. Any other label change, except an added
-# preview label, gets a group of its own, so it never cancels a deploy or a teardown.
+# label on an open pull request redeploys. An edit and any other label change, except an
+# added preview label, get a group of their own, so they never cancel a deploy or a
+# teardown.
 concurrency:
   group:
-    preview-${{ github.event.pull_request.number }}${{ (github.event.action ==
-    'unlabeled' || github.event.action == 'labeled') && !(github.event.action ==
-    'labeled' && github.event.label.name == 'preview') &&
+    preview-${{ github.event.pull_request.number }}${{ (github.event.action == 'edited'
+    || github.event.action == 'unlabeled' || github.event.action == 'labeled') &&
+    !(github.event.action == 'labeled' && github.event.label.name == 'preview') &&
     !(github.event.pull_request.state == 'open' && github.event.label.name ==
     'preview/devices') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
@@ -50,9 +52,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.PREVIEW_INSTANCE_ID != '' && github.event.pull_request.state == 'open' &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'preview' || github.event.label.name ==
-      'preview/devices')
+      github.event.action != 'edited' && ((github.event.action != 'labeled' &&
+      github.event.action != 'unlabeled') || github.event.label.name == 'preview' ||
+      github.event.label.name == 'preview/devices')
     # A build bot has 8 cores and keeps the Go build and module caches on its disk
     # between jobs.
     runs-on: ubuntu-build-bot
@@ -218,6 +220,8 @@ jobs:
           cd core && ./docker-build.sh "$RUNNER_TEMP/binary"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          buildkitd-config: .github/buildkitd.toml
 
       # The base images are public, so the build needs no registry login.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -293,6 +297,8 @@ jobs:
     if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
+      # The review mark reads the Sedosaur score.
+      checks: read
       contents: read
       id-token: write
       pull-requests: write
@@ -451,14 +457,20 @@ jobs:
         run: .github/scripts/sticky_comment.sh
 
   # Eviction keeps previews waiting on a human review, so the host learns when the
-  # review/human label changes without a redeploy.
+  # review/human label or the Sedosaur score changes without a redeploy. An edit by
+  # anyone else cannot change the score, so it takes no runner.
   mark:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.PREVIEW_INSTANCE_ID != '' && github.event.label.name == 'review/human' &&
-      (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+      vars.PREVIEW_INSTANCE_ID != '' && (((github.event.action == 'labeled' ||
+      github.event.action == 'unlabeled') && github.event.label.name == 'review/human')
+      || (github.event.action == 'edited' && github.event.sender.login ==
+      'sedosaur[bot]' && github.event.pull_request.state == 'open' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
+      contains(github.event.pull_request.labels.*.name, 'review/human')))
     runs-on: ubuntu-latest
     permissions:
+      checks: read
       contents: read
       id-token: write
       pull-requests: read

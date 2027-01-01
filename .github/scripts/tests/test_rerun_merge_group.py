@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from scripts_common import FakeGH, stub_env
 
-from rerun_merge_group import flaky, main, rerun
+from rerun_merge_group import main, rerun
 
 REPO = "synnaxlabs/synnax"
 SHA = "3093bd27db85d64278c500519514697fb895b27b"
@@ -24,7 +24,11 @@ RUN = 43090120253
 
 
 def jobs(*rows: tuple[str, str]) -> list[dict[str, Any]]:
-    return [{"name": name, "conclusion": conclusion} for name, conclusion in rows]
+    """Returns jobs whose step Test has the conclusion of the job."""
+    return [
+        {"name": n, "conclusion": c, "steps": [{"name": "Test", "conclusion": c}]}
+        for n, c in rows
+    ]
 
 
 # A Console shard failed, and Fail fast cancelled the rest.
@@ -35,53 +39,6 @@ FLAKE = jobs(
     ("Fail fast", "failure"),
     ("OK", "failure"),
 )
-
-
-class TestFlaky:
-    """Tests the choice between a rerun and a stable failure."""
-
-    def test_should_be_true_for_a_failed_test(self) -> None:
-        assert flaky(FLAKE)
-
-    def test_should_be_true_when_only_jobs_without_checks_failed(self) -> None:
-        assert flaky(jobs(("Fail fast", "failure"), ("OK", "failure")))
-
-    def test_should_be_true_for_a_timed_out_test(self) -> None:
-        assert flaky(jobs(("Integration / Test (linux) / driver", "timed_out")))
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "Driver / Lint",
-            "Format / Check formatting",
-            "Copyright / Check copyright headers",
-            "Oracle codegen",
-            "Exports (go)",
-            "Dead code (py)",
-            "Knip",
-            "Cesium / Lint (linux)",
-            "Stylelint",
-            "Release notes",
-        ],
-    )
-    def test_should_be_false_for_a_failed_stable_check(self, name: str) -> None:
-        assert not flaky([*FLAKE, *jobs((name, "failure"))])
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "ESLint config / Test (ubuntu-latest)",
-            "Stylelint config / Test (ubuntu-latest)",
-            "Changes",
-            "Desktop shell audit",
-            "Dependency review",
-        ],
-    )
-    def test_should_be_true_for_a_job_that_only_names_a_check(self, name: str) -> None:
-        assert flaky([*FLAKE, *jobs((name, "failure"))])
-
-    def test_should_ignore_a_stable_check_that_fail_fast_cancelled(self) -> None:
-        assert flaky([*FLAKE, *jobs(("Driver / Lint", "cancelled"))])
 
 
 class FakeAPI:
@@ -118,13 +75,19 @@ class FakeAPI:
             return self.ref + "\n"
         if path.endswith("/jobs?per_page=100"):
             return "".join(json.dumps(j) + "\n" for j in self.jobs)
-        if path.endswith("/rerun-failed-jobs"):
+        if path.endswith(("/rerun-failed-jobs", "/relay.queue.yaml/dispatches")):
             return ""
         raise AssertionError(f"unexpected call: {args}")
 
     @property
     def reran(self) -> bool:
         return any(c[0].endswith("/rerun-failed-jobs") for c in self.calls)
+
+    @property
+    def removal(self) -> bool:
+        """Whether the script started Relay - Queue on the default branch."""
+        path = f"repos/{REPO}/actions/workflows/relay.queue.yaml/dispatches"
+        return (path, "-X", "POST", "-f", "ref=main") in self.calls
 
 
 def call(api: FakeAPI) -> str:
@@ -138,6 +101,7 @@ class TestRerun:
         api = FakeAPI()
         line = call(api)
         assert api.reran
+        assert not api.removal
         assert "Console / Test (ubuntu-latest, 2/3)" in line
 
     def test_should_wait_for_the_run_to_complete(self) -> None:
@@ -180,11 +144,14 @@ class TestRerun:
         assert "destroyed" in call(api)
         assert not api.reran
 
-    def test_should_not_rerun_a_stable_failure(self) -> None:
+    def test_should_start_the_removal_of_a_stable_failure(self) -> None:
         api = FakeAPI()
-        api.jobs = [*FLAKE, *jobs(("Oracle codegen", "failure"))]
-        assert "stable check" in call(api)
+        steps = [{"name": "Check types", "conclusion": "failure"}]
+        types = {"name": "X (Python) / Test", "conclusion": "failure", "steps": steps}
+        api.jobs = [*FLAKE, types]
+        assert "stable check: X (Python) / Test at Check types" in call(api)
         assert not api.reran
+        assert api.removal
 
     def test_should_raise_on_a_ref_error_that_is_not_a_404(self) -> None:
         api = FakeAPI()

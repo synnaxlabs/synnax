@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,13 @@ import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { Bar, BAR_HEIGHT, BAR_RADIUS, StateFill } from "@/table/cells/Bar";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
+import { useWatched } from "@/table/cells/watched";
 import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import type { text } from "@/text/aether";
@@ -30,7 +32,6 @@ import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
-import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
@@ -47,11 +48,8 @@ interface KindProps
   faded: boolean;
 }
 
-const STATE = CSS.variable("table-state");
 const SHIFT = CSS.variable("table-shift");
 
-const BAR_HEIGHT = 3;
-const BAR_RADIUS = BAR_HEIGHT / 2;
 const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
 
@@ -66,28 +64,15 @@ const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   );
 };
 
-interface BarProps {
-  cell: box.Box;
-  bottomInset: number;
-  children: ReactNode;
-}
-
-// Bar is a slim track at the bottom of a cell. A redline fills it on the canvas, so the
-// track on the page takes the geometry of barBox.
-const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
+// A redline fills the bar on the canvas, so the bar on the page takes the geometry of
+// barBox.
+const barStyle = (cell: box.Box, bottomInset: number): CSSProperties => {
   const bar = barBox(cell, bottomInset);
-  const style: CSSProperties = {
+  return {
     left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
-    height: BAR_HEIGHT,
-    borderRadius: BAR_RADIUS,
   };
-  return (
-    <div className={CSS.BE("table", "bar")} style={style}>
-      {children}
-    </div>
-  );
 };
 
 interface FrameProps
@@ -130,6 +115,7 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
+  const watched = useWatched();
   const height = box.height(b);
   const middle = middleOf(t, {
     place,
@@ -149,6 +135,7 @@ const Frame = ({
       {deleted && <Channel.Deleted />}
       <Problems
         cellKey={cellKey}
+        watched={watched}
         channel={channel}
         stale={stale}
         received={received}
@@ -158,11 +145,7 @@ const Frame = ({
         side={isCovered ? "right" : "left"}
       />
       {children}
-      {bar != null && (
-        <Bar cell={b} bottomInset={bottomInset}>
-          {bar}
-        </Bar>
-      )}
+      {bar != null && <Bar style={barStyle(b, bottomInset)}>{bar}</Bar>}
     </Content>
   );
 };
@@ -352,26 +335,16 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     stalenessTimeout,
   });
-  useShownText(
-    cellKey,
-    entry == null || deleted ? undefined : Options.optionName(entry),
-  );
-  const hasBar = states.some((s) => s.color != null);
-  const stateStyle = {
-    [STATE]: color.hex(entry?.color),
-    opacity: stale ? staleness.OPACITY : undefined,
-  };
+  const name = entry == null ? undefined : Options.optionName(entry);
+  useShownText(cellKey, deleted ? undefined : ready ? name : null);
+  const hasBar = Options.hasColors(states);
   return (
     <Frame
       {...props}
       stale={stale}
       received={received}
       unmatched={ready && received && entry == null}
-      bar={
-        hasBar ? (
-          <div className={CSS.BE("table", "state")} style={stateStyle} />
-        ) : undefined
-      }
+      bar={hasBar ? <StateFill value={entry?.color} stale={stale} /> : undefined}
     >
       {entry != null && !deleted && (
         <Text.Text

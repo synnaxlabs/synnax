@@ -24,9 +24,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// Copy is a request that reads records to make what it writes, as a copy or a replace
-// does.
-type Copy interface {
+// Reads is a request that reads records.
+type Reads interface {
 	// Sources returns the records that the request reads.
 	Sources() []resource.ID
 }
@@ -68,7 +67,7 @@ type Rehearsal interface {
 //     needs none for a record that stays on it;
 //   - retrieve on each record that a request implementing Named names, before apply
 //     runs;
-//   - retrieve on each source of a request that implements Copy;
+//   - retrieve on each source of a request that implements Reads;
 //   - retrieve on each record that a response implementing Returns holds and the
 //     transaction did not change.
 //
@@ -105,8 +104,8 @@ func write[RQ, RS freighter.Payload](
 			res, zero RS
 			sources   []resource.ID
 		)
-		if c, ok := any(req).(Copy); ok {
-			sources = c.Sources()
+		if r, ok := any(req).(Reads); ok {
+			sources = r.Sources()
 		}
 		if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			if n, ok := any(req).(Named); ok {
@@ -364,18 +363,8 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	// The write lock holds commits off, and committed policies decide, so a write
 	// cannot grant itself access.
 	enforcer := s.cfg.RBAC.NewEnforcer(s.cfg.DB)
-	for _, action := range access.AllActions {
-		objects := needs[action]
-		if len(objects) == 0 {
-			continue
-		}
-		if err := enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  action,
-			Objects: lo.Uniq(objects),
-		}); err != nil {
-			return hide(ctx, enforcer, subject, hidden, err)
-		}
+	if err := needs.enforce(ctx, enforcer, subject); err != nil {
+		return hide(ctx, enforcer, subject, hidden, err)
 	}
 	if err := s.checkRedirects(
 		ctx, tx, enforcer, subject, changes, createdOrDeleted,
@@ -509,6 +498,28 @@ func hide(
 
 // accessNeeds maps each action to the resources that a write needs it on.
 type accessNeeds map[access.Action][]resource.ID
+
+// enforce returns the first error of enforcer for the needs of subject.
+func (n accessNeeds) enforce(
+	ctx context.Context,
+	enforcer *rbac.Enforcer,
+	subject resource.ID,
+) error {
+	for _, action := range access.AllActions {
+		objects := n[action]
+		if len(objects) == 0 {
+			continue
+		}
+		if err := enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  action,
+			Objects: lo.Uniq(objects),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // add records that a write needs action on the resource of target. It returns an error
 // when the table of target has no resource type.

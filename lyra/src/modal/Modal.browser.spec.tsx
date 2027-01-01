@@ -180,6 +180,22 @@ describe("Modal", () => {
     expect(text.getBoundingClientRect().left).toBe(contentEdge);
   });
 
+  it("should keep a long status off the footer buttons", async () => {
+    const modal = await renderModal(
+      "Body",
+      undefined,
+      <Status.Summary
+        variant="error"
+        message="Upload failed"
+        description={"The server refused the file. ".repeat(20)}
+      />,
+    );
+    const summary = part(modal, "status", "summary").getBoundingClientRect();
+    const save = page.getByRole("button", { name: "Save" }).element();
+    const inset = px(part(modal, "modal", "footer"), "padding-bottom");
+    expect(save.getBoundingClientRect().left - summary.right).toBeCloseTo(inset);
+  });
+
   it("should keep the close button in the header when the badge is too wide", async () => {
     await page.viewport(400, 600);
     const badge = (
