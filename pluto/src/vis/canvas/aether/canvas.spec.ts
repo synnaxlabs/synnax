@@ -112,9 +112,8 @@ describe("Canvas", () => {
       const { renderCtx } = mountNested();
       expect(renderCtx.region).toEqual(REGION);
       const { lower2dCanvas, upper2dCanvas } = renderCtx;
-      [lower2dCanvas, upper2dCanvas].forEach((c) =>
-        expect([c.width, c.height]).toEqual([120, 80]),
-      );
+      for (const c of [lower2dCanvas, upper2dCanvas])
+        expect([c.width, c.height]).toEqual([120, 80]);
     });
 
     it("should give its children its own context", () => {

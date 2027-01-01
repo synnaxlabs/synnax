@@ -16,6 +16,7 @@ import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Group } from "@/schematic/group";
 import { useHighlighted } from "@/schematic/highlight";
+import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { Tee } from "@/schematic/TeeGrips";
@@ -69,6 +70,7 @@ const NodeRenderer = ({
   const hover = Lens.useHover();
   const multi = useMultiContext() && selected;
   Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
+  Keepout.useIconRoom(nodeKey, config == null ? undefined : Node.iconRoomOf(config));
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   let content: ReactElement;

@@ -56,47 +56,64 @@ message ChannelSlot {
   // has no key, such as a message of an ICD. The path of a validation error always
   // names the position.
   repeated string path = 1;
-  // name is the name of the channel that a deploy creates for the slot. A slot that the
-  // task skips has the name that it gets once it is enabled. Empty when the slot holds
-  // a channel, or when the name is not known yet.
+  // name is the path of the channel that a deploy creates for the slot: the folders
+  // that its entry names, then its name. A slot that the task skips has the path that
+  // it gets once it is enabled. Empty when the slot holds a channel, or when the name
+  // is not known yet.
   string name = 2;
   // data_type is the data type of the channel of the slot after the next deploy. Absent
   // when the slot then has no channel.
   optional string data_type = 3;
   // accepts holds the data types that a channel of the slot may have.
   repeated string accepts = 4;
+  // channel is the channel in the slot. Absent when it holds none.
+  optional uint32 channel = 5;
+  // unit is the unit that the task gives the samples of the channel in, or takes them
+  // in. Empty when the task does not know it.
+  string unit = 6;
+  // unit_key is the key of unit on the channel, or of the unit that the channel has now
+  // when unit is empty. Absent when the channel never had the unit, or has none.
+  optional uint32 unit_key = 7;
+}
+message ChannelSlotList {
+  repeated ChannelSlot values = 1;
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 10, 11, 12;
+  reserved 11;
   // key is the unique identifier for this task.
   string key = 1;
+  // handle names the task in files, links, and scripts. It is unique in its project.
+  string handle = 2;
   // rack is the key of the rack this task deploys to. Absent for a draft that has not
   // been assigned a rack; required to start.
-  optional uint32 rack = 2;
+  optional uint32 rack = 3;
   // name is a human-readable name for the task.
-  string name = 3;
+  string name = 4;
   // type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
   // Determines which hardware integration handles the task.
-  string type = 4;
+  string type = 5;
   // config is task-specific configuration stored as JSON. Structure varies by task
   // type.
-  google.protobuf.Struct config = 5;
+  google.protobuf.Struct config = 6;
   // config_hash is the Core-assigned hash of config, rewritten on every write and
   // ignored on writes from clients. Compare against a status's config_hash to detect
   // drift.
-  string config_hash = 6;
+  string config_hash = 7;
   // tares are the tares of the channels that the task writes, at most one for each.
   // Only the tare commands of the task change them: a create stores none, and the Core
   // refuses an action that sets them.
-  repeated Tare tares = 7;
+  repeated Tare tares = 8;
   // internal is true if this is an internal system task.
-  bool internal = 8;
+  bool internal = 9;
   // status is the current execution status of the task.
-  optional .service.status.pb.Status status = 9;
+  optional .service.status.pb.Status status = 10;
+  // channel_slots are the places in the config that hold a channel, in deploy order.
+  // Only a retrieve that asks for them fills them.
+  ChannelSlotList channel_slots = 12;
 }
 message WhereList {
   repeated Where values = 1;
@@ -131,7 +148,7 @@ message ResourceIdList {
 
 // Where is a filter that selects tasks.
 message Where {
-  reserved 13;
+  reserved 14;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -140,22 +157,24 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // type selects by type.
-  optional .x.filter.pb.String type = 6;
+  optional .x.filter.pb.String type = 7;
   // rack selects by rack.
-  optional RackKeySet rack = 7;
+  optional RackKeySet rack = 8;
   // on_rack matches the tasks on a rack, or the drafts on no rack when false.
-  optional bool on_rack = 8;
+  optional bool on_rack = 9;
   // internal selects by internal.
-  optional .x.filter.pb.Bool internal = 9;
+  optional .x.filter.pb.Bool internal = 10;
   // arcs matches the tasks that run any of the Arcs with the given keys.
-  UuidList arcs = 10;
+  UuidList arcs = 11;
   // icds matches the tasks that use any of the ICDs with the given keys.
-  UuidList icds = 11;
+  UuidList icds = 12;
   // devices matches the tasks that use any of the given devices.
-  ResourceIdList devices = 12;
+  ResourceIdList devices = 13;
 }
 
 // Command is a command to execute on a task in the Driver system.

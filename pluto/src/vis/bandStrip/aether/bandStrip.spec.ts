@@ -14,6 +14,7 @@ import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { bands } from "@/vis/bands/aether";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { fade } from "@/vis/fade/aether";
@@ -29,8 +30,8 @@ const YELLOW = color.construct("#ffff00");
 const GREEN = color.construct("#00ff00");
 const RED = color.construct("#ff0000");
 
-const scaleOf = (...bands: Partial<color.Band>[]): color.Scale => ({
-  bands: bands.map((band, i) => ({
+const scaleOf = (...overrides: Partial<color.Band>[]): color.Scale => ({
+  bands: overrides.map((band, i) => ({
     key: `${i}`,
     threshold: 0,
     color: RED,
@@ -68,7 +69,7 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
   let fill = "";
   let points: number[][] = [];
   let scissors = 0;
-  calls.forEach(({ op, args }) => {
+  for (const { op, args } of calls)
     if (op === "set:fillStyle") fill = args[0] as string;
     else if (op === "scissor") scissors++;
     else if (op === "release") scissors--;
@@ -76,7 +77,7 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
     else if (op === "moveTo" || op === "lineTo") points.push(args as number[]);
     else if (op === "fillRect") {
       const [x, y, width, height] = args as number[];
-      if (width <= 0) return;
+      if (width <= 0) continue;
       const edges = { left: x, right: x + width, top: y, bottom: y + height };
       shapes.push({ color: fill, ...edges, isArrow: false, scissors });
     } else if (op === "fill") {
@@ -92,7 +93,6 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
         scissors,
       });
     }
-  });
   return shapes;
 };
 
@@ -157,8 +157,8 @@ describe("BandStrip", () => {
       const { extent } = bandStrip;
       const { fills, gap, pointer } = setup(value, { scale }).draw();
       expect(fills).toHaveLength(0);
-      const bands = color.sortBands(scale.bands);
-      const at = 10 + bandStrip.position(extent(bands), value) * 170;
+      const ends = extent(color.sortBands(scale.bands));
+      const at = 10 + bands.position(ends, value) * 170;
       expect(center(pointer)).toBeCloseTo(at);
       expect(center(gap)).toBeCloseTo(at);
       expect(pointer).toMatchObject({
@@ -254,12 +254,12 @@ describe("BandStrip", () => {
         });
         if (layout == null || gap == null || pointer == null)
           throw new Error("expected a layout and a pointer");
-        [...fills, gap, pointer].forEach((shape) => {
+        for (const shape of [...fills, gap, pointer]) {
           expect(shape.left).toBeGreaterThanOrEqual(box.left(layout.box));
           expect(shape.right).toBeLessThanOrEqual(box.right(layout.box));
           expect(shape.top).toBeGreaterThanOrEqual(box.top(layout.box) - 1e-6);
           expect(shape.bottom).toBeLessThanOrEqual(box.bottom(layout.box) + 1e-6);
-        });
+        }
       },
     );
   });
@@ -385,7 +385,7 @@ describe("BandStrip", () => {
       const strength = color.opacity(translucent);
       clock.setValue(1);
       expect(draw().fills[0].color).toBe(
-        color.hex(color.over(RED, gray.l1, strength * bandStrip.FLASH_OPACITY)),
+        color.hex(color.over(RED, gray.l1, strength * bands.FLASH_OPACITY)),
       );
       const { strip, draw: drawStale } = setup(150, { scale });
       strip.setState((p) => ({ ...p, stale: true }));

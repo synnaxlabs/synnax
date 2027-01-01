@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,8 +78,8 @@ export const StaffActions = ({
           Restore
         </Button.Button>
       )}
-      {lic.revokedAt == null && <EditDialog license={lic} />}
-      {deny(lic, now) == null && (
+      {lic.revokedAt == null && enterprise && <EditDialog license={lic} />}
+      {enterprise && deny(lic, now) == null && (
         <Button.Button
           variant="outlined"
           onClick={floating.run}

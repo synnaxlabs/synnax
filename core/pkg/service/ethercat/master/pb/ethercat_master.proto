@@ -28,24 +28,27 @@ message StatusDetails {
 
 // Master is an EtherCAT master: one network interface and the bus behind it.
 message Master {
-  reserved 9;
+  reserved 10;
   // key uniquely identifies the master.
   string key = 1;
+  // handle names the master in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack the master runs on.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the master.
-  string name = 3;
+  string name = 4;
   // interface is the network interface the master drives, such as eth0 or igh:0.
-  string interface = 4;
+  string interface = 5;
   // network_name is the name of the network that the user knows, such as Ethernet 2.
-  string network_name = 5;
+  string network_name = 6;
   // slaves are the keys of the slaves on the bus, in bus order. A slave's position is
   // its index.
-  repeated string slaves = 6;
+  repeated string slaves = 7;
   // status is the current operational status of the master.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 8;
   // group is the group the master sits in, if any.
-  optional string group = 8;
+  optional string group = 9;
 }
 message WhereList {
   repeated Where values = 1;
@@ -80,7 +83,7 @@ message GroupKeyList {
 
 // Where is a filter that selects EtherCAT masters.
 message Where {
-  reserved 10;
+  reserved 11;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -89,16 +92,18 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // interface selects by interface.
-  optional .x.filter.pb.String interface = 6;
+  optional .x.filter.pb.String interface = 7;
   // rack selects by rack.
-  optional RackKeySet rack = 7;
+  optional RackKeySet rack = 8;
   // groups matches the masters in any of the given groups.
-  GroupKeyList groups = 8;
+  GroupKeyList groups = 9;
   // grouped matches the masters in a group, or in no group when false.
-  optional bool grouped = 9;
+  optional bool grouped = 10;
 }
 
 // Identity holds the master fields that the scanner owns.

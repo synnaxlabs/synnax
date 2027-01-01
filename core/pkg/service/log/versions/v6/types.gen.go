@@ -15,20 +15,27 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a log, represented as a UUID.
 type Key = v5.Key
@@ -103,8 +110,10 @@ func (c ChannelEntry) Validate() error {
 type Log struct {
 	// Key is the unique identifier for this log.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the log in files, links, and scripts. It is unique in its folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the log.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Channels are the channels displayed in this log.
 	Channels []ChannelEntry `json:"channels" msgpack:"channels"`
 	// TimestampPrecision is the precision of displayed timestamps (0-9).
@@ -161,7 +170,12 @@ func (l *Log) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (l Log) Validate() error {
 	v := validate.New()
 	v.Ternaryf("time_zone", !l.TimeZone.IsValid(), "invalid time_zone: %v", l.TimeZone)
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
+	if l.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(l.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.LessThanEq("timestamp_precision", l.TimestampPrecision, 9)
 	for i := range l.Channels {
 		v.Exec(func() error { return validate.PathedError(l.Channels[i].Validate(), "channels", strconv.Itoa(i)) })

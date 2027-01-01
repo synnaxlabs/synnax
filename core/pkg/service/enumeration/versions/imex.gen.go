@@ -32,13 +32,13 @@ var EnumerationLadder = imex.Ladder[Enumeration]{
 	First:  v0.Version,
 	Latest: Latest,
 	Links: []imex.Link{
+		{Path: "project", Type: "project"},
 		{
 			Path:     "entries.*.color.key",
 			Type:     "color",
 			Union:    "entries.*.color.type",
 			Variants: []string{"named"},
 		},
-		{Path: "project", Type: "project"},
 	},
 	Decode: decodeEnumeration,
 }

@@ -12,7 +12,7 @@
 package v3
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"slices"
 )

@@ -186,7 +186,9 @@ var _ = Describe("Compile", func() {
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
 		}
 		before := MustSucceed(compiler.CompileIn(ctx, db, cfg))
-		cfg.Relabeled = new(MustSucceed(channel.LabelUnit(base, 0, "bar")))
+		cfg.Changes = channel.Changes{
+			{Prev: base, Next: MustSucceed(channel.LabelUnit(base, 0, "bar"))},
+		}
 		after := MustSucceed(compiler.CompileIn(ctx, db, cfg))
 		Expect(after.SameCode(before)).To(BeFalse())
 		Expect(after.Functions[0].Inputs[0].Type.Unit).

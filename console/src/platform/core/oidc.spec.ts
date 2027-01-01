@@ -159,7 +159,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
 
@@ -211,7 +211,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
   });

@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 TYPE_ARC: Literal["arc"] = "arc"
 
@@ -178,3 +178,5 @@ Type = Literal[
     "text_style",
     "arc_folder",
 ]
+
+Name: TypeAlias = str

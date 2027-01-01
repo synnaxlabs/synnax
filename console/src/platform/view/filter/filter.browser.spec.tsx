@@ -22,6 +22,7 @@ import { Status } from "@/platform/status";
 import { View } from "@/platform/view";
 import {
   createTabWrapper,
+  createTestView,
   findViewTab,
   openFilterProperty,
 } from "@/platform/view/testutil";
@@ -205,7 +206,7 @@ describe("View.Filter", () => {
   });
 
   it("should withhold the filter menu and the remove button from a reader of a saved view", async () => {
-    const saved = await client.views.create({
+    const saved = await createTestView(client, {
       name: uniqueName("view"),
       type: "status",
     });

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import write_df
+from conftest import needs_go_cache_floor, write_df
 
 SCRIPT = Path(__file__).resolve().parents[1] / "job-started.sh"
 
@@ -81,6 +81,7 @@ class TestJobStarted:
         assert result.returncode == 0, result.stderr
         assert len(list(cache.iterdir())) == 4
 
+    @needs_go_cache_floor
     def test_should_remove_the_oldest_go_cache_entries_below_the_floor(
         self, tmp_path: Path, cache: Path
     ) -> None:
@@ -88,6 +89,7 @@ class TestJobStarted:
         assert result.returncode == 0, result.stderr
         assert sorted(p.name for p in cache.iterdir()) == ["entry2-a", "entry3-a"]
 
+    @needs_go_cache_floor
     def test_should_keep_the_go_cache_when_it_cannot_restore_the_floor(
         self, tmp_path: Path, cache: Path
     ) -> None:

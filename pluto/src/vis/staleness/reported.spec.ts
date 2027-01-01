@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +25,14 @@ import { value } from "@/vis/value/aether";
 
 const PROPS = { aetherKey: "a", box: box.ZERO };
 const NUMBER = telem.streamChannelValue({ channel: 0 });
+const GAUGE: Gauge.UseProps = {
+  aetherKey: "a",
+  position: xy.ZERO,
+  track: { variant: "round", shape: "two_thirds" },
+  size: "medium",
+  scale: { bands: [], smooth: false },
+  telem: NUMBER,
+};
 
 const REGISTRY = {
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
@@ -35,8 +43,8 @@ const REGISTRY = {
 
 describe("staleness", () => {
   it.each([
-    ["gauge", () => Gauge.use({ ...PROPS, telem: NUMBER })],
-    ["scale", () => Scale.use(PROPS)],
+    ["gauge", () => Gauge.use(GAUGE)],
+    ["scale", () => Scale.use({ ...PROPS, outline: "" })],
     ["string value", () => StringValue.use(PROPS)],
     ["value", () => Value.use({ ...PROPS, telem: NUMBER })],
   ])("should be what the worker of a %s reports", async (_, useStale) => {

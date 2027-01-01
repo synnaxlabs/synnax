@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, net, type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { http, net, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -18,7 +17,6 @@ import { tls } from "@/tls";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/websocket/server/actions.gen";
 import type { Server } from "@/websocket/server/types.gen";
@@ -26,6 +24,7 @@ import type { Server } from "@/websocket/server/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   transport: tls.transportZ,
   address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   path: http.pathZ,
@@ -37,12 +36,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

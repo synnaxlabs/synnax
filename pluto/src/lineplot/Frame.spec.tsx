@@ -69,7 +69,9 @@ describe("LinePlot.Frame", () => {
       vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
         DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }),
       );
-      act(() => resizes.forEach((r) => r()));
+      act(() => {
+        for (const r of resizes) r();
+      });
       const plot = await waitFor(() => {
         const found = roots
           .flatMap(aetherTest.flatten)
@@ -127,7 +129,9 @@ describe("LinePlot.Frame", () => {
       vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
         DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }),
       );
-      act(() => resizes.forEach((r) => r()));
+      act(() => {
+        for (const r of resizes) r();
+      });
       rerender(<LinePlot.Frame aetherKey="plot" visible />);
       await waitFor(() => {
         const plot = roots
@@ -152,7 +156,9 @@ describe("LinePlot.Frame", () => {
       vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
         DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }),
       );
-      act(() => resizes.forEach((r) => r()));
+      act(() => {
+        for (const r of resizes) r();
+      });
       await waitFor(() => {
         const plot = roots
           .flatMap(aetherTest.flatten)

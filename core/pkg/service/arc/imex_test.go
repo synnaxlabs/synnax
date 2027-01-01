@@ -476,7 +476,8 @@ var _ = Describe("ImEx", func() {
 			"Should preserve Arc content through export then import",
 			func(ctx SpecContext) {
 				original := newModule(arc.Base{
-					Name: "round_trip",
+					Name:   "round_trip",
+					Handle: "given",
 					Source: arc.Source{
 						Variant: arc.TextSource{Text: text.Text{Raw: "b = 2"}},
 					},
@@ -510,6 +511,7 @@ var _ = Describe("ImEx", func() {
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
 				Expect(res.Base().Name).To(Equal("round_trip"))
+				Expect(res.Base().Handle).To(Equal("round_trip"))
 				Expect(res.Type()).To(Equal(arc.TypeModule))
 				Expect(res.Base().Source.Mode()).To(Equal(arc.ModeText))
 				Expect(textOf(res.Base()).Materialize().Raw).To(Equal("b = 2"))

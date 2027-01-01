@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,7 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -39,14 +42,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -318,6 +325,120 @@ var _ = Describe("Tree files", func() {
 			Entry("its group", func(log.Log) resource.ID { return feed.ResourceID() }),
 		)
 
+		DescribeTable("Should keep the handle, which no file holds",
+			func(
+				ctx SpecContext,
+				create func(SpecContext, gorp.Tx) (resource.ID, error),
+				handleOf func(SpecContext, uuid.UUID) handle.Handle,
+			) {
+				var id resource.ID
+				write(ctx, func(tx gorp.Tx) (err error) {
+					id, err = create(ctx, tx)
+					return err
+				})
+				f := fileIn(nil, treeText(ctx, id, nil))
+				Expect(f.Text).ToNot(ContainSubstring("main_pump"))
+				Expect(MustSucceed(apply(ctx, f, "")).Records).
+					To(Equal([]resource.ID{id}))
+				Expect(handleOf(ctx, MustSucceed(resource.ParseUUIDKey(id)))).
+					To(Equal(handle.Handle("main_pump")))
+			},
+			Entry("an ICD",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(icd.ICD{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.ICD.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *icd.ICD](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a line plot",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(lineplot.LinePlot{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.LinePlot.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *lineplot.LinePlot](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a log",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(log.Log{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.Log.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *log.Log](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a schematic",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(schematic.Schematic{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.Schematic.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *schematic.Schematic](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a symbol",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(symbol.Symbol{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+						Data: symbol.Spec{Drawing: symbol.Drawing{
+							Variant: symbol.SVGDrawing{Markup: "<svg/>"},
+						}},
+					})
+					err := l.Schematic.Symbol.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *symbol.Symbol](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a table",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(table.Table{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.Table.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *table.Table](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+			Entry("a video view",
+				func(ctx SpecContext, tx gorp.Tx) (resource.ID, error) {
+					r := defaults.Fill(video.Video{
+						Name: "Pump", Handle: "main_pump", Project: &proj.Key,
+					})
+					err := l.Video.NewWriter(tx).Create(ctx, &r)
+					return r.ResourceID(), err
+				},
+				func(ctx SpecContext, key uuid.UUID) handle.Handle {
+					r := gorp.WrapReader[uuid.UUID, *video.Video](db)
+					return MustSucceed(r.Get(ctx, key)).Handle
+				},
+			),
+		)
+
 		It("Should update a task and keep the rack, which its file leaves out", func(
 			ctx SpecContext,
 		) {
@@ -550,6 +671,51 @@ var _ = Describe("Tree files", func() {
 				)
 			},
 		)
+
+		It("Should find the enumeration and the channels that a button names", func(
+			ctx SpecContext,
+		) {
+			modes := []enumeration.Enumeration{{Name: "Modes", Project: &proj.Key}}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Enumeration.NewWriter(tx).CreateMany(ctx, modes)
+			})
+			sch := schematic.Schematic{
+				Name:    "Pressures",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{{
+					Key: "start",
+					Config: defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.ButtonNodeConfig{
+							CommandChannel: ch.Key(),
+							StateChannel:   ch.Key(),
+							Enumeration:    &modes[0].Key,
+						},
+					}),
+				}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})
+			f := fileIn(nil, strings.ReplaceAll(
+				treeText(ctx, sch.ResourceID(), nil), modes[0].Key.String(), "Modes",
+			))
+			Expect(f.Text).To(SatisfyAll(
+				ContainSubstring(`"enumeration":"Modes"`),
+				ContainSubstring(`"command_channel":"`+ch.Name+`"`),
+				ContainSubstring(`"state_channel":"`+ch.Name+`"`),
+			))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{sch.ResourceID()}))
+			var got schematic.Schematic
+			Expect(l.Schematic.NewRetrieve().Where(schematic.MatchKeys(sch.Key)).
+				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(got.Nodes).To(HaveLen(1))
+			Expect(got.Nodes[0].Config.Variant).To(SatisfyAll(
+				HaveField("CommandChannel", ch.Key()),
+				HaveField("StateChannel", ch.Key()),
+				HaveField("Enumeration", HaveValue(Equal(modes[0].Key))),
+			))
+		})
 
 		It("Should keep a link of the record that no path can name", func(
 			ctx SpecContext,

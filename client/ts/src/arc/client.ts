@@ -30,7 +30,6 @@ import {
   set,
 } from "@/arc/actions.gen";
 import { folder } from "@/arc/folder";
-import { validateIdentifier } from "@/arc/identifier";
 import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
@@ -124,20 +123,38 @@ const updateTaskReqZ = z.object({
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
-const unitChangesReqZ = z.union([
+const affectedProgramsReqZ = z.union([
   z.strictObject({ arc: keyZ }),
-  z.strictObject({
-    channel: channel.keyZ,
-    labels: channel.labelUnitPayloadZ.array(),
-  }),
+  z.strictObject({ channel: channel.keyZ, actions: channel.actionZ.array() }),
+  z.strictObject({ tasks: task.keyZ.array(), correctUnits: z.boolean().optional() }),
 ]);
 
-/** An Arc that ignores the units of its channels, or a channel with new labels. */
-export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
+/**
+ * The change to check: an Arc that starts to read its channels in their units, edits
+ * of a channel, or a deploy of tasks. The option correctUnits is as in the options of
+ * a provision of a task.
+ */
+export type AffectedProgramsParams =
+  | { arc: Key }
+  | { channel: channel.Key; actions: channel.Action[] }
+  | { tasks: task.Key[]; correctUnits?: boolean };
 
-const unitChangesZ = z.object({
-  effects: channel.unitEffectZ.array(),
+const unitMoveZ = z.object({
+  channel: channel.keyZ,
+  name: z.string(),
+  old: z.string(),
+  new: z.string(),
+});
+/**
+ * A channel whose new samples get the unit new, while its stored samples stay in the
+ * unit old.
+ */
+export interface UnitMove extends z.infer<typeof unitMoveZ> {}
+
+const affectedProgramsZ = z.object({
+  programs: channel.affectedProgramZ.array(),
   hidden: z.number(),
+  unitMoves: unitMoveZ.array(),
 });
 
 /**
@@ -147,12 +164,14 @@ const unitChangesZ = z.object({
 export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
   units.some(({ unit }) => unit === channel.IGNORED_UNIT);
 
-/** The records whose programs take other numbers when a unit changes. */
-export interface UnitChanges {
-  /** The records that change. */
-  effects: channel.UnitEffect[];
-  /** The number of records that change and that the user cannot retrieve. */
+/** The records whose programs a change affects. */
+export interface AffectedPrograms {
+  /** The records that the user can retrieve. */
+  programs: channel.AffectedProgram[];
+  /** The number of records that the user cannot retrieve. */
   hidden: number;
+  /** The channels that get another unit, without those the user cannot retrieve. */
+  unitMoves: UnitMove[];
 }
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
@@ -308,7 +327,6 @@ export class Client extends query.Retriever<
     const optimistic = array
       .toArray(arcs)
       .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
-    for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
@@ -388,8 +406,12 @@ export class Client extends query.Retriever<
     return [rollback];
   }
 
+  /**
+   * Changes the name of the Arc with key. Its handle, which imports and links name it
+   * by, stays.
+   * @throws {ValidationError} if another entry of its folder has the name.
+   */
   async rename(key: Key, name: string): Promise<void> {
-    if (this.store.get(key)?.type === "module") validateIdentifier(name);
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
@@ -536,16 +558,17 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * The records whose programs take other numbers, or do not compile, once an Arc
-   * reads its channels in their units, or once a channel has the labels. Changes
-   * nothing.
+   * The records whose programs take other numbers, lose samples, or do not compile
+   * after a change. Changes nothing. A task that a deploy would refuse adds no record.
    */
-  async retrieveUnitChanges(params: UnitChangesParams): Promise<UnitChanges> {
+  async retrieveAffectedPrograms(
+    params: AffectedProgramsParams,
+  ): Promise<AffectedPrograms> {
     return await this.cfg.unary.send(
-      "/arc/unit-changes",
+      "/arc/affected-programs",
       params,
-      unitChangesReqZ,
-      unitChangesZ,
+      affectedProgramsReqZ,
+      affectedProgramsZ,
     );
   }
 

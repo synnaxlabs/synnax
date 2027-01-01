@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { TimeSpan, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { mustAt, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { query } from "@/query";
@@ -77,7 +77,7 @@ describe("references", () => {
     const once = ["color/retrieve", "text/style/retrieve"];
     const requests = () =>
       middleware.mock.calls
-        .map(([ctx]) => ctx.target.split("/api/v1/")[1])
+        .map(([ctx]) => mustAt(ctx.target.split("/api/v1/"), -1))
         .filter((target) => once.includes(target))
         .sort();
     const fitted = await client.references.fit(value, project, inlines);

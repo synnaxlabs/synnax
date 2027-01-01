@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -30,6 +31,8 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -69,6 +72,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
@@ -172,6 +176,45 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[camera.Key, *camera.Camera] {
+		return svctestutil.Handles[camera.Key, *camera.Camera]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *camera.Camera {
+				r := newCamera()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *camera.Camera) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *camera.Camera, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key camera.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, camera.NewSetAction(
+					camera.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*camera.Camera, error) {
+				match, err := camera.MatchWhere(camera.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []camera.Camera
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*camera.ServiceConfig)) {
@@ -778,8 +821,21 @@ var _ = Describe("Service", func() {
 			})),
 		)
 
-		It("Should keep with a rename", func(ctx SpecContext) {
-			before, after := hashes(ctx, set("name", "Pad Camera"))
+		DescribeTable("Should keep with an edit that leaves the connection",
+			func(ctx SpecContext, a camera.Action) {
+				before, after := hashes(ctx, a)
+				Expect(after).To(Equal(before))
+			},
+			Entry("a rename", set("name", "Pad Camera")),
+			Entry("a new handle", set("handle", "pad_camera")),
+		)
+
+		It("Should keep when the camera moves to a project", func(ctx SpecContext) {
+			p := project.Project{Key: uuid.New(), Name: "Plant"}
+			Expect(gorp.NewCreate[project.Key, *project.Project]().
+				Entry(&p).
+				Exec(ctx, tx)).To(Succeed())
+			before, after := hashes(ctx, set("project", p.Key))
 			Expect(after).To(Equal(before))
 		})
 
