@@ -1121,10 +1121,16 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
 /// old series of that one, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     // A commit after each frame confirms that the Core took it.
     Forwarder forwarder(server, {.channels = {1, 2}}, {.commit_frames = 1});
     auto fr = frame(0);
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
     ASSERT_EQ(fr.size(), 0);
     ASSERT_AWAITED_SAME(server->writes->size(), 1);
     // The forwarder thread gives back a sent frame after the Core confirms it, so a
@@ -12314,6 +12320,10 @@ TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
 /// filled again by emplace keeps the time of each group through the filter.
 TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     Forwarder forwarder(
         server,
         {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
@@ -12321,7 +12331,10 @@ TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     );
     auto fr = three_groups(0, x::telem::Timestamp(1000));
     fr.writer = 7;
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
+    ASSERT_EQ(fr.channels, nullptr);
     ASSERT_TRUE(awaited(
         [&] { return same(server->writes->size(), 1); },
         "server->writes->size() == 1"
