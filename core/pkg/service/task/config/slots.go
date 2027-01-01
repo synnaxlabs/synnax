@@ -41,9 +41,13 @@ const (
 // Slot is a place in a config that holds the key of a channel, with what a deploy needs
 // to make that channel.
 type Slot struct {
-	// Name is the name of a channel made for the slot, before a number is added to a
-	// name that is taken.
+	// Name is the name that the config stores for a channel made for the slot, before a
+	// number is added to a name that is taken. It can start with the path of a folder,
+	// as in "engine.fuel.level". The deploy creates the folders that do not exist.
 	Name string
+	// Default is the name when the last part of Name is empty. Its folder is that of
+	// Name.
+	Default string
 	// NamePosition is the path of the field that stores Name, in the form of Position.
 	// An error about the name goes there. It is empty when the config stores no name.
 	NamePosition []string
@@ -51,8 +55,8 @@ type Slot struct {
 	// run, such as its device, whether or not the slot holds a channel. A deploy
 	// ignores it when Disabled is set.
 	NotReady error
-	// Unnamed is the error of a deploy that must make a channel for the slot while the
-	// integration has no name for it. It is nil when Name is set.
+	// Unnamed is the error of a deploy that must make a channel for the slot while
+	// neither Name nor Default gives a name. It is nil when Default is set.
 	Unnamed error
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
@@ -92,9 +96,9 @@ type Slot struct {
 	// keys that earlier calls put there. It is nil for a slot that Path names.
 	Set func(channel.Key) (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
-	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
-	// Virtual from the channel of that slot, and leaves out the slot when that channel
-	// holds no numbers.
+	// before the scale and the tare. The deploy then takes Default, DataType, Accepts,
+	// and Virtual from the channel of that slot, and leaves out the slot when that
+	// channel holds no numbers.
 	RawOf bool
 }
 

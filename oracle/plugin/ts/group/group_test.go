@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,6 +53,10 @@ var _ = Describe("TS Group Plugin", func() {
 		`)
 	})
 
+	DescribeTable("Golden files", func(dir string) {
+		ExpectGolden(dir, p)
+	}, GoldenCases("testdata"))
+
 	It("Should have the name, domains, and requirements of a TS plugin", func() {
 		Expect(p.Name()).To(Equal("ts/group"))
 		Expect(p.Domains()).To(Equal([]string{"ts"}))
@@ -74,87 +78,6 @@ var _ = Describe("TS Group Plugin", func() {
 		`, "rack", loader, p)
 		Expect(resp.Files).To(BeEmpty())
 	})
-
-	It("Should emit the rule of each member next to the group", func() {
-		resp := MustGenerate(`
-			import "schemas/group"
-
-			Rack struct {
-				key   uint32 {
-					@key
-				}
-				group group.Key? {
-					@group scope device
-					@group pinned
-				}
-
-				@resource type "rack"
-			}
-
-			Symbol struct {
-				key   uuid {
-					@key
-				}
-				group group.Key? {
-					@group scope schematic_symbol
-				}
-
-				@resource type "schematic_symbol"
-			}
-		`, "rack", loader, p)
-		Expect(resp.Files).To(HaveLen(1))
-		Expect(resp.Files[0].Path).To(Equal("client/ts/src/group/members.gen.ts"))
-		ExpectContent(resp, "members.gen.ts").
-			ToContain(
-				`import { resource } from "@/resource";`,
-				"scope: resource.Type;",
-				`rack: { scope: "device", pinned: true },`,
-				`schematic_symbol: { scope: "schematic_symbol", pinned: false },`,
-				"} as const satisfies Partial<Record<resource.Type, MemberRule>>;",
-				"export type MemberType = keyof typeof MEMBER_RULES;",
-			).
-			ToPreserveOrder("rack:", "schematic_symbol:")
-	})
-
-	It(
-		"Should import the resource types from the types of their own module",
-		func() {
-			loader.Add("schemas/group", `
-				@ts output "client/ts/src/group"
-
-				Key = uuid
-
-				Type enum {
-					channel = "channel"
-				}
-
-				Group struct {
-					key   Key {
-						@key
-					}
-					scope Type
-				}
-
-				Channel struct {
-					key   uint32 {
-						@key
-					}
-					group Key? {
-						@group scope channel
-					}
-
-					@resource type "channel"
-				}
-			`)
-			resp := MustGenerateMulti(loader, p)
-			ExpectContent(resp, "members.gen.ts").
-				ToContain(
-					`import { Type } from "@/group/types.gen";`,
-					"scope: Type;",
-					`channel: { scope: "channel", pinned: false },`,
-				)
-		},
-	)
 
 	It("Should return the error of a malformed @group", func() {
 		req := MustGenerateRequest(`

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,11 @@ BaseReadChannel struct {
         @key
     }
     name     string = "" {
-        @doc value "is the human-readable channel name."
+        @doc value """
+            is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
     }
     disabled bool = false {
         @doc value "is true when the channel is excluded from acquisition."
@@ -122,10 +126,18 @@ BaseWriteChannel struct {
         @ref on_delete restrict
     }
     cmd_channel_name   string = "" {
-        @doc value "is the human-readable name of the command channel."
+        @doc value """
+            is the path of the command channel that a deploy creates, such as
+            engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        """
     }
     state_channel_name string = "" {
-        @doc value "is the human-readable name of the state channel."
+        @doc value """
+            is the path of the state channel that a deploy creates, such as
+            engine.fuel.valve_state: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        """
     }
     device             ethercat_slave.Key? {
         @doc value     "is the key of the slave the channel writes to, if any."

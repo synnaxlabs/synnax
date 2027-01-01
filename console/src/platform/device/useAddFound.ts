@@ -14,7 +14,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { deep, id, strings } from "@synnaxlabs/x";
 
 import { Modals } from "@/platform/modals";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 
 const devicePath = deep.path<{ config: { device: string } }>().config.device;
 
@@ -55,7 +55,7 @@ export const useAddFound = <F, C extends Task.Channel>({
   newChannels,
 }: UseAddFoundProps<F, C>): ((params: AddFoundParams<F>) => void) => {
   const ctx = Form.useContext();
-  const { push } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const client = Synnax.use();
   const confirm = Modals.useConfirm();
   const addStatus = Status.useAdder();
@@ -125,6 +125,6 @@ export const useAddFound = <F, C extends Task.Channel>({
         confirm: { label: "Add", variant: "success" },
       });
       if (confirmed !== true || moved()) return;
-      push(newChannels(found));
+      addChannels(newChannels(found));
     }, `Failed to add the ${nouns.found}s of a ${nouns.source}`);
 };

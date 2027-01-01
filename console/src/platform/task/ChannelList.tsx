@@ -23,6 +23,8 @@ import { type ReactElement, type ReactNode, type UIEvent, useRef } from "react";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { MoveChannels, type MoveChannelsProps } from "@/platform/task/MoveChannels";
+import { channelIn, type NamedEntry, nameFieldsOf } from "@/platform/task/nameFields";
 import { TareItem } from "@/platform/task/TareItem";
 import type { Channel } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
@@ -42,6 +44,11 @@ interface ContextMenuProps<C extends Channel>
   onSelect: (keys: string[]) => void;
   /** The list's float read channels can tare while the task runs. */
   tareable?: boolean;
+  /**
+   * The names of the entries are not those of new channels, as the names of Sparkplug
+   * tags are not, so no folder applies to them.
+   */
+  foreignNames?: boolean;
   path: deep.Path<C[]>;
   contextMenuItems?: Component.RenderProp<ContextMenuItemProps<C>>;
 }
@@ -56,13 +63,14 @@ const ContextMenu = <C extends Channel>({
   onDuplicate,
   onSelect,
   tareable = false,
+  foreignNames = false,
   path,
   remove,
   contextMenuItems,
 }: ContextMenuProps<C>) => {
   const isPreview = useIsPreview();
   const handleRemove = () => onSelect(array.toArray(remove(keys)[0]));
-  const { get, set } = Form.useContext();
+  const { get, set, batch } = Form.useContext();
   const channels = Form.useFieldValue(path).filter(({ key }) => keys.includes(key));
   const handleDuplicate = () => {
     const allChannels = get(path).value;
@@ -77,6 +85,19 @@ const ContextMenu = <C extends Channel>({
   const canRemove = keys.length > 0;
   const canDisable = channels.some(isEnabled);
   const canEnable = channels.some((c) => !isEnabled(c));
+  const named = (foreignNames ? [] : channels).flatMap((c) =>
+    nameFieldsOf(c).map((field) => ({
+      channel: channelIn(c, field),
+      namePath: deep.widen<NamedEntry[]>(path)[c.key][field.name],
+    })),
+  );
+  const handleRename: MoveChannelsProps["onRename"] = (inFolder) =>
+    batch(() =>
+      named.forEach(({ channel, namePath }) => {
+        if (channel !== 0) return;
+        set(namePath, inFolder(get(namePath, { optional: true })?.value ?? ""));
+      }),
+    );
   return (
     <PlatformContextMenu.Menu>
       {!isPreview && (
@@ -88,6 +109,12 @@ const ContextMenu = <C extends Channel>({
             </Menu.Item>
           )}
           <Menu.Divider />
+          {named.length > 0 && (
+            <MoveChannels
+              channels={named.map(({ channel }) => channel)}
+              onRename={handleRename}
+            />
+          )}
           {contextMenuItems?.({ channels, keys, target }) ?? null}
           {canEnable && (
             <Menu.Item itemKey="enable" onClick={handleEnable}>

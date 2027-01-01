@@ -37,7 +37,10 @@ import { OPCUA } from "@/feature/opcua";
 import { RTSP } from "@/feature/rtsp";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
+import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -211,6 +214,9 @@ describe("Notifications.useForward", () => {
     ["RTSP", RTSP.Camera.SCANNER.scanType, async () => {}],
     ["Serial", serial.SCAN_TYPE, async () => {}],
     ["Sift", sift.SCAN_TYPE, async () => {}],
+    ["TCP", TCP.Server.SCAN_TYPE, async () => {}],
+    ["UDP", UDP.Socket.SCAN_TYPE, async () => {}],
+    ["WebSocket", WebSocket.Server.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),
