@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -38,5 +39,36 @@ var _ = Describe("Casts", func() {
 			"i64 s to i32",
 			"series i64 s to series i64 hz",
 		}))
+	})
+})
+
+var _ = Describe("Types", func() {
+	It("Should return the type of each operand, also the base of a power", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.Parse("func f(d f64 m) { y := d ^ 2 * 3.0s }"))
+		ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil))
+		analyzer.AnalyzeProgram(ctx)
+		found := make(map[string]string)
+		for node, t := range expression.Types(ctx) {
+			found[node.GetText()] = t.String()
+		}
+		Expect(found).To(Equal(map[string]string{
+			"d": "f64 m", "d^2": "f64", "2": "i64", "3.0s": "f64 s",
+			"d^2*3.0s": "f64 s",
+		}))
+	})
+
+	It("Should solve the types of the literals of a calculation", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.ParseBlock("{ return f32(1) * (10 / 4s) }"))
+		ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil))
+		statement.AnalyzeFunctionBody(ctx)
+		found := make(map[string]string)
+		for node, t := range expression.Types(ctx) {
+			found[node.GetText()] = t.String()
+		}
+		Expect(found).To(HaveKeyWithValue("10/4s", "f32"))
 	})
 })

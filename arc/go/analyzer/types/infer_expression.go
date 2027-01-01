@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -238,6 +238,7 @@ func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 			return baseType
 		}
 
+		ctx.TypeMap[postfix] = baseType
 		// Recursively infer exponent type (right-associative)
 		_ = InferFromUnaryExpression(ctx.Child(ctx.AST.UnaryExpression()))
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -906,6 +906,8 @@ type parsed struct {
 	diag *diagnostics.Diagnostics
 	// casts returns each cast. Call it after analyze.
 	casts func() []expression.Cast
+	// types returns the type of each node. Call it after casts.
+	types func() map[antlr.ParserRuleContext]types.Type
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -934,6 +936,8 @@ type Analysis struct {
 	Diagnostics *diagnostics.Diagnostics
 	// Casts is each cast of the text.
 	Casts []expression.Cast
+	// Types is the type of each node that has one.
+	Types map[antlr.ParserRuleContext]types.Type
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -955,6 +959,7 @@ func (w Rewriter) Analyze(
 		Shift:       p.shift,
 		Diagnostics: p.diag,
 		Casts:       p.casts(),
+		Types:       p.types(),
 	}, true, nil
 }
 
@@ -999,6 +1004,9 @@ func (w Rewriter) parse(
 				casts: func() []expression.Cast {
 					return expression.Casts(aCtx)
 				},
+				types: func() map[antlr.ParserRuleContext]types.Type {
+					return expression.Types(aCtx)
+				},
 			}, true, nil
 		}
 	case FormBody:
@@ -1020,6 +1028,9 @@ func (w Rewriter) parse(
 				diag: aCtx.Diagnostics,
 				casts: func() []expression.Cast {
 					return expression.Casts(aCtx)
+				},
+				types: func() map[antlr.ParserRuleContext]types.Type {
+					return expression.Types(aCtx)
 				},
 			}, true, nil
 		}
@@ -1078,6 +1089,9 @@ func (w Rewriter) parseBody(
 		diag:    aCtx.Diagnostics,
 		casts: func() []expression.Cast {
 			return expression.Casts(aCtx)
+		},
+		types: func() map[antlr.ParserRuleContext]types.Type {
+			return expression.Types(aCtx)
 		},
 	}, true, nil
 }
