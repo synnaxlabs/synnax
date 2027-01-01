@@ -128,13 +128,13 @@ var _ = Describe("CommonUnit", func() {
 	)
 })
 
-var _ = Describe("ProductUnit", func() {
+var _ = Describe("OperatorUnit", func() {
 	ms := &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 
 	DescribeTable("unit of a product",
 		func(a, b, want *types.Unit) {
-			Expect(types.ProductUnit(a, b)).To(BeIdenticalTo(want))
+			Expect(types.OperatorUnit("*", a, b)).To(BeIdenticalTo(want))
 		},
 		Entry("no unit on the left", (*types.Unit)(nil), s, s),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),
@@ -143,7 +143,7 @@ var _ = Describe("ProductUnit", func() {
 
 	DescribeTable("unit of a quotient",
 		func(a, b, want *types.Unit) {
-			Expect(types.QuotientUnit(a, b)).To(BeIdenticalTo(want))
+			Expect(types.OperatorUnit("/", a, b)).To(BeIdenticalTo(want))
 		},
 		Entry("two units", s, ms, (*types.Unit)(nil)),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),

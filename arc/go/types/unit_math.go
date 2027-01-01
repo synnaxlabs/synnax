@@ -67,6 +67,9 @@ var own = map[string]unit.Unit{
 	"GB":  {Symbol: "GB", Kind: unit.KindAmountOfData, Factor: 8 << 30, Divisor: 1},
 }
 
+// listed is the shared list. unit.Units makes a new one at each call.
+var listed = unit.Units()
+
 // relative holds the kinds that count from a zero of their own, which math never gives.
 var relative = set.New(
 	unit.KindAbsolutePressure, unit.KindGaugePressure, unit.KindTemperatureDifference,
@@ -131,11 +134,18 @@ func UnitKind(u *Unit) unit.Kind {
 	return shared.Kind
 }
 
-// ProductUnit returns the unit of a value in a times a value in b.
-func ProductUnit(a, b *Unit) *Unit { return combine(a, b, 1) }
-
-// QuotientUnit returns the unit of a value in a divided by a value in b.
-func QuotientUnit(a, b *Unit) *Unit { return combine(a, b, -1) }
+// OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
+// operator op between them. Only the operands of "*" and "/" can measure two things.
+func OperatorUnit(op string, a, b *Unit) *Unit {
+	switch op {
+	case "*":
+		return combine(a, b, 1)
+	case "/":
+		return combine(a, b, -1)
+	default:
+		return CommonUnit(a, b)
+	}
+}
 
 // PowerUnit returns the unit of a value in base raised to exponent.
 func PowerUnit(base *Unit, exponent float64) *Unit {
@@ -297,7 +307,7 @@ func isSize(u unit.Unit, d Dimensions, size float64) bool {
 // V·A. It returns none when d has more than one kind, such as a torque and an energy,
 // or when it is one over a time, which does not have to be a frequency.
 func quantityOf(d Dimensions, size float64) (unit.Unit, bool) {
-	units := lo.Filter(unit.Units(), func(u unit.Unit, _ int) bool {
+	units := lo.Filter(listed, func(u unit.Unit, _ int) bool {
 		return !relative.Contains(u.Kind) && sameDimensions(kindDimensions[u.Kind], d)
 	})
 	kinds := lo.UniqBy(units, func(u unit.Unit) unit.Kind { return u.Kind })

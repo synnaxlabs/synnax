@@ -276,7 +276,7 @@ func compileCompoundValue(
 	if err = expression.EmitCast(ctx, exprType, to); err != nil {
 		return types.Type{}, types.Type{}, err
 	}
-	return exprType, elem, nil
+	return to, elem, nil
 }
 
 // compileCompoundResult compiles the value that op joins to the target on the stack. It
@@ -304,7 +304,7 @@ func compileCompoundResult(
 	if err != nil {
 		return err
 	}
-	unit := expression.ResultUnit(op, elem.Unit, value.Unwrap().Unit, elem.Unit)
+	unit := types.OperatorUnit(op, elem.Unit, value.Unwrap().Unit)
 	return expression.EmitCast(ctx, types.WithUnit(target, unit), target)
 }
 

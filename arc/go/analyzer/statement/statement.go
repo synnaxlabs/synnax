@@ -1899,7 +1899,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	if divides := op.SLASH_ASSIGN() != nil; divides || op.STAR_ASSIGN() != nil {
 		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
-		operator := lo.Ternary(divides, parser.ArcLexerSLASH, parser.ArcLexerSTAR)
+		operator := lo.Ternary(divides, "/", "*")
 		to := target.Unwrap().Unit
 		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
 		source = types.WithUnit(source, unit)

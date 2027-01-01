@@ -198,19 +198,12 @@ func InferMultiplicative(
 	return resultType
 }
 
-// OperatorUnit returns the unit of a value in a and a value in b with the operator op
-// between them, which is the token type of '*', '/', or '%'.
-func OperatorUnit(cfg parser.Config, op int, a, b *types.Unit) *types.Unit {
-	divides := op == parser.ArcLexerSLASH
-	switch {
-	case op == parser.ArcLexerPERCENT:
-		return types.CommonUnit(a, b)
-	case cfg.UnitlessProducts && b != nil && (a != nil || divides):
+// OperatorUnit is types.OperatorUnit under the rules of cfg.
+func OperatorUnit(cfg parser.Config, op string, a, b *types.Unit) *types.Unit {
+	if cfg.UnitlessProducts && op != "%" && b != nil && (a != nil || op == "/") {
 		return nil
-	case divides:
-		return types.QuotientUnit(a, b)
 	}
-	return types.ProductUnit(a, b)
+	return types.OperatorUnit(op, a, b)
 }
 
 // mergeOperandType folds the type of the next operand of a binary chain into the
@@ -229,12 +222,12 @@ func mergeOperandType(elemType, nextType types.Type) (types.Type, bool) {
 	return elemType, !bothConcrete || Compatible(elemType, nextElem)
 }
 
-// multiplicativeOperators returns the token type of each operator of ast in order.
-func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []int {
-	var operators []int
+// multiplicativeOperators returns the text of each operator of ast in order.
+func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []string {
+	var operators []string
 	for _, child := range ast.GetChildren() {
 		if term, ok := child.(antlr.TerminalNode); ok {
-			operators = append(operators, term.GetSymbol().GetTokenType())
+			operators = append(operators, term.GetText())
 		}
 	}
 	return operators

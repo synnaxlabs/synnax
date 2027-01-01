@@ -490,14 +490,13 @@ func checkMixedModulo(
 		}
 		i++
 		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		operator := op.GetSymbol().GetTokenType()
-		if operator == parser.ArcLexerPERCENT {
+		if op.GetText() == "%" {
 			if !units.ValidateBinaryOp(ctx, "%", left, right) {
 				return
 			}
 			reportOperands(ctx, unaries[0], unaries[i], left, right)
 		}
-		left.Unit = types.OperatorUnit(ctx.Config, operator, left.Unit, right.Unit)
+		left.Unit = types.OperatorUnit(ctx.Config, op.GetText(), left.Unit, right.Unit)
 	}
 }
 

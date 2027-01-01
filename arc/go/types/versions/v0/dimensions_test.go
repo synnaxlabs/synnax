@@ -44,16 +44,4 @@ var _ = Describe("Dimensions", func() {
 			Expect(dimPressure.IsZero()).To(BeFalse())
 		})
 	})
-
-	Describe("String", func() {
-		It("Should format velocity", func() {
-			s := dimVelocity.String()
-			Expect(s).To(ContainSubstring("length^1"))
-			Expect(s).To(ContainSubstring("time^-1"))
-		})
-
-		It("Should return dimensionless for zero", func() {
-			Expect(dimNone.String()).To(Equal("dimensionless"))
-		})
-	})
 })

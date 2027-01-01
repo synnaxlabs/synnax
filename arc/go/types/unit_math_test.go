@@ -41,11 +41,11 @@ func listed(kind unit.Kind) []string {
 var _ = Describe("Unit math", func() {
 	product := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.ProductUnit(read(a), read(b))
+		return types.OperatorUnit("*", read(a), read(b))
 	}
 	quotient := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.QuotientUnit(read(a), read(b))
+		return types.OperatorUnit("/", read(a), read(b))
 	}
 	power := func(base string, exponent float64) *types.Unit {
 		GinkgoHelper()
@@ -153,7 +153,7 @@ var _ = Describe("Unit math", func() {
 		Entry("factors that cancel",
 			func() *types.Unit { return quotient("psi·L/min", "L/min") }, "psi", "psi"),
 		Entry("no unit above", func() *types.Unit {
-			return types.QuotientUnit(nil, read("s"))
+			return types.OperatorUnit("/", nil, read("s"))
 		}, "1/s", "Hz"),
 		Entry("a listed unit",
 			func() *types.Unit { return quotient("lbf", "in²") }, "psi", "psi"),
@@ -228,7 +228,7 @@ var _ = Describe("Unit math", func() {
 
 	It("Should give the unit back from a fraction of a dimension", func() {
 		expectSame(types.PowerUnit(power("psi", 0.5), 2), read("psi"))
-		expectSame(types.QuotientUnit(product("widgets", "psi"), read("widgets")),
+		expectSame(types.OperatorUnit("/", product("widgets", "psi"), read("widgets")),
 			read("psi"))
 	})
 
@@ -359,9 +359,9 @@ var _ = Describe("Unit math", func() {
 		})
 
 		It("Should find each name that only Arc has", func() {
-			rate := types.QuotientUnit(MustBeOK(types.NamedUnit("MB")), read("s"))
+			rate := types.OperatorUnit("/", MustBeOK(types.NamedUnit("MB")), read("s"))
 			Expect(rate.Name).To(Equal("MB/s"))
-			expectSame(types.ProductUnit(rate, read("s")), read("MiB"))
+			expectSame(types.OperatorUnit("*", rate, read("s")), read("MiB"))
 		})
 
 		It("Should find no unit for another name", func() {
