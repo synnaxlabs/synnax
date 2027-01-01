@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -869,6 +869,22 @@ describe("value/aether/Value", () => {
         expect(frame().state).toMatchObject({ units: "bar", unitsRequired: false });
       });
 
+      it.each([
+        { name: "no unit while it draws no text", placeholder: "", units: undefined },
+        { name: "its unit beside a placeholder", placeholder: "--", units: "psi" },
+      ])("should report $name", ({ placeholder, units }) => {
+        const { source, component, draw } = setup({
+          value: 1.5,
+          state: { placeholder, group: { width: 200 } },
+        });
+        source.setShown({ unit: "psi" });
+        draw();
+        expect(component.state.units).toBe("psi");
+        source.setValue(NaN);
+        draw();
+        expect(component.state.units).toBe(units);
+      });
+
       it("should keep room for the unit of its source, not for the one it was given", () => {
         const { frame, source } = show(1.5, { width: 200, units: "m" });
         const { x } = frame();
@@ -928,8 +944,11 @@ describe("value/aether/Value", () => {
         expect(show(1.5, group, { x: "left", precision: 1 }).frame().x).toBe(alone);
       });
 
-      it("should hold the decimal point still on the left", () => {
-        const { frame, set } = show(100, group, { x: "left" });
+      it.each([
+        { name: "with units in a set width", shape: group },
+        { name: "with no units and no width", shape: {} },
+      ])("should hold the decimal point still on the left $name", ({ shape }) => {
+        const { frame, set } = show(100, shape, { x: "left" });
         const { point } = frame();
         expect(set(1).point).toBe(point);
       });
