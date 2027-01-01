@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/breaker"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/query"
@@ -50,6 +51,9 @@ type bench struct {
 	proxy       *testutil.Proxy
 	// changed gets a value when the Core behind the link is not the target any more.
 	changed chan struct{}
+	// retry is the wait after a failure, which also wake ends.
+	retry time.Duration
+	wake  chan struct{}
 }
 
 func (b *bench) config() ranges.Config {
@@ -61,7 +65,9 @@ func (b *bench) config() ranges.Config {
 		Label:      b.here.Label,
 		Color:      b.here.Color,
 		ClusterKey: b.here.ClusterKey,
-		Retry:      breaker.Config{BaseInterval: 10 * time.Millisecond, Scale: 1},
+		Retry: breaker.Config{
+			BaseInterval: b.retry, MaxInterval: max(b.retry, 10*time.Second), Scale: 1,
+		},
 	}
 }
 
@@ -111,6 +117,7 @@ func (b *bench) startTo(
 	// The ctx of a spec ends before its cleanups, and a copy outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
 		Core: core, Identity: id, Link: b.link, From: from,
+		Woken:    func() <-chan struct{} { return b.wake },
 		OnChange: func() { b.changed <- struct{}{} },
 	})
 	stop = sync.OnceFunc(func() {
@@ -211,7 +218,7 @@ func (b *bench) held(ctx context.Context, key ranger.Key) (r ranger.Range) {
 	Eventually(func() (err error) {
 		r, err = find(ctx, b.there, key)
 		return err
-	}).WithTimeout(arrival).Should(Succeed())
+	}).WithTimeout(arrival).Should(Succeed(), b.describe(ctx, key))
 	return r
 }
 
@@ -243,6 +250,28 @@ func (b *bench) memory(ctx context.Context) (*ranges.Memory, error) {
 	return stored.Get(ctx, b.there.ClusterKey)
 }
 
+// describe returns what describes, for a check that fails, the link, the progress, and
+// each of keys on the other Core.
+func (b *bench) describe(ctx context.Context, keys ...ranger.Key) func() string {
+	return func() string {
+		var text strings.Builder
+		var stat link.Status
+		err := b.here.Status.NewRetrieve[link.StatusDetails]().
+			Where(status.MatchOwners[link.StatusDetails](link.ResourceID(b.link))).
+			Entry(&stat).
+			Exec(ctx, b.here.DB)
+		fmt.Fprintf(&text, "Link: %+v, %v\n", stat, err)
+		fmt.Fprintf(&text, "State: %+v\n", b.state())
+		m, err := b.memory(ctx)
+		fmt.Fprintf(&text, "Memory: %+v, %v\n", m, err)
+		for _, key := range keys {
+			held, err := find(ctx, b.there, key)
+			fmt.Fprintf(&text, "Range %s there: %+v, %v\n", key, held, err)
+		}
+		return text.String()
+	}
+}
+
 // state returns how far the ranges are.
 func (b *bench) state() ranges.State { return b.registry.State(b.there.ClusterKey) }
 
@@ -254,7 +283,7 @@ func (b *bench) settled(ctx context.Context) {
 		HaveField("Walked", HaveValue(Equal(uuid.Max()))),
 		HaveField("Added", BeEmpty()),
 		HaveField("Changed", BeEmpty()),
-	))
+	), b.describe(ctx))
 }
 
 // forgotten waits until the Core stores no progress.
@@ -272,6 +301,7 @@ var _ = Describe("Ranges", func() {
 		b = &bench{
 			here: testutil.Serve(ctx, "Engine"), there: testutil.Serve(ctx, "Lab"),
 			changed: make(chan struct{}, 1),
+			retry:   10 * time.Millisecond, wake: make(chan struct{}),
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		// One registry at a time can hold the progress of a Core.
@@ -614,6 +644,26 @@ var _ = Describe("Ranges", func() {
 			Expect(MustSucceed(find(ctx, b.there, made.Key)).Name).
 				To(Equal("Name 199"))
 		})
+		It("Should try again at once after a cut when it is woken", func(
+			ctx SpecContext,
+		) {
+			b.retry = time.Hour
+			b.open(ctx)
+			b.start(ctx, 0)
+			b.settled(ctx)
+			b.proxy.Cut()
+			made := createRange(ctx, b.here, ranger.Range{Name: "During the cut"})
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Added", Equal([]ranger.Key{made.Key})))
+			wake := sync.OnceFunc(func() { close(b.wake) })
+			DeferCleanup(b.here.Link.Connected().OnChange(
+				func(context.Context, link.Key) { wake() },
+			))
+			b.proxy.Restore()
+			Eventually(find).WithArguments(ctx, b.there, made.Key).
+				WithTimeout(arrival).
+				Should(HaveField("Name", "During the cut"))
+		})
 		It("Should keep what changes while the copy is stopped", func(ctx SpecContext) {
 			r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
 			stop := b.start(ctx, 0)
@@ -711,11 +761,13 @@ var _ = Describe("Ranges", func() {
 			deleteRange(ctx, b.there, added.Key)
 			b.proxy.SetRoundTrip(0)
 			b.settled(ctx)
-			Expect(MustSucceed(b.memory(ctx)).Sent).To(BeEmpty())
+			keys := []ranger.Key{parent.Key, child.Key, added.Key}
+			Expect(MustSucceed(b.memory(ctx)).Sent).
+				To(BeEmpty(), b.describe(ctx, keys...))
 			// The other Core deletes the child with its parent.
-			for _, key := range []ranger.Key{parent.Key, child.Key, added.Key} {
-				Expect(find(ctx, b.there, key)).
-					Error().To(MatchError(query.ErrNotFound))
+			for _, key := range keys {
+				Expect(find(ctx, b.there, key)).Error().
+					To(MatchError(query.ErrNotFound), b.describe(ctx, keys...))
 			}
 		})
 		It("Should not bring back a deleted parent that ended before the start", func(

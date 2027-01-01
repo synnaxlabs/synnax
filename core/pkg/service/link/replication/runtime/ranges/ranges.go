@@ -211,6 +211,9 @@ type Target struct {
 	Link link.Key
 	// From is the time before which a range must have ended to stay here.
 	From telem.TimeStamp
+	// Woken returns a channel that closes once a new try can help, as when the link
+	// came up. That ends the wait after a call that failed.
+	Woken func() <-chan struct{}
 	// OnChange is called when the Core that answers does not have Identity any more.
 	// The copy then waits for the caller to stop it.
 	OnChange func()

@@ -27,9 +27,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// StatusKey returns the key of the status that says how far the copies over the link
+// statusKey returns the key of the status that says how far the copies over the link
 // with key are.
-func StatusKey(key link.Key) status.Key { return "replication:" + key.String() }
+func statusKey(key link.Key) status.Key { return "replication:" + key.String() }
 
 // problem is what keeps something from being copied. Its texts are for a person.
 type problem struct{ message, description string }
@@ -95,7 +95,7 @@ func (r *reporter) set(
 			return errors.Skip(err, query.ErrNotFound)
 		}
 		return r.cfg.Status.NewWriter(tx).Set(ctx, &status.Status[Details]{
-			Key:         StatusKey(r.link),
+			Key:         statusKey(r.link),
 			Name:        l.Name,
 			Variant:     variant,
 			Message:     p.message,
@@ -125,7 +125,7 @@ func (r *reporter) end() {
 		}
 	}
 	if err := r.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return r.cfg.Status.NewWriter(tx).Delete(ctx, StatusKey(r.link))
+		return r.cfg.Status.NewWriter(tx).Delete(ctx, statusKey(r.link))
 	}); err != nil {
 		r.cfg.L.Error("failed to delete the status of a copy", zap.Error(err))
 	}

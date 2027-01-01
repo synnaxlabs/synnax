@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -51,8 +52,8 @@ func (s *sender) regain(ctx context.Context, keys channel.Keys, values ...int64)
 	GinkgoHelper()
 	for _, key := range keys {
 		Eventually(func() []int64 { return s.Stored(ctx, key) }).
-			WithTimeout(20 * time.Second).
-			Should(Equal(values))
+			WithTimeout(20*time.Second).
+			Should(Equal(values), s.describeCopies(ctx))
 	}
 }
 
@@ -589,6 +590,19 @@ var _ = Describe("Read back", func() {
 			}
 			here.restore(to)
 			here.regain(ctx, keys, 1, 2, 3, 6)
+			if kept {
+				here.awaitDeletes(ctx, other)
+				// This delete crosses, so the one before it would have too.
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).SpanRange(1),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 5, 6)
+				return
+			}
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20 * time.Second).
+				Should(HaveField("Details.ReadsBack", BeFalse()))
+			here.awaitPolicies(ctx)
 			here.arrive(ctx, other, keys, 1, 2, 3, 5, 6)
 		},
 		Entry("the other Core no longer keeps what is deleted", true),
@@ -601,15 +615,13 @@ var _ = Describe("Read back", func() {
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to))
 		here.arrive(ctx, other, keys, 1, 2)
-		here.apply(ctx, policies{Link: to})
-		here.loseStatus(ctx, to)
+		here.stopCopies(ctx, replication.Destination{Link: to})
 		here.lose(ctx, keys)
 		here.store(ctx, keys, 5)
 		here.readBack(ctx, to, all)
 		here.regain(ctx, keys, 1, 2, 5)
 
-		By("Copying nothing meanwhile, and saying how it went")
-		here.arrive(ctx, other, keys, 1, 2)
+		By("Saying how it went, and copying nothing meanwhile")
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
@@ -617,6 +629,12 @@ var _ = Describe("Read back", func() {
 				describes("The samples of this copy are back."),
 				HaveField("Details.ReadsBack", BeFalse()),
 			))
+		// The worker has ended by then, and its end would commit what it copied.
+		here.awaitPolicies(ctx)
+		for _, key := range keys {
+			held := MustSucceed(here.copyOf(ctx, other, key))
+			Expect(other.Stored(ctx, held.Key())).To(Equal([]int64{1, 2}))
+		}
 	})
 
 	It("Should bring back samples over a link that never copied", func(
@@ -648,8 +666,7 @@ var _ = Describe("Read back", func() {
 		to := here.linkTo(ctx, far, "Far")
 		here.apply(ctx, wholeCore(to))
 		here.settle(ctx, keys, old)
-		here.apply(ctx, policies{Link: to})
-		here.loseStatus(ctx, to)
+		here.stopCopies(ctx, replication.Destination{Link: to})
 		Expect(w.Close()).To(Succeed())
 		here.lose(ctx, keys)
 		setRate(375_000)
@@ -719,8 +736,7 @@ var _ = Describe("Read back", func() {
 			GinkgoHelper()
 			keys, cfg := copied(ctx)
 			if !hasPolicy {
-				here.apply(ctx, policies{Link: cfg.Link})
-				here.loseStatus(ctx, cfg.Link)
+				here.stopCopies(ctx, replication.Destination{Link: cfg.Link})
 			}
 			here.lose(ctx, keys)
 			w := MustOpen(here.openWriter(ctx, keys))
@@ -937,11 +953,11 @@ var _ = Describe("Read back", func() {
 			here.readBack(ctx, cfg.Link, all)
 			says(ctx, cfg.Link, waits)
 			var once sync.Once
-			// CopyAgain waits for this listener after it stored the empty memory.
+			// CopyAgain waits for this listener after it stored the memory.
 			DeferCleanup(here.DB.Observe().OnChange(
 				func(context.Context, gorp.Commit) {
 					defer GinkgoRecover()
-					if len(MustSucceed(here.memoryOf(ctx, other)).Positions) == 0 {
+					if len(MustSucceed(here.memoryOf(ctx, other)).Lost) > 0 {
 						once.Do(func() { remove(ctx, keys, 2) })
 					}
 				},

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,9 +34,9 @@ export interface Branch extends Named {
 export const ROOT = "all";
 
 /** The key of the line of a channel. */
-export const leafKey = (key: channel.Key): string => `channel/${key}`;
+const leafKey = (key: channel.Key): string => `channel/${key}`;
 /** The key of the line of a folder. */
-export const branchKey = (key: group.Key): string => `folder/${key}`;
+const branchKey = (key: group.Key): string => `folder/${key}`;
 
 const NAME_ORDER = compare.by<Named, string>(({ name }) => name, compare.natural);
 
