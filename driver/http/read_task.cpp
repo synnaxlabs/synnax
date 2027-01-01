@@ -291,7 +291,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                 reinterpret_cast<const std::uint8_t *>(resp.body.data()),
                 resp.body.size()
             ),
-            x::telem::Timestamp::midpoint(resp.time_range.start, resp.time_range.end),
+            resp.sample_time,
             fr,
             1,
             this->cfg.nan_fill_enabled

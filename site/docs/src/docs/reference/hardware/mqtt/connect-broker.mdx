@@ -46,7 +46,8 @@ and it runs MQTT tasks wherever the Core runs, Docker included.
    "Connect an MQTT broker" command.
 2. Enter a name for the broker.
 3. In **Connect from**, keep **Node 1**. The Console selects it for you.
-4. In **Host**, enter the address of the broker, such as `broker.example.com`. Leave
+4. In **Host**, paste the URL of the broker. The Console fills **Host**, **Port**, and
+   **Encryption**. You can also enter the address, such as `broker.example.com`. Leave
    **Port** empty for the default.
 5. Under **Security**, set the [authentication](#authentication) and the
    [encryption](#tls) that the broker uses.
@@ -55,8 +56,9 @@ and it runs MQTT tasks wherever the Core runs, Docker included.
    **Sparkplug B**, select **Primary host**, and enter it in **Host ID**.
 7. Click **Connect**.
 
-The Console saves the broker. The Core checks the connection within 5 seconds, and the
-status of the broker shows the result.
+Before it saves, the Console has the Core connect to the broker. If the test fails, the
+dialog shows the reason and keeps your entries. To save a broker that is off, click
+**Save anyway**.
 
 <Video
   id="hardware/mqtt/connect-broker"
@@ -185,8 +187,8 @@ const broker = await client.mqtt.brokers.create({
 | `transport`        | `{"type": "plaintext"}` | See [TLS](#tls).                                                                          |
 | `auth`             | `{"type": "none"}`      | See [authentication](#authentication).                                                    |
 | `sparkplug.mode`   | `{"type": "passive"}`   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).        |
-| `client_id`        |                         | In the **Client ID** section. Unset uses an ID made from the key of the broker.           |
-| `keep_alive`       | 30 s                    | In the **Timing** section. 1 to 65535 seconds.                                            |
+| `client_id`        |                         | In the **Session** section. Unset uses an ID made from the key of the broker.             |
+| `keep_alive`       | 30 s                    | In the **Session** section. 1 to 65535 seconds.                                           |
 | `sparkplug.groups` | `[]`                    | The Sparkplug B groups that the **Add data** dialog searches. Empty searches all.         |
 
 In code, `keep_alive` is a `TimeSpan`, such as `30 * sy.TimeSpan.SECOND` in Python or

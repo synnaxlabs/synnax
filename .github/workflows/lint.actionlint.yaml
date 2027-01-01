@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Lints every workflow with actionlint, which also runs ShellCheck on each run script.
-# .github/actionlint.yaml lists the self-hosted runner labels and config variables.
+# .github/actionlint.yaml lists the self-hosted runner labels and config variables. Then
+# ShellCheck runs on every tracked .sh file.
 
 name: Lint - Actionlint
 
@@ -56,3 +57,6 @@ jobs:
 
       - name: Run actionlint
         run: actionlint -color
+
+      - name: Run ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning

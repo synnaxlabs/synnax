@@ -74,7 +74,7 @@ describe("ConfigureMenuItem", () => {
     const selection = createSelection({ ids: [resource.id] });
     await renderMenuItem(
       <>
-        <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+        <ChangeIdentifierMenuItem selection={selection} />
         <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
       </>,
       { client },

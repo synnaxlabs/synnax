@@ -200,9 +200,10 @@ const createDeleteListener = (): query.ListenerSpec<string, Entry> => ({
     schema: keyZ,
     onChange: (changed) => {
       const deleted = new Set(changed);
-      table
-        .get(({ avatar }) => avatar != null && deleted.has(avatar.key))
-        .forEach(({ key }) => table.mirrorSet(key, { key }));
+      const users = table.get(
+        ({ avatar }) => avatar != null && deleted.has(avatar.key),
+      );
+      for (const { key } of users) table.mirrorSet(key, { key });
     },
   }),
 });

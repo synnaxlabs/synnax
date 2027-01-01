@@ -68,7 +68,9 @@ Set `cert.source` on each listener. Listeners can use different sources.
 <Field.Item name="file" id="source-file">
   A PEM certificate and key from the `cert` and `key` paths. Without both paths, the
   listener serves the node certificate. When the files change, the listener uses the new
-  files with no restart.
+  files with no restart. While the new files do not load, it keeps the certificate that
+  it has, logs a warning, and shows "Failed to load new certificate" as the [status of
+  the certificate](/reference/enterprise/tls#watch-certificate-expiry).
 </Field.Item>
 
 <Field.Item name="auto" id="source-auto">

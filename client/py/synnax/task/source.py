@@ -116,11 +116,12 @@ class SourceChanges(BaseModel):
             now, or are switched off.
         needs: The channels to check, because they also use a port that did not move
             with them.
-        stop: The keys of the running tasks to stop first: the ones that have no
-            channels left or on, and the ones that hold what another task takes.
-        deploy: The keys of the tasks to start after that, in order, so that the change
-            takes effect: the ones that ran, and the ones that took a channel from one
-            that ran.
+        stop: The keys of the running tasks to stop before a task of deploy starts: the
+            ones that have no channels left or on, and the ones that hold what another
+            task takes.
+        deploy: The keys of the tasks to deploy, then to start in order, so that the
+            change takes effect: the ones that ran, and the ones that took a channel
+            from one that ran.
     """
 
     moved: list[SourceMove] = []

@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrateEnumeration lifts an enumeration from v0 to v1. It has no project.
@@ -26,3 +27,11 @@ func MigrateEnumeration(ctx context.Context, old v0.Enumeration) (Enumeration, e
 
 // Migration lifts stored enumerations from v0 to v1. Each one stays Core-wide.
 var Migration = migrate.NewEntry("v63_enumeration_project", MigrateEnumeration)
+
+// NameMigration corrects the name of each stored enumeration that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Enumeration",
+	func(e *Enumeration) string { return e.Name },
+	func(e *Enumeration, name string) { e.Name = name },
+)

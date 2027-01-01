@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { query } from "@/query";
@@ -89,7 +90,7 @@ describe("subscribe utils", () => {
       });
       table.delete("a");
       expect(errors).toHaveLength(1);
-      expect(errors[0].cause).toEqual(new Error("handler failed"));
+      expect(mustAt(errors, 0).cause).toEqual(new Error("handler failed"));
     });
   });
 
@@ -172,7 +173,7 @@ describe("subscribe utils", () => {
       });
       table.set({ key: "a", name: "A" });
       expect(errors).toHaveLength(1);
-      expect(errors[0].cause).toEqual(new Error("handler failed"));
+      expect(mustAt(errors, 0).cause).toEqual(new Error("handler failed"));
     });
   });
 });

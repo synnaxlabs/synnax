@@ -21,7 +21,7 @@ describe("whereZ", () => {
       or: [{ rack: { eq: 1 } }],
       not: { key: { in: [KEY] } },
     });
-    expect(where.and?.[0].name).toEqual({ contains: "PLC" });
+    expect(where.and?.[0]?.name).toEqual({ contains: "PLC" });
     expect(where.not?.key).toEqual({ in: [KEY] });
   });
 

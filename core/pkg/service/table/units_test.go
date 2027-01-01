@@ -115,6 +115,22 @@ var _ = Describe("Units", func() {
 		Expect(seen[0].Actions).To(HaveExactElements(set("readout"), set("setpoint")))
 	})
 
+	DescribeTable("Should keep the numbers of each cell when its channel moves to "+
+		"another unit",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "bar")
+			t := create(ctx, showing(key, 0, unit))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+					Old: "psi", New: "bar",
+				}, nil)
+			})).To(Succeed())
+			Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, expected).Rows))
+		},
+		Entry("with the old unit in place of no text", "", "psi"),
+		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
 	DescribeTable("Should keep a unit that changes no number", func(
 		ctx SpecContext,
 		unit string,

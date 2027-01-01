@@ -37,6 +37,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name    *gorp.SortedIndex[Key, *Folder, string]
+	handle  *gorp.SortedIndex[Key, *Folder, string]
 	parent  *gorp.KeyReference[Key, *Folder, Key]
 	project *gorp.KeyReference[Key, *Folder, project.Key]
 	search  *gorp.SearchIndex[Key, *Folder]
@@ -50,6 +51,10 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, *Folder, string](
 			"name",
 			func(e *Folder) string { return compare.TextKey(string(e.Name)) },
+		),
+		handle: gorp.NewSortedIndex[Key, *Folder, string](
+			"handle",
+			func(e *Folder) string { return compare.TextKey(string(e.Handle)) },
 		),
 		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Folder, Key]{
 			Name:     "parent",
@@ -106,7 +111,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Folder](
 			"search",
 			func(e *Folder) []string {
-				return []string{e.Name}
+				return []string{e.Name, e.Handle}
 			},
 		),
 	}
@@ -117,6 +122,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Folder] {
 	return []gorp.Index[Key, *Folder]{
 		i.name,
+		i.handle,
 		i.search,
 	}
 }
@@ -163,6 +169,28 @@ func OrderByNameAfter(
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Folder] {
 		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Folder] {
+		return r.indexes.handle.Ordered(dir)
+	}
+}
+
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
+// position of value and key.
+func OrderByHandleAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Folder] {
+		return r.indexes.handle.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)
@@ -254,6 +282,25 @@ func MatchParents(vals ...Key) Filter {
 func MatchHasParent(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Folder] {
 		return r.indexes.parent.FilterHolding(has)
+	}
+}
+
+// MatchHandles returns a filter for
+// folders whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Folder] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.handle.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Folder) (bool, error) {
+				return want.Contains(e.Handle), nil
+			}),
+		)
 	}
 }
 

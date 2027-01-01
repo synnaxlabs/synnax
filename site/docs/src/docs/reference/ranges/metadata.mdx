@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 [Metadata](/reference/ranges#metadata) stores key and value pairs on a range, such as a
@@ -31,7 +32,7 @@ pair and fails if the key does not exist.
    (**Add metadata**) in the metadata section. A range with no metadata shows a
    **Metadata** line instead. Click it.
 2. Enter a key and a value.
-3. Press **Enter**, or click <Icon.Check />.
+3. Press <Keys keys="Enter" />, or click <Icon.Check />.
 
 To change a value, click it and type the new value. The Console saves it when you click
 away. You cannot change a key; delete the pair and add a new one. A value that is a link

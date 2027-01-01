@@ -176,9 +176,8 @@ describe("problems of a line plot", () => {
       const before = [left(clock("a")), left(clock("c"))];
       await userEvent.hover(entry("b"));
       expect(eye("a").getBoundingClientRect().width).toBeGreaterThan(0);
-      [left(clock("a")), left(clock("c"))].forEach((x, i) =>
-        expect(x).toBeCloseTo(before[i], 0),
-      );
+      for (const [i, x] of [left(clock("a")), left(clock("c"))].entries())
+        expect(x).toBeCloseTo(before[i], 0);
     });
 
     it("should be 12 px in an 18 px box on a solid ground, and move no entry", async () => {
@@ -189,9 +188,8 @@ describe("problems of a line plot", () => {
       const tops = ["a", "b", "c"].map((key) => entry(key).getBoundingClientRect().top);
       await update(SIMPLE);
       await settled();
-      ["a", "b", "c"].forEach((key, i) =>
-        expect(entry(key).getBoundingClientRect().top).toBe(tops[i]),
-      );
+      for (const [i, key] of ["a", "b", "c"].entries())
+        expect(entry(key).getBoundingClientRect().top).toBe(tops[i]);
       const { width } = clock("a").getBoundingClientRect();
       const glyph = clock("a").querySelector("svg");
       assertDefined(glyph);

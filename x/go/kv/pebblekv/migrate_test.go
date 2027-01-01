@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -117,7 +118,7 @@ var _ = Describe("Migrate", func() {
 			db := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Close()).To(Succeed())
 
@@ -132,7 +133,7 @@ var _ = Describe("Migrate", func() {
 
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatDefault, // Use oldest supported format
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(oldDB.Close()).To(Succeed())
 
@@ -145,7 +146,7 @@ var _ = Describe("Migrate", func() {
 		It("Should return false for a database that lost its format marker", func() {
 			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Close()).To(Succeed())
 			removeFormatMarker(tempDir)
@@ -179,7 +180,7 @@ var _ = Describe("Migrate", func() {
 		It("Should find a database in the newest format", func() {
 			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Close()).To(Succeed())
 			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
@@ -189,7 +190,7 @@ var _ = Describe("Migrate", func() {
 			func(format pebblev1.FormatMajorVersion) {
 				db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
 					FormatMajorVersion: format,
-					Logger:             pebblekv.NewNoopLogger(),
+					Logger:             NewNoopLogger(),
 				}))
 				Expect(db.Close()).To(Succeed())
 				Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
@@ -225,7 +226,7 @@ var _ = Describe("Migrate", func() {
 
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatDefault, // Use oldest supported format
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 
 			Expect(oldDB.Set([]byte("key"), []byte("value"), nil)).To(Succeed())
@@ -242,7 +243,7 @@ var _ = Describe("Migrate", func() {
 			newDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 
 			val, closer := MustSucceed2(newDB.Get([]byte("key")))
@@ -259,7 +260,7 @@ var _ = Describe("Migrate", func() {
 		It("Should keep a migrated database that lost its format marker", func() {
 			db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatDefault,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Set([]byte("key"), []byte("value"), pebblev1.Sync)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
@@ -271,7 +272,7 @@ var _ = Describe("Migrate", func() {
 			Expect(os.WriteFile(marker, nil, 0o600)).To(Succeed())
 			migrated := MustSucceed(pebble.Open(tempDir, &pebble.Options{
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			value, closer := MustSucceed2(migrated.Get([]byte("key")))
 			Expect(string(value)).To(Equal("value"))
@@ -283,7 +284,7 @@ var _ = Describe("Migrate", func() {
 			"files", func() {
 			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Set([]byte("key"), []byte("value"), pebble.Sync)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
@@ -312,7 +313,7 @@ var _ = Describe("Migrate", func() {
 
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatDefault,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(oldDB.Close()).To(Succeed())
 
@@ -325,7 +326,7 @@ var _ = Describe("Migrate", func() {
 			db := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Set([]byte("test-key"), []byte("test-value"), nil)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
@@ -340,7 +341,7 @@ var _ = Describe("Migrate", func() {
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			val, closer := MustSucceed2(verifyDB.Get([]byte("test-key")))
 			Expect(string(val)).To(Equal("test-value"))
@@ -354,7 +355,7 @@ var _ = Describe("Migrate", func() {
 			db := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatMinSupported,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(db.Set([]byte("data-key"), []byte("data-value"), nil)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
@@ -364,7 +365,7 @@ var _ = Describe("Migrate", func() {
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			val, closer := MustSucceed2(verifyDB.Get([]byte("data-key")))
 			Expect(string(val)).To(Equal("data-value"))
@@ -377,7 +378,7 @@ var _ = Describe("Migrate", func() {
 
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(oldDB.Set([]byte("v1-key"), []byte("v1-value"), nil)).To(Succeed())
 			Expect(oldDB.Close()).To(Succeed())
@@ -392,7 +393,7 @@ var _ = Describe("Migrate", func() {
 			verifyDB := MustSucceed(pebble.Open(dbPath, &pebble.Options{
 				FS:                 vfs.Default,
 				FormatMajorVersion: pebble.FormatNewest,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			val, closer := MustSucceed2(verifyDB.Get([]byte("v1-key")))
 			Expect(string(val)).To(Equal("v1-value"))
@@ -424,7 +425,7 @@ var _ = Describe("Migrate", func() {
 					FS:                          mem,
 					FormatMajorVersion:          pebblev1.FormatMostCompatible,
 					DisableAutomaticCompactions: true,
-					Logger:                      pebblekv.NewNoopLogger(),
+					Logger:                      NewNoopLogger(),
 				}))
 				want := make(map[string][]byte, keys)
 				set := func(i int, name string) {
@@ -477,7 +478,7 @@ var _ = Describe("Migrate", func() {
 						fs := &stopFS{MemFS: mem, n: n}
 						db := MustSucceed(pebblev1.Open("db", &pebblev1.Options{
 							FS:     fs,
-							Logger: pebblekv.NewNoopLogger(),
+							Logger: NewNoopLogger(),
 						}))
 						Expect(db.RatchetFormatMajorVersion(pebblev1.FormatNewest)).
 							To(Succeed())
@@ -502,7 +503,7 @@ var _ = Describe("Migrate", func() {
 							To(BeFalse(), kill)
 						migrated := MustSucceed(pebble.Open(dir, &pebble.Options{
 							FormatMajorVersion: pebble.FormatNewest,
-							Logger:             pebblekv.NewNoopLogger(),
+							Logger:             NewNoopLogger(),
 						}))
 						for i := range keys {
 							value, ok := want[string(key(i))]
@@ -529,7 +530,7 @@ var _ = Describe("Migrate", func() {
 
 			oldDB := MustSucceed(pebblev1.Open(dbPath, &pebblev1.Options{
 				FormatMajorVersion: pebblev1.FormatMostCompatible,
-				Logger:             pebblekv.NewNoopLogger(),
+				Logger:             NewNoopLogger(),
 			}))
 			Expect(oldDB.Close()).To(Succeed())
 
