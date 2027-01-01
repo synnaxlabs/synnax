@@ -179,6 +179,7 @@ private:
         Health health;
         std::function<void()> on_close;
         std::function<void()> on_list;
+        std::function<void()> on_verify;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
         /// @brief verify_err is what each verify gives.
@@ -312,6 +313,12 @@ public:
         this->state->on_list = std::move(fn);
     }
 
+    /// @brief calls fn at each later verify, before the verify returns.
+    void on_verify(std::function<void()> fn) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->on_verify = std::move(fn);
+    }
+
     /// @returns the number of restarts, failed ones included.
     [[nodiscard]] std::size_t restarts() const {
         const std::lock_guard lock(this->state->mu);
@@ -369,6 +376,12 @@ public:
     }
 
     x::errors::Error verify(const synnax::can::bus::Bus &) override {
+        std::function<void()> on_verify;
+        {
+            const std::lock_guard lock(this->state->mu);
+            on_verify = this->state->on_verify;
+        }
+        if (on_verify) on_verify();
         const std::lock_guard lock(this->state->mu);
         return this->state->verify_err;
     }

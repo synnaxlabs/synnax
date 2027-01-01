@@ -52,12 +52,13 @@ public:
     }
 };
 
-/// @brief claims the port of dev in devices, and opens it.
-std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
-open(const std::shared_ptr<common::Holders> &devices, const Device &dev) {
+/// @returns the claim of dev on its port in devices, or transport::CONFIG_ERROR naming
+/// the device that has the port open.
+std::pair<std::unique_ptr<common::Holders::Claim>, x::errors::Error>
+claim(const std::shared_ptr<common::Holders> &devices, const Device &dev) {
     auto [key, key_err] = native::identity(dev.props.path);
     if (key_err) return {nullptr, key_err};
-    auto [claim, holder] = common::Holders::take(devices, key, dev.key, dev.name);
+    auto [taken, holder] = common::Holders::take(devices, key, dev.key, dev.name);
     if (holder.has_value())
         return {
             nullptr,
@@ -68,12 +69,7 @@ open(const std::shared_ptr<common::Holders> &devices, const Device &dev) {
                     "of them."
             ),
         };
-    auto [port, open_err] = Port::open(dev.props);
-    if (open_err) return {nullptr, open_err};
-    return {
-        std::make_unique<Held>(std::move(claim), std::move(port)),
-        x::errors::NIL,
-    };
+    return {std::move(taken), x::errors::NIL};
 }
 }
 
@@ -82,7 +78,17 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
     return this->connections.acquire(
         dev.key,
         dev.props.to_json(),
-        {.open = [devices = this->devices, dev] { return open(devices, dev); },
+        {.open = [devices = this->devices, dev]()
+             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
+             auto [taken, claim_err] = claim(devices, dev);
+             if (claim_err) return {nullptr, claim_err};
+             auto [port, open_err] = Port::open(dev.props);
+             if (open_err) return {nullptr, open_err};
+             return {
+                 std::make_unique<Held>(std::move(taken), std::move(port)),
+                 x::errors::NIL,
+             };
+         },
          .report = report}
     );
 }
@@ -93,6 +99,9 @@ x::errors::Error Ports::test(const Device &dev) {
         const auto [key, err] = native::identity(dev.props.path);
         if (!err && native::identity(path).first == key) return x::errors::NIL;
     }
-    return open(this->devices, dev).second;
+    // The claim ends before the open. A task of another device that starts during the
+    // test then finds the port in use and opens it later, where a claim would stop it.
+    if (auto err = claim(this->devices, dev).second) return err;
+    return Port::open(dev.props).second;
 }
 }
