@@ -63,9 +63,8 @@ describe("MQTT.Broker.useConnectModal", () => {
     });
     await openEdit(broker.key);
     await screen.findByRole("button", {
-      name: "Session press-1 client ID, 30s keep alive 1 changed",
+      name: "Session press-1 client ID, 45s keep alive 2 changed",
     });
-    screen.getByRole("button", { name: "Timing 45s keep alive 1 changed" });
   });
 
   it("should require a host", async () => {

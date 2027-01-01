@@ -576,6 +576,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     fireEvent.change(await screen.findByDisplayValue("text/plain"), {
       target: { value: "application/json" },
     });
@@ -619,6 +620,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     await screen.findByDisplayValue("/status");
     await selectFromDropdown("POST", "HEAD");
     await waitFor(() => expect(screen.queryByText("Expected value")).toBeNull());
@@ -644,6 +646,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     expect(await screen.findByDisplayValue("/status")).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await submitAndPass(server.rack);
@@ -687,6 +690,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Health check");
     fireEvent.change(await screen.findByDisplayValue("shallow"), {
       target: { value: "deep" },
     });
