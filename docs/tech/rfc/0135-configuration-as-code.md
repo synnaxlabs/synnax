@@ -395,14 +395,14 @@ A device file holds the fields that people set (§4.0). Devices come in two kind
 | Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, and the connection, with each secret and certificate by name                 | Rack, and the server trust of an OPC UA server                                                              |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
-the last column (`driver/common/sync.h:86-91`). The path of a file holds the device's
-folder, not the file. No scan finds the second kind, but the Driver writes the server
-trust of an OPC UA server. With `first_use`, it pins the first certificate that the
-server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
-record of the server, as `known_hosts` is for SSH. So the whole `server_trust` field
-stays in the Core. A server created from a file starts at `first_use`. An apply that
-changes the address keeps the pin, so the Driver refuses another server until a person
-resets the trust.
+the last column (`driver/common/sync.h:93-95`). The folder of a device shows only in the
+path of its file, never in the text of the file. No scan finds the second kind, but the
+Driver writes the server trust of an OPC UA server. With `first_use`, it pins the first
+certificate that the server shows (`schemas/synnax/opcua_server.oracle:92-123`). The pin
+is this Core's own record of the server, as `known_hosts` is for SSH. So the whole
+`server_trust` field stays in the Core. A server created from a file starts at
+`first_use`. An apply that changes the address keeps the pin, so the Driver refuses
+another server until a person resets the trust.
 
 ```json
 // projects/stand_3/devices/mod1.json
