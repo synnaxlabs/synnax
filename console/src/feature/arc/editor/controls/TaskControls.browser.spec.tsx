@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   awaitCommand,
   clickRedeploy,
   expectRedeployTooltip,
+  getControlsFrame,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -96,6 +97,20 @@ describe("TaskControls", () => {
     await waitFor(() =>
       expect(getIconButton(container, "play").getAttribute("aria-disabled")).toBeNull(),
     );
+  });
+
+  it("should keep the start button in view at every width", async () => {
+    const a = await createAutomation();
+    await client.arcs.updateTask(a.key, { rack: (await createArcRack()).key });
+    const { container } = await renderControls(a.key);
+    container.classList.add("console-arc");
+    const bar = getControlsFrame(container);
+    // 601 is the least width with the actions beside the status.
+    [320, 600, 601, 621, 900].forEach((width) => {
+      container.style.width = `${width}px`;
+      const { right } = getIconButton(container, "play").getBoundingClientRect();
+      expect(right, `at ${width} px`).toBeLessThan(bar.getBoundingClientRect().right);
+    });
   });
 
   it("should start the arc from the play button", async () => {
