@@ -233,6 +233,7 @@ func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []stri
 	return operators
 }
 
+// InferPower types a power. It has a unit only when its exponent is a number.
 func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
 	if postfix := ctx.AST.PostfixExpression(); postfix != nil {
 		baseType := InferPostfix(ctx.Child(postfix))
@@ -247,8 +248,7 @@ func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 		_ = InferFromUnaryExpression(ctx.Child(exponent))
 
 		// Power operation returns the unwrapped base type (e.g., chan f32 ^ i32 = f32,
-		// f64 ^ f64 = f64). A power has a unit only when its exponent is a number. A
-		// variable with the name inf also parses as one.
+		// f64 ^ f64 = f64). A variable with the name inf also parses as a number.
 		t := baseType.Unwrap()
 		unit := t.Unit
 		t.Unit = nil

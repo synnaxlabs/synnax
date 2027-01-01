@@ -135,6 +135,17 @@ var _ = Describe("Analysis", func() {
 		)
 	})
 
+	DescribeTable("KindNote",
+		func(a, b, note string) {
+			unit := func(text string) *types.Unit { return units.In(types.F64(), text).Unit }
+			Expect(units.KindNote(unit(a), unit(b))).To(Equal(note))
+			Expect(units.KindNote(unit(b), unit(a))).To(Equal(note))
+		},
+		Entry("a torque and an energy", "N·m", "J", "a torque and an energy do not convert"),
+		Entry("two energies", "kWh", "J", ""),
+		Entry("other dimensions", "N·m", "V", ""),
+	)
+
 	Describe("ScaleFactor", func() {
 		DescribeTable("valid conversions",
 			func(fromUnit, toUnit string, expected float64, approx bool) {

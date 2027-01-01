@@ -1275,3 +1275,20 @@ var _ = Describe("Series operand inference", func() {
 		),
 	)
 })
+
+var _ = Describe("OperatorUnit", func() {
+	s := types.TimeSpan().Unit
+	DescribeTable("Should give no unit to a v0.62 product or quotient of a unit",
+		func(op string, a, b, unit, v062 *types.Unit) {
+			Expect(atypes.OperatorUnit(parser.Config{}, op, a, b)).To(Equal(unit))
+			cfg := parser.Config{UnitlessProducts: true}
+			Expect(atypes.OperatorUnit(cfg, op, a, b)).To(Equal(v062))
+		},
+		Entry("a unit times a unit", "*", s, s, types.PowerUnit(s, 2), nil),
+		Entry("a unit times a number", "*", s, nil, s, s),
+		Entry("a number times a unit", "*", nil, s, s, s),
+		Entry("a unit over a number", "/", s, nil, s, s),
+		Entry("a number over a unit", "/", nil, s, types.PowerUnit(s, -1), nil),
+		Entry("a remainder", "%", s, s, s, s),
+	)
+})
