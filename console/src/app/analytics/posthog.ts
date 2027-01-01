@@ -235,7 +235,7 @@ export const create = (params: Promise<Params>, session: SharedSession): Transpo
         });
         const next = { ...resolved, posthog };
         loaded = next;
-        waiting.forEach((run) => run(next));
+        for (const run of waiting) run(next);
       }
     } catch (err) {
       failed = true;

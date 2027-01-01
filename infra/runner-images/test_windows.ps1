@@ -40,6 +40,17 @@ Test-Image 'GitHub CLI' { cmd /c 'gh --version 2>&1' }
 Test-Image 'Python' { cmd /c 'python --version 2>&1' }
 Test-Image 'zstd' { cmd /c 'zstd --version 2>&1' }
 Test-Image 'Bazel' { cmd /c 'bazel --version 2>&1' }
+Test-Image 'Bazel folder' {
+    $dir = Join-Path $env:TEMP 'bazel'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Set-Location $dir
+    Set-Content 'MODULE.bazel' ''
+    $base = cmd /c 'bazel info output_base 2>&1'
+    $base
+    if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+    cmd /c 'bazel shutdown 2>&1'
+    if ($base -notcontains 'C:/_bazel') { throw 'not in C:/_bazel' }
+}
 Test-Image 'GitHub runner' {
     cmd /c 'C:\actions-runner\bin\Runner.Listener.exe --version 2>&1'
 }

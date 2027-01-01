@@ -192,6 +192,8 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
+	// limitChanged holds one value while a RecheckLimit waits for Run.
+	limitChanged chan struct{}
 	// recordedMu orders the calls of syncRecordedClocks.
 	recordedMu sync.Mutex
 	mu         struct {
@@ -276,9 +278,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // newService returns a Service of cfg with no table open.
 func newService(cfg ServiceConfig) *Service {
 	s := &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		cfg:          cfg,
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		limitChanged: make(chan struct{}, 1),
 	}
 	s.builtins.Store(&builtinSet{})
 	s.filters.builtin = newBuiltinFilters(&s.builtins)
@@ -362,14 +365,17 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
-// that does not run before then runs at the next start. A second Run, or a Run after
-// Close, returns an error.
+// Run runs the storage deletes of committed channel deletes, and reports the channel
+// limit after each RecheckLimit, until ctx ends. A delete that does not run before then
+// runs at the next start. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) error {
 	if err := s.guard.Begin(); err != nil {
 		return err
 	}
 	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.reportLimits(ctx) })
 	s.drops.run(ctx)
 	return nil
 }

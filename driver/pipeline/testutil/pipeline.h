@@ -361,8 +361,9 @@ public:
 };
 
 class WriterFactory final : public pipeline::WriterFactory {
-    std::mutex mu;
+    mutable std::mutex mu;
     std::shared_ptr<WriterStream> last_stream;
+    synnax::framer::WriterConfig config;
 
 public:
     /// Stores all frames written through this factory's writers.
@@ -392,9 +393,6 @@ public:
     /// A queue of indices at which writers should return false for write operations.
     std::vector<int> return_false_ok_on;
 
-    /// Stores the most recent writer configuration passed to open_writer.
-    synnax::framer::WriterConfig config;
-
     /// When valid, open_writer blocks until it is ready.
     std::shared_future<void> open_gate;
 
@@ -402,13 +400,13 @@ public:
     std::shared_future<void> write_gate;
 
     /// Counts how many times open_writer has been called.
-    /// Atomic with release semantics so that readers who observe the incremented
-    /// value are guaranteed to see the config assignment that precedes it.
+    /// Once a reader sees a count, last_config returns the config of that open or of a
+    /// later one.
     std::atomic<size_t> writer_opens;
 
     /// @brief the frames of synnax::framer::PersistOnly writers, which a Core stores
     /// and does not stream. Such a writer takes no entry of the queues above, and
-    /// writer_opens, config and end_stream leave it out.
+    /// writer_opens, last_config and end_stream leave it out.
     std::shared_ptr<x::sync::List<x::telem::Frame>>
         persisted = std::make_shared<x::sync::List<x::telem::Frame>>();
 
@@ -430,7 +428,6 @@ public:
         close_errors(std::move(close_errors)),
         set_authority_errors(std::move(set_authority_errors)),
         return_false_ok_on(std::move(return_false_ok_on)),
-        config(),
         writer_opens(0) {}
 
     std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
@@ -477,6 +474,12 @@ public:
         writer->write_gate = this->write_gate;
         if (!err) this->last_stream = writer->stream;
         return {std::move(writer), err};
+    }
+
+    /// @brief returns the config of the writer that opened last. Thread-safe.
+    [[nodiscard]] synnax::framer::WriterConfig last_config() const {
+        std::lock_guard lock(this->mu);
+        return this->config;
     }
 
     /// @brief ends the stream of the writer that opened last with err, as the Core does

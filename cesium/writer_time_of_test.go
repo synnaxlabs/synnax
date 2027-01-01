@@ -939,7 +939,7 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(s.Close(ctx)).To(Succeed())
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
 			Expect(w.Close(ctx)).To(Succeed())
-			stored := telem.NewMultiSeries(read(ctx, a))
+			stored := NewMultiSeries(read(ctx, a))
 			Expect(
 				DataOf(stored),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
@@ -1097,7 +1097,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		source := read(ctx, src)
 		Expect(source).To(HaveLen(1))
-		stored := telem.NewMultiSeries(read(ctx, a))
+		stored := NewMultiSeries(read(ctx, a))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(TimeRangeOf(stored)).To(Equal(sec(7).Range(sec(10) + 1)))
 		Expect(
