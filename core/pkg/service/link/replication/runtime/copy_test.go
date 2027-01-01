@@ -735,7 +735,7 @@ var _ = Describe("Copy", func() {
 		arrives("After")
 	})
 
-	for i := range 40 {
+	for i := range 200 {
 	It(fmt.Sprintf("Probe of the rename %d", i), func(
 		ctx SpecContext,
 	) {
