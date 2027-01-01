@@ -390,8 +390,8 @@ describe("Uses", () => {
     "should fetch a list that reads uses again only for a foreign channel it matches",
     { retry: RECONCILE_RETRY },
     async () => {
-      const prefix = `uses_${id.create()}`;
-      const otherName = `other_${id.create()}`;
+      const prefix = `uses_${id.create().toLowerCase()}`;
+      const otherName = `other_${id.create().toLowerCase()}`;
       const create = async (name: string) =>
         (await client.channels.create({ name, dataType: "float32", virtual: true }))
           .key;

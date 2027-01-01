@@ -658,7 +658,7 @@ describe("arc", () => {
     it("should make the handle of a module from its name", async () => {
       const suffix = id.create();
       const created = await client.arcs.create(newModule(`Pump Start ${suffix}`));
-      expect(created.handle).toEqual(`Pump_Start_${suffix}`);
+      expect(created.handle).toEqual(`pump_start_${suffix.toLowerCase()}`);
       expect(await client.arcs.retrieve({ handle: created.handle })).toEqual([created]);
     });
 

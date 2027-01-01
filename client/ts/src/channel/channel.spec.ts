@@ -227,14 +227,14 @@ describe("Channel", () => {
         expect(retrieved.map((c) => c.key)).toEqual([...keys]);
       });
       it("should return the channels in the order they were passed", async () => {
-        const name = id.create();
+        const name = id.create().toLowerCase();
         const channel = await client.channels.create({
           name,
           leaseholder: 1,
           virtual: true,
           dataType: DataType.FLOAT32,
         });
-        const newName = id.create();
+        const newName = id.create().toLowerCase();
         const created = await client.channels.create(
           [
             {
@@ -262,7 +262,7 @@ describe("Channel", () => {
         dataType: DataType.FLOAT32,
       });
       const retrieved = await client.channels.retrieve(channel.key);
-      expect(retrieved.name).toEqual(channel.handle);
+      expect(retrieved.name).toEqual(channel.name);
       expect(retrieved.leaseholder).toEqual(1);
       expect(retrieved.virtual).toEqual(true);
       expect(retrieved.dataType).toEqual(DataType.FLOAT32);
@@ -352,7 +352,7 @@ describe("Channel", () => {
       expect(await client.channels.retrieve([])).toEqual([]);
     });
     test("retrieve by search term", async () => {
-      const prefix = id.create();
+      const prefix = id.create().toLowerCase();
       const names = [`${prefix}_1`, `${prefix}_2`];
       await client.channels.create(
         names.map((name) => ({ name, virtual: true, dataType: DataType.FLOAT32 })),
@@ -361,7 +361,7 @@ describe("Channel", () => {
       expect(results.map((c) => c.handle).sort()).toEqual(names);
     });
     test("retrieve by where", async () => {
-      const prefix = `qry_${id.create()}`;
+      const prefix = `qry_${id.create().toLowerCase()}`;
       const [a, , c] = await client.channels.create([
         { name: `${prefix}_a`, virtual: true, dataType: DataType.FLOAT32 },
         { name: `${prefix}_b`, virtual: true, dataType: DataType.FLOAT64 },
@@ -373,7 +373,7 @@ describe("Channel", () => {
       expect(res.map((ch) => ch.key).sort()).toEqual([a.key, c.key].sort());
     });
     test("retrieve by a flat filter", async () => {
-      const prefix = `qry_${id.create()}`;
+      const prefix = `qry_${id.create().toLowerCase()}`;
       const [a, , c] = await client.channels.create([
         { name: `${prefix}_a`, virtual: true, dataType: DataType.FLOAT32 },
         { name: `${prefix}_b`, virtual: true, dataType: DataType.FLOAT64 },
@@ -477,7 +477,7 @@ describe("Channel", () => {
       });
       await expect(client.channels.delete(channel.key)).rejects.toThrow(
         new ValidationError(
-          `cannot delete channel ${channel.handle} because task ${task.name} uses it`,
+          `cannot delete channel ${channel.name} because task ${task.name} uses it`,
         ),
       );
       await client.tasks.delete(task.key);
@@ -654,7 +654,7 @@ describe("cached reads", () => {
     it("reflects remote changes on an unsubscribed repeat retrieve", async () => {
       const ch = await createVirtual();
       const first = await client.channels.retrieve(ch.key);
-      expect(first.name).toEqual(ch.handle);
+      expect(first.name).toEqual(ch.name);
       const renamed = `qry_renamed_${id.create()}`;
       await remote.channels.rename(ch.key, renamed);
       // Unsubscribed queries hold no frozen answer: repeat retrieves refetch
@@ -754,7 +754,7 @@ describe("cached reads", () => {
     it("serves a key query straight from the record", async () => {
       const ch = await createVirtual();
       const cached = expectLive(client.channels.watch(ch.key).getCached());
-      expect(cached.name).toEqual(ch.handle);
+      expect(cached.name).toEqual(ch.name);
     });
 
     it("answers a keys query without a fetch", { retry: RECONCILE_RETRY }, async () => {
@@ -953,7 +953,7 @@ describe("cached reads", () => {
           .poll(() => query.Deleted.matches(client.channels.watch(ch.key).getCached()))
           .toBe(true);
         const last = expectDeleted(results.at(-1));
-        expect(last.corpse.name).toEqual(ch.handle);
+        expect(last.corpse.name).toEqual(ch.name);
         await expect(client.channels.retrieve(ch.key)).rejects.toThrow("deleted");
       } finally {
         off();

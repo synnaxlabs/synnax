@@ -143,7 +143,7 @@ var _ = Describe("Fold", func() {
 	})
 
 	It("Should keep two other handles apart", func() {
-		Expect(handle.Fold("ox_tank_pt")).ToNot(Equal(handle.Fold("ox_tankpt")))
+		Expect(handle.Fold("ox_tank_pt")).ToNot(Equal(handle.Fold("ox_tank_tc")))
 	})
 })
 

@@ -427,7 +427,9 @@ describe("Arc queries", () => {
       await waitFor(() => expect(result.current.form.value().key).toBeDefined());
       const { key } = result.current.form.value();
       assert(key != null);
-      expect((await client.arcs.retrieve(key)).handle).toEqual(`Pump_Start_${suffix}`);
+      expect((await client.arcs.retrieve(key)).handle).toEqual(
+        `pump_start_${suffix.toLowerCase()}`,
+      );
     });
   });
 

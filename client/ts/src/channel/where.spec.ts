@@ -128,7 +128,7 @@ describe("Where", () => {
     const client = createTestClient();
     await client.connect();
     await waitForStreamLive(client.connection);
-    const prefix = `where_order_${id.create()}`;
+    const prefix = `where_order_${id.create().toLowerCase()}`;
     const create = async (handle: string, name: string) =>
       await client.channels.create({
         handle: `${prefix}_${handle}`,

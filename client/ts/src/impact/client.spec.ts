@@ -418,7 +418,7 @@ describe("impact", () => {
         .apply(impact.moveToTier({ channels: [source.key], project: proj }))
         .catch((e: unknown) => e);
       expect(GlobalLinkError.matches(err)).toBe(true);
-      expect((err as Error).message).toContain(source.handle);
+      expect((err as Error).message).toContain(source.name);
       const read = await createTestClient().channels.retrieve(source.key);
       expect(read.project).toBeUndefined();
     });
