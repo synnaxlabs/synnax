@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,8 +53,9 @@ export class Client {
   /**
    * Makes a backup of the metadata of the Core: every record, but no telemetry. The
    * Core stays in use. The backup holds the password hashes and the encrypted secrets
-   * of the Core, so keep it as safe as the Core itself. To use it again, a Core also
-   * needs the `secrets.key` file, which the backup does not hold.
+   * of the Core, so keep it as safe as the Core itself. Keep a copy of the
+   * `secrets.key` file too. The backup does not hold it, and without it a restore
+   * clears the secret values and the passwords.
    * @returns the backup as a stream of the bytes of a tar archive. The stream fails
    * when the archive is not complete.
    * @throws {AccessDeniedError} if the caller lacks permission to create a backup.

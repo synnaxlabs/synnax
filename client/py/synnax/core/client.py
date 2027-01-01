@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -43,8 +43,9 @@ class Client:
         """Makes a backup of the metadata of the Core, and writes it to dest as a tar
         archive. The backup holds every record, but no telemetry, and the Core stays in
         use. It holds the password hashes and the encrypted secrets of the Core, so keep
-        it as safe as the Core itself. To use it again, a Core also needs the
-        ``secrets.key`` file, which the backup does not hold.
+        it as safe as the Core itself. Keep a copy of the ``secrets.key`` file too. The
+        backup does not hold it, and without it a restore clears the secret values and
+        the passwords.
 
         :param dest: The path to write the archive to. It must have a ``.tar``
             extension. The write is atomic: a failure leaves an existing dest as it was.
