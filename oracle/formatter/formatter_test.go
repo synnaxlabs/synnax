@@ -36,6 +36,12 @@ var _ = Describe("Format", func() {
 			source := "this is not valid {{{ oracle"
 			Expect(format(source)).To(Equal(source))
 		})
+
+		It("should return source unchanged when it nests past the parse limit", func() {
+			source := "Rows  const Row = " + strings.Repeat("[", 101) +
+				strings.Repeat("]", 101)
+			Expect(format(source)).To(Equal(source))
+		})
 	})
 
 	Describe("Imports", func() {

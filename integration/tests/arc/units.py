@@ -26,6 +26,24 @@ units_in_psi -> body(v=units_in_psi)
 units_in_bar > 50psi -> units_above
 """
 
+ARC_KEPT_UNITS_SOURCE = """
+units_kept_in > 50 -> units_kept_above
+units_kept_count > 1500 -> units_kept_count_above
+
+func hold(v f64) {
+    units_kept_out = 50.0
+}
+units_kept_start -> hold(v=units_kept_start)
+"""
+
+KEPT = {
+    "units_kept_in": (sy.DataType.FLOAT64, "psi", "bar"),
+    "units_kept_out": (sy.DataType.FLOAT64, "psi", "bar"),
+    "units_kept_count": (sy.DataType.INT32, "Pa", "kPa"),
+}
+"""The type of each channel that moves, the unit that the program keeps, and the new
+unit of the channel."""
+
 PSI = 1 / 14.503773773020923
 """The number of bar in 1 psi."""
 
@@ -46,12 +64,21 @@ class Units(ArcCase):
     1. A value of a channel in psi reaches a channel in bar in bar, from a flow, a
        product, math.avg(), and the body of a function.
     2. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
+    3. A program keeps the unit of a channel that moves to another one: its plain
+       numbers stay in the old unit in a comparison, in a write, and for a channel of
+       whole numbers.
     """
 
     arc_source = ARC_UNITS_SOURCE
     arc_name_prefix = "ArcUnits"
     start_cmd_channel = "start_units_cmd"
-    subscribe_channels = [*OUTPUTS, "units_above"]
+    subscribe_channels = [
+        *OUTPUTS,
+        "units_above",
+        "units_kept_out",
+        "units_kept_above",
+        "units_kept_count_above",
+    ]
 
     def setup(self) -> None:
         units = {"units_in_psi": "psi", "units_in_bar": "bar"}
@@ -66,12 +93,44 @@ class Units(ArcCase):
             retrieve_if_name_exists=True,
         )
         self.client.channels.create(
-            name="units_above",
-            data_type=sy.DataType.BOOLEAN,
+            [
+                sy.Channel(name=name, data_type=sy.DataType.BOOLEAN, virtual=True)
+                for name in (
+                    "units_above",
+                    "units_kept_above",
+                    "units_kept_count_above",
+                )
+            ],
+            retrieve_if_name_exists=True,
+        )
+        self.client.channels.create(
+            name="units_kept_start",
+            data_type=sy.DataType.FLOAT64,
             virtual=True,
             retrieve_if_name_exists=True,
         )
+        self.kept = [
+            self.move(name, data_type, old, new)
+            for name, (data_type, old, new) in KEPT.items()
+        ]
         super().setup()
+
+    def move(
+        self, name: str, data_type: sy.DataType, old: str, new: str
+    ) -> sy.channel.UnitUse:
+        """Create a channel whose oldest samples are in old and whose new ones are in
+        new, and return its use in old."""
+        ch = self.client.channels.create(
+            name=name, data_type=data_type, virtual=True, retrieve_if_name_exists=True
+        )
+        self.client.channels.dispatch(
+            ch.key,
+            [
+                sy.channel.set_unit(sy.channel.SetUnitPayload(unit=new)),
+                sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit=old)),
+            ],
+        )
+        return sy.channel.UnitUse(channel=ch.key, unit=0)
 
     def verify_sequence_execution(self) -> None:
         for psi in (50.0, 120.0):
@@ -83,3 +142,18 @@ class Units(ArcCase):
             self.log(f"Writing {bar} bar")
             self.writer.write("units_in_bar", bar)
             self.wait_for_eq("units_above", above)
+
+        self.load_arc(
+            ARC_KEPT_UNITS_SOURCE, name_prefix="ArcKeptUnits", units=self.kept
+        )
+        for bar, above in ((3.44, 0), (3.45, 1), (3.44, 0)):
+            self.log(f"Writing {bar} bar to a program that keeps psi")
+            self.writer.write("units_kept_in", bar)
+            self.wait_for_eq("units_kept_above", above)
+        for kpa, above in ((1, 0), (2, 1), (1, 0)):
+            self.log(f"Writing {kpa} kPa to a program that keeps Pa")
+            self.writer.write("units_kept_count", kpa)
+            self.wait_for_eq("units_kept_count_above", above)
+        self.log("Writing 50 psi from a program that keeps psi")
+        self.writer.write("units_kept_start", 1.0)
+        self.wait_for_near("units_kept_out", 50 * PSI, tolerance=1e-9)

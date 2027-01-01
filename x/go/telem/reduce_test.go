@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 )
 
 // reduce returns the series ReduceCut reduces s to.
@@ -168,14 +169,21 @@ var _ = Describe("Reduce", func() {
 			Expect(r.AlignmentMultiple).To(Equal(uint32(1)))
 		})
 
-		It("Should reduce a min/max group to NaN only when it starts with NaN", func() {
-			s := telem.NewSeriesV(math.NaN(), 1, 2, 4, math.NaN(), 3)
-			r := reduce(s, telem.AggregationMinMax, 3).Unmarshal[float64]()
-			Expect(r).To(HaveLen(4))
-			Expect(math.IsNaN(r[0])).To(BeTrue())
-			Expect(math.IsNaN(r[1])).To(BeTrue())
-			Expect(r[2:]).To(Equal([]float64{4, 3}))
-		})
+		nan := math.NaN()
+		DescribeTable("Should keep the extremes of a min/max group with",
+			func(samples, extremes []float64) {
+				r := reduce(telem.NewSeries(samples), telem.AggregationMinMax, 4)
+				// NaN is not equal to itself, so the bytes compare.
+				Expect(r.Data).To(Equal(telem.NewSeries(extremes).Data))
+			},
+			Entry("NaN at the start", []float64{nan, 5, 1, 3}, []float64{5, 1}),
+			Entry("NaN in the middle", []float64{2, nan, nan, 4}, []float64{2, 4}),
+			Entry("NaN at the end", []float64{5, 1, 3, nan}, []float64{5, 1}),
+			Entry("one sample among NaN", []float64{nan, nan, 7, nan}, []float64{7, 7}),
+			Entry("only NaN", []float64{nan, nan, nan, nan}, []float64{nan, nan}),
+			Entry("one sample", []float64{7}, []float64{7, 7}),
+			Entry("one sample, a NaN", []float64{nan}, []float64{nan, nan}),
+		)
 
 		It("Should keep the mean of each group", func() {
 			s := telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6)
@@ -375,7 +383,7 @@ var _ = Describe("Reduce", func() {
 
 		DescribeTable("Should reduce a group cut into parts once",
 			func(agg telem.Aggregation, parts ...telem.Series) {
-				whole := telem.NewMultiSeries(parts)
+				whole := NewMultiSeries(parts)
 				size := uint32(whole.Len())
 				expected := reduce(telem.Series{
 					DataType: parts[0].DataType,
@@ -428,6 +436,18 @@ var _ = Describe("Reduce", func() {
 				telem.AggregationMinMax,
 				telem.NewSeriesV(math.NaN(), 1),
 				at(telem.NewSeriesV[float64](5), 2),
+			),
+			Entry(
+				"min_max with only NaN in the first part",
+				telem.AggregationMinMax,
+				telem.NewSeriesV(math.NaN(), math.NaN()),
+				at(telem.NewSeriesV[float64](5, 1), 2),
+			),
+			Entry(
+				"min_max with only NaN in a later part",
+				telem.AggregationMinMax,
+				telem.NewSeriesV[float64](5, 1),
+				at(telem.NewSeriesV(math.NaN(), math.NaN()), 2),
 			),
 			Entry(
 				"average of three parts",

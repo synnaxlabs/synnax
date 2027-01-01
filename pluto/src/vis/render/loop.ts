@@ -314,40 +314,42 @@ export class Loop {
     if (!this.glLost && held.size > 0) {
       // The held requests waited longest, so they go first.
       const merged = new Map(held);
-      requests.forEach((req) => add(merged, req));
+      for (const req of requests.values()) add(merged, req);
       requests.clear();
-      merged.forEach((req, key) => requests.set(key, req));
+      for (const [key, req] of merged) requests.set(key, req);
       held.clear();
     }
     const forced = new Set<string>();
-    removed.forEach((r) => this.redrawUnder(r, forced));
+    for (const r of removed) this.redrawUnder(r, forced);
     this.holdLost();
     const frame = this.take(forced, budget);
     // Each key under the old box of a moved request joins the frame, as the frame
-    // clears that box. A key that joins can have moved too, and forEach visits the
+    // clears that box. A key that joins can have moved too, and the loop visits the
     // keys that join while it runs.
-    frame.forEach((req) => {
+    for (const req of frame.values()) {
       const gone = this.moved(req);
-      if (gone.size === 0) return;
+      if (gone.size === 0) continue;
       this.redrawUnder(gone, forced);
       this.holdLost();
-      forced.forEach((key) => {
+      for (const key of forced) {
         const joined = requests.get(key);
         if (joined != null) frame.set(key, joined);
-      });
-    });
+      }
+    }
     const drawn = new Set<CanvasVariant>();
-    frame.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
-    removed.forEach((r) => r.forEach((_, c) => drawn.add(c)));
+    for (const req of frame.values()) for (const c of req.canvases) drawn.add(c);
+    for (const r of removed) for (const c of r.keys()) drawn.add(c);
     if (frame.size > 0 || removed.length > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
       // A render that asks for a frame gets the next one.
-      frame.forEach((req) => requests.delete(req.key));
+      for (const req of frame.values()) requests.delete(req.key);
       try {
         const damage = new Map<string, box.Box[] | null>();
-        frame.forEach((req) => damage.set(req.key, this.damageOf(req, forced)));
-        removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
+        for (const req of frame.values())
+          damage.set(req.key, this.damageOf(req, forced));
+        for (const r of removed)
+          for (const [c, { box: b }] of r) this.clearRegion(b, [c]);
         this.clearRequests(frame, damage);
         this.renderSync(frame, damage, timed);
       } finally {
@@ -362,11 +364,11 @@ export class Loop {
   // context is lost, until the context is restored.
   private holdLost(): void {
     if (!this.glLost) return;
-    this.requests.forEach((req, key) => {
-      if (!req.canvases.includes("gl")) return;
+    for (const [key, req] of this.requests) {
+      if (!req.canvases.includes("gl")) continue;
       add(this.held, req);
       this.requests.delete(key);
-    });
+    }
   }
 
   // take picks the requests that a frame draws: every high request and every forced
@@ -377,14 +379,14 @@ export class Loop {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
     let elapsed = 0;
-    this.requests.forEach((req) => {
+    for (const req of this.requests.values()) {
       if (req.priority === "low" && !forced.has(req.key)) {
         low.push(req);
-        return;
+        continue;
       }
       frame.set(req.key, req);
       elapsed += this.cost(req);
-    });
+    }
     for (let i = 0; i < low.length; i++) {
       const cost = this.cost(low[i]);
       if (i > 0 && elapsed + cost > budget) break;
@@ -403,7 +405,7 @@ export class Loop {
     const last = bySet.get(canvasSet(req.canvases));
     if (last != null) return last;
     let longest = 0;
-    bySet.forEach((c) => (longest = Math.max(longest, c)));
+    for (const c of bySet.values()) longest = Math.max(longest, c);
     return longest;
   }
 
@@ -414,10 +416,10 @@ export class Loop {
     const byCanvas = this.drawn.get(req.key);
     if (byCanvas == null) return gone;
     const next = drawnBox(req);
-    req.canvases.forEach((c) => {
+    for (const c of req.canvases) {
       const last = byCanvas.get(c);
       if (last != null && !box.equals(last.box, next)) gone.set(c, last);
-    });
+    }
     return gone;
   }
 
@@ -428,19 +430,18 @@ export class Loop {
   // whose box does not move. A request of the key that is already pending or held and
   // draws on that canvas is newer, so it stays, and it can have moved.
   private redrawUnder(cleared: DrawnByCanvas, forced: Set<string>): void {
-    this.drawn.forEach((byCanvas, key) =>
-      byCanvas.forEach(({ box: b, request }, c) => {
+    for (const [key, byCanvas] of this.drawn)
+      for (const [c, { box: b, request }] of byCanvas) {
         const gone = cleared.get(c);
-        if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
+        if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) continue;
         forced.add(key);
         if (
           this.requests.get(key)?.canvases.includes(c) ||
           this.held.get(key)?.canvases.includes(c)
         )
-          return;
+          continue;
         this.requests.set(key, request);
-      }),
-    );
+      }
   }
 
   // damageOf returns the boxes that req clears, in its region and overscan, or null
@@ -474,7 +475,7 @@ export class Loop {
     frame: Map<string, Request>,
     damage: Map<string, box.Box[] | null>,
   ): void {
-    frame.forEach((req) => {
+    for (const req of frame.values()) {
       const next = drawnBox(req);
       let byCanvas = this.drawn.get(req.key);
       if (byCanvas == null) {
@@ -487,8 +488,8 @@ export class Loop {
           this.clearRegion(last.box, [c]);
         byCanvas.set(c, { box: next, request: req });
       }
-      (damage.get(req.key) ?? [next]).forEach((b) => this.clearRegion(b, req.canvases));
-    });
+      for (const b of damage.get(req.key) ?? [next]) this.clearRegion(b, req.canvases);
+    }
   }
 
   // clearRegion reports a clear that throws, so the frame still draws and ends, and the
@@ -511,7 +512,7 @@ export class Loop {
     timed: boolean,
   ): void {
     const { stats } = this;
-    frame.forEach((req) => {
+    for (const req of frame.values()) {
       const asked = damage.get(req.key);
       const inside =
         asked == null
@@ -519,7 +520,7 @@ export class Loop {
           : asked
               .map((b) => box.intersection(b, req.region))
               .filter((b) => !box.areaIsZero(b));
-      if (inside.length === 0) return;
+      if (inside.length === 0) continue;
       const start = this.now();
       if (timed) stats.beginRequest(req.key);
       let unclip: destructor.Destructor | undefined;
@@ -539,7 +540,7 @@ export class Loop {
       }
       bySet.set(canvasSet(req.canvases), cost);
       if (timed) stats.endRequest(cost);
-    });
+    }
   }
 
   /**

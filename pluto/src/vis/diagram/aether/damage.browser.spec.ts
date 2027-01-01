@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,7 +56,7 @@ interface Mounted {
 const mounted: Mounted[] = [];
 
 afterEach(() => {
-  mounted.forEach((m) => m.unmount());
+  for (const m of mounted) m.unmount();
   mounted.length = 0;
 });
 
@@ -82,9 +82,8 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     region: REGION,
     visible: true,
   });
-  children.forEach(({ key, type, state }) =>
-    stack.driver.update([...diagramPath, key], type, state),
-  );
+  for (const { key, type, state } of children)
+    stack.driver.update([...diagramPath, key], type, state);
   const m: Mounted = {
     surface,
     find: (key) => stack.driver.find([...diagramPath, key]),
@@ -155,10 +154,55 @@ interface Alone {
 const NARROW = box.construct(20, 16, 40, 20);
 
 const SCALES = [
-  { side: "right", direction: "y", caretSide: "right", externalScale: false },
-  { side: "left", direction: "y", caretSide: "left", externalScale: true },
-  { side: "bottom", direction: "x", caretSide: "top", externalScale: false },
+  { side: "right", caretSide: "right" },
+  { side: "left", caretSide: "left" },
+  { side: "right", caretSide: "top" },
 ] as const;
+
+const gaugeAlone = (
+  name: string,
+  track: record.Unknown,
+  sample: number,
+  extra: record.Unknown = {},
+): Alone => ({
+  name,
+  child: () => ({
+    key: "gauge",
+    type: gauge.Gauge.TYPE,
+    state: {
+      position: { x: 12, y: 8 },
+      track,
+      size: "small",
+      scale: {
+        bands: [
+          {
+            key: "high",
+            threshold: 80,
+            color: color.construct("#ff0000"),
+            flashing: false,
+            normal: false,
+          },
+        ],
+        smooth: false,
+      },
+      units: "psi",
+      color: color.construct("#3b84e5"),
+      telem: telemTest.numberSourceSpec(telemTest.source(sample)),
+      target: telemTest.numberSourceSpec(telemTest.source(100)),
+      ...extra,
+    },
+  }),
+});
+
+const STANDING = { variant: "straight", direction: "y", length: 50 };
+const LYING = { variant: "straight", direction: "x", length: 80 };
+
+const GAUGES = [
+  gaugeAlone("a gauge", { variant: "round", shape: "two_thirds" }, 42),
+  gaugeAlone("half a gauge past its end", { variant: "round", shape: "half" }, 900),
+  gaugeAlone("a gauge that stands", STANDING, 42, { size: "medium", numbered: true }),
+  gaugeAlone("a gauge that lies", LYING, -900, { size: "medium", numbered: true }),
+];
 
 const ALONE: Alone[] = [
   {
@@ -193,29 +237,15 @@ const ALONE: Alone[] = [
       },
     }),
   },
-  {
-    name: "a gauge",
-    child: () => ({
-      key: "gauge",
-      type: gauge.Gauge.TYPE,
-      state: {
-        box: box.construct(20, 16, 100, 100),
-        units: "psi",
-        color: color.construct("#3b84e5"),
-        telem: telemTest.numberSourceSpec(telemTest.source(42)),
-      },
-    }),
-  },
+  ...GAUGES,
   ...SCALES.map((options): Alone => ({
     name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
     child: () => ({
       key: "scale",
       type: scale.Scale.TYPE,
       state: {
-        box:
-          options.direction === "y"
-            ? box.construct(80, 20, 24, 120)
-            : box.construct(40, 60, 140, 24),
+        box: box.construct(80, 20, 24, 120),
+        outline: "M0,0H24V120H0Z",
         units: "psi",
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
         ...options,
@@ -226,8 +256,8 @@ const ALONE: Alone[] = [
 
 describe("Diagram damage", () => {
   describe("an element alone", () => {
-    [1, 2].forEach((dpr) =>
-      ALONE.forEach(({ name, child: createChild }) => {
+    for (const dpr of [1, 2])
+      for (const { name, child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -260,8 +290,6 @@ describe("Diagram damage", () => {
             Math.ceil(box.bottom(layout.box) * dpr),
           );
         });
-      }),
-    );
   });
 
   // The neighbor overlaps the box of the changed value, so the damage of the change
@@ -276,7 +304,7 @@ describe("Diagram damage", () => {
     { dpr: 1.5, zoom: 1.25, pan: xy.construct(7.3, 2.6) },
   ];
 
-  VIEWS.forEach(({ dpr, zoom, pan }) => {
+  for (const { dpr, zoom, pan } of VIEWS)
     it(`should leave what a full draw leaves when a value shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
       const children = (changed: telemTest.TestSource<number>): Child[] => [
         valueChild("changed", changed, CHANGED),
@@ -296,5 +324,4 @@ describe("Diagram damage", () => {
       expect(inked(expected)).toBeGreaterThan(50);
       expect(maxChannelDiff(actual, expected)).toBeLessThanOrEqual(8);
     });
-  });
 });

@@ -1309,6 +1309,51 @@ var _ = Describe("Part cache", func() {
 					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
 			})
 
+			// clocksOf returns what ClocksOf returns for keys in part 1 of the head of
+			// generation 2.
+			clocksOf := func(
+				first, last telem.TimeStamp,
+				keys ...uint32,
+			) ([]uint32, error) {
+				mu.Lock()
+				hp := heads[2][0]
+				mu.Unlock()
+				return c.Cache().ClocksOf(hp, keys, first, last)
+			}
+
+			DescribeTable("Should give each clock that the records of keys name",
+				func(want []uint32, keys ...uint32) {
+					switchTo(2, stored(data(4, 5, 10), data(5, 9, 20)))
+					Expect(clocksOf(20, 100, keys...)).To(ConsistOf(want))
+				},
+				Entry("of one key", []uint32{5}, uint32(8)),
+				Entry("of a key with several, also one outside the range",
+					[]uint32{5, 9}, uint32(6)),
+				Entry("of several keys, in any order",
+					[]uint32{5, 9}, uint32(8), uint32(7)),
+				Entry("of a key that is only its own clock", nil, uint32(5)),
+				Entry("of a key that the part does not hold", nil, uint32(11)),
+				Entry("of no key", nil),
+			)
+
+			It("Should give no clocks of a part whose stamps miss the range, with no "+
+				"read of it", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				Expect(clocksOf(31, 100, 6)).To(BeEmpty())
+				Expect(clocksOf(30, 100, 6)).Error().To(SatisfyAll(
+					MatchError(checkpoint.ErrPartReadFailed),
+					MatchError(place.ErrCorrupt),
+				))
+			})
+
+			It("Should refuse a part that the cache does not name", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(c.Cache().ClocksOf(state.Part{ID: 9}, []uint32{6}, 0, 100)).
+					Error().
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
+			})
+
 			// clocks returns what Clocks returns for key in the parts of the head of
 			// generation 2.
 			clocks := func(key uint32) ([]uint32, error) {
@@ -1411,6 +1456,97 @@ var _ = Describe("Part cache", func() {
 			})
 		})
 	}
+
+	Describe("Clocks and users in a part of the default size", func() {
+		const rare, common, others = 5_000, 5_001, 5_002
+		var (
+			reads int
+			keys  []uint32
+			parts []state.Part
+			// users holds the keys with a record on rare and on common. The second
+			// half of the records of a key on common is on others.
+			users = map[uint32][]uint32{
+				rare:   {700},
+				common: {3, 400, 800, 1_200, 1_600, 2_499},
+			}
+		)
+		BeforeEach(func() {
+			open(0, noFailure)
+			s := wide(2_500, 50)
+			keys = make([]uint32, 0, len(s.Channels))
+			for i, ch := range s.Channels {
+				keys = append(keys, ch.Key)
+				segs := records(ch)
+				for j := range segs {
+					switch {
+					case slices.Contains(users[rare], ch.Key):
+						segs[j].Clock = rare
+					case j < 25 && slices.Contains(users[common], ch.Key):
+						segs[j].Clock = common
+					default:
+						segs[j].Clock = others
+					}
+				}
+				s.Channels[i] = state.NewChannel(ch.Key, segs...)
+			}
+			switchTo(2, s)
+			Expect(len(fileBytes(fs, partFile))).To(BeNumerically(">", 8<<20))
+			mu.Lock()
+			parts = heads[2]
+			mu.Unlock()
+			fs.mu.Lock()
+			reads = 0
+			fs.onRead = func(name string, _ int64, _ int, err error) error {
+				if name == partFile {
+					reads++
+				}
+				return err
+			}
+			fs.mu.Unlock()
+		})
+
+		It("Should read the records of the users of a clock, and of no other key",
+			func() {
+				read := func(clock uint32) ([]state.User, bool, error) {
+					return c.Cache().Users(
+						clock, parts, telem.TimeStampMin, telem.TimeStampMax, nil, false,
+					)
+				}
+				used := func(clock uint32) (of []uint32, count int) {
+					GinkgoHelper()
+					got, _ := MustSucceed2(read(clock))
+					for _, u := range got {
+						Expect(u.Segment.Clock).To(Equal(clock))
+						of = append(of, u.Key)
+					}
+					return slices.Compact(of), len(got)
+				}
+				of, count := used(rare)
+				Expect(of).To(Equal(users[rare]))
+				Expect(count).To(Equal(50))
+				// The first question also reads the segment records once.
+				Expect(reads).To(BeNumerically("<", 100))
+				reads = 0
+				of, count = used(common)
+				Expect(of).To(Equal(users[common]))
+				Expect(count).To(Equal(25 * len(of)))
+				Expect(reads).To(BeNumerically("<=", 4*len(of)))
+			})
+
+		It("Should read the segment records once for the clocks of any keys", func() {
+			clocksOf := func(keys ...uint32) ([]uint32, error) {
+				return c.Cache().ClocksOf(
+					parts[0], keys, telem.TimeStampMin, telem.TimeStampMax,
+				)
+			}
+			Expect(clocksOf(keys...)).To(Equal([]uint32{rare, common, others}))
+			Expect(reads).To(BeNumerically("<", 100))
+			reads = 0
+			Expect(clocksOf(users[common]...)).To(Equal([]uint32{common, others}))
+			Expect(clocksOf(1, 2)).To(Equal([]uint32{others}))
+			Expect(reads).To(BeZero())
+		})
+	})
 
 	Context("With a clean that fails", func() {
 		var failed chan uint64

@@ -218,9 +218,9 @@ A config field comment ends with a blank `//` line, then its `[REQUIRED]` or
 
 Suites in `*_suite_test.go`, tests in `*_test.go`, blackbox `package foo_test`. BDD
 structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential execution;
-`Eventually`/`Consistently` for async; goroutine leak detection via
-`ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
-`MustSucceed`, `MustSucceed2`, `MustBeOK`, `MustOpen`, `DeferClose`.
+`Eventually`/`Consistently` for async; goroutine leak detection as in Rule 10. Utilities
+from `github.com/synnaxlabs/x/testutil`: `MustSucceed`, `MustSucceed2`, `MustBeOK`,
+`MustOpen`, `DeferClose`.
 
 These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
 the case in the plan or PR.
@@ -314,8 +314,12 @@ Every `*_suite_test.go` must call the leak checkers from
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
   `RunSpecs`). Snapshots goroutines before each spec and asserts none leak after,
   catching leaks with per-spec precision.
-- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
-  `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
+- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite`, each
+  function of a `SynchronizedBeforeSuite`, and every `BeforeAll`, so the snapshot is
+  taken before the node creates its fixtures.
+
+The linter also reports a check in any other place, except `ShouldNotLeakGoroutines()`
+as the first statement of a `BeforeEach`.
 
 ```go
 func TestChannel(t *testing.T) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -310,6 +310,8 @@ public:
     static constexpr TimeSpan min() {
         return TimeSpan(std::numeric_limits<int64_t>::min());
     }
+
+    friend void to_json(x::json::json &j, const TimeSpan &ts) { j = ts.value; }
 
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());

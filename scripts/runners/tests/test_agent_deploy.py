@@ -8,6 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 import base64
+import os
+import subprocess
 import sys
 from pathlib import Path
 from urllib.request import Request
@@ -395,6 +397,42 @@ class TestInstallCommands:
             "-Runners 'C:\\actions-runner', "
             "'C:\\Users\\Administrator\\Desktop\\actions-runner' }"
         ) in windows[-1]
+
+
+class TestStop:
+    """Tests for the commands that stop the agent."""
+
+    @pytest.mark.parametrize(
+        ("show", "code", "stopped"),
+        [
+            ("echo loaded", 0, True),
+            ("echo not-found", 0, False),
+            # Neither the look nor the stop reaches systemd.
+            ("exit 1", 1, True),
+        ],
+    )
+    def test_should_stop_the_agent_unless_the_runner_has_none(
+        self, tmp_path: Path, show: str, code: int, stopped: bool
+    ) -> None:
+        systemctl = tmp_path / "systemctl"
+        systemctl.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = stop ]; then touch "{tmp_path}/stopped"; exit {code}; fi\n'
+            f"{show}\n"
+        )
+        systemctl.chmod(0o755)
+        result = subprocess.run(
+            ["sh", "-c", "\n".join(STOP_LINUX)],
+            env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            check=False,
+        )
+        assert result.returncode == code
+        assert (tmp_path / "stopped").exists() is stopped
+
+    def test_should_fail_on_windows_when_it_cannot_list_the_processes(self) -> None:
+        assert STOP_WINDOWS[0] == "$ErrorActionPreference = 'Stop'"
+        listing = next(c for c in STOP_WINDOWS if "Win32_Process" in c)
+        assert "-ErrorAction" not in listing.split("|")[0]
 
 
 class TestCheckNames:

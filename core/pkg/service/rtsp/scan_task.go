@@ -23,9 +23,14 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// testConnectionCommand tests the connection to a camera, which need not be stored.
+const testConnectionCommand = "test_connection"
+
 // scanner is the driver.Scanner of the RTSP scan task.
 type scanner struct {
 	cameras cameras
+	// rack is the rack of the task, which spends the grants of its commands.
+	rack    rack.Key
 	timeout time.Duration
 }
 
@@ -64,7 +69,13 @@ func (s scanner) Check(ctx context.Context, cam camera.Camera) error {
 }
 
 // Exec implements driver.Scanner.
-func (scanner) Exec(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+func (s scanner) Exec(
+	ctx context.Context,
+	cmd task.Command,
+) (msgpack.EncodedJSON, error) {
+	if cmd.Type == testConnectionCommand {
+		return nil, s.testConnection(ctx, cmd)
+	}
 	return nil, driver.ErrUnsupportedCommand
 }
 

@@ -124,6 +124,15 @@
     color: var(--pluto-gray-l8);
 }
 
+.console-schematic-layers__item--within {
+    --pluto-bg: color-mix(in srgb, var(--pluto-selected-list-bg) 35%, transparent);
+    --pluto-hover-bg: color-mix(
+        in srgb,
+        var(--pluto-selected-list-bg) 60%,
+        transparent
+    );
+}
+
 .console-schematic-layers__item--drop-before {
     box-shadow: inset 0 2px 0 var(--pluto-primary-z);
 }

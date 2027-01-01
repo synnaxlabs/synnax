@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -527,6 +527,7 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     const auto gate = std::make_shared<GatedCore>(client);
     gate->allow(1'000'000);
     const auto opened = std::make_shared<std::atomic<bool>>(false);
+    const auto spool = open_temp_spool();
     Forwarder forwarder(
         gate,
         {.channels = {text.key},
@@ -534,9 +535,10 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
              {.key = "too_long", .name = "too_long"}
          ),
          .time_groups = {{text.key}}},
-        {.on_open = [opened] { *opened = true; },
+        {.drain_timeout = x::telem::MINUTE,
+         .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = 5 * x::telem::MILLISECOND},
-         .spool = open_temp_spool(),
+         .spool = spool,
          .segment_header = fixed_header({
              .cluster = x::uuid::create(),
              .channels = {text.key},
@@ -584,7 +586,10 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     wait_refused(4);
     write_around();
     wait_refused(5);
+    // close() returns once the forwarder sent the backlog, and leaves in the spool what
+    // is left at the drain timeout.
     ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
     ASSERT_EQ(forwarder.dropped().total(), 5);
     ASSERT_EQ(stored_texts(*client, text, {base, base + x::telem::SECOND}), want);
 }
@@ -604,6 +609,7 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
     }
     const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto warnings = std::make_shared<x::sync::List<std::string>>();
+    const auto spool = open_temp_spool();
     Forwarder forwarder(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
         {.channels = keys,
@@ -611,11 +617,12 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
              {.key = "split", .name = "split"}
          ),
          .time_groups = groups},
-        {.warn =
+        {.drain_timeout = x::telem::MINUTE,
+         .warn =
              [warnings](const std::string &message, const std::string &) {
                  warnings->push_back(message);
              },
-         .spool = open_temp_spool(),
+         .spool = spool,
          .segment_header = fixed_header({
              .cluster = x::uuid::create(),
              .channels = keys,
@@ -642,7 +649,10 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(5)
     );
+    // close() returns once the forwarder sent the backlog, and leaves in the spool what
+    // is left at the drain timeout.
     ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
     EXPECT_EQ(forwarder.dropped().total(), 1);
     const auto shown = warnings->snapshot();
     EXPECT_NE(std::ranges::find(shown, "The Core refused frames"), shown.end());

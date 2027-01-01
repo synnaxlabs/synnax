@@ -487,8 +487,9 @@ describe("Readout", () => {
     const GREEN = color.construct("#00ff00");
     const BLUE = color.construct("#0000ff");
 
-    const setReading = (s: Setup, reading: number): void =>
-      [...s.sources.values()].forEach((source) => source.setValue(reading));
+    const setReading = (s: Setup, reading: number): void => {
+      for (const source of [...s.sources.values()]) source.setValue(reading);
+    };
 
     it("should show the name of the entry that the channel matches", async () => {
       const s = await named(1);
@@ -653,7 +654,7 @@ describe("Readout", () => {
         s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
       const fill = (): string => getComputedStyle(s.reading()).backgroundColor;
       const strip = (): HTMLElement => s.find(".pluto-readout__strip");
-      const state = (): HTMLElement => s.find(".pluto-readout__state");
+      const state = (): HTMLElement => s.find(".pluto-symbol-strip__state");
       const stateColor = (): string => getComputedStyle(state()).backgroundColor;
       expect(color.construct(stateColor())).toEqual(ORANGE);
       expect(state().offsetWidth).toBe(strip().clientWidth);

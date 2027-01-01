@@ -54,11 +54,15 @@ export interface DeleteDataModalParams {
   folders?: group.Key[];
   /** Starts with the time of the range, in every channel. */
   range?: ranger.Key;
+  /** Starts with this time, and shows it with some time around it. */
+  timeRange?: TimeRange;
   /**
    * How long after each read of the saved data to read it again, because a delete also
    * takes the samples that arrive while the dialog is open.
    */
   refresh?: SavedData.Pause;
+  /** Runs once the data is gone, which is after the dialog closes. */
+  onDeleted?: () => void;
 }
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
@@ -80,9 +84,15 @@ const startingKeys = (
   return range == null ? NO_KEYS : Channel.keysOf(root);
 };
 
+const startingTime = ({ range, timeRange }: DeleteDataModalParams): Time =>
+  timeRange == null
+    ? { kind: range == null ? undefined : "range", range }
+    : withTimeRange({}, timeRange);
+
 const DeleteData = ({
   close,
   refresh = pauseAfter,
+  onDeleted,
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
@@ -93,10 +103,7 @@ const DeleteData = ({
   const { root } = choices;
   const diskSizes = Channel.useSizes();
   const [picked, setPicked] = useState<channel.Key[]>();
-  const [time, setTime] = useState<Time>({
-    kind: params.range == null ? undefined : "range",
-    range: params.range,
-  });
+  const [time, setTime] = useState<Time>(() => startingTime(params));
   const [keepOthers, setKeepOthers] = useState(false);
   const [lit, setLit] = useState<Edge>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -125,7 +132,7 @@ const DeleteData = ({
   const timeRange = timeRangeOf(time, range?.timeRange);
   const valid = timeRange?.isValid === true;
   const loss = SavedData.useLoaded(
-    selection == null || !valid ? null : `${selection} ${timeRange.toString()}`,
+    selection == null || !valid ? null : `${selection} ${SavedData.timeKey(timeRange)}`,
     async () => await loadLoss(client!, channels, timeRange!),
     { version, refresh },
   );
@@ -150,6 +157,7 @@ const DeleteData = ({
         const description = AuthError.matches(e) ? undefined : PARTIAL;
         return handleError(e, { ...failed, description });
       }
+      onDeleted?.();
       addStatus({
         variant: "success",
         name,
@@ -212,7 +220,7 @@ const DeleteData = ({
                 marks={MARKS}
                 keepRanges={keepRanges}
                 setsEnd={time.kind === "before"}
-                focus={inRange ? range?.timeRange : undefined}
+                focus={inRange ? range?.timeRange : params.timeRange}
                 lit={lit}
                 hovered={hovered}
                 onHover={setHovered}

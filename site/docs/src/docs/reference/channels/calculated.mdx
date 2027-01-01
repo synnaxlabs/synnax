@@ -63,9 +63,9 @@ output values.
 
   <Fragment slot="console">
 
-1. Click **Create calculated channel** in the
-   [channels toolbar](/reference/get-started/ui-overview#channels), or run the "Create
-   calculated channel" command in the
+1. Click **Create channel** in the
+   [channels toolbar](/reference/get-started/ui-overview#channels) and select
+   **Calculated** under **Kind**. Or run the "Create calculated channel" command in the
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Enter the **Channel name**.
 3. To put the channel in a folder, select it under **Folder**. To keep it at the top
@@ -182,10 +182,10 @@ const rps = await client.calculations.create({
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Edit calculation**. Change
-the **Channel name**, **Description**, expression, or **Operation**. Click **Save**. If
-the Console shows the changes that the rename will make, review them and click
-**Rename**.
+Right-click the channel in the channels toolbar and select **Open**. In the
+**Calculation** section of its page, click the pencil. Change the expression, the
+**Operation**, or the [primary input](#primary-input), then click **Save**. The channel
+keeps its old calculation until you save.
 
 <Video
   id="client/calculated-channels/edit"
@@ -369,14 +369,14 @@ arrive, and only in live data.
 An expression is the body of an Arc function. Refer to the inputs by name or path, and
 return the value of the calculated channel. An expression can have many statements.
 
-```arc
+```arc fragment
 drop := inlet_pressure - outlet_pressure
 return drop * 0.0689
 ```
 
 Use an `if` statement to set a flag:
 
-```arc
+```arc fragment
 if tank_pressure > 500.0 {
     return 1
 }
@@ -432,13 +432,25 @@ When you want an output at each sample of one input and at no other time, name t
 input as the primary input. For example, name it to sample a fast pressure at the times
 of a slow weight.
 
-Pass the channel key as `primary` when you create the calculation. To change the primary
-input later, dispatch a `set` action to the calculation. To go back to the times that
-Synnax sets, dispatch a `remove` action for `primary`.
+In code, pass the channel key as `primary` when you create the calculation. To change
+the primary input later, dispatch a `set` action to the calculation. To go back to the
+times that Synnax sets, dispatch a `remove` action for `primary`.
 
-<Client.Tabs
-  unavailable={{ console: "The Console has no field for the primary input." }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Start a [new calculated channel](#create-a-calculated-channel), or open the page of
+   an [existing one](#edit-a-calculated-channel) and click the pencil in its
+   **Calculation** section.
+2. For **Primary input**, select the channel. The list shows only the channels that the
+   expression reads.
+3. Click **Create** for a new channel, or **Save** for an existing one.
+
+To go back to the times that Synnax sets, select **Auto** in the same list, then save.
+When the **Calculation** section shows no **Primary input**, Synnax sets the times.
+
+  </Fragment>
 
   <Fragment slot="python">
 
