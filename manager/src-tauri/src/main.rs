@@ -45,6 +45,8 @@ use tauri_plugin_dialog::{
     DialogExt, MessageDialogBuilder, MessageDialogButtons, MessageDialogKind,
 };
 use watch::{Notices, Watcher};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 /// Starts the tool with its icon only, as the login entry does.
 const BACKGROUND: &str = "--background";
@@ -422,11 +424,25 @@ fn ask(app: AppHandle, message: String, detail: String, confirm: String) -> bool
         .blocking_show()
 }
 
-/// Tells the person what went wrong, unless a page that shows it is in view.
+/// Returns whether the person works in the page now.
+#[cfg(target_os = "macos")]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    page.is_focused().unwrap_or_default()
+}
+
+/// Returns whether the person works in the page now. On Windows the web view takes the
+/// focus from its window, so this looks at the window in front instead.
+#[cfg(windows)]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    // SAFETY: The call takes nothing, and its answer is only compared.
+    let front = unsafe { GetForegroundWindow() };
+    page.hwnd().is_ok_and(|window| window.0 == front.0)
+}
+
+/// Tells the person what went wrong, unless a page of the tool is in front.
 #[tauri::command(async)]
 fn tell(app: AppHandle, message: String, detail: String) {
-    let in_view = |page: &WebviewWindow| page.is_visible().unwrap_or_default();
-    if !app.webview_windows().values().any(in_view) {
+    if !app.webview_windows().values().any(is_in_front) {
         dialog(&app, message, detail)
             .kind(MessageDialogKind::Error)
             .blocking_show();

@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { installation } from "@synnaxlabs/client/installation/internal";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useRef } from "react";
 
 import { Core } from "@/core";
 import { Native } from "@/native";
@@ -20,11 +22,24 @@ import { Native } from "@/native";
 export const usePick = (): ((key: Core.ActionKey) => void) => {
   const bridge = Native.useBridge();
   const core = Native.useCore();
+  const latest = useSyncedRef(core);
+  const asking = useRef(false);
   const restart = async (): Promise<void> => {
     const interrupted = Core.listInterrupted(core);
     if (interrupted.length > 0) {
-      const prompt = installation.describeRestart(interrupted);
-      if (!(await bridge.ask(prompt, "Restart"))) return;
+      if (asking.current) return;
+      asking.current = true;
+      let confirmed = false;
+      try {
+        confirmed = await bridge.ask(installation.describeRestart(interrupted), "Restart");
+      } catch (e) {
+        console.error(e);
+      }
+      asking.current = false;
+      // The Core can stop while the question waits for its answer.
+      const stale =
+        !Core.canAsk("restart", latest.current) || Core.isWaiting(latest.current);
+      if (!confirmed || stale) return;
     }
     bridge.change({ type: "restart" });
   };
@@ -41,7 +56,7 @@ export const usePick = (): ((key: Core.ActionKey) => void) => {
       case "cancel_update":
         return bridge.change({ type: key });
       case "restart":
-        restart().catch(console.error);
+        void restart();
         return;
       case "console":
         return bridge.openConsole();

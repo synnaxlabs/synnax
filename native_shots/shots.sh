@@ -35,6 +35,11 @@ osascript -e 'tell application "System Events" to keystroke "w" using command do
 "$1" > /dev/null 2>&1 & sleep 3; snap icon-gone-window
 ./shoot 642 593; sleep 2; snap icon-added; ./shoot; sleep 1; snap icon-back; close
 ./shoot; sleep 1; ./shoot type Restart; sleep 2; snap icon-back-restart; close
+./state pretend $CORE idle; sleep 2.5
+osascript -e 'tell application "Finder" to activate'; sleep 1
+./shoot; sleep 1; ./shoot type Stop; sleep 2.5; snap fail-behind
+osascript -e 'tell application "System Events" to key code 36'; sleep 1
+"$1" > /dev/null 2>&1 & sleep 2; ./shoot 490 276; sleep 2.5; snap fail-in-front
 kill -0 $TOOL && echo "the tool still works"; ps -o rss,command -p $TOOL
 if [ -n "$LONG" ]; then
   osascript -e 'tell application "System Events" to keystroke "w" using command down'

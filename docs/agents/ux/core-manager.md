@@ -42,8 +42,8 @@ too. This file holds what is only here.
   no such section.
 - What an action interrupts or copies is a small second line under its label. Before
   macOS 14.4 it stands in parentheses after the label.
-- Nothing but Open Core Manager, an update, and a fix opens the window. A question and a
-  failure are small dialogs of the system.
+- Only Open Core Manager, Finish Setup, an update, and a fix open the window. The
+  question before a restart and a failure are small dialogs of the system.
 
 ## Panel on Windows
 
