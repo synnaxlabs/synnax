@@ -278,13 +278,14 @@ class ConfigAsCode(HardwareCase):
         return done
 
     def _git(self, *args: str) -> None:
-        config = ["user.name=Ada", "user.email=ada@example.com", "commit.gpgsign=false"]
-        options = [part for entry in config for part in ("-c", entry)]
+        who = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"]
         done = subprocess.run(
-            ["git", *options, *args], cwd=self.root, capture_output=True, text=True
+            ["git", *who, *args], cwd=self.root, capture_output=True, text=True
         )
         assert done.returncode == 0, f"git {args[0]} failed: {done.stderr}"
 
     def _commit(self) -> None:
         self._git("add", "--all")
-        self._git("commit", "--quiet", "--message", "Change the project")
+        self._git(
+            "commit", "--no-gpg-sign", "--quiet", "--message", "Change the project"
+        )
