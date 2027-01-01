@@ -354,6 +354,54 @@
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
 
+## What a control shows
+
+- The field of a setpoint, a select, or an input shows what a person asked for. Under a
+  line, a smaller value, 13 px at 450 in gray l9, shows what the device reports. It has
+  no word beside it and no hover text. Rejected: the words "Now", "Device", and
+  "Reported by the device", also as hover text, and a large reported value, because the
+  asked value is the one that a person works with.
+- A gray check (l8) follows the reported value while it is what was asked for. No check
+  shows while a person types or while the two differ. It comes after the value, so the
+  value starts at the edge of the one above, and a check that goes moves nothing.
+  Rejected: the check before the value, a channel icon in its place, and no icon.
+- The sample of a sensor never lands on the asked number, so a number agrees once it is
+  within 5% of the asked change. The change starts at the number that the device
+  reported when the command went out. When nobody knows it, as after a reload, the two
+  must be equal at the precision shown, so the check never claims too much. An entry and
+  a text agree when they are equal. `command.agree` is the one rule.
+- Set shows only while an edit waits. It takes its room from the field, so the symbol
+  keeps its size and its lines stay in place. Only a field too narrow for both grows
+  while a person types.
+- With a **Step**, a button joins each side of the field, as tall as both values. A
+  press changes the edit, and Set sends it. While a typed number waits, both are dimmed
+  and take no press, because a step from it has no clear start. A change of unit
+  converts a step by the ratio alone: a step of 5 °C is a step of 9 °F, never 41 °F.
+- A button or a select with a state channel has the strip of a readout under it: 9 px
+  under a 1 px line, in the color of the entry that the device reports. The body keeps
+  the color that a person picked. An entry with no color leaves the strip empty. A
+  select whose enumeration has no colors has no strip. Rejected: the asked state in the
+  strip, because it shows a command as a fact.
+- A button with a state always has its strip. With no enumeration, zero is Off and every
+  other value is On. An On with no color takes the primary color, because the built-in
+  On has none. A button with no state channel has no strip.
+- A switch has no strip. Its track takes the color of On.
+- A color tints each surface of a field and colors each of its lines. The field and the
+  reported value take 8% of it, over gray l1 and l0. A step button takes 20%, 30% under
+  the pointer, and 40% while pressed. The border of a strip takes the color of the
+  button above it, and a 1 px line in gray l0 parts the two, so a solid button and a
+  state in one color stay apart.
+- The side connection points of a button stay level with its face, with a strip or
+  without one.
+- The control icon sits under the strip or the reported value, in the middle, 4 px away,
+  and takes no room. In a table it stays beside the control. Rejected: beside the name,
+  and inside the reported value.
+- A button whose state channel was deleted still sends, because it can be a stop button.
+  It shows the deleted badge. Only a deleted command channel disables it.
+- Every control and readout on a schematic and in a table has a 1 px border on every
+  screen. The rest of the Console draws 0.5 px on a dense screen. Rejected: 0.5 px on a
+  control.
+
 ## Presses while a command is pending
 
 - A press on a valve, a switch, or a table's Switch sends the other command only when
@@ -367,13 +415,17 @@
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.
-- A setpoint and a select show the last command in the field, and the state that the
-  device reports beside it. A command never shows as the state.
+- A control follows "What a control shows". Its cell is low, so what the device reports
+  stands to the left of the field, with its check, and a button and a select have the
+  slim bar of a table readout under them in place of the strip: 3 px tall, 2 px under a
+  24 px control. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
-  beside them. Both widths follow the size of its text. A change of type widens a column
-  that is too narrow.
+  beside them. Both widths follow the size of its text. Its step buttons go last, where
+  six characters no longer fit beside Set. A change of type widens a column that is too
+  narrow.
+- A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
