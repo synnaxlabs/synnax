@@ -79,6 +79,37 @@ var _ = Describe("TS Group Plugin", func() {
 		Expect(resp.Files).To(BeEmpty())
 	})
 
+	It("Should import the type of a module outside the known packages", func() {
+		resp := MustGenerate(`
+			@ts output "console/src/group"
+
+			Key = uuid
+			Type enum {
+				rack = "rack"
+			}
+			Group struct {
+				key   Key {
+					@key
+				}
+				scope Type
+
+				@resource type "group"
+			}
+			Rack struct {
+				key   uint32 {
+					@key
+				}
+				group Key? {
+					@group scope rack
+				}
+
+				@resource type "rack"
+			}
+		`, "group", NewMockFileLoader(), p)
+		ExpectContent(resp, "members.gen.ts").
+			ToContain(`import { Type } from "./types.gen";`)
+	})
+
 	It("Should return the error of a malformed @group", func() {
 		req := MustGenerateRequest(`
 			import "schemas/group"
