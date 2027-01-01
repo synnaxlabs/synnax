@@ -1,0 +1,146 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Units of a calculation", func() {
+	const outKey = 1
+	// inputs holds the unit of each input channel. Each channel has the value 50, and
+	// rho has 1000.
+	inputs := map[string]string{
+		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
+		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
+		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
+	}
+	// write returns what source writes to the channel out, which has the unit unit.
+	write := func(ctx SpecContext, source, unit string) float64 {
+		GinkgoHelper()
+		defs := map[string]channelDef{
+			"out": {dt: units.In(types.F64(), unit), id: outKey},
+		}
+		digests := []channels.Digest{{Key: outKey, DataType: telem.Float64T}}
+		keys := make(map[string]uint32)
+		for name, unit := range inputs {
+			key := uint32(outKey + 1 + len(keys))
+			keys[name] = key
+			defs[name] = channelDef{dt: units.In(types.F64(), unit), id: int(key)}
+			digests = append(
+				digests,
+				channels.Digest{Key: key, DataType: telem.Float64T},
+			)
+		}
+		h := newRuntimeHarness(ctx, source, channelSymbols(defs), digests...)
+		defer h.Close(ctx)
+		for name, key := range keys {
+			value := 50.0
+			if name == "rho" {
+				value = 1000
+			}
+			h.Step(ctx, key, telem.NewSeriesV(value))
+		}
+		fr, _ := h.Flush()
+		written := readAll[float64](fr, outKey)
+		Expect(written).ToNot(BeEmpty())
+		return written[len(written)-1]
+	}
+
+	// The numbers come from Pint 0.26.2.
+	DescribeTable(
+		"Should write the number that Pint gives",
+		func(ctx SpecContext, source, unit string, expected float64) {
+			Expect(write(ctx, source+" -> out", unit)).
+				To(BeNumerically("~", expected, 1e-14*expected))
+		},
+		Entry("a speed", "10km / 2h", "m/s", 1.3888888888888888),
+		Entry("a force from a pressure", "p_psi * a_m2", "N", 1.7236893232920904e7),
+		Entry("an energy from a power", "v_v * i_a * 1h", "J", 9e6),
+		Entry("a power from a torque", "tau * w_rpm", "W", 261.79938779914943),
+		Entry("a volume from a flow", "q_lpm * t_s", "m³", 0.04166666666666667),
+		Entry("the speed of a flow from its pressure",
+			"(2 * p_psi / rho) ^ 0.5", "m/s", 26.25786985489943),
+		Entry("a product as a torque", "2ft * 3lbf", "N·m", 8.134907689988403),
+		Entry("a product as an energy", "2ft * 3lbf", "J", 8.134907689988403),
+		Entry("a force from two lengths",
+			"p_psi * 1in * 1in", "N", 222.41108076302504),
+		Entry("a total pressure",
+			"p_psi + 0.5 * rho * (50km / 1h) ^ 2", "bar", 4.411884819423687),
+		Entry("a speed from a turn", "w_rpm * l_m", "m/s", 261.79938779914943),
+		Entry("a sum of two speeds", "50km / 1h + 1m / 1s", "m/s", 14.88888888888889),
+		Entry(
+			"a pressure from two times",
+			"p_psi * 2s / 1ms",
+			"bar",
+			6894.757293168361,
+		),
+	)
+
+	DescribeTable("Should write",
+		func(ctx SpecContext, source, unit string, expected float64) {
+			Expect(write(ctx, source, unit)).
+				To(BeNumerically("~", expected, 1e-14*expected))
+		},
+		Entry("a rate from one over a time", "1 / 2s -> out", "Hz", 0.5),
+		Entry("a percent from units that cancel", "10hz * 1ms -> out", "%", 1.0),
+		Entry("a percent of a percent", "50pct * 50pct -> out", "%", 25.0),
+		Entry("a percent of a pressure", "p_psi * 50pct -> out", "psi", 25.0),
+		Entry("the number of a unit that matches", "p_psi * 2s -> out", "psi·s", 100.0),
+		Entry("a unit that two units make",
+			"p_psi * 2s -> out", "kPa·ms", 50*2*6894.757293168362),
+		Entry("a ratio times a number", "p_psi / 10psi * 100 -> out", "", 500.0),
+		Entry("a rate of a difference in °C", "(tc - 20degC) / 10s -> out", "K/s", 3.0),
+		Entry("the text of a person", "n * t_s -> out", "widgets·s", 2500.0),
+		Entry("a sum that a variable holds", `
+			func sum(f f64 N) f64 {
+				total := f * 2s
+				total = total + f * 1000ms
+				return f64(total)
+			}
+			sum(f_n) -> out`, "", 150.0),
+		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
+		// a torque takes the sum. The number is right.
+		Entry("a product in a smaller unit and an energy, as a torque",
+			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
+	)
+
+	DescribeTable("Should compile to the same code as with no units",
+		func(ctx SpecContext, source, p, t string) {
+			compile := func(p, t string) []byte {
+				GinkgoHelper()
+				program := MustSucceed(arc.CompileText(
+					ctx,
+					arc.Text{Raw: source + " -> out"},
+					symbol.NewRoot(StaticResolver(channelSymbols(map[string]channelDef{
+						"p":   {dt: units.In(types.F64(), p), id: 2},
+						"t":   {dt: units.In(types.F64(), t), id: 3},
+						"out": {dt: types.F64(), id: outKey},
+					})), stl.NewSymbols()),
+				))
+				return program.WASM
+			}
+			Expect(compile(p, t)).To(Equal(compile("", "")))
+		},
+		Entry("a product", "p * t", "psi", "s"),
+		Entry("a quotient", "p / t", "km", "s"),
+		Entry("a power", "p ^ 2 * t", "psi", "s"),
+	)
+})

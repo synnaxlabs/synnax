@@ -10,7 +10,9 @@
 package types
 
 import (
+	"math"
 	"strconv"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -240,13 +242,20 @@ func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 
 		ctx.TypeMap[postfix] = baseType
 		// Recursively infer exponent type (right-associative)
-		_ = InferFromUnaryExpression(ctx.Child(ctx.AST.UnaryExpression()))
+		exponent := ctx.AST.UnaryExpression()
+		_ = InferFromUnaryExpression(ctx.Child(exponent))
 
-		// Power operation returns the unwrapped base type
-		// (e.g., chan f32 ^ i32 = f32, f64 ^ f64 = f64). A power of a unit value has
-		// no unit.
+		// Power operation returns the unwrapped base type (e.g., chan f32 ^ i32 = f32,
+		// f64 ^ f64 = f64). A power has a unit only when its exponent is a number. A
+		// variable with the name inf also parses as one.
 		t := baseType.Unwrap()
+		unit := t.Unit
 		t.Unit = nil
+		power, err := strconv.ParseFloat(strings.Trim(exponent.GetText(), "()"), 64)
+		if err == nil && math.Abs(power) <= math.MaxFloat64 {
+			t.Unit = types.PowerUnit(unit, power)
+		}
+		ctx.TypeMap[ctx.AST] = t
 		return t
 	}
 	return types.Type{}

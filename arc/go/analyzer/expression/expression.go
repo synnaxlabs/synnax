@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -193,6 +193,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		return
 	}
 
+	unit := firstType.Unit
 	for i := 1; i < len(items); i++ {
 		next := infer(ctx.Child(items[i]).WithTypeHint(firstType))
 		nextType := next.Unwrap()
@@ -210,9 +211,14 @@ func validateType[T, N antlr.ParserRuleContext](
 			first,
 			firstType,
 			next,
+			unit,
 			items[i],
 		); !ok {
 			return
+		}
+		// A sum has no unit when its first operand has none.
+		if firstType.Unit != nil {
+			unit = basetypes.CommonUnit(unit, nextType.Unit)
 		}
 		reportOperands(ctx, items[0], items[i], meets, nextType)
 	}
@@ -220,21 +226,24 @@ func validateType[T, N antlr.ParserRuleContext](
 }
 
 // checkOperand checks next, the operand item of the opName operation, against first,
-// the first operand, whose type is firstType so far. It adds a diagnostic and returns
-// false when the operand does not fit. It returns the type that the next operands must
-// match: the concrete type of next when firstType is a type variable.
+// the first operand, whose type is firstType so far, and against unit, the unit of the
+// operands before it. It adds a diagnostic and returns false when the operand does not
+// fit. It returns the type that the next operands must match: the concrete type of next
+// when firstType is a type variable.
 func checkOperand[T, N antlr.ParserRuleContext](
 	ctx context.Context[N],
 	opName string,
 	want operand,
 	first, firstType, next basetypes.Type,
+	unit *basetypes.Unit,
 	item T,
 ) (basetypes.Type, bool) {
 	nextType := next.Unwrap()
 	// Check the units also for a type variable, because its unit is known at parse
 	// time. analyzePower checks the units of '^'.
 	if firstType.Unit != nil || nextType.Unit != nil {
-		if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
+		sum := basetypes.WithUnit(firstType, unit)
+		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) ||
 			!CheckOperandUnits(ctx, first, next) {
 			return firstType, false
 		}
@@ -432,6 +441,34 @@ func analyzeMultiplicative(
 		numericOperand,
 	)
 	checkMixedModulo(ctx, unaries)
+	checkReadings(ctx, unaries)
+}
+
+// checkReadings reports a channel in °C or °F that a product multiplies or divides by a
+// value in another unit, because such a unit does not count from absolute zero.
+func checkReadings(
+	ctx context.Context[parser.IMultiplicativeExpressionContext],
+	unaries []parser.IUnaryExpressionContext,
+) {
+	for _, unary := range unaries {
+		t := types.InferFromUnaryExpression(ctx.Child(unary))
+		unit := t.Unwrap().Unit
+		if t.Kind != basetypes.KindChan || unit == nil || unit.Scale != 0 ||
+			!unit.Dimensions.Equal(basetypes.DimTemperature) ||
+			lo.NoneBy(unaries, func(other parser.IUnaryExpressionContext) bool {
+				o := types.InferFromUnaryExpression(ctx.Child(other)).Unwrap()
+				return basetypes.UnitsIncompatible(unit, o.Unit)
+			}) {
+			continue
+		}
+		name := sourceText(unary)
+		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+			unary,
+			"%s is a reading in %s, and a product needs a difference, such as "+
+				"(%s - 0%s), or an absolute temperature",
+			name, unit.Name, name, basetypes.SourceUnit(unit).Name,
+		))
+	}
 }
 
 // checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or

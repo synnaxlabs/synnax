@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,12 +26,9 @@ const nanosecondsPerSecond = 1e9
 // UnitsAssignable reports whether a value with unit a may be assigned to a target with
 // unit b. A nil unit on either side is treated as a wildcard, matching the WASM and
 // Cesium representation where i64 and i64 ns share the same wire type (timestamp <->
-// int64). Two non-nil units must match exactly, so f32 psi vs f32 bar still fails.
+// int64). Two non-nil units must have one name, so f32 psi vs f32 bar still fails.
 func UnitsAssignable(a, b *Unit) bool {
-	if a == nil || b == nil {
-		return true
-	}
-	return a.Equal(*b)
+	return !unitsDiffer(a, b)
 }
 
 // WithUnit returns t with unit on its value type.
@@ -141,52 +138,39 @@ func UnitScale(t Type, to *Unit) (factor float64, divide, exact bool) {
 	return factor, false, false
 }
 
-// CommonUnit returns the smaller of a and b, or the one that is not nil.
+// CommonUnit returns the smaller of a and b, or the one that is not nil. For two of one
+// size, it returns the one that says what it measures.
 func CommonUnit(a, b *Unit) *Unit {
 	if a == nil {
 		return b
 	}
-	if b == nil || a.Scale <= b.Scale {
+	if b == nil || a.Scale < b.Scale ||
+		a.Scale == b.Scale && (UnitKind(a) != "" || UnitKind(b) == "") {
 		return a
 	}
 	return b
 }
 
-// ProductUnit returns the unit of a product, which is nil for two units.
-func ProductUnit(a, b *Unit) *Unit {
-	if a == nil {
-		return b
-	}
-	if b == nil {
-		return a
-	}
-	return nil
-}
-
-// QuotientUnit returns the unit of a divided by b, which is nil when b has a unit.
-func QuotientUnit(a, b *Unit) *Unit {
-	if b == nil {
-		return a
-	}
-	return nil
-}
-
 // UnitsIncompatible reports whether a and b are different units that do not convert:
-// their dimensions differ, or one of them has no scale.
+// they measure two things, such as a torque and an energy, or one of them has no scale.
 func UnitsIncompatible(a, b *Unit) bool {
 	return unitsDiffer(a, b) && !unitsConvert(a, b)
 }
 
-// UnitsConvertible reports whether a and b are different units of the same dimensions
-// that both have a scale.
+// UnitsConvertible reports whether a and b are different units that measure the same
+// and both have a scale.
 func UnitsConvertible(a, b *Unit) bool {
 	return unitsDiffer(a, b) && unitsConvert(a, b)
 }
 
-func unitsDiffer(a, b *Unit) bool { return a != nil && b != nil && !a.Equal(*b) }
+func unitsDiffer(a, b *Unit) bool { return a != nil && b != nil && a.Name != b.Name }
 
+// unitsConvert reports whether a and b measure the same. A product has no kind, so it
+// converts to each kind of its dimensions.
 func unitsConvert(a, b *Unit) bool {
-	return a.Dimensions.Equal(b.Dimensions) && a.Scale != 0 && b.Scale != 0
+	kindA, kindB := UnitKind(a), UnitKind(b)
+	return a.Scale != 0 && b.Scale != 0 && sameDimensions(a.Dimensions, b.Dimensions) &&
+		(kindA == "" || kindB == "" || kindA == kindB)
 }
 
 // UnitsReciprocal reports whether from is a rate that converts to the time span to.

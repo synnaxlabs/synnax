@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Units of channels", func() {
@@ -65,7 +66,20 @@ var _ = Describe("Units of channels", func() {
 			},
 			valueIn("whole_psi", types.I32(), "psi", 10),
 			valueIn("whole_bar", types.I32(), "bar", 11),
-			channelIn("p_hg", "inHg", 12),
+			channelIn("width", "µm", 12),
+			channelIn("speed", "m/s", 13),
+			channelIn("torque", "N·m", 14),
+			channelIn("energy", "J", 15),
+			channelIn("force", "N", 16),
+			channelIn("arm", "m", 17),
+			channelIn("count", "widgets", 18),
+			channelIn("temp_f", "°F", 19),
+			channelIn("out_temp", "°C", 20),
+			channelIn("volt", "V", 24),
+			channelIn("amp", "A", 25),
+			channelIn("out_torque", "ft·lb", 21),
+			channelIn("out_energy", "Wh", 22),
+			channelIn("out_count", "widgets", 23),
 		}, stl.NewSymbols(), opts...))
 		return diag
 	}
@@ -171,7 +185,7 @@ var _ = Describe("Units of channels", func() {
 				"ox := tank{pt = p_psi}\nox.pt -> out",
 			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
-			"incompatible units: °C vs K"),
+			"incompatible dimensions: °C vs K"),
 	)
 
 	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
@@ -199,6 +213,103 @@ var _ = Describe("Units of channels", func() {
 		}
 		return out
 	}
+
+	DescribeTable(
+		"Should accept the unit of a result",
+		func(ctx SpecContext, raw string) {
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a quotient", "arm / 2s -> speed"),
+		Entry("a product as a torque", "force * arm -> torque"),
+		Entry("a product as an energy", "force * arm -> energy"),
+		Entry(
+			"a torque times a product over it",
+			"torque * energy / torque -> out_energy",
+		),
+		Entry("a product and a torque", "force * arm + torque -> out_torque"),
+		Entry("a torque and a product", "torque + force * arm -> out_torque"),
+		Entry("a ratio of two readings in °C", "temp / out_temp -> out"),
+		Entry("a reading in °C times a number", "temp * 2 -> out_temp"),
+		Entry("the text of a person", "count * 2s / 1s -> out_count"),
+		Entry("a cast with no unit", "f64(force * arm) -> out"),
+		Entry(
+			"a ratio in a variable that starts as a plain number",
+			"func f() {\n    peak := 0.0\n    peak = p_psi / p_bar\n    out = peak\n}\n"+
+				"plain -> f()",
+		),
+	)
+
+	DescribeTable("Should refuse a unit, with the code that drops it",
+		func(ctx SpecContext, raw, message, note, fix string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			d := diag.Errors()[0]
+			Expect(d.Message).To(Equal(message))
+			notes := lo.Map(d.Notes, func(
+				n protocol.DiagnosticRelatedInformation, _ int,
+			) string {
+				return n.Message
+			})
+			if note != "" {
+				Expect(notes).To(ContainElement(note))
+			}
+			if fix == "" {
+				Expect(d.Fixes).To(BeEmpty())
+				return
+			}
+			out := fixed(raw, d)
+			Expect(out).To(ContainElement(fix))
+			for i, line := range strings.Split(raw, "\n") {
+				if int(d.Range.Start.Line) == i {
+					raw = strings.Replace(raw, line, fix, 1)
+				}
+			}
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a write in another unit", "arm / 2s -> out_psi",
+			"incompatible dimensions: cannot write m/s to 'out_psi' (psi)",
+			"", "f64(arm / 2s) -> out_psi"),
+		Entry(
+			"a result with no unit",
+			"func f(d f64 m, t f64 s) f64 {\n    return d / t\n}",
+			"missing unit: the result of 'f' has no unit and cannot take a value in m/s",
+			"",
+			"    return f64(d / t)",
+		),
+		Entry("a product in a variable that starts as a plain number",
+			"func f() {\n    peak := 0.0\n    peak = volt * amp\n    out = peak\n}\n"+
+				"plain -> f()",
+			"missing unit: 'peak' has no unit and cannot take a value in W",
+			"", "    peak = f64(volt * amp)"),
+		Entry("a torque written to an energy", "torque -> energy",
+			"incompatible dimensions: cannot write N·m to 'energy' (J)",
+			"a torque and an energy do not convert", "f64(torque) -> energy"),
+		Entry("an energy written to a torque", "energy * 2 -> torque",
+			"incompatible dimensions: cannot write J to 'torque' (N·m)",
+			"a torque and an energy do not convert", "f64(energy * 2) -> torque"),
+		Entry("a sum of a torque and an energy", "torque + energy -> torque",
+			"incompatible dimensions: N·m vs J",
+			"a torque and an energy do not convert", ""),
+		Entry("a product in a sum with a torque and an energy",
+			"force * arm + torque + energy -> torque",
+			"incompatible dimensions: N·m vs J",
+			"a torque and an energy do not convert", ""),
+		Entry("a comparison", "arm / 2s > 3m -> out_bool",
+			"incompatible dimensions: m/s vs m", "", ""),
+		Entry("the text of a person", "count + 2s -> count",
+			"incompatible dimensions: widgets vs s", "", ""),
+		Entry("a reading in °C over a time", "temp / 2s -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product needs a "+
+				"difference, such as (temp - 0degC), or an absolute temperature", "", ""),
+		Entry(
+			"a reading in °F in a product",
+			"2psi * temp_f -> out",
+			"incompatible dimensions: temp_f is a reading in °F, and a product needs a "+
+				"difference, such as (temp_f - 0degF), or an absolute temperature",
+			"",
+			"",
+		),
+	)
 
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {
@@ -228,8 +339,11 @@ var _ = Describe("Units of channels", func() {
 		Entry("a literal that a whole number cannot hold in the new unit",
 			"whole_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"whole_bar > 50bar -> out_bool"),
-		Entry("a literal in a unit that Arc has no name for",
-			"p_hg > 50psi -> out_bool", "50psi is 101.801 inHg"),
+		Entry("a literal in a unit that source has another name for",
+			"width > 2mm -> out_bool", "2mm is 2000 µm",
+			"width > 2um -> out_bool", "width > 2000um -> out_bool"),
+		Entry("a literal in a unit that is no one name",
+			"speed > 36kph -> out_bool", "36kph is 10 m/s"),
 		Entry("a literal that a channel adds",
 			"p_bar + 50psi -> out_bar", "50psi is 3.44738 bar",
 			"p_bar + 50bar -> out_bar", "p_bar + 3.44738bar -> out_bar"),

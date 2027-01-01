@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,7 +113,7 @@ type symbolResolver struct {
 var _ symbol.Resolver = (*symbolResolver)(nil)
 
 // valueType returns the Arc type of the samples of ch, with the data type and the unit
-// that a record with units reads ch in when Arc has that unit.
+// that a record with units reads ch in.
 func valueType(ch channel.Channel, units []channel.UnitUse) types.Type {
 	key, text := channel.UnitOf(ch, units)
 	t := types.FromTelem(channel.DataTypeIn(ch, key))

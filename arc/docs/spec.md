@@ -201,17 +201,29 @@ timestamp := time.now() // i64 ns
 
 ### Dimensional compatibility
 
-- **Addition/Subtraction**: Operands must have compatible dimensions
-- **Multiplication/Division**: Always valid; two values with units give no unit, and so
-  does a number divided by a value with a unit
-- **Exponentiation**: The exponent must have no unit, and the result has none
+- **Addition/Subtraction**: The units of the operands must convert
+- **Multiplication/Division**: The units multiply or divide. Two units that convert meet
+  in the smaller one first, so their quotient has no unit
+- **Exponentiation**: The exponent must have no unit. An exponent that is a literal
+  raises the unit, and with any other exponent the result has no unit
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
-speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit
+speed := distance / time // f64 m/s
+area := distance ^ 2 // f64 m²
+ratio := distance / 1km // f64 with no unit, 0.01
 ```
+
+Two listed units convert when they measure the same: psi converts to bar, and a torque
+in N·m does not convert to an energy in J. A product, a quotient, or a power converts to
+each unit with its dimensions, so a force times a distance goes to N·m and to J. It
+takes the name of a listed unit that has its size and is the only one it can mean: V·A
+is W.
+
+A reading in °C or °F does not count from absolute zero, so a product of such a channel
+with another unit is an error. A unit with no known size, such as the "widgets" of a
+channel, takes part in the math and converts to no other unit.
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
 number with no unit takes the unit of the other operand. As a factor, it has no unit.

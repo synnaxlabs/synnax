@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -137,7 +137,7 @@ func compilePower(
 	}
 
 	ctx.Resolver.EmitMathPow(ctx.Writer, ctx.WriterID, baseType)
-	baseType.Unit = nil
+	baseType.Unit = ctx.TypeMap[ctx.AST].Unit
 	return baseType, nil
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -175,8 +175,7 @@ var _ = Describe("Loader", func() {
 				})
 				Expect(diag.Errors()).To(HaveLen(1), diag.String())
 				Expect(diag.Errors()[0].Message).To(ContainSubstring(
-					`module "b" does not compile: 1:33 incompatible dimensions: ` +
-						"temperature^1 vs length^-1 mass^1 time^-2",
+					`module "b" does not compile: 1:33 incompatible dimensions: K vs bar`,
 				))
 			},
 		)

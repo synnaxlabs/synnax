@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
@@ -57,32 +58,29 @@ func CheckUnits[T antlr.ParserRuleContext](
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
 		(w.SameDimension || !types.UnitsReciprocal(from, to)) {
-		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+		refuseUnit(ctx, w, codes.DimensionMismatch.Atf(
 			w.AST,
 			"cannot write %s to %s (%s)",
 			from.Name,
 			w.Subject,
 			to.Name,
-		))
+		).WithNote(units.KindNote(from, to)))
 		return false, false
 	}
 	if from != nil && to == nil && w.Target.IsNumeric() {
 		d := codes.UnitMissing.Atf(
 			w.AST, "%s has no unit and cannot take a value in %s", w.Subject, from.Name,
 		)
-		t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
-		inUnit := t
-		inUnit.Unit = from
-		if r, ok := retyped(w, inUnit); ok {
-			d = d.WithReplacements(r)
-		} else {
-			d = d.WithNote("hint: declare " + w.Subject + " in " + from.Name)
+		if inUnit := types.SourceUnit(from); inUnit != nil {
+			t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
+			t.Unit = inUnit
+			if r, ok := retyped(w, t); ok {
+				d = d.WithReplacements(r)
+			} else {
+				d = d.WithNote("hint: declare " + w.Subject + " in " + inUnit.Name)
+			}
 		}
-		// A cast with no unit drops the unit of its value.
-		if value := valueOf(w); value != nil {
-			d = d.WithFix(value, t.String()+"("+sourceText(value)+")")
-		}
-		ctx.Diagnostics.Add(d)
+		refuseUnit(ctx, w, d)
 		return false, false
 	}
 	if from == nil && to != nil && w.Expr != nil {
@@ -113,6 +111,24 @@ func CheckUnits[T antlr.ParserRuleContext](
 	return !isLiteral, true
 }
 
+// refuseUnit adds d, the error of the write w to a target that does not take the unit
+// of its value.
+func refuseUnit[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	w Write,
+	d diagnostics.Diagnostic,
+) {
+	t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
+	t.Unit = nil
+	// A cast with no unit drops the unit of its value.
+	if value := valueOf(w); value != nil && t.IsNumeric() {
+		d = d.WithFix(value, t.String()+"("+sourceText(value)+")")
+	}
+	ctx.Diagnostics.Add(d)
+	// A literal still takes the number type of the target. d is the error to show.
+	_ = atypes.CheckConverted(ctx.Constraints, w.Target, w.Source, w.AST, "")
+}
+
 // truncationOf returns the warning for the write w, which truncates an integer on its
 // way from the unit from to to, with each fix that the declaration of the target
 // allows.
@@ -125,7 +141,8 @@ func truncationOf[T antlr.ParserRuleContext](
 	d := truncation(w.AST, from, to)
 	t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
 	decl, ok := redeclarable(w)
-	if !ok || !t.IsInteger() {
+	from, to = types.SourceUnit(from), types.SourceUnit(to)
+	if !ok || !t.IsInteger() || from == nil || to == nil {
 		return d
 	}
 	float := diagnostics.Replacement{Node: decl, Text: redeclared(
@@ -187,6 +204,10 @@ func warnDroppedUnit[T antlr.ParserRuleContext](
 		"the cast to %s removes the unit %s, so %s takes the number in %s",
 		castType, from.Name, w.Subject, to.Name,
 	)
+	if to = types.SourceUnit(to); to == nil {
+		ctx.Diagnostics.Add(d)
+		return
+	}
 	castType.Unit = to
 	var number parser.INumericLiteralContext
 	if parser.IsLiteral(value) {

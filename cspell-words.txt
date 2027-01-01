@@ -51,6 +51,8 @@ backplane
 backslashreplace
 backticked
 badc
+bara
+barg
 basex
 bazelbuild
 bazelignore
@@ -355,9 +357,12 @@ keyout
 keyspace
 kfake
 kinfo
+klbf
+kohm
 kolkata
 krat
 kratos
+krpm
 kuala
 kvaser
 kvfs
@@ -409,6 +414,8 @@ markable
 marshalers
 massflow
 mbar
+mbara
+mbarg
 Mbed
 mbedtls
 mbxprot
@@ -431,6 +438,7 @@ mochi
 modbus
 modeless
 modicon
+mohm
 monostate
 mosquitto
 mqtts

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,42 +101,36 @@ var _ = Describe("Registry", func() {
 					To(Equal(types.WithUnit(types.F64(), want)))
 			},
 			Entry("its own symbol", "psi", "psi"),
-			Entry("another symbol", "%", "pct"),
-			Entry("a symbol with a sign", "µs", "us"),
 			Entry("an alias", "PSI", "psi"),
 			Entry("an absolute temperature", "K", "K"),
+			Entry("a flow", "kg/s", "kg/s"),
+			Entry("a gauge pressure", "psig", "psig"),
+			Entry("a temperature with an offset", "°C", "degC"),
 		)
-		DescribeTable("Should convert a unit that has no name in Arc",
+		DescribeTable("Should convert a unit that source has another name for",
 			func(text, to string, expected float64) {
 				found := units.In(types.F64(), text).Unit
 				Expect(found.Name).To(Equal(text))
 				Expect(units.ScaleFactor(found, MustBeOK(units.Resolve(to)))).
 					To(BeNumerically("~", expected, 1e-3))
 			},
+			Entry("a ratio", "%", "pct", 1.0),
+			Entry("a symbol with a sign", "µs", "us", 1.0),
 			Entry("a pressure", "inHg", "Pa", 3386.389),
 			Entry("a temperature that starts at absolute zero", "°R", "K", 5.0/9),
 		)
 		DescribeTable(
-			"Should give no size to a unit that Arc cannot convert",
+			"Should give no size to text that names no one unit",
 			func(text string) {
 				Expect(units.In(types.F64(), text).Unit).
 					To(Equal(&types.Unit{Name: text}))
 			},
-			Entry("a temperature with an offset", "°C"),
-			Entry("a temperature with an offset and another size", "°F"),
-			Entry("a gauge pressure", "psig"),
-			Entry("an absolute pressure", "psia"),
-			Entry("a unit of a quantity that Arc has no name for", "kg/s"),
-		)
-		DescribeTable(
-			"Should give no unit for text that names none",
-			func(text string) {
-				Expect(units.In(types.F64(), text)).To(Equal(types.F64()))
-			},
 			Entry("a unit that means two sizes", "ton"),
-			Entry("text that is no unit", "of max"),
-			Entry("no text", ""),
+			Entry("the text of a person", "of max"),
 		)
+		It("Should give no unit for no text", func() {
+			Expect(units.In(types.F64(), "")).To(Equal(types.F64()))
+		})
 		It("Should keep a whole number in ns from being a timestamp", func() {
 			t := units.In(types.I64(), "ns")
 			Expect(MustBeOK(t.ToTelem())).To(Equal(telem.Int64T))

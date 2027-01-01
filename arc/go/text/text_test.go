@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1081,11 +1081,11 @@ var _ = Describe("Text", func() {
 		)
 
 		It(
-			"Should give a number divided by a unit value no unit",
+			"Should give a number divided by a unit value one over the unit",
 			func(ctx SpecContext) {
 				_, diagnostics := analyzeText(
 					ctx,
-					"func f(t i64 s) i64 {\nreturn 10 / t\n}",
+					"func f(t i64 s) i64 hz {\nreturn 10 / t\n}",
 				)
 				Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
 			},
@@ -1103,11 +1103,14 @@ var _ = Describe("Text", func() {
 					Expect(diagnostics.String()).To(ContainSubstring(message))
 				}
 			},
-			Entry("a number divided by a unit value", `i64 := 10`, "/", ""),
+			Entry("a number divided by a unit value", `i64 := 10`, "/",
+				"'x' has no unit and cannot take a value in 1/s"),
 			Entry("a number times a unit value", `i64 := 10`, "*",
 				"'x' has no unit and cannot take a value in s"),
-			Entry("two units of one dimension", `i64 min := 4min`, "*", ""),
-			Entry("two units of two dimensions", `i64 psi := 4psi`, "/", ""),
+			Entry("two units of one dimension", `i64 min := 4min`, "*",
+				"cannot write s² to 'x' (min)"),
+			Entry("two units of two dimensions", `i64 psi := 4psi`, "/",
+				"cannot write psi/s to 'x' (psi)"),
 		)
 
 		notWhole := "a series of i64 in psi does not convert to Pa, " +
@@ -9736,7 +9739,7 @@ time.wait(duration=500ms) -> output`
 				`func bad() f64 {
     return 5psi + 3s
 }`,
-				false, "incompatible dimensions:",
+				false, "incompatible dimensions: psi vs s",
 			),
 			Entry("allow adding same dimensions",
 				`func good() f64 psi {
@@ -9745,7 +9748,7 @@ time.wait(duration=500ms) -> output`
 				true, "",
 			),
 			Entry("allow multiplying different dimensions",
-				`func velocity() f64 {
+				`func velocity() f64 kph {
     return 100m / 10s
 }`,
 				true, "",

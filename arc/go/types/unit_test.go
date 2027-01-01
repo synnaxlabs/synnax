@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,8 +136,6 @@ var _ = Describe("ProductUnit", func() {
 		func(a, b, want *types.Unit) {
 			Expect(types.ProductUnit(a, b)).To(BeIdenticalTo(want))
 		},
-		Entry("two units", s, ms, (*types.Unit)(nil)),
-		Entry("the same unit twice", s, s, (*types.Unit)(nil)),
 		Entry("no unit on the left", (*types.Unit)(nil), s, s),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),
 		Entry("no unit", (*types.Unit)(nil), (*types.Unit)(nil), (*types.Unit)(nil)),
@@ -148,7 +146,6 @@ var _ = Describe("ProductUnit", func() {
 			Expect(types.QuotientUnit(a, b)).To(BeIdenticalTo(want))
 		},
 		Entry("two units", s, ms, (*types.Unit)(nil)),
-		Entry("no unit on the left", (*types.Unit)(nil), s, (*types.Unit)(nil)),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),
 		Entry("no unit", (*types.Unit)(nil), (*types.Unit)(nil), (*types.Unit)(nil)),
 	)
