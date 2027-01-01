@@ -89,6 +89,48 @@ var _ = Describe("Types", func() {
 		Entry("a percent", "50pct", "f64"),
 	)
 
+	DescribeTable(
+		"Should give a product and a power no unit with UnitlessProducts",
+		func(bCtx SpecContext, source, expected string) {
+			cfg := parser.Config{UnitlessProducts: true}
+			ast := MustSucceed(parser.Parse(
+				"func f(d f64 m, t f64 s, n f64) { y := "+source+" }", cfg,
+			))
+			ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil)).
+				WithConfig(cfg)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			found := make(map[string]string)
+			for node, t := range expression.Types(ctx) {
+				found[node.GetText()] = t.String()
+			}
+			Expect(found).To(HaveKeyWithValue(
+				strings.ReplaceAll(source, " ", ""), expected,
+			))
+		},
+		Entry("a product of two units", "d * t", "f64"),
+		Entry("a quotient of two units", "d / t", "f64"),
+		Entry("a quotient of a number and a unit", "n / t", "f64"),
+		Entry("a power", "d ^ 2", "f64"),
+		Entry("a product of a unit and a number", "d * n", "f64 m"),
+		Entry("a product of a number and a unit", "n * d", "f64 m"),
+		Entry("a quotient of a unit and a number", "d / n", "f64 m"),
+		Entry("a remainder", "d % d", "f64 m"),
+		Entry("a remainder after a quotient", "d / t % t", "f64 s"),
+	)
+
+	It("Should allow a compound product with UnitlessProducts", func(
+		bCtx SpecContext,
+	) {
+		cfg := parser.Config{UnitlessProducts: true}
+		ast := MustSucceed(parser.Parse(
+			"func f(d f64 m, t f64 s) { x := d\n x *= t\n x /= t }", cfg,
+		))
+		ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil)).WithConfig(cfg)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	})
+
 	It("Should solve the types of the literals of a calculation", func(
 		bCtx SpecContext,
 	) {

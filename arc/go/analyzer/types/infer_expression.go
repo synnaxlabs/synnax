@@ -183,14 +183,7 @@ func InferMultiplicative(
 	operators := multiplicativeOperators(ctx.AST)
 	for i := 1; i < len(unaries); i++ {
 		nextType := InferFromUnaryExpression(ctx.Child(unaries[i]))
-		switch nextUnit := nextType.Unwrap().Unit; operators[i-1] {
-		case parser.ArcLexerPERCENT:
-			unit = types.CommonUnit(unit, nextUnit)
-		case parser.ArcLexerSLASH:
-			unit = types.QuotientUnit(unit, nextUnit)
-		default:
-			unit = types.ProductUnit(unit, nextUnit)
-		}
+		unit = OperatorUnit(ctx.Config, operators[i-1], unit, nextType.Unwrap().Unit)
 		if nextType.Kind == types.KindSeries {
 			isSeries = true
 		}
@@ -203,6 +196,21 @@ func InferMultiplicative(
 	resultType := lo.Ternary(isSeries, types.Series(elemType), elemType)
 	ctx.TypeMap[ctx.AST] = resultType
 	return resultType
+}
+
+// OperatorUnit returns the unit of a value in a and a value in b with the operator op
+// between them, which is the token type of '*', '/', or '%'.
+func OperatorUnit(cfg parser.Config, op int, a, b *types.Unit) *types.Unit {
+	divides := op == parser.ArcLexerSLASH
+	switch {
+	case op == parser.ArcLexerPERCENT:
+		return types.CommonUnit(a, b)
+	case cfg.UnitlessProducts && b != nil && (a != nil || divides):
+		return nil
+	case divides:
+		return types.QuotientUnit(a, b)
+	}
+	return types.ProductUnit(a, b)
 }
 
 // mergeOperandType folds the type of the next operand of a binary chain into the
@@ -252,7 +260,8 @@ func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 		unit := t.Unit
 		t.Unit = nil
 		power, err := strconv.ParseFloat(strings.Trim(exponent.GetText(), "()"), 64)
-		if err == nil && math.Abs(power) <= math.MaxFloat64 {
+		if err == nil && math.Abs(power) <= math.MaxFloat64 &&
+			!ctx.Config.UnitlessProducts {
 			t.Unit = types.PowerUnit(unit, power)
 		}
 		ctx.TypeMap[ctx.AST] = t

@@ -490,18 +490,14 @@ func checkMixedModulo(
 		}
 		i++
 		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		switch op.GetSymbol().GetTokenType() {
-		case parser.ArcLexerPERCENT:
+		operator := op.GetSymbol().GetTokenType()
+		if operator == parser.ArcLexerPERCENT {
 			if !units.ValidateBinaryOp(ctx, "%", left, right) {
 				return
 			}
 			reportOperands(ctx, unaries[0], unaries[i], left, right)
-			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
-		case parser.ArcLexerSLASH:
-			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
-		default:
-			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
 		}
+		left.Unit = types.OperatorUnit(ctx.Config, operator, left.Unit, right.Unit)
 	}
 }
 

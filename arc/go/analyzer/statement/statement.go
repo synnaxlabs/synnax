@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1904,7 +1904,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 		varScope.Name,
 		declaration,
 		expr,
-		compoundSource(op, source, target),
+		compoundSource(ctx.Config, op, source, target),
 		target,
 	)
 	return ok
@@ -1912,17 +1912,20 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 
 // compoundSource returns value in the unit of the result that op writes to target.
 func compoundSource(
+	cfg parser.Config,
 	op parser.ICompoundOpContext,
 	value, target types.Type,
 ) types.Type {
-	left, right := target.Unwrap().Unit, value.Unwrap().Unit
+	operator := parser.ArcLexerSTAR
 	switch {
 	case op.STAR_ASSIGN() != nil:
-		return types.WithUnit(value, types.ProductUnit(left, right))
 	case op.SLASH_ASSIGN() != nil:
-		return types.WithUnit(value, types.QuotientUnit(left, right))
+		operator = parser.ArcLexerSLASH
+	default:
+		return value
 	}
-	return value
+	left, right := target.Unwrap().Unit, value.Unwrap().Unit
+	return types.WithUnit(value, atypes.OperatorUnit(cfg, operator, left, right))
 }
 
 // checkUnits applies the unit rules to a write of expr to the variable name.
