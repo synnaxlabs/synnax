@@ -45,10 +45,10 @@ import {
   useRead,
   useReadConfig,
   useRedo,
+  useSeen,
   useSingleDispatch,
   useUndo,
   useUngroup,
-  useUnseen,
   useWholeGroup,
 } from "@/schematic/queries";
 import { Relayout } from "@/schematic/Relayout";
@@ -336,14 +336,14 @@ const Provider = ({
   const parentOf = useParentOf();
   const locked = useLocked();
   const lock = useLock();
-  const unseen = useUnseen();
+  const seen = useSeen();
   return (
     <Node.GroupBox.Parents.Context value={parentOf}>
       <Node.GroupBox.Locked.Context
         value={[...locked]}
         onItem={(key) => lock.set([String(key)], !locked.has(String(key)))}
       >
-        <Node.GroupBox.Unseen.Context value={[...unseen]}>
+        <Node.GroupBox.Seen.Context value={seen}>
           <HighlightProvider>
             <DragScope>
               <Problem.Provider visible={visible} editable={editable}>
@@ -354,7 +354,7 @@ const Provider = ({
               </Problem.Provider>
             </DragScope>
           </HighlightProvider>
-        </Node.GroupBox.Unseen.Context>
+        </Node.GroupBox.Seen.Context>
       </Node.GroupBox.Locked.Context>
     </Node.GroupBox.Parents.Context>
   );

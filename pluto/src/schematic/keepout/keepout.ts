@@ -129,6 +129,9 @@ export const FRAME_CLASS = CSS.BE("group-box", "frame");
 /** LABEL_CLASS marks the label inside the frame of a group. */
 export const LABEL_CLASS = CSS.BE("group-box", "label");
 
+/** NAME_CLASS marks the name that a container draws above its wall. */
+export const NAME_CLASS = CSS.BE("group-box", "name");
+
 /** unscale returns the box that el has without its own scale, which keeps the origin of
  * its transform in place. */
 const unscale = (el: HTMLElement, b: box.Box): box.Box => {
@@ -169,9 +172,9 @@ export const reachOf = (nodeEl: HTMLElement, scale: number): Reach => {
     const b = boxOf(el);
     if (box.width(b) > 0) wide.push(b);
   }
-  const frame = nodeEl.querySelector(`.${FRAME_CLASS}`);
-  if (frame != null) {
-    const b = boxOf(frame);
+  const own = nodeEl.querySelector(`.${FRAME_CLASS}, .${NAME_CLASS}`);
+  if (own != null) {
+    const b = boxOf(own);
     tall.push(b);
     wide.push(b);
   }

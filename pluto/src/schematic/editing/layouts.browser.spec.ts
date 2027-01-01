@@ -70,9 +70,10 @@ const group = (
   parent?: string,
 ): NewNode => ({ key, position, parent, config: { variant: "group_box", ...config } });
 
-const container = (key: string, position: xy.XY): NewNode => ({
+const container = (key: string, position: xy.XY, parent?: string): NewNode => ({
   key,
   position,
+  parent,
   config: {
     variant: "group_box",
     wall: {
@@ -359,6 +360,48 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect((await placeOf(s)).c.y).toBe(y));
       await act(async () => await frame());
       expect(held).toBeCloseTo(frameOf("g").height, 0);
+    });
+
+    it("should line up a container by its wall, in a drag too", async () => {
+      const wall = xy.translate(AT, { x: 72, y: 0 });
+      const s = await renderSchematic([
+        group("g", AT, { layout: ROW }),
+        { ...tile("a", AT, "g"), name: "Supply" },
+        { ...container("vessel", wall, "g"), name: "Vessel" },
+        tile("b", xy.translate(wall, { x: 40, y: 40 }), "vessel"),
+        tile("c", xy.translate(wall, { x: 230, y: 0 }), "g"),
+      ]);
+      await enter("c");
+      const drop = await hold("c", { x: 10, y: 10 });
+      const y = AT.y + NAMED;
+      await waitFor(async () =>
+        expect(await placeOf(s)).toMatchObject({ a: { y }, vessel: { y } }),
+      );
+      const held = frameOf("g").height;
+      await drop();
+      await waitFor(async () => expect((await placeOf(s)).c.y).toBe(y));
+      await act(async () => await frame());
+      expect(held).toBeCloseTo(frameOf("g").height, 0);
+    });
+
+    it("should make room for the name of a container below a part", async () => {
+      const below = xy.translate(AT, { x: 0, y: SIZE.height + 10 });
+      const s = await renderSchematic([
+        group("g", AT, { layout: COLUMN }),
+        tile("a", AT, "g"),
+        container("vessel", below, "g"),
+      ]);
+      await client.schematics.dispatch(
+        s.key,
+        schematic.set({ path: ["nodes", "vessel", "name"], value: "Vessel" }),
+      );
+      await waitFor(async () =>
+        expect((await placeOf(s)).vessel.y).toBeGreaterThan(below.y),
+      );
+      await act(async () => await frame());
+      const name = screen.getByText("Vessel").getBoundingClientRect();
+      const gap = name.top - nodeEl("a").getBoundingClientRect().bottom;
+      expect(gap).toBeCloseTo(10, 0);
     });
 
     it("should paste a group with its layout as one undo step", async () => {

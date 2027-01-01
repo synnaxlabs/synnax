@@ -71,6 +71,16 @@ describe("Keepout.extentOf", () => {
     expect(Keepout.extentOf(el)).toEqual({ above: 25, below: 0, left: 12, right: 7 });
   });
 
+  it("should read how far the name of a container reaches past each side", () => {
+    const { el } = createNode();
+    const name = document.createElement("div");
+    name.className = Keepout.NAME_CLASS;
+    name.style.cssText = "position: absolute; left: 0; top: -28px; width: 70px";
+    name.style.height = "20px";
+    el.append(name);
+    expect(Keepout.extentOf(el)).toEqual({ above: 28, below: 0, left: 0, right: 20 });
+  });
+
   it.each([1, 1.8])(
     "should keep the same room for a placed control icon at a scale of %s",
     (scale) => {

@@ -15,8 +15,8 @@ import { type Config, isLaidOut } from "@/schematic/node/groupBox/config";
 import {
   Held,
   Parents,
+  Seen,
   seenIn,
-  Unseen,
   useMembers,
 } from "@/schematic/node/groupBox/context";
 import {
@@ -51,10 +51,11 @@ export const useFrame = ({
 }: UseFrameParams): UseFrameReturn | null => {
   const members = useMembers(nodeKey);
   const parentOf = Parents.useEntries();
-  const groups = new Set(parentOf.values());
-  const unseen = new Set(Unseen.useMembers().map(String));
-  const seen = new Map(
-    members.flatMap((k) => (unseen.has(k) ? [[k, seenIn(k, parentOf, unseen)]] : [])),
+  const seen = Seen.useEntries();
+  const inside = new Map(
+    members.flatMap((k) =>
+      seen.get(k) === false ? [[k, seenIn(k, parentOf, seen)]] : [],
+    ),
   );
   const extents = Keepout.useExtents();
   // A tee has no extent. It is part of its lines, so a layout gives it no place.
@@ -73,9 +74,7 @@ export const useFrame = ({
         const node = s.nodeLookup.get(key);
         if (node?.measured.width == null) return null;
         const body = Diagram.internalNodeBox(node);
-        return groups.has(key)
-          ? drawnBox({ box: body, reach: extents?.get(key) })
-          : body;
+        return seen.has(key) ? drawnBox({ box: body, reach: extents?.get(key) }) : body;
       };
       const parts: Item[] = [];
       for (const key of members) {
@@ -83,8 +82,8 @@ export const useFrame = ({
         if (b == null) continue;
         if (laidOut && isTee(key)) continue;
         const extent = extents?.get(key);
-        if (groups.has(key)) {
-          const bodies = (seen.get(key) ?? []).flatMap((k) =>
+        if (seen.has(key)) {
+          const bodies = (inside.get(key) ?? []).flatMap((k) =>
             isTee(k) ? [] : (boxOf(k) ?? []),
           );
           parts.push({

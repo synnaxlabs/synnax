@@ -38,7 +38,7 @@ describe("GroupBox.useDepth", () => {
 
 describe("GroupBox.seenIn", () => {
   const seen = (group: string, ...unseen: string[]): string[] =>
-    GroupBox.seenIn(group, PARENTS, new Set(unseen));
+    GroupBox.seenIn(group, PARENTS, new Map(unseen.map((k) => [k, false])));
 
   it("should give the nodes that the group holds itself", () => {
     expect(seen("outer")).toEqual(["middle", "valve"]);
@@ -50,6 +50,11 @@ describe("GroupBox.seenIn", () => {
 
   it("should give none for a node that is no group", () => {
     expect(seen("valve", "middle")).toEqual([]);
+  });
+
+  it("should give a group that draws something itself", () => {
+    const drawn = new Map([["middle", true]]);
+    expect(GroupBox.seenIn("outer", PARENTS, drawn)).toEqual(["middle", "valve"]);
   });
 });
 

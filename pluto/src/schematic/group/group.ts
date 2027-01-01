@@ -396,15 +396,13 @@ export const lockHolderOf = (
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(nodes.filter((n) => n.locked).map((n) => n.key));
 
-/** unseenOf returns the keys of the groups that draw nothing of their own. */
-export const unseenOf = (nodes: readonly schematic.Node[]): Set<string> =>
-  new Set(
-    nodes
-      .filter(
-        ({ config, name }) =>
-          isConfig(config) && !isContainer(config) && !isSeen(config, name),
-      )
-      .map((n) => n.key),
+/** seenOf returns, for each group that fits its parts, whether it draws something of
+ * its own. */
+export const seenOf = (nodes: readonly schematic.Node[]): Map<string, boolean> =>
+  new Map(
+    nodes.flatMap(({ key, config, name }) =>
+      isConfig(config) && !isContainer(config) ? [[key, isSeen(config, name)]] : [],
+    ),
   );
 
 // The symbols and groups among the keys that act alone. Only nodes take a lock.

@@ -156,20 +156,25 @@ const Walled = ({
   position,
   className,
   children,
-}: PrimitiveProps<Container>): ReactElement => (
-  <div
-    className={CSS.cls(className, CSS.B("group-box"))}
-    style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
-  >
-    <Wall wall={wall} nodeKey={nodeKey} position={position} />
-    {name !== "" && (
-      <Text.Text level="h5" className={CSS.BE("group-box", "name")}>
-        {name}
-      </Text.Text>
-    )}
-    {children}
-  </div>
-);
+}: PrimitiveProps<Container>): ReactElement => {
+  const ref = useRef<HTMLDivElement>(null);
+  Keepout.useRemeasure(ref, name);
+  return (
+    <div
+      ref={ref}
+      className={CSS.cls(className, CSS.B("group-box"))}
+      style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
+    >
+      <Wall wall={wall} nodeKey={nodeKey} position={position} />
+      {name !== "" && (
+        <Text.Text level="h5" className={Keepout.NAME_CLASS}>
+          {name}
+        </Text.Text>
+      )}
+      {children}
+    </div>
+  );
+};
 
 /**
  * Primitive draws a group. A group fits what its parts draw rather than a stored size,

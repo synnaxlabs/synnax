@@ -19,8 +19,9 @@ export const Locked = Store.createMembership("GroupBox.Locked");
 /** Held holds the keys of the nodes that a person drags. */
 export const Held = Store.createMembership("GroupBox.Held");
 
-/** Unseen holds the keys of the groups that draw nothing of their own. */
-export const Unseen = Store.createMembership("GroupBox.Unseen");
+/** Seen gives each group that fits its parts whether it draws something of its own. It
+ * has no entry for a container, which keeps the size of its wall. */
+export const Seen = Store.createEntries<boolean>("GroupBox.Seen");
 
 /** useMembers returns the keys of the nodes that the group box holds. */
 export const useMembers = (key: string): string[] =>
@@ -46,14 +47,16 @@ export const ancestorsOf = (
 export const seenIn = (
   group: string,
   parentOf: ReadonlyMap<string, string>,
-  unseen: ReadonlySet<string>,
-): string[] =>
-  [...parentOf.keys()].filter((key) => {
-    if (unseen.has(key)) return false;
+  seen: ReadonlyMap<string, boolean>,
+): string[] => {
+  const isUnseen = (key: string): boolean => seen.get(key) === false;
+  return [...parentOf.keys()].filter((key) => {
+    if (isUnseen(key)) return false;
     const around = ancestorsOf(key, parentOf);
     const depth = around.indexOf(group);
-    return depth >= 0 && around.slice(0, depth).every((k) => unseen.has(k));
+    return depth >= 0 && around.slice(0, depth).every(isUnseen);
   });
+};
 
 /** depthOf returns how many group boxes hold the key, one inside the next. */
 export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number =>

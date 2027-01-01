@@ -410,8 +410,8 @@ describe("group", () => {
     });
   });
 
-  describe("unseenOf", () => {
-    it("should return the keys of the groups that draw nothing of their own", () => {
+  describe("seenOf", () => {
+    it("should tell which groups draw something of their own, without containers", () => {
       const { createConfig } = Node.GroupBox;
       const wall = schematic.wallZ.parse({
         kind: "sealed",
@@ -425,7 +425,13 @@ describe("group", () => {
         { ...node("named", 0, 0, undefined, createConfig()), name: "Pumps" },
         node("s1"),
       ];
-      expect(Group.unseenOf(nodes)).toEqual(new Set(["old", "tank"]));
+      expect(Group.seenOf(nodes)).toEqual(
+        new Map([
+          ["old", false],
+          ["tank", false],
+          ["named", true],
+        ]),
+      );
     });
   });
 
