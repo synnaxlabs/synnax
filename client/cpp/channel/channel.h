@@ -35,6 +35,11 @@ struct Unit {
     /// @brief the text of the unit when the caller read it, such as "psi". Empty when
     /// it has none.
     std::string text;
+    /// @brief the key of the first unit of the channel, when a writer names it.
+    UnitKey first_key = 0;
+    /// @brief the text of the first unit of the channel, when a writer names it. A
+    /// reader from before the channel had a unit reads in it.
+    std::string first_text;
 
     bool operator==(const Unit &) const = default;
 };

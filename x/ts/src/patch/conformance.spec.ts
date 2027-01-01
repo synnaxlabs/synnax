@@ -54,10 +54,12 @@ const toAction = ({ type, path, value, key, after, guards = [] }: VectorAction) 
 };
 
 describe("conformance vectors", () => {
-  vectors.cases.forEach((v) => {
+  for (const v of vectors.cases) {
     it(v.name, () => {
       const doc = structuredClone(v.doc);
-      const run = () => v.actions.forEach((a) => patch.apply(doc, toAction(a)));
+      const run = () => {
+        for (const a of v.actions) patch.apply(doc, toAction(a));
+      };
       if (v.error != null) {
         expect(run).toThrow(v.error);
         return;
@@ -70,11 +72,10 @@ describe("conformance vectors", () => {
       it(`undoes: ${v.name}`, () => {
         const doc = structuredClone(v.doc);
         let inverse: patch.Action[] = [];
-        v.actions.forEach((a) => {
+        for (const a of v.actions)
           inverse = [...patch.apply(doc, toAction(a)), ...inverse];
-        });
-        inverse.forEach((a) => patch.apply(doc, a));
+        for (const a of inverse) patch.apply(doc, a);
         expect(doc).toEqual(v.doc);
       });
-  });
+  }
 });

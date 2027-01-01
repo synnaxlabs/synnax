@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A status is a named record of the current condition of one thing, such as "Tank
@@ -99,9 +100,9 @@ To set the status once for each change, and to clear it, see
 
   <Fragment slot="console">
 
-Press **Alt+S** (**Option+S** on macOS) or click <Icon.Status /> on the left side of the
-Console to open the statuses toolbar. It shows your favorite statuses with their
-variant, name, message, labels, and the time since their last change.
+Press <Keys keys="Alt+S" /> or click <Icon.Status /> on the left side of the Console to
+open the statuses toolbar. It shows your favorite statuses with their variant, name,
+message, labels, and the time since their last change.
 
 To see every status, run the "Open status explorer" command, or click the explore button
 in the statuses toolbar. In the explorer, search by name, filter by label and by

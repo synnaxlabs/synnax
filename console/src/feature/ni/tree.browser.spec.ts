@@ -200,12 +200,13 @@ describe("NI device tree item", async () => {
     const name = await renderDeviceTree("dev1");
     await openTreeRowContextMenu(name);
     await screen.findByText("Create analog read task");
-    [
+    for (const label of [
       "Create analog write task",
       "Create counter read task",
       "Create digital read task",
       "Create digital write task",
-    ].forEach((label) => expect(screen.getByText(label)).toBeTruthy());
+    ])
+      expect(screen.getByText(label)).toBeTruthy();
   });
 
   it("should configure an unconfigured device before it creates a task", async () => {

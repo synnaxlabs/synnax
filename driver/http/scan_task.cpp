@@ -101,7 +101,7 @@ std::pair<Request, x::errors::Error> health_check_request(
     for (const auto &h: hc.headers)
         cfg.headers[h.name] = h.value;
     for (const auto &q: hc.query_params)
-        cfg.query_params[q.parameter] = q.value;
+        cfg.query_params.emplace_back(q.parameter, q.value);
     const std::string body = has_request_body(method) ? hc.body : "";
     if (!body.empty()) cfg.request_content_type = "application/json";
     auto request = device::build_request(conn, cfg);
