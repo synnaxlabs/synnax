@@ -88,10 +88,25 @@ type Imports struct {
 	Parent resource.ID
 }
 
+// ExpectLifts asserts that env, the export of a record, lifts to the same file.
+func ExpectLifts(
+	ctx context.Context,
+	importer interface {
+		Lift(ctx context.Context, env imex.Envelope) (imex.Envelope, error)
+	},
+	env imex.Envelope,
+) {
+	ginkgo.GinkgoHelper()
+	lifted := testutil.MustSucceed(importer.Lift(ctx, WireRoundTrip(env)))
+	gomega.Expect(string(testutil.MustSucceed(json.Marshal(lifted)))).
+		To(gomega.Equal(string(testutil.MustSucceed(json.Marshal(env)))))
+}
+
 // ItImports adds the specs that an import refuses a zero parent and an envelope of a
 // newer version than the Core supports, that it gives the record a new key or replaces
-// the record that the options name, and that Format matches the exported files. imports
-// runs in each spec, so the suite can set up its parts later.
+// the record that the options name, that Format matches the exported files, and that an
+// exported file lifts to itself. imports runs in each spec, so the suite can set up its
+// parts later.
 func ItImports(imports func() Imports) {
 	ginkgo.It("Should reject a zero parent", func(ctx ginkgo.SpecContext) {
 		i := imports()
@@ -171,7 +186,28 @@ func ItImports(imports func() Imports) {
 			gomega.Expect(i.Service.Format(env)).To(gomega.SatisfyAll(
 				gomega.HaveField("Type", id.Type),
 				gomega.HaveField("Version", env.Version),
-				gomega.HaveField("Updates", true),
+			))
+		},
+	)
+	ginkgo.It(
+		"Should lift an exported file to the same file",
+		func(ctx ginkgo.SpecContext) {
+			i := imports()
+			id := testutil.MustSucceed(i.importEnvelope(
+				ctx, LoadEnvelope(i.Path), imex.ImportOptions{Parent: i.Parent},
+			))
+			ExpectLifts(
+				ctx, i.Service, testutil.MustSucceed(i.Service.Export(ctx, i.DB, id)),
+			)
+		},
+	)
+	ginkgo.It(
+		"Should refuse to lift an envelope newer than the supported version",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(imports().Service.Lift(
+				ctx, LoadEnvelope("versions/testdata/import_bad_version.json"),
+			)).Error().To(gomega.MatchError(
+				gomega.ContainSubstring("and the file has version"),
 			))
 		},
 	)

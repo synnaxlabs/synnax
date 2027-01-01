@@ -1,0 +1,8 @@
+[
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/types",
+    "name": "WithUnitOf",
+    "caller": "sy-1737-arc-moving-avg"
+  }
+]

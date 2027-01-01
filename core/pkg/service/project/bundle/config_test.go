@@ -18,13 +18,17 @@ import (
 var _ = Describe("Config", func() {
 	full := func() bundle.Config {
 		return bundle.Config{
-			Resource: resourceSvc,
-			Project:  projectSvc,
-			Group:    groupSvc,
-			Panel:    panelSvc,
-			ImEx:     imexSvc,
-			Channel:  channelSvc,
-			DB:       db,
+			Resource:    resourceSvc,
+			Project:     projectSvc,
+			Group:       groupSvc,
+			Panel:       panelSvc,
+			ImEx:        imexSvc,
+			Channel:     channelSvc,
+			Calculation: calculationSvc,
+			Arc:         arcSvc,
+			Task:        taskSvc,
+			Status:      statusSvc,
+			DB:          db,
 		}
 	}
 
@@ -64,6 +68,18 @@ var _ = Describe("Config", func() {
 			"channel",
 			func(c *bundle.Config) { c.Channel = nil },
 			"channel: must be non-nil",
+		),
+		Entry(
+			"calculation",
+			func(c *bundle.Config) { c.Calculation = nil },
+			"calculation: must be non-nil",
+		),
+		Entry("arc", func(c *bundle.Config) { c.Arc = nil }, "arc: must be non-nil"),
+		Entry("task", func(c *bundle.Config) { c.Task = nil }, "task: must be non-nil"),
+		Entry(
+			"status",
+			func(c *bundle.Config) { c.Status = nil },
+			"status: must be non-nil",
 		),
 		Entry("db", func(c *bundle.Config) { c.DB = nil }, "db: must be non-nil"),
 	)

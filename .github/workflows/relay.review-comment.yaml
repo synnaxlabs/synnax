@@ -35,6 +35,7 @@ jobs:
     runs-on: [self-hosted, control]
     permissions:
       actions: write
+      contents: read
       pull-requests: read
     env:
       GH_REPO: ${{ github.repository }}
@@ -47,22 +48,55 @@ jobs:
       KIND: ${{ github.event.comment.user.type }}
     timeout-minutes: 10
     steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       # A reply points at the first comment of its thread. Only a reply on the thread of
-      # a finding, from a person with write access or an agent, gets an answer.
+      # a finding, from a person with write access or an agent, gets an answer. A second
+      # dispatch does no harm, since Dismiss - Sedosaur skips a reply it answered.
       - name: Start Dismiss - Sedosaur
         run: |
-          author=$(gh api "repos/$GH_REPO/pulls/comments/$THREAD" --jq .user.login)
+          author=$(.github/scripts/gh_api.sh "repos/$GH_REPO/pulls/comments/$THREAD" \
+            --jq .user.login)
           if [ "$author" != "sedosaur[bot]" ]; then
             exit 0
           fi
           if [ "$KIND" = "User" ]; then
-            access=$(gh api "repos/$GH_REPO/collaborators/$LOGIN/permission" \
-              --jq .permission)
+            access=$(.github/scripts/gh_api.sh \
+              "repos/$GH_REPO/collaborators/$LOGIN/permission" --jq .permission)
             case "$access" in
               admin | write) ;;
               *) exit 0 ;;
             esac
           fi
-          gh api -X POST \
+          .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/dismiss.sedosaur.yaml/dispatches" \
-            -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[comment]=$COMMENT"
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[comment]=$COMMENT"

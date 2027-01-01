@@ -18,7 +18,8 @@
   resource. The tree menu has the same Copy item. A text selection, such as a name in a
   rename, copies as text.
 - Hover can show rare actions, never the current state. A control that shows on hover
-  keeps its space, so the layout does not move.
+  keeps its space, so the layout does not move. A hover card can add detail to a state
+  the item already shows, such as where an open visualization is open.
 - Focus never gets lost. After an add, focus goes to the new item. When a dialog closes,
   focus goes back to where it was.
 - In a field that commits on blur, Enter or a blur commits the typed text. Esc discards
@@ -38,6 +39,8 @@
   line at 40% on the frame. A click that changes the page, such as one that brings a tab
   to the front, never flashes, and neither does the second click of a double click.
   Rejected: the tab alone, the frame alone, and a glow on the frame.
+- A mark holds the look of that flash, with no fade, while the user points at the
+  resource of a tab in another part of the window. It never scrolls a tab into view.
 
 ## Text selection
 

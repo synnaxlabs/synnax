@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Zip, ZipPassThrough } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 
 import { errors } from "@/errors";
 
@@ -19,6 +19,12 @@ export interface Source {
   read: () => Promise<Uint8Array<ArrayBuffer> | Blob>;
 }
 
+/** Options for {@link create}. */
+export interface CreateOptions {
+  /** Whether to compress each file. */
+  compressed?: boolean;
+}
+
 const toBytes = async (
   data: Uint8Array<ArrayBuffer> | Blob,
 ): Promise<Uint8Array<ArrayBuffer>> =>
@@ -27,10 +33,12 @@ const toBytes = async (
 /**
  * Zips the source files into a byte stream. Files are read one at a time into a
  * streaming zip, so peak memory holds one file's bytes beside the chunks the consumer
- * has not drained. Entries are stored uncompressed. A source whose read fails errors
- * the stream.
+ * has not drained. A source whose read fails errors the stream.
  */
-export const create = (files: Source[]): ReadableStream<Uint8Array> =>
+export const create = (
+  files: Source[],
+  { compressed = false }: CreateOptions = {},
+): ReadableStream<Uint8Array> =>
   new ReadableStream({
     start(controller) {
       const zip = new Zip((err, chunk, final) => {
@@ -40,7 +48,9 @@ export const create = (files: Source[]): ReadableStream<Uint8Array> =>
       });
       const write = async (): Promise<void> => {
         for (const file of files) {
-          const entry = new ZipPassThrough(file.path);
+          const entry = compressed
+            ? new ZipDeflate(file.path)
+            : new ZipPassThrough(file.path);
           zip.add(entry);
           entry.push(await toBytes(await file.read()), true);
         }

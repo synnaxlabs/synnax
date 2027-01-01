@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, id, uuid, zod } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type channel, NotFoundError, PathError, type Synnax } from "@/index";
@@ -42,10 +43,12 @@ describe("View", () => {
 
     it("should sort a status view by severity by default", async () => {
       const client = createTestClient();
-      const [plain, sorted] = await client.views.create([
+      const views = await client.views.create([
         { name: "Plain", type: "status" },
         { name: "Sorted", type: "status", sort: "name" },
       ]);
+      const plain = mustAt(views, 0);
+      const sorted = mustAt(views, 1);
       const reader = createTestClient();
       expect(await reader.views.retrieve(plain.key)).toMatchObject({
         sort: "severity",
@@ -233,31 +236,42 @@ describe("View", () => {
     // Each spec deletes its view, so a long-lived Core keeps no channel views.
     const createChannelView = async (
       client: Synnax,
-      props: { name: string; where?: channel.Where; grouping?: view.ChannelGrouping },
+      props: {
+        name: string;
+        where?: channel.Where;
+        sort?: view.ChannelSort;
+        grouping?: view.ChannelGrouping;
+      },
     ): Promise<view.View> => {
       const v = await client.views.create({ ...props, type: "channel" });
       onTestFinished(async () => await createTestClient().views.delete(v.key));
       return v;
     };
 
-    it("should store a channel view with its where and grouping", async () => {
+    it("should store a channel view with its where, sort, and grouping", async () => {
       const client = createTestClient();
       const where = { name: { contains: "pt" }, virtual: false };
       const v = await createChannelView(client, {
         name: "Pressures",
         where,
+        sort: "largest",
         grouping: "device",
       });
       const stored = await createTestClient().views.retrieve({ key: v.key });
-      expect(stored).toMatchObject({ type: "channel", where, grouping: "device" });
+      expect(stored).toMatchObject({
+        type: "channel",
+        where,
+        sort: "largest",
+        grouping: "device",
+      });
     });
 
-    it("should start a channel view grouped by folder", async () => {
+    it("should start a channel view by name, grouped by folder", async () => {
       const v = await createChannelView(createTestClient(), { name: "Channels" });
-      expect(v).toMatchObject({ type: "channel", grouping: "folder" });
+      expect(v).toMatchObject({ type: "channel", sort: "name", grouping: "folder" });
     });
 
-    it("should set the where and grouping of a channel view", async () => {
+    it("should set the where, sort, and grouping of a channel view", async () => {
       const client = createTestClient();
       const v = await createChannelView(client, { name: "Channels" });
       await client.views.dispatch(v.key, [
@@ -265,11 +279,13 @@ describe("View", () => {
           path: ["where"],
           value: { name: { starts_with: "ox_", case_insensitive: false } },
         }),
+        view.set({ path: ["sort"], value: "largest" }),
         view.set({ path: ["grouping"], value: "device" }),
       ]);
       const expected = {
         type: "channel",
         where: { name: { startsWith: "ox_" } },
+        sort: "largest",
         grouping: "device",
       };
       expect(await client.views.retrieve({ key: v.key })).toMatchObject(expected);

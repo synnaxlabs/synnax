@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "schemas/synnax/certificate"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -98,6 +99,7 @@ Trust union on type {
     pinned {
         certificate certificate.Key {
             @doc value         "is the only server certificate that the Driver trusts."
+            @ref direction     write
             @ref kind          use
             @ref on_delete     restrict
             @ref same          rack
@@ -237,16 +239,14 @@ Server struct {
         @ref on_delete     restrict
         @validate required
     }
-    name       string        {
-        @doc value         "is a human-readable name for the server."
+    name       resource.Name {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     connection Connection    {
         @doc value "holds the settings that the Driver connects with."

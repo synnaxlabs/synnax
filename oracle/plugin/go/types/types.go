@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -514,20 +514,23 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	return renderResolved(f.outputPath, f.repoRoot, f.render)
+	return RenderResolved(f.outputPath, f.repoRoot, f.render)
 }
 
-// renderResolved returns the content of the file at outputPath from render, which also
+// RenderResolved returns the content of the file at outputPath from render, which also
 // returns the import alias conflicts of the content. Two versions of one dependency, or
 // two packages with one name, derive the same alias. On a conflict, it renders again
 // with aliases that differ, and it returns an error when a conflict remains.
-func renderResolved(
+func RenderResolved(
 	outputPath, repoRoot string,
 	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
 ) ([]byte, error) {
 	content, conflicts, err := render(nil)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
+	if err != nil {
+		return nil, err
+	}
+	if len(conflicts) == 0 {
+		return content, nil
 	}
 	var conflicted []string
 	for _, paths := range conflicts {
@@ -601,6 +604,8 @@ func (f *goFile) render(
 		}
 		data.Decls = append(data.Decls, decl)
 	}
+	// A direct Execute lets the exports check see that the template calls the import
+	// methods, which plugin.Render hides behind any.
 	var buf bytes.Buffer
 	if err := fileTemplate.Execute(&buf, data); err != nil {
 		return nil, nil, err
@@ -898,7 +903,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		sd.AtMosts = goAtMosts(entry, validation.AtMosts(entry, data.table), data)
 	}
 	addMethodImports(&sd, data)
-	if len(sd.Name) > 0 {
+	if sd.Name != "" {
 		setReceiver(&sd)
 	}
 	if err := applyDirectives(&sd, entry, form, data); err != nil {

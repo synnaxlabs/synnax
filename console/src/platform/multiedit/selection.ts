@@ -18,10 +18,9 @@ import type { ColorRef } from "@/platform/multiedit/config";
  */
 const patch = <C>(config: C, entries: Array<[string, unknown]>): C => {
   const next = deep.copy(config);
-  entries.forEach(([path, value]) => {
+  for (const [path, value] of entries)
     if (value === undefined) deep.remove(next, path);
     else deep.set(next, path, value);
-  });
   return next;
 };
 

@@ -15,11 +15,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -77,5 +80,67 @@ var _ = Describe("Migration", func() {
 		got := migrate(ctx, old)
 		Expect(got.Rack).To(BeNil())
 		Expect(got.Name).To(Equal("Draft"))
+	})
+})
+
+var _ = Describe("NewNameMigration", func() {
+	var (
+		db       *gorp.DB
+		statuses *status.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	})
+	owner := func(key v5.Key) resource.ID {
+		return resource.ID{Type: resource.TypeTask, Key: key.String()}
+	}
+	// run stores t, runs the migration, and returns the stored task.
+	run := func(ctx SpecContext, t v5.Task) v5.Task {
+		GinkgoHelper()
+		Expect(gorp.NewCreate[v5.Key, *v5.Task]().Entry(&t).Exec(ctx, db)).
+			To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  string(resource.TypeTask),
+			Migrations: []gorp.Migration{v5.NewNameMigration(statuses)},
+		})).To(Succeed())
+		var got v5.Task
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Task]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Task](t.Key)), &got).
+			Exec(ctx, db)).To(Succeed())
+		return got
+	}
+
+	It("Should give the corrected name to the status of the task", func(
+		ctx SpecContext,
+	) {
+		t := v5.Task{Key: uuid.New(), Name: " Weather ", Type: "http_read"}
+		// The owner table is not open, so the status skips reference checks.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statuses.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+				Key:     "stored",
+				Owner:   new(owner(t.Key)),
+				Name:    t.Name,
+				Variant: status.VariantDisabled,
+				Message: "Task not deployed",
+				Time:    telem.Now(),
+			})
+		})).To(Succeed())
+		Expect(run(ctx, t).Name).To(Equal("Weather"))
+		var got status.Status[any]
+		Expect(statuses.NewRetrieve[any]().
+			Where(status.MatchOwners[any](owner(t.Key))).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Name).To(Equal("Weather"))
+		Expect(got.Message).To(Equal("Task not deployed"))
+	})
+
+	It("Should correct the name of a task with no status", func(ctx SpecContext) {
+		t := v5.Task{Key: uuid.New(), Name: "Weather ", Type: "http_read"}
+		Expect(run(ctx, t).Name).To(Equal("Weather"))
 	})
 })

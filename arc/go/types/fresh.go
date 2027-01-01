@@ -43,6 +43,11 @@ func freshenParams(
 }
 
 func freshen(t Type, prefix string, mapping map[string]Type) Type {
+	if HasUnitOf(t) {
+		elem := *t.Elem
+		t.Elem = nil
+		return WithUnitOf(elem, freshen(t, prefix, mapping))
+	}
 	if t.Kind == KindVariable {
 		if cached, ok := mapping[t.Name]; ok {
 			return cached

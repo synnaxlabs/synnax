@@ -50,11 +50,12 @@ var _ = Describe("Access to the folders of the service", func() {
 	// start starts a Core that stops before it opens its data.
 	start := func(ctx context.Context) {
 		GinkgoHelper()
-		ctx, stop := context.WithCancel(ctx)
-		stop()
+		stopped := make(chan struct{})
+		close(stopped)
 		Expect(session.Run(ctx, session.Config{
 			Path:        config,
 			StateDir:    state,
+			Stop:        stopped,
 			StopTimeout: time.Minute,
 			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },

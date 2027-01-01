@@ -28,10 +28,6 @@ const bind = (config: Cell.Config, entry: Channel.DropEntry): Cell.Config | null
       return state != null && command != null
         ? null
         : { ...config, channel: (state ?? command)?.key ?? 0 };
-    case "button":
-      return state != null || command == null || kind === "text"
-        ? null
-        : { ...config, commandChannel: command.key };
     default:
       return kind === "text"
         ? null

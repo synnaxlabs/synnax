@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, test } from "vitest";
 
 import { color } from "@/color";
@@ -102,7 +103,7 @@ describe("Table", () => {
       const v = await client.tables.create({ project: proj.key, name: "Table" });
       await client.batch.send(client.tables.setProjectRequest(v.key, dest.key));
       const res = await client.tables.retrieve([v.key]);
-      expect(res[0].project).toEqual(dest.key);
+      expect(mustAt(res, 0).project).toEqual(dest.key);
     });
 
     test("delete with its project", async () => {
@@ -175,7 +176,7 @@ describe("Table", () => {
       });
       const retrieved = await client.tables.retrieve(t.key);
       expect(retrieved.gridlines).toEqual("editing");
-      const [cell] = retrieved.rows[0].cells;
+      const cell = mustAt(mustAt(retrieved.rows, 0).cells, 0);
       expect(cell.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });
       expect(cell.borders).toEqual({
         top: { style: "dashed", width: 3 },
@@ -324,7 +325,7 @@ describe("Table", () => {
       ];
       await client.tables.dispatch(t.key, batch);
       const { rows } = await client.tables.retrieve(t.key);
-      expect(keysOf(rows[0])).toEqual(["a", "b", DERIVED_KEY_1]);
+      expect(keysOf(mustAt(rows, 0))).toEqual(["a", "b", DERIVED_KEY_1]);
       expect(rows).toEqual(table.reduceAll(t, batch).next.rows);
     });
 
@@ -348,7 +349,7 @@ describe("Table", () => {
       ]);
       const res = await client.tables.retrieve(t.key);
       expect(res.columns.map((c) => c.key)).toEqual(["c0", "mid", "c1"]);
-      expect(keysOf(res.rows[0])).toEqual(["a", "mid-1", "b"]);
+      expect(keysOf(mustAt(res.rows, 0))).toEqual(["a", "mid-1", "b"]);
     });
 
     test("removeCol drops every cell in that column", async () => {
@@ -356,7 +357,7 @@ describe("Table", () => {
       await client.tables.dispatch(t.key, [table.removeCol({ key: "c0" })]);
       const res = await client.tables.retrieve(t.key);
       expect(res.columns).toHaveLength(1);
-      expect(keysOf(res.rows[0])).toEqual(["b"]);
+      expect(keysOf(mustAt(res.rows, 0))).toEqual(["b"]);
     });
 
     test("resize actions update size in place", async () => {
@@ -366,8 +367,8 @@ describe("Table", () => {
         table.resizeCol({ key: "c1", size: 200 }),
       ]);
       const res = await client.tables.retrieve(t.key);
-      expect(res.rows[0].size).toEqual(55);
-      expect(res.columns[1].size).toEqual(200);
+      expect(mustAt(res.rows, 0).size).toEqual(55);
+      expect(mustAt(res.columns, 1).size).toEqual(200);
     });
 
     test("setCell replaces an existing cell", async () => {
@@ -538,9 +539,10 @@ describe("Table", () => {
         );
         expect(configOf(next, "a")?.variant).toEqual("readout");
         expect(inverse).toHaveLength(1);
-        expect(inverse[0].type).toEqual("set_cell");
-        if (inverse[0].type === "set_cell")
-          expect(inverse[0].setCell.cell).toEqual({
+        const action = mustAt(inverse, 0);
+        expect(action.type).toEqual("set_cell");
+        if (action.type === "set_cell")
+          expect(action.setCell.cell).toEqual({
             key: "a",
             config: mkText("1"),
             borders: {},
@@ -568,7 +570,7 @@ describe("Table", () => {
           },
           [table.addRow({ index: 1, size: 36, cellTemplate })],
         );
-        expect(keysOf(next.rows[1])).toEqual([DERIVED_KEY_0, DERIVED_KEY_1]);
+        expect(keysOf(mustAt(next.rows, 1))).toEqual([DERIVED_KEY_0, DERIVED_KEY_1]);
         expect(configOf(next, DERIVED_KEY_0)).toEqual(textTemplate);
       });
 
@@ -581,8 +583,8 @@ describe("Table", () => {
           },
           [table.addCol({ index: 1, size: 80, cellTemplate })],
         );
-        expect(keysOf(next.rows[0])).toEqual(["a", DERIVED_KEY_0]);
-        expect(keysOf(next.rows[1])).toEqual(["b", DERIVED_KEY_1]);
+        expect(keysOf(mustAt(next.rows, 0))).toEqual(["a", DERIVED_KEY_0]);
+        expect(keysOf(mustAt(next.rows, 1))).toEqual(["b", DERIVED_KEY_1]);
       });
 
       test("addCol with template adds an empty column when rows are empty", () => {
@@ -606,7 +608,7 @@ describe("Table", () => {
           [table.addRow({ index: 1, size: 36, cellTemplate })],
         );
         expect(next.rows).toHaveLength(2);
-        expect(next.rows[1].cells).toEqual([]);
+        expect(mustAt(next.rows, 1).cells).toEqual([]);
       });
     });
 
@@ -631,25 +633,25 @@ describe("Table", () => {
           name: "addRow size below minimum",
           state: baseWithOneCol,
           action: table.addRow({ index: 0, size: 5, cellTemplate }),
-          get: (t) => t.rows[0].size,
+          get: (t) => mustAt(t.rows, 0).size,
         },
         {
           name: "addCol size below minimum",
           state: baseWithOneCell,
           action: table.addCol({ index: 1, size: 10, cellTemplate }),
-          get: (t) => t.columns[1].size,
+          get: (t) => mustAt(t.columns, 1).size,
         },
         {
           name: "resizeRow size below minimum",
           state: baseWithOneCell,
           action: table.resizeRow({ key: "r0", size: 5 }),
-          get: (t) => t.rows[0].size,
+          get: (t) => mustAt(t.rows, 0).size,
         },
         {
           name: "resizeCol size below minimum",
           state: baseWithOneCell,
           action: table.resizeCol({ key: "c0", size: 0 }),
-          get: (t) => t.columns[0].size,
+          get: (t) => mustAt(t.columns, 0).size,
         },
       ])("clamps $name to the floor", ({ state, action, get }) => {
         const { next } = table.reduceAll(state, [action]);
@@ -725,7 +727,7 @@ describe("Table", () => {
 
       test("moveRow carries the row's key and size", () => {
         const state = createTable3x3();
-        state.rows[0].size = 50;
+        mustAt(state.rows, 0).size = 50;
         const { next } = table.reduceAll(state, [table.moveRow({ key: "r0", to: 2 })]);
         expect(next.rows.map((r) => [r.key, r.size])).toEqual([
           ["r1", 36],
@@ -736,7 +738,7 @@ describe("Table", () => {
 
       test("moveCol carries the column's key and size", () => {
         const state = createTable3x3();
-        state.columns[0].size = 120;
+        mustAt(state.columns, 0).size = 120;
         const { next } = table.reduceAll(state, [table.moveCol({ key: "c0", to: 2 })]);
         expect(next.columns).toEqual([
           { key: "c1", size: 80 },
@@ -861,7 +863,7 @@ describe("Table", () => {
         ]);
         expect(next.rows).toHaveLength(rows);
         expect(next.columns).toHaveLength(columns);
-        if (row0 != null) expect(keysOf(next.rows[0])).toEqual(row0);
+        if (row0 != null) expect(keysOf(mustAt(next.rows, 0))).toEqual(row0);
       });
 
       test("resets surviving cells to the template variant", () => {

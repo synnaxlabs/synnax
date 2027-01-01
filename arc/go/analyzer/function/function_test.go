@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ func analyzeExpectSuccess(
 	resolver []symbol.Symbol,
 ) context.Context[parser.IProgramContext] {
 	ctx := analyzeProgram(bCtx, src, resolver)
-	ExpectWithOffset(1, *ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+	ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -24,6 +24,7 @@ from synnax.view.client import Client
 from synnax.view.types_gen import (
     TYPE_RESOURCE_ID,
     ChannelGrouping,
+    ChannelSort,
     ChannelView,
     Cursor,
     Key,
@@ -44,6 +45,7 @@ __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
     "ChannelGrouping",
+    "ChannelSort",
     "ChannelView",
     "Client",
     "CreatePayload",

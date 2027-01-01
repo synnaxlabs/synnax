@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,26 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import {
   OUT_ROOT,
+  parsePositive,
   readStamp,
   ROOT,
   run,
   select,
   type Stamp,
   stampFile,
+  type Theme,
   THEMES,
 } from "@/cli/common";
 import { entryHash, versionOf } from "@/cli/hash";
-import { runCapture, runRender, STUDIO_PORT } from "@/cli/pipeline";
+import { loadTimeline, runRender, STUDIO_PORT } from "@/cli/pipeline";
+import { eachTheme, schedule } from "@/cli/schedule";
 import { type Entry, stillsDir, videoName } from "@/manifest";
-import type { Timeline } from "@/timeline";
 
 const usage = `usage: pnpm batch [filter] [options]
 Produces every manifest entry (videos.ts) whose id contains [filter]: for each,
@@ -40,6 +43,8 @@ unchanged since their last successful production are skipped.
                     a substring
   --draft           fast review renders: higher crf + fast encoder preset
   --force           re-produce even when unchanged
+  --rehearse        play the light theme of each entry without recording, changed or
+                    not, to check that its script still works
   --keep-frames     keep captured frames after a successful render (default:
                     pruned, since each theme's frames run to gigabytes)
   --list            print matching entries and exit
@@ -47,110 +52,20 @@ unchanged since their last successful production are skipped.
   --desktop-url <url>  Console URL of a Desktop build (VITE_DESKTOP=true), for
                     scripts that export desktop (default http://localhost:5175)
   --core-bin <path> synnax binary for the ephemeral cores
-  --port <n>        core port for the ephemeral cores (default 9095)
-  --jobs <n>        entries to produce concurrently (default 1); worker i gets
-                    port + i, and its log prints when the entry finishes.
-                    Entries pinning a port or marked serial produce first,
-                    one at a time`;
+  --port <n>        first core port for the ephemeral cores (default 9095); each job
+                    takes two, one per theme
+  --jobs <n>        entries to produce concurrently (default 1). Entries pinning a
+                    port or marked serial produce first, one at a time and one
+                    theme at a time`;
 
 const paths = (entry: Entry) => ({
-  captureDir: (theme: "light" | "dark") => path.join(OUT_ROOT, entry.id, theme),
-  video: (theme: "light" | "dark") => path.join(OUT_ROOT, videoName(entry.id, theme)),
+  captureDir: (theme: Theme) => path.join(OUT_ROOT, entry.id, theme),
+  rehearsalDir: path.join(OUT_ROOT, entry.id, "rehearsal"),
+  video: (theme: Theme) => path.join(OUT_ROOT, videoName(entry.id, theme)),
   stills: path.join(OUT_ROOT, stillsDir(entry.id)),
 });
 
-interface ProduceEntryOptions {
-  entry: Entry;
-  url: string;
-  desktopUrl?: string;
-  draft: boolean;
-  keepFrames: boolean;
-  coreBin?: string;
-  port?: number;
-}
-
-const produceEntry = async ({
-  entry,
-  url,
-  desktopUrl,
-  draft,
-  keepFrames,
-  coreBin,
-  port,
-}: ProduceEntryOptions): Promise<void> => {
-  const p = paths(entry);
-  const capture = async (theme: "light" | "dark"): Promise<Timeline> => {
-    const captureDir = p.captureDir(theme);
-    await rm(path.join(captureDir, "stills"), { recursive: true, force: true });
-    await mkdir(captureDir, { recursive: true });
-    console.log(`  [${theme}] capturing...`);
-    return await runCapture({
-      scriptPath: path.resolve(ROOT, entry.script),
-      outDir: captureDir,
-      url,
-      desktopUrl,
-      theme,
-      core: "ephemeral",
-      coreBin,
-      port: entry.port ?? port,
-      hideCaret: entry.hideCaret ?? false,
-      ...(entry.width != null && { width: entry.width }),
-      ...(entry.height != null && { height: entry.height }),
-      ...(entry.dsf != null && { dsf: entry.dsf }),
-    });
-  };
-  if (entry.stills != null) {
-    await rm(p.stills, { recursive: true, force: true });
-    const stills: Record<string, Buffer> = {};
-    const regions: string[] = [];
-    for (const theme of THEMES) {
-      await capture(theme);
-      const dir = path.join(p.captureDir(theme), "stills");
-      for (const file of await readdir(dir))
-        if (file.endsWith(".webp"))
-          stills[`${path.basename(file, ".webp")}-${theme}.webp`] = await readFile(
-            path.join(dir, file),
-          );
-      regions.push(await readFile(path.join(dir, "regions.json"), "utf8"));
-    }
-    if (regions[0] !== regions[1])
-      throw new Error("the light and dark stills have different regions");
-    const version = versionOf(stills);
-    await mkdir(path.join(p.stills, version), { recursive: true });
-    for (const [file, data] of Object.entries(stills))
-      await writeFile(path.join(p.stills, version, file), data);
-    const regionsFile = path.resolve(ROOT, entry.stills.regions);
-    await mkdir(path.dirname(regionsFile), { recursive: true });
-    await writeFile(
-      regionsFile,
-      `${JSON.stringify({ version, ...JSON.parse(regions[0]) }, null, 2)}\n`,
-    );
-    console.log(`  wrote ${path.relative(ROOT, p.stills)} and ${entry.stills.regions}`);
-  } else
-    for (const theme of THEMES) {
-      const captureDir = p.captureDir(theme);
-      const timeline = await capture(theme);
-      console.log(`  [${theme}] rendering ${timeline.meta.frames} frames...`);
-      const outputLocation = p.video(theme);
-      await mkdir(path.dirname(outputLocation), { recursive: true });
-      await runRender({
-        timeline,
-        captureDir,
-        outputLocation,
-        target: entry.target,
-        draft,
-      });
-      console.log(`  [${theme}] wrote ${path.relative(ROOT, outputLocation)}`);
-      if (!keepFrames)
-        await rm(path.join(captureDir, "frames"), { recursive: true, force: true });
-    }
-  const stamp: Stamp = {
-    hash: await entryHash(entry, draft, ROOT),
-    draft,
-    producedAt: new Date().toISOString(),
-  };
-  await writeFile(stampFile(entry.id), JSON.stringify(stamp, null, 2));
-};
+const PRODUCE = path.join(import.meta.dirname, "produce.ts");
 
 interface Options {
   url: string;
@@ -160,68 +75,139 @@ interface Options {
   coreBin?: string;
 }
 
-interface Result {
-  ok: boolean;
-  log: string;
+interface CaptureOptions extends Options {
+  entry: Entry;
+  theme: Theme;
+  port: number;
+  outDir: string;
+  /** Plays the script without recording it. */
+  rehearsal?: boolean;
 }
 
 /**
- * runChild produces one entry in a child process. Each capture points its fixtures at
- * its Core through a process-wide environment variable, so workers must not share a
- * process.
+ * capture plays one theme of an entry in a child process and logs its output. Each
+ * capture points its fixtures at its Core through a process-wide environment variable,
+ * so captures must not share a process.
  */
-const runChild = async (id: string, port: number, opts: Options): Promise<Result> => {
+const capture = async ({
+  entry,
+  theme,
+  port,
+  outDir,
+  rehearsal = false,
+  url,
+  desktopUrl,
+  coreBin,
+}: CaptureOptions): Promise<void> => {
   const args = [
     ...process.execArgv,
-    fileURLToPath(import.meta.url),
-    id,
-    "--exact",
-    "--force",
-    "--url",
-    opts.url,
+    PRODUCE,
+    rehearsal ? "--rehearse" : "--capture-only",
+    "--script",
+    path.resolve(ROOT, entry.script),
+    "--out",
+    outDir,
+    "--theme",
+    theme,
     "--port",
     String(port),
+    "--url",
+    url,
   ];
-  if (opts.draft) args.push("--draft");
-  if (opts.keepFrames) args.push("--keep-frames");
-  if (opts.coreBin != null) args.push("--core-bin", opts.coreBin);
-  if (opts.desktopUrl != null) args.push("--desktop-url", opts.desktopUrl);
-  return await new Promise<Result>((resolve) => {
-    const proc = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let log = "";
-    proc.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
-    proc.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
-    proc.on("exit", (code) => resolve({ ok: code === 0, log }));
-  });
+  if (desktopUrl != null) args.push("--desktop-url", desktopUrl);
+  if (coreBin != null) args.push("--core-bin", coreBin);
+  if (entry.hideCaret) args.push("--hide-caret");
+  for (const dim of ["width", "height", "dsf"] as const)
+    if (entry[dim] != null) args.push(`--${dim}`, String(entry[dim]));
+  const proc = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+  for (const input of [proc.stdout, proc.stderr])
+    createInterface({ input }).on("line", (line) =>
+      console.log(`${entry.id} [${theme}] ${line}`),
+    );
+  const [code] = (await once(proc, "close")) as [number | null];
+  if (code !== 0) throw new Error(`the ${theme} capture exited with code ${code}`);
 };
 
-interface PoolResult {
-  produced: number;
-  failed: string[];
-}
-
-const runPool = async (
-  entries: Entry[],
-  jobs: number,
-  basePort: number,
+const produceVideo = async (
+  entry: Entry,
+  port: number,
   opts: Options,
-): Promise<PoolResult> => {
-  const queue = [...entries];
-  const failed: string[] = [];
-  let produced = 0;
-  const worker = async (index: number): Promise<void> => {
-    while (queue.length > 0) {
-      const entry = queue.shift();
-      if (entry == null) return;
-      console.log(`${entry.id}: started on port ${basePort + index}`);
-      const { ok, log } = await runChild(entry.id, basePort + index, opts);
-      process.stdout.write(log);
-      if (ok) produced++;
-      else failed.push(entry.id);
-    }
+): Promise<void> => {
+  const p = paths(entry);
+  const rendered = (theme: Theme): string =>
+    path.join(p.captureDir(theme), "video.mp4");
+  await eachTheme(entry, port, async (theme, port) => {
+    const captureDir = p.captureDir(theme);
+    await capture({ ...opts, entry, theme, port, outDir: captureDir });
+    await runRender({
+      timeline: await loadTimeline(captureDir),
+      captureDir,
+      outputLocation: rendered(theme),
+      target: entry.target,
+      draft: opts.draft,
+    });
+    if (!opts.keepFrames)
+      await rm(path.join(captureDir, "frames"), { recursive: true, force: true });
+  });
+  // Upload takes the pair as it is, so a failed theme must leave the old pair whole.
+  await mkdir(path.dirname(p.video("light")), { recursive: true });
+  for (const theme of THEMES) {
+    await rename(rendered(theme), p.video(theme));
+    console.log(`${entry.id} [${theme}] wrote ${path.relative(ROOT, p.video(theme))}`);
+  }
+};
+
+const produceStills = async (
+  entry: Entry,
+  regionsPath: string,
+  port: number,
+  opts: Options,
+): Promise<void> => {
+  const p = paths(entry);
+  const dir = (theme: Theme): string => path.join(p.captureDir(theme), "stills");
+  await rm(p.stills, { recursive: true, force: true });
+  await eachTheme(entry, port, async (theme, port) => {
+    await rm(dir(theme), { recursive: true, force: true });
+    await capture({ ...opts, entry, theme, port, outDir: p.captureDir(theme) });
+  });
+  const stills: Record<string, Buffer> = {};
+  const regions: string[] = [];
+  for (const theme of THEMES) {
+    for (const file of await readdir(dir(theme)))
+      if (file.endsWith(".webp"))
+        stills[`${path.basename(file, ".webp")}-${theme}.webp`] = await readFile(
+          path.join(dir(theme), file),
+        );
+    regions.push(await readFile(path.join(dir(theme), "regions.json"), "utf8"));
+  }
+  if (regions[0] !== regions[1])
+    throw new Error("the light and dark stills have different regions");
+  const version = versionOf(stills);
+  await mkdir(path.join(p.stills, version), { recursive: true });
+  for (const [file, data] of Object.entries(stills))
+    await writeFile(path.join(p.stills, version, file), data);
+  const regionsFile = path.resolve(ROOT, regionsPath);
+  await mkdir(path.dirname(regionsFile), { recursive: true });
+  await writeFile(
+    regionsFile,
+    `${JSON.stringify({ version, ...JSON.parse(regions[0]) }, null, 2)}\n`,
+  );
+  console.log(`${entry.id}: wrote ${path.relative(ROOT, p.stills)} and ${regionsPath}`);
+};
+
+const produceEntry = async (
+  entry: Entry,
+  port: number,
+  opts: Options,
+): Promise<void> => {
+  if (entry.stills == null) await produceVideo(entry, port, opts);
+  else await produceStills(entry, entry.stills.regions, port, opts);
+  const stamp: Stamp = {
+    hash: await entryHash(entry, opts.draft, ROOT),
+    draft: opts.draft,
+    producedAt: new Date().toISOString(),
   };
-  await Promise.all(Array.from({ length: jobs }, async (_, i) => await worker(i)));
-  return { produced, failed };
+  await writeFile(stampFile(entry.id), JSON.stringify(stamp, null, 2));
 };
 
 const main = async (): Promise<void> => {
@@ -229,6 +215,7 @@ const main = async (): Promise<void> => {
     allowPositionals: true,
     options: {
       draft: { type: "boolean", default: false },
+      rehearse: { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       "keep-frames": { type: "boolean", default: false },
       list: { type: "boolean", default: false },
@@ -251,9 +238,32 @@ const main = async (): Promise<void> => {
     return;
   }
 
-  const failed: string[] = [];
-  let skipped = 0;
-  let produced = 0;
+  const opts: Options = {
+    url: values.url,
+    desktopUrl: values["desktop-url"],
+    draft: values.draft,
+    keepFrames: values["keep-frames"],
+    coreBin: values["core-bin"],
+  };
+  const slots = {
+    jobs: parsePositive("--jobs", values.jobs ?? "1"),
+    port: values.port != null ? parsePositive("--port", values.port) : STUDIO_PORT,
+  };
+  const finish = (summary: string, failed: string[]): void => {
+    const failures = failed.length > 0 ? `:\n  ${failed.join("\n  ")}` : "";
+    console.log(`\n${summary}, ${failed.length} failed${failures}`);
+    if (failed.length > 0) process.exit(1);
+  };
+
+  if (values.rehearse) {
+    const { finished, failed } = await schedule(entries, slots, async (entry, port) => {
+      const outDir = paths(entry).rehearsalDir;
+      await capture({ ...opts, entry, theme: "light", port, outDir, rehearsal: true });
+    });
+    finish(`${finished.length} played`, failed);
+    return;
+  }
+
   const stale: Entry[] = [];
   for (const entry of entries) {
     const p = paths(entry);
@@ -263,56 +273,17 @@ const main = async (): Promise<void> => {
       entry.stills != null
         ? existsSync(p.stills) && existsSync(path.resolve(ROOT, entry.stills.regions))
         : THEMES.every((theme) => existsSync(p.video(theme)));
-    const fresh = stamp?.hash === hash && present;
-    if (fresh && !values.force) {
+    if (stamp?.hash === hash && present && !values.force)
       console.log(`${entry.id}: unchanged, skipping`);
-      skipped++;
-      continue;
-    }
-    stale.push(entry);
+    else stale.push(entry);
   }
-
-  const jobs = Math.max(1, Number(values.jobs ?? 1));
-  const basePort = values.port != null ? Number(values.port) : STUDIO_PORT;
-  // Pinned and serial entries bind fixed ports, so they cannot run beside each other.
-  const pooled =
-    jobs > 1 ? stale.filter((e) => e.port == null && e.serial !== true) : [];
-  const serial = stale.filter((e) => !pooled.includes(e));
-  for (const entry of serial) {
-    console.log(`${entry.id}:`);
-    try {
-      await produceEntry({
-        entry,
-        url: values.url,
-        desktopUrl: values["desktop-url"],
-        draft: values.draft,
-        keepFrames: values["keep-frames"],
-        coreBin: values["core-bin"],
-        ...(values.port != null && { port: Number(values.port) }),
-      });
-      produced++;
-    } catch (err) {
-      console.error(`${entry.id}: FAILED`, err);
-      failed.push(entry.id);
-    }
-  }
-  if (pooled.length > 0) {
-    const result = await runPool(pooled, jobs, basePort, {
-      url: values.url,
-      desktopUrl: values["desktop-url"],
-      draft: values.draft,
-      keepFrames: values["keep-frames"],
-      coreBin: values["core-bin"],
-    });
-    produced += result.produced;
-    failed.push(...result.failed);
-  }
-
-  const failures = failed.length > 0 ? `:\n  ${failed.join("\n  ")}` : "";
-  console.log(
-    `\n${produced} produced, ${skipped} skipped, ${failed.length} failed${failures}`,
+  const { finished, failed } = await schedule(
+    stale,
+    slots,
+    async (entry, port) => await produceEntry(entry, port, opts),
   );
-  if (failed.length > 0) process.exit(1);
+  const skipped = entries.length - stale.length;
+  finish(`${finished.length} produced, ${skipped} skipped`, failed);
 };
 
 run(main);

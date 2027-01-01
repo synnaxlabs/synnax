@@ -14,11 +14,12 @@ import "github.com/synnaxlabs/synnax/pkg/service/resource"
 // Resources returns the resource.Provider of policies.
 func (s *Service) Resources() *resource.TableProvider[Key, *Policy] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Policy]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    resource.ParseUUIDKey,
-		Name:   func(p *Policy) string { return p.Name },
+		Table:    s.table,
+		Search:   s.indexes.search,
+		ID:       ResourceID,
+		Key:      resource.ParseUUIDKey,
+		Name:     func(p *Policy) string { return p.Name },
+		Internal: func(p *Policy) bool { return p.Internal },
 	})
 }
 

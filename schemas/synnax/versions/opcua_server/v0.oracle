@@ -11,6 +11,7 @@ import "schemas/synnax/versions/certificate/v1"
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
@@ -192,9 +193,9 @@ Server struct {
     rack       rack.Key      {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name       string        {
-        @doc value   "is a human-readable name for the server."
-        @go validate pattern "[^[:space:]]" "Name must contain a character that is not a space"
+    name       resource.Name {
+        @doc value           "is a human-readable name for the server."
+        @validate min_length 1
     }
     connection Connection    {
         @doc value "holds the settings that the Driver connects with."
