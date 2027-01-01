@@ -119,8 +119,8 @@ const isRelative = (kind: XAxisKind): boolean =>
   kind.type === "time" && kind.mode === "relative";
 
 // setX sets the x1 channel and kind and returns the inverse. A change of either returns
-// the x1 bounds to auto: bounds for one channel or kind mean nothing for another. A time
-// axis has no unit.
+// the x1 bounds to auto: bounds for one channel or kind mean nothing for another. A
+// time axis has no unit.
 const setX = (
   state: Draft<LinePlot>,
   channel: channel.Key | undefined,

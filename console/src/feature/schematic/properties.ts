@@ -90,7 +90,7 @@ export const useClipboard = (): Clipboard => {
       handleError(async () => {
         const { config, inlines } = copied;
         const source = await client.references.fit(config, current.project, inlines);
-        // The lookup reads the cache, which can miss a channel that another window copied.
+        // The lookup reads the cache, which can miss a channel of another window.
         await client.channels.retrieve({ where: { key: { in: channels } } });
         edit((s) =>
           [...targetsIn(s, keys)].flatMap(([key, base]) =>
