@@ -125,41 +125,51 @@ describe("base styles", () => {
     expect(line("#cta")).toBe("none");
   });
 
-  it("should underline a link in a table cell, a caption, and bold text", async () => {
+  it("should underline a link in every kind of text", async () => {
     const { container } = await render(
-      <main>
-        <table>
-          <tbody>
-            <tr>
-              <td>
-                {/* The table component wraps the content of each cell. */}
-                <span>
-                  See <a href="#cell">the guide</a>
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <figure>
-          <figcaption>
-            From <a href="#caption">the guide</a>
-          </figcaption>
-        </figure>
-        <p>
-          <strong>
-            See <a href="#bold">the guide</a>
-          </strong>
-        </p>
-      </main>,
+      <>
+        <main>
+          <table>
+            <tbody>
+              <tr>
+                <td>
+                  {/* The table component wraps the content of each cell. */}
+                  <span>
+                    See <a href="#cell">the guide</a>
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <figure>
+            <figcaption>
+              From <a href="#caption">the guide</a>
+            </figcaption>
+          </figure>
+          <dl>
+            <dt>Cause</dt>
+            <dd>
+              See <a href="#description">the guide</a>
+            </dd>
+          </dl>
+          <p>
+            <strong>
+              See <a href="#bold">the guide</a>
+            </strong>
+            <em>
+              See <a href="#italic">the guide</a>
+            </em>
+          </p>
+        </main>
+        {/* The cookie notice is outside the content of the page. */}
+        <small className="consent-description">
+          See <a href="#consent">the policy</a>
+        </small>
+      </>,
     );
-    const lines = [...container.querySelectorAll("a")].map((link) => [
-      link.hash,
-      getComputedStyle(link).textDecorationLine,
-    ]);
-    expect(lines).toEqual([
-      ["#cell", "underline"],
-      ["#caption", "underline"],
-      ["#bold", "underline"],
-    ]);
+    const plain = [...container.querySelectorAll("a")]
+      .filter((link) => getComputedStyle(link).textDecorationLine !== "underline")
+      .map((link) => link.hash);
+    expect(plain).toEqual([]);
   });
 });
