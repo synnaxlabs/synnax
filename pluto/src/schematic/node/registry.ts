@@ -479,8 +479,8 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
-  if (config.variant === "tank" && Tank.showsNumber(config))
-    items.push({ itemKey: "readout", location: Tank.numberStart(config) });
+  if (config.variant === "tank" && Tank.showsReadout(config))
+    items.push({ itemKey: "readout", location: Tank.readoutStart(config) });
   const commands = commandChannelsOf(config);
   // A button still works without its state.
   const states = config.variant === "button" ? [] : channelsOf(config);

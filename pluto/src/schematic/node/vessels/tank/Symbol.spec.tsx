@@ -242,7 +242,7 @@ describe("Tank.Symbol", () => {
   });
 });
 
-describe("Tank scale and number", () => {
+describe("Tank scale and readout", () => {
   const LIMITS: xcolor.Scale = {
     bands: [
       {
@@ -255,7 +255,7 @@ describe("Tank scale and number", () => {
     ],
     smooth: false,
   };
-  const number = (container: HTMLElement, side: string): Element | null =>
+  const readout = (container: HTMLElement, side: string): Element | null =>
     container.querySelector(`.pluto-grid__item.lyra--location-${side} .pluto-readout`);
   const room = (container: HTMLElement): Element | null =>
     container.querySelector(`.${Keepout.SCALE_CLASS}`);
@@ -266,7 +266,7 @@ describe("Tank scale and number", () => {
     stripped.mockClear();
   });
 
-  it("should draw no scale and no number until a person turns one on", async () => {
+  it("should draw no scale and no readout until a person turns one on", async () => {
     const { container } = await renderTank(7);
     await waitFor(() => expect(leveled).toHaveBeenCalled());
     expect(gauged).not.toHaveBeenCalled();
@@ -347,17 +347,17 @@ describe("Tank scale and number", () => {
   it.each([
     ["inside a tank", 120, "center"],
     ["over a slim tank", 80, "top"],
-  ])("should start the number %s", async (_, width, side) => {
+  ])("should start the readout %s", async (_, width, side) => {
     const { container } = await renderTank(7, undefined, {
       dimensions: { width, height: 200 },
-      valueVisible: true,
+      readoutVisible: true,
     });
-    expect(number(container, side)).not.toBeNull();
+    expect(readout(container, side)).not.toBeNull();
     expect(gauged).not.toHaveBeenCalled();
   });
 
-  it("should show the limits under the number only while the scale is off", async () => {
-    const config = { valueVisible: true, redline: LIMITS };
+  it("should show the limits under the readout only while the scale is off", async () => {
+    const config = { readoutVisible: true, redline: LIMITS };
     const { unmount } = await renderTank(7, undefined, config);
     await waitFor(() => expect(stripped).toHaveBeenCalled());
     unmount();
@@ -367,14 +367,14 @@ describe("Tank scale and number", () => {
       scaleVisible: true,
     });
     await waitFor(() => expect(gauged).toHaveBeenCalled());
-    expect(number(container, "center")).not.toBeNull();
+    expect(readout(container, "center")).not.toBeNull();
     expect(stripped).not.toHaveBeenCalled();
   });
 
-  it("should draw no number and no scale on a jacket", async () => {
+  it("should draw no readout and no scale on a jacket", async () => {
     const { container } = await renderTank(7, undefined, {
       jacketCoverage: 60,
-      valueVisible: true,
+      readoutVisible: true,
       scaleVisible: true,
     });
     await waitFor(() => expect(leveled).toHaveBeenCalled());

@@ -10,8 +10,8 @@ second symbol to line up beside it.
 - **A scale of its own.** Turn on **Scale**, and a slim bar stands beside the wall with
   the levels next to it. It moves and resizes with the tank, and it leaves out a number
   that a pipe crosses.
-- **The number where you want it.** Turn on **Value**, and the level shows in the center
-  of the tank. Drag it to any side, or over or under the scale.
+- **The readout where you want it.** Turn on **Readout**, and the level shows in the
+  center of the tank. Drag it to any side, or over or under the scale.
 - **Limits and a target.** The bar shows your redline in its own colors, and a blue
   triangle marks the level that you asked for.
 

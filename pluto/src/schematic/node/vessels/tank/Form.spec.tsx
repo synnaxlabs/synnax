@@ -145,22 +145,22 @@ describe("Tank display form", () => {
     ]);
   });
 
-  it("should offer no number and no scale for a jacket", () => {
+  it("should offer no readout and no scale for a jacket", () => {
     const { queryByRole } = renderTab(
-      create({ jacketCoverage: 60, valueVisible: true, scaleVisible: true }),
+      create({ jacketCoverage: 60, readoutVisible: true, scaleVisible: true }),
       wrapper,
     );
     for (const name of DISPLAY) expect(queryByRole("checkbox", { name })).toBeNull();
     expect(queryByRole("tab", { name: "Redline" })).toBeNull();
   });
 
-  it("should turn the number and the scale on apart from each other", async () => {
+  it("should turn the readout and the scale on apart from each other", async () => {
     const { getByRole, value } = renderTab(create(), wrapper);
     fireEvent.click(getByRole("checkbox", { name: "Scale" }));
     await waitFor(() => expect(value(path.scaleVisible)).toBe(true));
-    expect(value(path.valueVisible)).toBe(false);
+    expect(value(path.readoutVisible)).toBe(false);
     fireEvent.click(getByRole("checkbox", { name: "Value" }));
-    await waitFor(() => expect(value(path.valueVisible)).toBe(true));
+    await waitFor(() => expect(value(path.readoutVisible)).toBe(true));
     expect(value(path.scaleVisible)).toBe(true);
   });
 
@@ -177,7 +177,7 @@ describe("Tank display form", () => {
 
   it.each<[string, Partial<schematic.TankNodeConfig>, boolean]>([
     ["neither", {}, false],
-    ["the number", { valueVisible: true }, true],
+    ["the readout", { readoutVisible: true }, true],
     ["the scale", { scaleVisible: true }, true],
   ])("should offer the limits while the tank shows %s: %s", (_, input, limits) => {
     expect(tabsOf(renderTab(create(input), wrapper)).includes("Redline")).toBe(limits);

@@ -47,8 +47,8 @@ const trackZ = z.object({
       direction: direction.directionZ,
       // length is the length of the bar, in px.
       length: z.number(),
-      // valueHidden draws no number over the bar.
-      valueHidden: z.boolean().default(false),
+      // readoutHidden draws no readout over the bar.
+      readoutHidden: z.boolean().default(false),
     }),
     z.object({
       variant: z.literal("attached"),

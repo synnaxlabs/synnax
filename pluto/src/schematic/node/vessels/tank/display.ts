@@ -20,19 +20,19 @@ export const INSIDE: Places.Inside = ["label", "readout"];
 const reads = (config: schematic.TankNodeConfig): boolean =>
   config.channel !== 0 && !isJacket(config);
 
-/** @returns whether the tank shows its level as a number. */
-export const showsNumber = (config: schematic.TankNodeConfig): boolean =>
-  config.valueVisible && reads(config);
+/** @returns whether the tank shows its level in a readout. */
+export const showsReadout = (config: schematic.TankNodeConfig): boolean =>
+  config.readoutVisible && reads(config);
 
 /** @returns whether the tank shows a scale beside it. */
 export const showsScale = (config: schematic.TankNodeConfig): boolean =>
   config.scaleVisible && reads(config);
 
-/** The least width of a tank that starts its number inside, in px. */
+/** The least width of a tank that starts its readout inside, in px. */
 const MIN_INSIDE_WIDTH = 100;
 
-/** @returns where the number of the tank sits until a person moves it. */
-export const numberStart = ({
+/** @returns where the readout of the tank sits until a person moves it. */
+export const readoutStart = ({
   dimensions: { width },
 }: schematic.TankNodeConfig): location.Location =>
   width < MIN_INSIDE_WIDTH ? "top" : "center";

@@ -558,8 +558,8 @@ ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
     scale_hidden bool = false {
         @doc value "hides the numbers and the ticks along the bar."
     }
-    value_hidden bool = false {
-        @doc value "hides the number."
+    readout_hidden bool = false {
+        @doc value "hides the readout."
     }
 
     @doc value  "is a straight gauge on a schematic."
@@ -619,8 +619,8 @@ TankSymbolConfig struct extends LabeledConfig, vis.BoundedTelemConfig {
     level_hidden    bool = false {
         @doc value "hides the liquid."
     }
-    value_visible   bool = false {
-        @doc value "shows the value as a number."
+    readout_visible   bool = false {
+        @doc value "shows the level in a readout."
     }
     scale_visible   bool = false {
         @doc value "shows a scale beside the tank, with the limits and the target."

@@ -1419,8 +1419,8 @@ type ScaleSymbolConfig struct {
 	Length uint16 `json:"length" msgpack:"length"`
 	// ScaleHidden hides the numbers and the ticks along the bar.
 	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
-	// ValueHidden hides the number.
-	ValueHidden bool `json:"value_hidden" msgpack:"value_hidden"`
+	// ReadoutHidden hides the readout.
+	ReadoutHidden bool `json:"readout_hidden" msgpack:"readout_hidden"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1476,8 +1476,8 @@ type TankSymbolConfig struct {
 	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
 	// LevelHidden hides the liquid.
 	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
-	// ValueVisible shows the value as a number.
-	ValueVisible bool `json:"value_visible" msgpack:"value_visible"`
+	// ReadoutVisible shows the level in a readout.
+	ReadoutVisible bool `json:"readout_visible" msgpack:"readout_visible"`
 	// ScaleVisible shows a scale beside the tank, with the limits and the target.
 	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 	// ScaleSide is the side of the tank that the scale stands on.

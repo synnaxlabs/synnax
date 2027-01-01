@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,7 +155,7 @@ var _ = Describe("Gauges and scales", func() {
 			Expect(n.Length).To(BeEquivalentTo(160))
 			Expect(n.Size).To(Equal(v14.ComponentSizeMedium))
 			Expect(n.ScaleHidden).To(BeFalse())
-			Expect(n.ValueHidden).To(BeFalse())
+			Expect(n.ReadoutHidden).To(BeFalse())
 			Expect(n.Validate()).To(Succeed())
 		})
 
@@ -203,10 +203,10 @@ var _ = Describe("Gauges and scales", func() {
 		) {
 			n := migrate(ctx, func(c *v13.ScaleNodeConfig) { c.ScaleHidden = true })
 			Expect(n.ScaleHidden).To(BeTrue())
-			Expect(n.ValueHidden).To(BeFalse())
+			Expect(n.ReadoutHidden).To(BeFalse())
 			n = migrate(ctx, func(c *v13.ScaleNodeConfig) { c.CaretHidden = true })
 			Expect(n.ScaleHidden).To(BeFalse())
-			Expect(n.ValueHidden).To(BeTrue())
+			Expect(n.ReadoutHidden).To(BeTrue())
 		})
 
 		// The bar of each old node below starts at (500, 500). In a v14 node of medium

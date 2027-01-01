@@ -13,7 +13,7 @@ topic: Schematic symbols
     alpha hides the bar, in place of `level_hidden`.
   - On a gauge, `size` replaces `level`, and `shape` sets how much of a circle the ring
     covers: `two_thirds` (the default), `three_quarters`, or `half`.
-  - On a scale, `length` and `bar_width` replace `dimensions`, `value_hidden` replaces
+  - On a scale, `length` and `bar_width` replace `dimensions`, `readout_hidden` replaces
     `caret_hidden`, and `size` replaces `level`. `side`, `caret_side`, `axis_color`, and
     `text_color` are gone: the numbers are right of a standing bar and under a lying
     one.

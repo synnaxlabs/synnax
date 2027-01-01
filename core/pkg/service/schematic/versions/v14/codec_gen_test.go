@@ -334,12 +334,12 @@ var (
 		BarColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828"),
 		}}),
-		BarWidth:     new(uint16(42)),
-		RedlineWidth: new(uint16(43)),
-		Size:         v14.ComponentSize("tiny"),
-		Length:       45,
-		ScaleHidden:  true,
-		ValueHidden:  false,
+		BarWidth:      new(uint16(42)),
+		RedlineWidth:  new(uint16(43)),
+		Size:          v14.ComponentSize("tiny"),
+		Length:        45,
+		ScaleHidden:   true,
+		ReadoutHidden: false,
 	}
 	fullyPopulatedSetpointSymbolConfig = v14.SetpointSymbolConfig{
 		Label: v14.LabelConfig{
@@ -488,11 +488,11 @@ var (
 		LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567846"),
 		}}),
-		LevelHidden:  true,
-		ValueVisible: false,
-		ScaleVisible: true,
-		ScaleSide:    spatial.XLocation("left"),
-		TicksHidden:  true,
+		LevelHidden:    true,
+		ReadoutVisible: false,
+		ScaleVisible:   true,
+		ScaleSide:      spatial.XLocation("left"),
+		TicksHidden:    true,
 	}
 	fullyPopulatedStalenessConfig = vis.StalenessConfig{StalenessTimeout: telem.TimeSpan(2)}
 )
@@ -1286,7 +1286,7 @@ var _ = Describe("Codec", func() {
 				Size:             v14.ComponentSize(""),
 				Length:           0,
 				ScaleHidden:      false,
-				ValueHidden:      false,
+				ReadoutHidden:    false,
 			}),
 		)
 	})
@@ -1609,7 +1609,7 @@ var _ = Describe("Codec", func() {
 				JacketCoverage:   nil,
 				LevelColor:       nil,
 				LevelHidden:      false,
-				ValueVisible:     false,
+				ReadoutVisible:   false,
 				ScaleVisible:     false,
 				ScaleSide:        spatial.XLocation(""),
 				TicksHidden:      false,
@@ -1659,11 +1659,11 @@ var _ = Describe("Codec", func() {
 				LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"),
 				}}),
-				LevelHidden:  false,
-				ValueVisible: true,
-				ScaleVisible: false,
-				ScaleSide:    spatial.XLocation("left"),
-				TicksHidden:  false,
+				LevelHidden:    false,
+				ReadoutVisible: true,
+				ScaleVisible:   false,
+				ScaleSide:      spatial.XLocation("left"),
+				TicksHidden:    false,
 			}),
 		)
 	})
@@ -3843,7 +3843,7 @@ func FuzzDecodeScaleSymbolConfig(f *testing.F) {
 			Size:             v14.ComponentSize(""),
 			Length:           0,
 			ScaleHidden:      false,
-			ValueHidden:      false,
+			ReadoutHidden:    false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -4368,7 +4368,7 @@ func FuzzDecodeTankSymbolConfig(f *testing.F) {
 			JacketCoverage:   nil,
 			LevelColor:       nil,
 			LevelHidden:      false,
-			ValueVisible:     false,
+			ReadoutVisible:   false,
 			ScaleVisible:     false,
 			ScaleSide:        spatial.XLocation(""),
 			TicksHidden:      false,
@@ -4425,11 +4425,11 @@ func FuzzDecodeTankSymbolConfig(f *testing.F) {
 			LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"),
 			}}),
-			LevelHidden:  false,
-			ValueVisible: true,
-			ScaleVisible: false,
-			ScaleSide:    spatial.XLocation("left"),
-			TicksHidden:  false,
+			LevelHidden:    false,
+			ReadoutVisible: true,
+			ScaleVisible:   false,
+			ScaleSide:      spatial.XLocation("left"),
+			TicksHidden:    false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

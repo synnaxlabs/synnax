@@ -36,7 +36,7 @@ var _ = Describe("A tank", func() {
 		Expect(n.Validate()).To(Succeed())
 		return n
 	}
-	number := func(side spatial.Location) v14.PlacedItem {
+	readout := func(side spatial.Location) v14.PlacedItem {
 		return v14.PlacedItem{Item: v14.ItemKindReadout, Side: side}
 	}
 
@@ -72,12 +72,12 @@ var _ = Describe("A tank", func() {
 			To(Equal(&border.Radius{TopLeft: spatial.XY{X: 3, Y: 4}}))
 	})
 
-	It("Should show no number and no scale when nobody turned them on", func(
+	It("Should show no readout and no scale when nobody turned them on", func(
 		ctx SpecContext,
 	) {
 		n := migrate(ctx, func(*v13.TankNodeConfig) {})
 		want := defaults.Fill(v14.TankNodeConfig{})
-		Expect(n.ValueVisible).To(BeFalse())
+		Expect(n.ReadoutVisible).To(BeFalse())
 		Expect(n.ScaleVisible).To(BeFalse())
 		Expect(n.ScaleSide).To(Equal(want.ScaleSide))
 		Expect(n.LevelColor).To(BeNil())
@@ -91,7 +91,7 @@ var _ = Describe("A tank", func() {
 			})
 			Expect(n.ScaleVisible).To(BeTrue())
 			Expect(n.ScaleSide).To(Equal(want))
-			Expect(n.ValueVisible).To(BeFalse())
+			Expect(n.ReadoutVisible).To(BeFalse())
 			Expect(n.Places).To(Equal(unplaced))
 		},
 		Entry("left", spatial.OuterLocationLeft, spatial.XLocationLeft),
@@ -107,14 +107,14 @@ var _ = Describe("A tank", func() {
 		Expect(n.ScaleSide).To(Equal(spatial.XLocationRight))
 	})
 
-	DescribeTable("Should put the number where the caret was",
+	DescribeTable("Should put the readout where the caret was",
 		func(ctx SpecContext, old spatial.OuterLocation, want spatial.Location) {
 			n := migrate(ctx, func(c *v13.TankNodeConfig) {
 				c.CaretVisible, c.CaretSide = true, old
 			})
-			Expect(n.ValueVisible).To(BeTrue())
+			Expect(n.ReadoutVisible).To(BeTrue())
 			Expect(n.ScaleVisible).To(BeFalse())
-			Expect(n.Places.Items).To(HaveExactElements(number(want)))
+			Expect(n.Places.Items).To(HaveExactElements(readout(want)))
 			Expect(n.Places.Sides).To(BeEmpty())
 		},
 		Entry("left", spatial.OuterLocationLeft, left),
@@ -123,17 +123,17 @@ var _ = Describe("A tank", func() {
 		Entry("under the surface", spatial.OuterLocationBottom, center),
 	)
 
-	It("Should put the number after a label on the same side", func(ctx SpecContext) {
+	It("Should put the readout after a label on the same side", func(ctx SpecContext) {
 		n := migrate(ctx, func(c *v13.TankNodeConfig) {
 			c.CaretVisible, c.CaretSide = true, spatial.OuterLocationTop
 			c.Label.Label, c.Label.Orientation = "T-1", center
 		})
 		Expect(n.Places.Items).To(HaveExactElements(
-			v14.PlacedItem{Item: v14.ItemKindLabel, Side: center}, number(center),
+			v14.PlacedItem{Item: v14.ItemKindLabel, Side: center}, readout(center),
 		))
 	})
 
-	It("Should place no number for a hidden caret", func(ctx SpecContext) {
+	It("Should place no readout for a hidden caret", func(ctx SpecContext) {
 		n := migrate(ctx, func(c *v13.TankNodeConfig) {
 			c.CaretSide = spatial.OuterLocationLeft
 		})

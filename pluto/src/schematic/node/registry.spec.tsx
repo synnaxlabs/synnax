@@ -292,7 +292,7 @@ describe("Schematic.Node.itemsOf", () => {
       Node.itemsOf(createTank(input), context()).map(
         ({ itemKey, location }) => `${itemKey} ${location}`,
       );
-    const shown = { channel: 7, valueVisible: true };
+    const shown = { channel: 7, readoutVisible: true };
 
     it.each([
       ["in the center of a wide tank", 125, "readout center"],
@@ -305,7 +305,7 @@ describe("Schematic.Node.itemsOf", () => {
 
     it.each([
       ["that is off", { channel: 7 }],
-      ["with no channel", { valueVisible: true }],
+      ["with no channel", { readoutVisible: true }],
       ["of a jacket", { ...shown, jacketCoverage: 60 }],
     ])("should leave out a number %s", (_, input) => {
       expect(placed(input)).toEqual(["label top"]);
@@ -325,7 +325,7 @@ describe("Schematic.Node.itemsOf", () => {
       expect(Node.scaleSideOf(Node.createConfig({ variant: "scale" }))).toBeUndefined();
     });
 
-    it("should hold its name and its number inside", () => {
+    it("should hold its name and its readout inside", () => {
       expect(Node.insideOf(createTank({}))).toEqual({
         starts: false,
         holds: ["label", "readout"],

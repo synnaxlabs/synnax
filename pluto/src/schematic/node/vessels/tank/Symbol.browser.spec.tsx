@@ -516,7 +516,7 @@ describe("Tank supports", () => {
   });
 });
 
-describe("Tank number", () => {
+describe("Tank readout", () => {
   const LIMITS: Input["redline"] = {
     bands: [
       { key: "ok", threshold: 0, color: [48, 164, 108, 255], normal: true },
@@ -527,18 +527,18 @@ describe("Tank number", () => {
   const UNITS = `.${CSS.BE("readout", "units")}`;
   const STRIP = `.${CSS.BE("readout", "strip")}`;
 
-  // renderNumber draws a tank that shows its number with a stand-in for the worker, and
+  // renderReadout draws a tank that shows its readout with a stand-in for the worker, and
   // returns where the worker draws the number and its strip.
-  const renderNumber = async (input: Input) => {
-    const boxes: Record<"number" | "strip", box.Box> = {
-      number: box.ZERO,
+  const renderReadout = async (input: Input) => {
+    const boxes: Record<"readout" | "strip", box.Box> = {
+      readout: box.ZERO,
       strip: box.ZERO,
     };
     const registry = {
       ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
       ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
       ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
-        boxes.number = s.box;
+        boxes.readout = s.box;
       }),
       ...stalenessTest.createRegistry(
         bandStrip.BandStrip.TYPE,
@@ -573,7 +573,7 @@ describe("Tank number", () => {
               channel: 7,
               units: "psi",
               dimensions: SIZE,
-              valueVisible: true,
+              readoutVisible: true,
               ...config,
             })}
             name={name}
@@ -601,32 +601,32 @@ describe("Tank number", () => {
 
   const expectLevel = async (
     container: Element,
-    boxes: Record<"number" | "strip", box.Box>,
+    boxes: Record<"readout" | "strip", box.Box>,
   ): Promise<void> =>
     await vi.waitFor(() => {
       const reading = rectOf(container, READING);
       const units = rectOf(container, UNITS);
       const strip = rectOf(container, STRIP);
-      expect(box.top(boxes.number)).toBeCloseTo(reading.top, 1);
-      expect(box.height(boxes.number)).toBeCloseTo(reading.height, 1);
-      expect(box.center(boxes.number).y).toBeCloseTo(units.top + units.height / 2, 1);
+      expect(box.top(boxes.readout)).toBeCloseTo(reading.top, 1);
+      expect(box.height(boxes.readout)).toBeCloseTo(reading.height, 1);
+      expect(box.center(boxes.readout).y).toBeCloseTo(units.top + units.height / 2, 1);
       expect(box.bottom(boxes.strip)).toBeCloseTo(strip.bottom, 1);
     });
 
   it("should draw level with its units over a strip", async () => {
-    const { container, boxes } = await renderNumber({ redline: LIMITS });
+    const { container, boxes } = await renderReadout({ redline: LIMITS });
     await expectLevel(container, boxes);
   });
 
   it("should stay level with its units when it gets its first limits", async () => {
-    const { container, boxes, change } = await renderNumber({});
-    await vi.waitFor(() => expect(box.areaIsZero(boxes.number)).toBe(false));
+    const { container, boxes, change } = await renderReadout({});
+    await vi.waitFor(() => expect(box.areaIsZero(boxes.readout)).toBe(false));
     change.config({ redline: LIMITS });
     await expectLevel(container, boxes);
   });
 
   it("should follow its box when a name over it grows", async () => {
-    const { container, boxes, change } = await renderNumber({
+    const { container, boxes, change } = await renderReadout({
       redline: LIMITS,
       places: {
         items: [{ item: "label", side: "center", nudge: xy.ZERO }],
@@ -643,7 +643,7 @@ describe("Tank number", () => {
   });
 
   it("should follow its box when the scale leaves its side", async () => {
-    const { container, boxes, change } = await renderNumber({
+    const { container, boxes, change } = await renderReadout({
       scaleVisible: true,
       scaleSide: "right",
       places: {
@@ -653,7 +653,7 @@ describe("Tank number", () => {
     });
     const expectInBox = async (): Promise<void> =>
       await vi.waitFor(() =>
-        expect(box.left(boxes.number)).toBeCloseTo(rectOf(container, READING).left, 1),
+        expect(box.left(boxes.readout)).toBeCloseTo(rectOf(container, READING).left, 1),
       );
     await expectInBox();
     const { left } = rectOf(container, READING);
@@ -665,7 +665,7 @@ describe("Tank number", () => {
   });
 
   it("should follow its box when a name over it wraps beside the tank", async () => {
-    const { container, boxes, change } = await renderNumber({
+    const { container, boxes, change } = await renderReadout({
       redline: LIMITS,
       label: { maxInlineSize: 60 },
       places: {

@@ -42,7 +42,7 @@ export interface StraightProps extends Omit<LanesOptions, "look"> {
   /** Whether numbers go along the bar. */
   numbered: boolean;
   /** Whether the bar has no number over it, so it needs no room there. */
-  valueHidden: boolean;
+  readoutHidden: boolean;
 }
 
 /**
@@ -68,7 +68,7 @@ export class Straight implements Track {
     direction,
     length,
     numbered,
-    valueHidden,
+    readoutHidden,
     ...lanes
   }: StraightProps) {
     const look = STRAIGHT[size];
@@ -78,12 +78,12 @@ export class Straight implements Track {
     this.pointer = look.pointer;
     this.target = targetOf(look);
     this.stands = direction === "y";
-    const head = valueHidden ? 0 : value + VALUE_GAP;
+    const head = readoutHidden ? 0 : value + VALUE_GAP;
     let origin: xy.XY;
     let width: number;
     let height: number;
     if (this.stands) {
-      const top = valueHidden ? END_ROOM : head;
+      const top = readoutHidden ? END_ROOM : head;
       origin = { x: side, y: top + length };
       width = this.lanes.width + 2 * side;
       height = top + length + END_ROOM;
@@ -95,7 +95,7 @@ export class Straight implements Track {
     }
     this.path = new Bar({ origin: xy.translate(position, origin), direction, length });
     this.box = box.construct(position, { width, height });
-    if (valueHidden) {
+    if (readoutHidden) {
       this.reading = null;
       return;
     }

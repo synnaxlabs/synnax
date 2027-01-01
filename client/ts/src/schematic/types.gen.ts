@@ -688,7 +688,7 @@ const scaleSymbolConfigZSchema = labeledConfigZ
     size: componentSizeZ.default("medium"),
     length: zod.uint16.min(1).default(160),
     scaleHidden: z.boolean().default(false),
-    valueHidden: z.boolean().default(false),
+    readoutHidden: z.boolean().default(false),
   });
 type ScaleSymbolConfigZSchema = typeof scaleSymbolConfigZSchema;
 export interface ScaleSymbolConfigZ extends ScaleSymbolConfigZSchema {}
@@ -710,7 +710,7 @@ const tankSymbolConfigZSchema = labeledConfigZ
     jacketCoverage: zod.nullToUndefined(z.number().min(10).max(100)),
     levelColor: zod.nullToUndefined(color.refZ),
     levelHidden: z.boolean().default(false),
-    valueVisible: z.boolean().default(false),
+    readoutVisible: z.boolean().default(false),
     scaleVisible: z.boolean().default(false),
     scaleSide: spatial.xLocationZ.default("right"),
     ticksHidden: z.boolean().default(false),

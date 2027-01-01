@@ -1806,8 +1806,8 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "scale_hidden":
 		return patch.Value(&snc.ScaleSymbolConfig.ScaleHidden, c.Next())
-	case "value_hidden":
-		return patch.Value(&snc.ScaleSymbolConfig.ValueHidden, c.Next())
+	case "readout_hidden":
+		return patch.Value(&snc.ScaleSymbolConfig.ReadoutHidden, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -2222,8 +2222,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "level_hidden":
 		return patch.Value(&tnc.TankSymbolConfig.LevelHidden, c.Next())
-	case "value_visible":
-		return patch.Value(&tnc.TankSymbolConfig.ValueVisible, c.Next())
+	case "readout_visible":
+		return patch.Value(&tnc.TankSymbolConfig.ReadoutVisible, c.Next())
 	case "scale_visible":
 		return patch.Value(&tnc.TankSymbolConfig.ScaleVisible, c.Next())
 	case "scale_side":

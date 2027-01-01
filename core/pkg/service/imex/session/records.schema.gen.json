@@ -15354,6 +15354,11 @@
           "minimum": 0,
           "maximum": 17
         },
+        "readout_hidden": {
+          "description": "readout_hidden hides the readout.",
+          "type": "boolean",
+          "default": false
+        },
         "redline": {
           "$ref": "#/$defs/color.Scale",
           "description": "redline holds the limits as threshold bands."
@@ -15402,11 +15407,6 @@
           "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
-        },
-        "value_hidden": {
-          "description": "value_hidden hides the number.",
-          "type": "boolean",
-          "default": false
         },
         "variant": {
           "const": "scale"
@@ -15861,6 +15861,11 @@
           "minimum": 0,
           "maximum": 17
         },
+        "readout_visible": {
+          "description": "readout_visible shows the level in a readout.",
+          "type": "boolean",
+          "default": false
+        },
         "redline": {
           "$ref": "#/$defs/color.Scale",
           "description": "redline holds the limits as threshold bands."
@@ -15920,11 +15925,6 @@
           "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
-        },
-        "value_visible": {
-          "description": "value_visible shows the value as a number.",
-          "type": "boolean",
-          "default": false
         },
         "variant": {
           "const": "tank"

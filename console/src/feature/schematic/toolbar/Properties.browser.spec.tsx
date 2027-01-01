@@ -631,7 +631,7 @@ describe("Schematic toolbar Properties", () => {
         (): Record<string, unknown> => ({
           ...createTankConfig(),
           channel: command,
-          valueVisible: true,
+          readoutVisible: true,
           scaleVisible: true,
           scaleSide,
           ...(places == null ? {} : { places: schematic.placesZ.parse(places) }),
@@ -666,7 +666,7 @@ describe("Schematic toolbar Properties", () => {
         },
       );
 
-      it("starts the number in the center, where a drag can put the name too", async () => {
+      it("starts the readout in the center, where a drag can put the name too", async () => {
         const key = await openPlaces({ createConfig: createScaledTank("right") });
         const readout = box.construct(screen.getByRole("button", { name: "Readout" }));
         const middle = box.center(bodyBox());

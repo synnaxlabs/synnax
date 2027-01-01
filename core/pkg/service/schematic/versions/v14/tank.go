@@ -16,7 +16,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
-// migrateTank lifts a v13 tank to v14, which shows a number in place of the caret;
+// migrateTank lifts a v13 tank to v14, which shows a readout in place of the caret;
 // placeItems puts it on the side of the caret. Every v14 scale has the same look, so
 // the axis color, the text color, and the text size go.
 func migrateTank(
@@ -47,7 +47,7 @@ func migrateTank(
 	n.LevelHidden = v.LevelHidden
 	n.Dimensions = v.Dimensions
 	n.BorderRadius = v.BorderRadius
-	n.ValueVisible = v.CaretVisible
+	n.ReadoutVisible = v.CaretVisible
 	n.ScaleVisible = v.ScaleVisible
 	// A hidden scale keeps the v14 side: v13 stored left on a tank that nobody changed.
 	if v.ScaleVisible && isBefore(v.Side) {

@@ -740,14 +740,14 @@ class ScaleSymbolConfig(LabeledConfig, vis.GaugeConfig):
         size: Is the rendered size preset of the text and the bar.
         length: Is the length of the bar in pixels.
         scale_hidden: Hides the numbers and the ticks along the bar.
-        value_hidden: Hides the number.
+        readout_hidden: Hides the readout.
     """
 
     orientation: spatial.OuterLocation = "top"
     size: ComponentSize = "medium"
     length: int = Field(default=160, ge=1, le=65535)
     scale_hidden: bool = False
-    value_hidden: bool = False
+    readout_hidden: bool = False
 
 
 class TankSymbolConfig(LabeledConfig, vis.BoundedTelemConfig):
@@ -770,7 +770,7 @@ class TankSymbolConfig(LabeledConfig, vis.BoundedTelemConfig):
         level_color: Is the color of the liquid, a named color or a fixed color. Absent
             takes a tint of the wall's color.
         level_hidden: Hides the liquid.
-        value_visible: Shows the value as a number.
+        readout_visible: Shows the level in a readout.
         scale_visible: Shows a scale beside the tank, with the limits and the target.
         scale_side: Is the side of the tank that the scale stands on.
         ticks_hidden: Hides the numbers and the ticks of the scale.
@@ -792,7 +792,7 @@ class TankSymbolConfig(LabeledConfig, vis.BoundedTelemConfig):
     )
     level_color: color_.Ref | None = None
     level_hidden: bool = False
-    value_visible: bool = False
+    readout_visible: bool = False
     scale_visible: bool = False
     scale_side: spatial.XLocation = "right"
     ticks_hidden: bool = False

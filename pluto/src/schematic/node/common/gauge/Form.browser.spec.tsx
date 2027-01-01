@@ -178,7 +178,7 @@ describe("Gauge form", () => {
         expect(box.checked).toBe(true);
         fireEvent.click(box);
       }
-      expect(value(scalePath.valueHidden)).toBe(true);
+      expect(value(scalePath.readoutHidden)).toBe(true);
       expect(value(scalePath.scaleHidden)).toBe(true);
     });
 

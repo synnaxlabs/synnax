@@ -2548,7 +2548,7 @@ func (ssc ScaleSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	w.String(string(ssc.Size))
 	w.Uint16(uint16(ssc.Length))
 	w.Bool(ssc.ScaleHidden)
-	w.Bool(ssc.ValueHidden)
+	w.Bool(ssc.ReadoutHidden)
 	return nil
 }
 
@@ -2673,7 +2673,7 @@ func (ssc *ScaleSymbolConfig) DecodeOrc(r *orc.Reader) error {
 	if ssc.ScaleHidden, err = r.Bool(); err != nil {
 		return err
 	}
-	if ssc.ValueHidden, err = r.Bool(); err != nil {
+	if ssc.ReadoutHidden, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil
@@ -3606,7 +3606,7 @@ func (tsc TankSymbolConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.Bool(tsc.LevelHidden)
-	w.Bool(tsc.ValueVisible)
+	w.Bool(tsc.ReadoutVisible)
 	w.Bool(tsc.ScaleVisible)
 	w.String(string(tsc.ScaleSide))
 	w.Bool(tsc.TicksHidden)
@@ -3845,7 +3845,7 @@ func (tsc *TankSymbolConfig) DecodeOrc(r *orc.Reader) error {
 	if tsc.LevelHidden, err = r.Bool(); err != nil {
 		return err
 	}
-	if tsc.ValueVisible, err = r.Bool(); err != nil {
+	if tsc.ReadoutVisible, err = r.Bool(); err != nil {
 		return err
 	}
 	if tsc.ScaleVisible, err = r.Bool(); err != nil {

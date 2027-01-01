@@ -15,8 +15,8 @@ import { TankForm } from "@/schematic/node/vessels/tank/Form";
 import { Preview, Symbol } from "@/schematic/node/vessels/tank/Symbol";
 
 export {
-  numberStart,
-  showsNumber,
+  readoutStart,
+  showsReadout,
   showsScale,
 } from "@/schematic/node/vessels/tank/display";
 export {

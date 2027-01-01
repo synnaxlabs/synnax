@@ -88,7 +88,7 @@ func migrateScale(
 	n.BarWidth = new(pixels(across))
 	n.Length = pixels(along)
 	n.ScaleHidden = v.ScaleHidden
-	n.ValueHidden = v.CaretHidden
+	n.ReadoutHidden = v.CaretHidden
 	return n, nil
 }
 

@@ -151,8 +151,8 @@ describe("Node lens facts", () => {
   );
 
   it.each<[string, Lens.Key, object, boolean]>([
-    ["readout", "controls", { valueVisible: true }, false],
-    ["readout", "active", { valueVisible: true }, true],
+    ["readout", "controls", { readoutVisible: true }, false],
+    ["readout", "active", { readoutVisible: true }, true],
     ["scale", "controls", { scaleVisible: true }, false],
     ["scale", "active", { scaleVisible: true }, true],
   ])(
@@ -168,7 +168,7 @@ describe("Node lens facts", () => {
   it.each<[string, Node.Variant, object]>([
     ["a gauge", "gauge", {}],
     ["a scale", "scale", {}],
-    ["the readout of a tank", "tank", { valueVisible: true }],
+    ["the readout of a tank", "tank", { readoutVisible: true }],
     ["the scale of a tank", "tank", { scaleVisible: true }],
   ])(
     "should keep %s out of its limits bright under the active lens",

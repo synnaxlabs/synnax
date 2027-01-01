@@ -278,7 +278,7 @@ const SideField = (): ReactElement => (
 const DisplaySection = (): ReactElement => (
   <Base.Section title="Display">
     <Form.NegatedSwitchField path={path.levelHidden} label="Fill" padHelpText={false} />
-    <Base.SwitchField path={path.valueVisible} label="Value" padHelpText={false} />
+    <Base.SwitchField path={path.readoutVisible} label="Readout" padHelpText={false} />
     <Base.SwitchField path={path.scaleVisible} label="Scale" padHelpText={false} />
     {Base.useFieldValue(path.scaleVisible) && (
       <>
@@ -327,12 +327,12 @@ export const TankForm = ({
       : Form.DIMENSIONS_INPUT_PROPS;
   const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
   const reads = primitive.isNonZero(Base.useFieldValue(path.channel));
-  const valueVisible = Base.useFieldValue(path.valueVisible);
+  const readoutVisible = Base.useFieldValue(path.readoutVisible);
   const scaleVisible = Base.useFieldValue(path.scaleVisible);
-  // A jacket is behind its tank, so it shows no number and no scale.
+  // A jacket is behind its tank, so it shows no readout and no scale.
   const indicates = reads && !jacket;
   const tabs: Properties.TabKey[] = ["style", "label", "telemetry"];
-  if (indicates && (valueVisible || scaleVisible)) tabs.push("redline");
+  if (indicates && (readoutVisible || scaleVisible)) tabs.push("redline");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">

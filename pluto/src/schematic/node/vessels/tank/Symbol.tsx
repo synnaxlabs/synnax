@@ -26,8 +26,8 @@ import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Coil } from "@/schematic/node/vessels/coil";
 import {
   INSIDE,
-  numberStart,
-  showsNumber,
+  readoutStart,
+  showsReadout,
   showsScale,
 } from "@/schematic/node/vessels/tank/display";
 import { isJacket } from "@/schematic/node/vessels/tank/jacket";
@@ -122,7 +122,7 @@ const Body = ({
   );
 };
 
-// Filled draws the level of the tank's channel, its scale, and its number.
+// Filled draws the level of the tank's channel, its scale, and its readout.
 const Filled = (props: VesselProps): ReactElement => {
   const { nodeKey, position = xy.ZERO, config, geometry } = props;
   const {
@@ -183,7 +183,7 @@ const Filled = (props: VesselProps): ReactElement => {
           },
   });
   const scaled = showsScale(config);
-  const numbered = showsNumber(config);
+  const hasReadout = showsReadout(config);
   const jacketed = Accessories.useHasJacket(nodeKey);
   const [measured, setMeasured] = useState<Measured>({
     numberWidth: 0,
@@ -191,13 +191,13 @@ const Filled = (props: VesselProps): ReactElement => {
   });
   const [pastStrip, setPastStrip] = useState(false);
   const scale = scaled ? roomOf(scaleSide, measured.numberWidth, jacketed) : undefined;
-  // The bar of the scale shows the limits. With no scale, a strip under the number
-  // does.
-  const stripped = numbered && !scaled && redline.bands.length > 0;
+  // The bar of the scale shows the limits. With no scale, a strip under the
+  // readout does.
+  const stripped = hasReadout && !scaled && redline.bands.length > 0;
   const deleted = Channel.useDeleted(channel);
   const targetDeleted = Channel.useDeleted(targetChannel) && scaled;
   Lens.useReport(nodeKey, {
-    reading: scaled || numbered,
+    reading: scaled || hasReadout,
     offNominal: (scaled && measured.offNominal) || (stripped && pastStrip),
     lost: Lens.isLost({ channel, stale, received, deleted }),
   });
@@ -213,10 +213,10 @@ const Filled = (props: VesselProps): ReactElement => {
         ...(targetDeleted ? [targetChannel] : []),
       ]}
     >
-      {numbered && (
+      {hasReadout && (
         <Readout.Item
           nodeKey={nodeKey}
-          start={numberStart(config)}
+          start={readoutStart(config)}
           name={null}
           channel={channel}
           rollingAverage={rollingAverage}
