@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/notation"
@@ -63,16 +62,18 @@ func createFolderChannel(ctx SpecContext, folder, name string) channel.Key {
 	return key
 }
 
-// createLinkedLog creates a log in proj with one entry per key.
-func createLinkedLog(ctx SpecContext, proj project.Key, keys ...channel.Key) {
+// createLinkedLog creates a log in proj with an entry for key, and returns its ID.
+func createLinkedLog(
+	ctx SpecContext,
+	proj project.Key,
+	key channel.Key,
+) resource.ID {
 	GinkgoHelper()
 	l := defaults.Fill(log.Log{Project: &proj, Name: "Pressures"})
-	for _, k := range keys {
-		l.Channels = append(l.Channels, defaults.Fill(log.ChannelEntry{
-			Channel:  k,
-			Notation: notation.NotationStandard,
-		}))
-	}
+	l.Channels = []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
+		Channel:  key,
+		Notation: notation.NotationStandard,
+	})}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return logSvc.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -81,6 +82,7 @@ func createLinkedLog(ctx SpecContext, proj project.Key, keys ...channel.Key) {
 			return logSvc.NewWriter(tx).Delete(ctx, l.Key)
 		})).To(Succeed())
 	})
+	return l.ResourceID()
 }
 
 // createGraphArc creates a graph Arc named name whose one node reads key.
@@ -154,27 +156,14 @@ var _ = Describe("Channel links", func() {
 		folder, name := "links_"+uuid.New().String()[:8], "pt_01"
 		key := createFolderChannel(ctx, folder, name)
 		src := createProject(ctx, "Links")
-		createLinkedLog(ctx, src.Key, key)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, "Links", map[string]resource.ID{
+			"pressures.json": createLinkedLog(ctx, src.Key, key),
+		})
 		Expect(memberOfType(files, "log")["channels"]).To(ConsistOf(
 			HaveKeyWithValue("channel", folder+"."+name),
 		))
 		proj := MustSucceed(importFiles(ctx, files, "Fallback.zip"))
 		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{key}))
-	})
-
-	It("Should keep the raw key of a channel that the exporter cannot retrieve", func(
-		ctx SpecContext,
-	) {
-		key := createFolderChannel(ctx, "links_"+uuid.New().String()[:8], "pt_03")
-		src := createProject(ctx, "Hidden links")
-		createLinkedLog(ctx, src.Key, key)
-		refused := channel.ResourceID(key)
-		readable := func(id resource.ID) bool { return id != refused }
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readable))
-		Expect(memberOfType(files, "log")["channels"]).To(ConsistOf(
-			HaveKeyWithValue("channel", BeNumerically("==", key)),
-		))
 	})
 
 	It("Should list every missing path and import nothing", func(ctx SpecContext) {
@@ -242,10 +231,12 @@ var _ = Describe("Channel links", func() {
 		folder, name := "links_"+uuid.New().String()[:8], "pt_02"
 		key := createFolderChannel(ctx, folder, name)
 		src := createProject(ctx, "Mixed")
-		createLinkedLog(ctx, src.Key, key)
 		a := createGraphArc(ctx, "Graph "+folder, key)
-		createPanel(ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())))
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, src.Name, map[string]resource.ID{
+			"pressures.json": createLinkedLog(ctx, src.Key, key),
+			"graph.json":     a.ResourceID(),
+		})
+		files["controls.json"] = bundlePanel("graph.json")
 		Expect(memberOfType(files, "log")["channels"]).To(ConsistOf(
 			HaveKeyWithValue("channel", folder+"."+name),
 		))
@@ -276,10 +267,12 @@ var _ = Describe("Channel links", func() {
 		path := folder + ".pt_04"
 		key := createFolderChannel(ctx, folder, "pt_04")
 		src := createProject(ctx, "Missing graph")
-		createLinkedLog(ctx, src.Key, key)
 		a := createGraphArc(ctx, "Graph "+folder, key)
-		createPanel(ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())))
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, src.Name, map[string]resource.ID{
+			"pressures.json": createLinkedLog(ctx, src.Key, key),
+			"graph.json":     a.ResourceID(),
+		})
+		files["controls.json"] = bundlePanel("graph.json")
 		suffixes := map[any]string{"arc-automation": "_arc", "log": "_log"}
 		for name, b := range files {
 			if suffix, ok := suffixes[decode(b)["type"]]; ok {

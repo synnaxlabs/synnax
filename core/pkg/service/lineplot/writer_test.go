@@ -179,12 +179,16 @@ var _ = Describe("Writer", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(Equal(stored))
 		})
-		It("Should reject a line plot with no project", func(ctx SpecContext) {
+		It("Should create a global line plot", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			plot := defaults.Fill(lineplot.LinePlot{Name: "owner"})
-			Expect(svc.NewWriter(tx).Create(ctx, &plot)).To(MatchError(
-				ContainSubstring("project: must belong to a project"),
-			))
+			plot := defaults.Fill(lineplot.LinePlot{Name: "global"})
+			Expect(svc.NewWriter(tx).Create(ctx, &plot)).To(Succeed())
+			var res lineplot.LinePlot
+			Expect(svc.NewRetrieve().
+				Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
 		})
 		It(
 			"Should populate lines from channel and range bindings supplied at creation",

@@ -29,6 +29,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v7.Version
 
+// Definition names the generated JSON Schema of Table.
+const Definition = "table.Table"
+
 // Links are the fields of an exported Table that name other records.
 var Links = []imex.Link{
 	{

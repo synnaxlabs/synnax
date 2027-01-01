@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -978,6 +979,89 @@ var _ = Describe("Move", func() {
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
+		})
+	})
+
+	Describe("Place", func() {
+		place := func(
+			ctx SpecContext,
+			places map[channel.Key]tree.Placement,
+		) map[channel.Key]error {
+			GinkgoHelper()
+			tx := e.db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			refused := MustSucceed(e.svc.Place(ctx, tx, places))
+			if len(refused) == 0 {
+				Expect(tx.Commit(ctx)).To(Succeed())
+			}
+			return refused
+		}
+		handleOf := func(ctx SpecContext, k channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(e.channels.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Entry(&ch).
+				Exec(ctx, e.db)).To(Succeed())
+			return ch.Handle
+		}
+
+		It("Should give each channel its folder and its handle", func(ctx SpecContext) {
+			from, to := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
+			moved := e.createChannel(ctx, UniqueChannelName(), &from)
+			top := e.createChannel(ctx, UniqueChannelName(), &from)
+			handles := []string{UniqueChannelName(), UniqueChannelName()}
+			Expect(place(ctx, map[channel.Key]tree.Placement{
+				moved.Key(): {Group: &to.Key, Handle: handles[0]},
+				top.Key():   {Handle: handles[1]},
+			})).To(BeEmpty())
+			Expect(groupOf(ctx, moved.Key())).To(Equal(&to.Key))
+			Expect(handleOf(ctx, moved.Key())).To(Equal(handles[0]))
+			Expect(groupOf(ctx, top.Key())).To(BeNil())
+			Expect(handleOf(ctx, top.Key())).To(Equal(handles[1]))
+		})
+
+		It("Should heal the tombstone at a new place", func(ctx SpecContext) {
+			g := e.createFolder(ctx, nil)
+			dead, p, _ := deletedAt(ctx, &g)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
+			Expect(place(ctx, map[channel.Key]tree.Placement{
+				live.Key(): {Group: &g.Key, Handle: dead.Handle},
+			})).To(BeEmpty())
+			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
+			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
+		})
+
+		It("Should name each channel that cannot take its place", func(
+			ctx SpecContext,
+		) {
+			g := e.createFolder(ctx, nil)
+			holder := e.createChannel(ctx, UniqueChannelName(), &g)
+			free := e.createChannel(ctx, UniqueChannelName(), &g)
+			taken := e.createChannel(ctx, UniqueChannelName(), &g)
+			lost := e.createChannel(ctx, UniqueChannelName(), &g)
+			gone := e.createFolder(ctx, nil)
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.groups.NewWriter(tx).Delete(ctx, gone.Key)
+			})).To(Succeed())
+			Expect(place(ctx, map[channel.Key]tree.Placement{
+				free.Key():  {Group: &g.Key, Handle: UniqueChannelName()},
+				taken.Key(): {Group: &g.Key, Handle: holder.Handle},
+				lost.Key():  {Group: &gone.Key, Handle: lost.Handle},
+			})).To(SatisfyAll(
+				HaveLen(2),
+				HaveKeyWithValue(taken.Key(), MatchError(validate.ErrValidation)),
+				HaveKeyWithValue(lost.Key(), MatchError(validate.ErrValidation)),
+			))
+			Expect(handleOf(ctx, free.Key())).To(Equal(free.Handle))
+		})
+
+		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
+			tx := e.db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(e.svc.Place(ctx, tx, map[channel.Key]tree.Placement{
+				distchannel.NewKey(1, 9999): {Handle: "gone"},
+			})).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

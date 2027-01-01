@@ -212,12 +212,12 @@ def _create_log(client: sy.Synnax, tmp_path: Path, proj: sy.Project, name: str) 
     client.imex.import_(path, parent=sy.project.resource_id(proj.key))
 
 
-def _member_names(bundle: Path) -> set[str]:
-    with zipfile.ZipFile(bundle) as archive:
+def _log_names(exported: Path) -> set[str]:
+    with zipfile.ZipFile(exported) as archive:
         return {
-            json.loads(archive.read(member))["name"]
-            for member in archive.namelist()
-            if member != "manifest.json"
+            json.loads(archive.read(file))["name"]
+            for file in archive.namelist()
+            if "/logs/" in file
         }
 
 
@@ -234,33 +234,22 @@ class TestProjectExportImport:
             _create_log(client, tmp_path, src, log_name)
         bundle = tmp_path / "bundle.zip"
         client.projects.export(src.key, bundle)
-        assert _member_names(bundle) == log_names
+        assert _log_names(bundle) == log_names
         imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
         assert imported.name == f"{name} (1)"
         assert client.projects.retrieve(key=imported.key).name == f"{name} (1)"
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
-        assert _member_names(reexported) == log_names
+        assert _log_names(reexported) == log_names
 
     def test_import_names_from_file(self, client: sy.Synnax, tmp_path: Path) -> None:
-        """Should name the project after the file when the manifest has no name."""
-        src = client.projects.create(name=f"Unnamed {uuid4()}")
-        exported = tmp_path / "exported.zip"
-        client.projects.export(src.key, exported)
+        """Should name the project after the file when an export of an older Core has
+        no name."""
         filename = f"From File {uuid4()}"
         nameless = tmp_path / f"{filename}.zip"
-        with (
-            zipfile.ZipFile(exported) as archive,
-            zipfile.ZipFile(nameless, "w") as out,
-        ):
-            for member in archive.namelist():
-                data = archive.read(member)
-                if member == "manifest.json":
-                    manifest = json.loads(data)
-                    del manifest["name"]
-                    data = json.dumps(manifest).encode()
-                out.writestr(member, data)
+        with zipfile.ZipFile(nameless, "w") as archive:
+            archive.writestr("manifest.json", '{"version":1,"type":"project"}')
         assert client.projects.import_(nameless).name == filename
 
     def test_export_missing_raises(self, client: sy.Synnax, tmp_path: Path) -> None:
@@ -294,12 +283,10 @@ class TestProjectExportImport:
         assert isinstance(exc.value.__cause__, freighter.RequestTooLarge)
         assert exc.value.__cause__.limit is None
 
-    def test_import_without_manifest_raises(
-        self, client: sy.Synnax, tmp_path: Path
-    ) -> None:
-        """Should raise ValidationError when the bundle has no manifest."""
+    def test_import_no_export_raises(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should raise ValidationError when the archive is no export of a project."""
         bundle = tmp_path / "empty.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("notes.txt", "not a project")
-        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no synnax\.json"):
             client.projects.import_(bundle)

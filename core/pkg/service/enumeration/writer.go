@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
@@ -51,13 +53,45 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
 	}
+	return w.write(ctx, e, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, e, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, e)
+	})
+}
+
+// replace gives e the key and the handle of the stored enumeration id and writes e in
+// its place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
+// when there is none, and one wrapping validate.ErrValidation when a built-in would
+// move into a project.
+func (w Writer) replace(
+	ctx context.Context,
+	id resource.ID,
+	e *Enumeration,
+) (err error) {
+	if e.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, e, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Enumeration](e.Key)).
+		ChangeErr(func(_ gorp.Context, stored *Enumeration) (*Enumeration, error) {
+			e.Handle = stored.Handle
+			return e, checkBuiltinMove(*stored, e.Project)
+		}).
+		Exec))
+}
+
+// write checks e, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	e *Enumeration,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := check(*e); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, e, w.named.RenameIfTaken); err != nil {
-		return err
-	}
-	if err := w.named.Create(ctx, w.tx, e); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Enumeration: *e}))
@@ -126,12 +160,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err := check(next); err != nil {
 				return nil, err
 			}
-			if isBuiltin(e.Key) && lo.FromPtr(next.Project) != lo.FromPtr(e.Project) {
-				return nil, errors.Wrapf(
-					validate.ErrValidation,
-					"cannot move built-in enumeration %s into a project",
-					e.Name,
-				)
+			if err := checkBuiltinMove(*e, next.Project); err != nil {
+				return nil, err
 			}
 			return &next, nil
 		}).
@@ -141,6 +171,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	w.dispatcher.Attach(w.tx, key, acts...)
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
+}
+
+// checkBuiltinMove returns a validation error when e is a built-in and to is another
+// project than its own.
+func checkBuiltinMove(e Enumeration, to *project.Key) error {
+	if !isBuiltin(e.Key) || lo.FromPtr(to) == lo.FromPtr(e.Project) {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"cannot move built-in enumeration %s into a project",
+		e.Name,
+	)
 }
 
 // Replace moves each record that uses the enumeration with key from to the enumeration

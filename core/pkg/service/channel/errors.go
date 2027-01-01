@@ -58,6 +58,19 @@ func (s *Service) NameErrors(
 	return newNamed(err, labels)
 }
 
+// WithoutPosition returns err, an error of a write of one channel, without the position
+// 0 that starts its path.
+func WithoutPosition(err error) error {
+	pe, ok := errors.AsType[validate.PathError](err)
+	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
+		return err
+	}
+	if len(pe.Path) == 1 {
+		return pe.Err
+	}
+	return validate.PathedError(pe.Err, pe.Path[1:]...)
+}
+
 // addErrorKeys adds the key of each channel error in err to keys.
 func addErrorKeys(keys set.Set[Key], err error) {
 	if multi, ok := err.(interface{ Unwrap() []error }); ok {

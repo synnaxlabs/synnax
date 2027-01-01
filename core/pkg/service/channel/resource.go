@@ -18,12 +18,14 @@ import (
 // built-in channels. The name of a channel with no name is its handle.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
-		Table:     s.table,
-		Search:    s.indexes.search,
-		ID:        ResourceID,
-		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
-		Name:      func(c *Channel) string { return DisplayName(*c) },
-		HiddenKey: s.IsBuiltin,
+		Table:      s.table,
+		Search:     s.indexes.search,
+		ID:         ResourceID,
+		Key:        func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
+		Name:       func(c *Channel) string { return DisplayName(*c) },
+		PlacedName: func(c *Channel) string { return c.Handle },
+		HiddenKey:  s.IsBuiltin,
+		Internal:   func(c *Channel) bool { return s.IsInternal(*c) },
 	})
 }
 
@@ -34,6 +36,12 @@ func DisplayName(c Channel) string {
 		return c.Handle
 	}
 	return c.Name
+}
+
+// IsInternal reports whether the Core keeps ch, though people can see it
+// (ServiceConfig.Internal).
+func (s *Service) IsInternal(ch Channel) bool {
+	return s.cfg.Internal != nil && s.cfg.Internal(ch)
 }
 
 // ResourceID returns the resource ID of the channel with key k.

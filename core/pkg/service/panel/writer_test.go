@@ -122,18 +122,25 @@ var _ = Describe("Writer", func() {
 			}, "node has no variant"),
 		)
 
-		It(
-			"Should reject a panel with no project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				p := panel.Panel{Name: "draft"}
-				Expect(
-					svc.NewWriter(tx).Create(ctx, &p),
-				).To(MatchError(ContainSubstring(
-					"project: must belong to a project",
-				)))
-			},
-		)
+		It("Should create a global panel", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "global"}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			var res panel.Panel
+			Expect(svc.NewRetrieve().
+				Where(panel.MatchKeys(p.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
+
+		It("Should reject a draft with no project", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "draft", Owner: new(uuid.New())}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(MatchError(
+				ContainSubstring("project: a draft must belong to a project"),
+			))
+		})
 
 		It("Should reject a panel whose project does not exist", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
@@ -281,6 +288,28 @@ var _ = Describe("Writer", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(uuid.New()))).
 				To(MatchError(ContainSubstring("does not exist")))
+		})
+
+		It("Should make a shared panel global", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "freed", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			remove := panel.NewRemoveAction(panel.RemovePayload{Key: "project"})
+			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, remove)).To(Succeed())
+			Expect(retrieve(ctx, tx, p.Key).Project).To(BeNil())
+		})
+
+		It("Should reject a draft that leaves its project", func(ctx SpecContext) {
+			owner := createUser(ctx)
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "draft", Project: &proj.Key, Owner: &owner.Key}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			remove := panel.NewRemoveAction(panel.RemovePayload{Key: "project"})
+			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, remove)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("a draft must belong to a project")),
+			))
+			Expect(retrieve(ctx, tx, p.Key).Project).To(HaveValue(Equal(proj.Key)))
 		})
 
 		It("Should reject a set of a group", func(ctx SpecContext) {

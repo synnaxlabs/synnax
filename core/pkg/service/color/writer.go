@@ -59,6 +59,39 @@ func (w Writer) Create(ctx context.Context, n *Named) error {
 	if n.Key == uuid.Nil() {
 		n.Key = uuid.New()
 	}
+	return w.write(ctx, n, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, n, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, n)
+	})
+}
+
+// replace gives n the key and the handle of the stored color id and writes n in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none, and one wrapping validate.ErrValidation when a built-in would leave
+// the "Series" palette or move into a project.
+func (w Writer) replace(ctx context.Context, id resource.ID, n *Named) (err error) {
+	if n.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, n, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Named](n.Key)).
+		ChangeErr(func(_ gorp.Context, stored *Named) (*Named, error) {
+			n.Handle = stored.Handle
+			return n, checkBuiltinMove(
+				*stored, project.Placement{Group: n.Group, Project: n.Project},
+			)
+		}).
+		Exec))
+}
+
+// write fills in and checks n, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	n *Named,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := check(*n); err != nil {
 		return err
 	}
@@ -69,10 +102,7 @@ func (w Writer) Create(ctx context.Context, n *Named) error {
 		}
 		n.Project = proj
 	}
-	if err := w.handled.Take(ctx, w.tx, n, w.named.RenameIfTaken); err != nil {
-		return err
-	}
-	if err := w.named.Create(ctx, w.tx, n); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, n.Key, NewCreateAction(CreatePayload{Named: *n}))

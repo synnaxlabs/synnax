@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "http read: fixture_http_mode",
+  "entries": [
+    {
+      "key": "9911700c-7d58-433a-bc49-72207a3fb38d",
+      "value": 3,
+      "name": "faulted",
+      "abnormal": false
+    },
+    {
+      "key": "0913fc21-bae0-41f7-82c2-4df5999185e0",
+      "value": 1,
+      "name": "idle",
+      "abnormal": false
+    },
+    {
+      "key": "a8ad4acd-b270-402c-8847-26d836d7a9ee",
+      "value": 2,
+      "name": "running",
+      "abnormal": false
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,7 +120,7 @@ func (s *Service) Rename(key channel.Key, edits ...channel.Action) Edit {
 			return Edit{}, err
 		}
 		e := s.ChangeHandle(key, next.Handle)
-		e.follow = follow
+		e.follow = (*impact.Follow)(follow)
 		e.check = passes
 		e.write = func(ctx context.Context, _ gorp.Tx, w channel.Writer) error {
 			_, err := w.Apply(ctx, key, edits...)

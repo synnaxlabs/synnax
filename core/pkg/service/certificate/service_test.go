@@ -481,6 +481,39 @@ func (e *env) resolveKey(ctx SpecContext, c certificate.Certificate) []byte {
 	return MustSucceed(e.secrets.Reveal(ctx, e.db, key))[key]
 }
 
+// createNumbered creates two certificates with the given name and a private key, and
+// returns the second one, whose name has a number.
+func (e *env) createNumbered(ctx SpecContext, name string) certificate.Certificate {
+	GinkgoHelper()
+	var c certificate.Certificate
+	for range 2 {
+		key := newKey()
+		c = stored(name, newCertificate(key, "a", time.Hour))
+		Expect(e.write(ctx, func(w certificate.Writer) error {
+			return w.WithRenameIfTaken(true).Create(ctx, &c, encodeKey(key))
+		})).To(Succeed())
+	}
+	Expect(c.Base().Name).To(Equal(name + " (1)"))
+	Expect(e.keyName(ctx, c)).To(Equal(name + " private key (1)"))
+	return c
+}
+
+// share creates a certificate with the given name that uses the private key secret of
+// c.
+func (e *env) share(
+	ctx SpecContext,
+	c certificate.Certificate,
+	name string,
+) certificate.Certificate {
+	GinkgoHelper()
+	other := storedOf(c)
+	other.Key, other.Name = uuid.New(), name
+	shared := certificate.Certificate{Variant: other}
+	Expect(gorp.WrapWriter[certificate.Key, *certificate.Certificate](e.db).
+		Set(ctx, &shared)).To(Succeed())
+	return shared
+}
+
 // keyName returns the name of the private key secret of c.
 func (e *env) keyName(ctx SpecContext, c certificate.Certificate) string {
 	GinkgoHelper()

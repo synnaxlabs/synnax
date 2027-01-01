@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -394,7 +393,7 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			)
 			Expect(next.Handle).To(Equal("fuel_tank"))
 			Expect(next.Name).To(Equal("Fuel tank"))
-			Expect(follow).To(Equal(&impact.Follow{Handle: "fuel_tank"}))
+			Expect(follow).To(Equal(&channel.FollowedHandle{Handle: "fuel_tank"}))
 			Expect(x.stored(ctx, ch.Key())).To(Equal(ch))
 		})
 
@@ -428,7 +427,7 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 					}, set("name", "Fuel tank"),
 				))
 				Expect(next.Handle).To(Equal("ox_tank"))
-				want := &impact.Follow{Handle: "fuel_tank", Stays: true}
+				want := &channel.FollowedHandle{Handle: "fuel_tank", Stays: true}
 				if allow {
 					want.Holder = new(channel.ResourceID(holder.Key()))
 				}
@@ -444,7 +443,9 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 				x.svc.Follow(ctx, x.db, ch.Key(), nil, set("name", "Time")),
 			)
 			Expect(next.Handle).To(Equal(ch.Handle))
-			Expect(follow).To(Equal(&impact.Follow{Handle: "time", Stays: true}))
+			Expect(
+				follow,
+			).To(Equal(&channel.FollowedHandle{Handle: "time", Stays: true}))
 		})
 
 		It("Should return the error of allowed", func(ctx SpecContext) {
