@@ -183,7 +183,10 @@ const StaleWrapper = createSynnaxWrapper({
 });
 
 describe("Setpoint.Symbol staleness", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
@@ -196,6 +199,13 @@ describe("Setpoint.Symbol staleness", () => {
   // The readback beside it reads a channel that sends, so the state channel is the only
   // difference.
   it("should never show the stale indicator with no state channel", async () => {
+    // A number streams only while it has room, and jsdom lays nothing out.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(20);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 80, 20),
+    );
     // Fakes only the sweep's clock, so React and the worker still run on real timers.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     // Stamps every sample a minute ago, so a readback is stale once one arrives.

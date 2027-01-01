@@ -35,6 +35,18 @@ describe("change", () => {
     expect(thresholds(next)?.[0]).toBeCloseTo(55.158, 3);
   });
 
+  // 5 °C of change is 9 °F of change. The number 5 °C itself is 41 °F.
+  it("should convert a step by the ratio of the units alone", () => {
+    const celsius = { units: "°C", bounds: { lower: 0, upper: 100 }, step: 5 };
+    const fahrenheit = Unit.change(celsius, "°C", "°F");
+    expect(fahrenheit).toEqual({
+      units: "°F",
+      bounds: { lower: 32, upper: 212 },
+      step: 9,
+    });
+    expect(Unit.change(fahrenheit, "°C", "°C")).toEqual(celsius);
+  });
+
   it("should give the same numbers back when the old unit comes back", () => {
     const settings = { units: "", bounds: BOUNDS, redline: redline(800) };
     const bar = Unit.change(settings, "psi", "bar");

@@ -89,6 +89,36 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
+  describe("asked", () => {
+    const checkOf = (component: stringValue.StringValue): box.Box | null | undefined =>
+      component.layout(LAYOUT_CTX)?.check;
+
+    it("should draw a check after a text that is what was asked", () => {
+      const { component, recorder } = setup({ value: "ARM", state: { asked: "ARM" } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.left(check)).toBe(box.left(BOX) + 3 * GLYPH_WIDTH + 5);
+      expect(calls(recorder, "stroke")).toHaveLength(1);
+    });
+
+    it("should draw no check for another text, no request, or a stale text", () => {
+      const s = setup({ value: "ARM", state: { asked: "SAFE" } });
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: undefined }));
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: "ARM", stale: true }));
+      expect(checkOf(s.component)).toBeNull();
+    });
+
+    it("should give a check room inside its box after a long text", () => {
+      const long = "A".repeat(60);
+      const { component } = setup({ value: long, state: { asked: long } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.right(check)).toBeCloseTo(box.right(BOX));
+    });
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {

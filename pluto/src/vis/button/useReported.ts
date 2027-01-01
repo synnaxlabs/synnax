@@ -40,8 +40,8 @@ export interface UseReportedReturn extends Pick<
 }
 
 /**
- * @returns the state that a device reports for a button. When no entry of the
- * enumeration has a color, each value other than zero takes the primary color.
+ * @returns the state that a device reports for a button. A value other than zero takes
+ * the primary color when its entry has none, because the built-in entries have none.
  */
 export const useReported = ({
   aetherKey,
@@ -61,9 +61,8 @@ export const useReported = ({
   if (loading) return { on: false, unmatched: false, stale, received };
   const entry = states.find((s) => s.key === key);
   const on = named ? entry != null && entry.value !== 0 : unmatched;
-  const colored = states.some((s) => s.color != null);
   return {
-    color: colored ? entry?.color : on ? t.colors.primary.z : undefined,
+    color: entry?.color ?? (on ? t.colors.primary.z : undefined),
     on,
     abnormal: entry?.abnormal,
     unmatched: named && unmatched,

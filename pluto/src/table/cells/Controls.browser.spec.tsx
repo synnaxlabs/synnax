@@ -58,7 +58,7 @@ const COMMAND = 11;
 const STATE = 12;
 
 const LAYOUT = {
-  region: box.construct(xy.ZERO, 240, 36),
+  region: box.construct(xy.ZERO, 260, 36),
   canvases: ["upper2d" as const],
   pointer: null,
   viewportScale: scale.XY.IDENTITY,
@@ -101,7 +101,7 @@ const setup = async (
   {
     values,
     held = [],
-    width = 240,
+    width = 260,
     height = 36,
     editable = false,
     fill,
@@ -291,7 +291,7 @@ describe("Cell.Switch", () => {
     expect(choices(s)).toEqual([]);
   });
 
-  it.each([240, 100])(
+  it.each([260, 100])(
     "should hold its place in a %d px cell while its state is stale",
     async (width) => {
       const s = await setup(

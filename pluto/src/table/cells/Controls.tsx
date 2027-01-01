@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, location, primitive, text, TimeSpan } from "@synnaxlabs/x";
+import { box, color, location, primitive, text, TimeSpan, xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type PropsWithChildren,
@@ -125,7 +125,7 @@ const STATE_PART = 0.4;
 const stateBox = (cell: box.Box, steps: number = 0): box.Box => {
   const free = box.width(cell) - ICON_SIZE - 4 * PADDING - steps;
   const width = PADDING + Math.max(0, Math.round(free * STATE_PART));
-  return box.construct(box.ZERO, { width, height: box.height(cell) });
+  return box.construct(xy.ZERO, { width, height: box.height(cell) });
 };
 
 interface StatefulProps extends Pick<VariantProps, "box"> {
