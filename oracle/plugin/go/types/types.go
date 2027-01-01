@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -601,6 +601,8 @@ func (f *goFile) render(
 		}
 		data.Decls = append(data.Decls, decl)
 	}
+	// A direct Execute lets the exports check see that the template calls the import
+	// methods, which plugin.Render hides behind any.
 	var buf bytes.Buffer
 	if err := fileTemplate.Execute(&buf, data); err != nil {
 		return nil, nil, err

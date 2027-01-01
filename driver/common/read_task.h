@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,7 +41,7 @@ namespace driver::common {
 constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
 
 /// @brief the command that tares channels of a read task. Its argument "keys" names
-/// the channels, or is empty for all of them.
+/// the channels, or is empty for all float channels.
 constexpr const char *TARE_CMD_TYPE = "tare";
 
 /// @brief the command that removes the tares of channels of a read task, with the
