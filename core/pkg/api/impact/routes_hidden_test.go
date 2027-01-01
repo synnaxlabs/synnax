@@ -449,7 +449,7 @@ var _ = Describe(
 						layer.Tree.Plan(
 							ctx,
 							db,
-							layer.Tree.ChangeGroupHandle(v.Group, v.Handle),
+							layer.Tree.ChangeGroupHandle(v.Group, *v.Handle),
 							nil,
 							opts,
 						),
