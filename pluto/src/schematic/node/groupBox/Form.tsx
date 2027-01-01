@@ -227,7 +227,8 @@ const AppearanceSection = (): ReactElement => (
 
 /**
  * GroupBoxForm edits what a group has of its own: how it places its parts, its look,
- * and its label. A lock hides what would move the parts. A container and an assembly edit their name, and a container its wall.
+ * and its label. A lock hides what would move the parts. A container and an assembly
+ * edit their name, and a container its wall.
  */
 export const GroupBoxForm = ({
   arrange,

@@ -32,7 +32,7 @@ const item = (key: string, x: number, y: number, width = 40, height = 40) => ({
 });
 
 const keysOf = (items: Node.GroupBox.Item[]): string =>
-  items.map((i) => i.key).join("");
+  items.map((i) => i.key).join(" ");
 
 // place puts items of the sizes in their slots, as a canvas holds them at rest.
 const place = (
@@ -120,17 +120,17 @@ describe("GroupBox.inOrder", () => {
       item("c", 0, 100),
       item("a", 0, 0),
     ];
-    expect(keysOf(inOrder(items, null))).toEqual("abcd");
+    expect(keysOf(inOrder(items, null))).toEqual("a b c d");
   });
 
   it("should keep the order of a row when a part grows over the next", () => {
     const items = [item("a", 0, 0, 400), item("b", 52, 0), item("c", 104, 0)];
-    expect(keysOf(inOrder(items.toReversed(), "row"))).toEqual("abc");
+    expect(keysOf(inOrder(items.toReversed(), "row"))).toEqual("a b c");
   });
 
   it("should keep the order of a column when a part grows over the next", () => {
     const items = [item("a", 0, 0, 40, 400), item("b", 0, 52), item("c", 0, 104)];
-    expect(keysOf(inOrder(items.toReversed(), "column"))).toEqual("abc");
+    expect(keysOf(inOrder(items.toReversed(), "column"))).toEqual("a b c");
   });
 
   it.each(["start", "center", "end"] as const)(
@@ -139,14 +139,14 @@ describe("GroupBox.inOrder", () => {
       const sizes = [size(40, 100), size(40, 20), size(40, 20), size(40, 60)];
       const l = layout({ type: "grid", columns: 2, align });
       const items = place(sizes, l);
-      expect(keysOf(inOrder(items.toReversed(), "grid"))).toEqual("abcd");
+      expect(keysOf(inOrder(items.toReversed(), "grid"))).toEqual("a b c d");
       const grown = items.map((i) =>
         i.key === "b" ? { ...i, box: box.resize(i.box, size(40, 300)) } : i,
       );
-      expect(keysOf(inOrder(grown.toReversed(), "grid"))).toEqual("abcd");
+      expect(keysOf(inOrder(grown.toReversed(), "grid"))).toEqual("a b c d");
       // A part that a person holds leaves its place empty.
       const rest = items.filter((i) => i.key !== "b");
-      expect(keysOf(inOrder(rest.toReversed(), "grid"))).toEqual("acd");
+      expect(keysOf(inOrder(rest.toReversed(), "grid"))).toEqual("a c d");
     },
   );
 });
@@ -158,15 +158,15 @@ describe("GroupBox.withMoving", () => {
   it("should put a part at the place nearest to it", () => {
     const at = (x: number): string =>
       keysOf(withMoving([...items, item("m", x, 30)], (k) => k === "m", xy.ZERO, row));
-    expect(at(-80)).toEqual("mabc");
-    expect(at(50)).toEqual("ambc");
-    expect(at(400)).toEqual("abcm");
+    expect(at(-80)).toEqual("m a b c");
+    expect(at(50)).toEqual("a m b c");
+    expect(at(400)).toEqual("a b c m");
   });
 
   it("should keep the order of two parts that move together", () => {
     const moved = [item("n", 30, 10), item("m", -20, 10), ...items];
     const order = withMoving(moved, (k) => k === "m" || k === "n", xy.ZERO, row);
-    expect(keysOf(order)).toEqual("mnabc");
+    expect(keysOf(order)).toEqual("m n a b c");
   });
 
   it("should measure from the top left of the layout", () => {
@@ -180,12 +180,12 @@ describe("GroupBox.withMoving", () => {
       origin,
       row,
     );
-    expect(keysOf(order)).toEqual("abcm");
+    expect(keysOf(order)).toEqual("a b c m");
   });
 
   it("should order the parts by their places when all of them move", () => {
     expect(
       keysOf(withMoving(items.toReversed(), () => true, { x: 500, y: 0 }, row)),
-    ).toEqual("abc");
+    ).toEqual("a b c");
   });
 });

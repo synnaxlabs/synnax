@@ -375,7 +375,7 @@ const Bars = ({ nodeKey, config, selected }: BarsProps): ReactElement | null => 
   );
 };
 
-export interface SpacingBarsProps {
+interface SpacingBarsProps {
   selected: string[];
 }
 
