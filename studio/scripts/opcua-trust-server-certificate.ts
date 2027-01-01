@@ -48,7 +48,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(300);
     await setText(session, modal, "Endpoint", "opc.tcp://127.0.0.1:4840");
     await session.click(
-      fieldItem(modal, "Mode").getByText("Sign and encrypt", { exact: true }),
+      fieldItem(modal, "Message security").getByText("Sign and encrypt", {
+        exact: true,
+      }),
       { text: true },
     );
     await session.hold(600);

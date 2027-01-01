@@ -26,17 +26,17 @@ import { choose, setText } from "./task";
  */
 export const INTEGRATIONS = ["can"];
 
-/** The virtual interface that the task videos read and write. */
+/** The virtual interface of the videos. */
 const VCAN = "vcan0";
 
-/** The engine bus of the CAN docs, on the interface that the docs name. */
+/** The engine bus of the CAN docs, on VCAN. */
 export const ENGINE: Connection = {
   command: "Connect CAN bus",
   title: "CAN bus",
   name: "Engine",
   treePrefix: "can_bus:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Interface", "can0");
+    await setText(session, modal, "Interface", VCAN);
   },
 };
 

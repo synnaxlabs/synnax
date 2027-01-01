@@ -23,6 +23,7 @@ namespace synnax::udp {
 
 struct ReadConfig;
 struct WriteConfig;
+struct ScanConfig;
 
 /// @brief ReadConfig configures a UDP read task, which reads the datagrams of a UDP
 /// socket as ICD messages and writes their fields to channels.
@@ -46,6 +47,13 @@ struct WriteConfig : public ::synnax::task::StartConfig {
     std::vector<::synnax::bus::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ScanConfig configures the UDP scan task, which carries no settings.
+struct ScanConfig : public ::synnax::task::KeyedConfig {
+
+    static ScanConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

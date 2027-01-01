@@ -132,7 +132,7 @@ export const Security = ({
   const { set } = Form.useContext();
   if (security.mode === "none")
     return (
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
     );
@@ -142,7 +142,7 @@ export const Security = ({
   const trust = security.serverTrust;
   return (
     <>
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
       <Form.Field path={SECURED.policy} label="Policy" padHelpText={false}>
