@@ -30,6 +30,7 @@ import {
   ExpiredTokenError,
   InvalidTokenError,
   LicenseError,
+  LinkReleaseError,
   PasswordChangedError,
   SessionEndedError,
   SessionRevokedError,
@@ -200,8 +201,8 @@ export class HardenedStreamer implements Streamer {
         const err = errors.fromUnknown(e);
         // Retrying only fixes connectivity. Token errors are not definitive: the auth
         // middleware logs in again, and a busy Core checks the login later. Rejected
-        // credentials and a revoked session last until new credentials are given, and a
-        // license refusal until activation.
+        // credentials and a revoked session last until new credentials are given, a
+        // license refusal until activation, and a release refusal until an update.
         if (
           isDefinitive(err) ||
           (AuthError.matches(err) &&
@@ -211,7 +212,8 @@ export class HardenedStreamer implements Streamer {
             !ExpiredTokenError.matches(err) &&
             !SessionEndedError.matches(err) &&
             !BusyError.matches(err)) ||
-          LicenseError.matches(err)
+          LicenseError.matches(err) ||
+          LinkReleaseError.matches(err)
         )
           throw err;
         if (!(await this.breaker.wait())) throw err;

@@ -25,6 +25,7 @@ import {
   AuthError,
   BusyError,
   ExpiredLicenseError,
+  LinkReleaseError,
   MissingCredentialsError,
   MissingLicenseError,
 } from "@/errors";
@@ -181,13 +182,16 @@ const checkFacts = (
   license: info.license,
 });
 
-// Connected, with live updates refused. A settled outcome: only a policy
-// change lifts it, so the machine rests here instead of chasing the stream.
+// Connected, with live updates refused. A settled outcome: only a policy change or an
+// update of a linked Core lifts it, so the machine rests here instead of chasing the
+// stream. The details keep an error about the release, which says how to lift it.
 const enterStreamDenied = (
   prev: Status,
+  error: Error | undefined,
   details: Partial<StatusDetails> = {},
-): Status =>
-  enter(
+): Status => {
+  const release = LinkReleaseError.matches(error) ? error : undefined;
+  return enter(
     prev,
     "warning",
     STREAM_DENIED,
@@ -195,11 +199,15 @@ const enterStreamDenied = (
       ...details,
       streamDenied: true,
       streamLive: false,
-      error: undefined,
+      error: release,
       retry: null,
     },
-    STREAM_DENIED_DESCRIPTION,
+    release?.message ?? STREAM_DENIED_DESCRIPTION,
   );
+};
+
+const isReleaseDenied = ({ details }: Status): boolean =>
+  details.streamDenied && LinkReleaseError.matches(details.error);
 
 const reduceCheckSuccess = (prev: Status, info: Info, config: Config): Status => {
   const { clusterKey } = prev.details;
@@ -218,7 +226,18 @@ const reduceCheckSuccess = (prev: Status, info: Info, config: Config): Status =>
   // out of error: an unreachable or unlicensed one drives a short circuit that
   // would starve the very stream reopen this state waits on.
   if (config.requiresStream && !prev.details.streamLive) {
-    if (prev.details.streamDenied) return enterStreamDenied(prev, facts);
+    const { streamDenied, nodeVersion, error } = prev.details;
+    if (
+      isReleaseDenied(prev) &&
+      nodeVersion != null &&
+      info.nodeVersion !== nodeVersion
+    )
+      return enter(prev, "loading", RECONNECTING, {
+        ...facts,
+        streamDenied: false,
+        error: undefined,
+      });
+    if (streamDenied) return enterStreamDenied(prev, error, facts);
     if (prev.variant === "error" && isSelfHealing(prev.details.reason))
       return enter(prev, "loading", RECONNECTING, {
         ...facts,
@@ -316,12 +335,12 @@ const reduceStreamLive = (prev: Status): Status => {
   });
 };
 
-const reduceStreamDenied = (prev: Status): Status => {
+const reduceStreamDenied = (prev: Status, error?: Error): Status => {
   // The denial can come before the first check answers. The connection settles when a
   // check tells which cluster this is.
   if (prev.details.clusterKey === "")
-    return update(prev, { streamDenied: true, streamLive: false });
-  return enterStreamDenied(prev);
+    return update(prev, { streamDenied: true, streamLive: false, error });
+  return enterStreamDenied(prev, error);
 };
 
 const reduceStreamDrop = (prev: Status, error?: Error): Status => {
@@ -349,7 +368,14 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
       return update(reduceCheckSuccess(prev, event.info, config), { checking: false });
     case "check.failure":
       return update(
-        reduceCheckFailure(prev, event.error, event.attempt, config, event.info),
+        // An update takes the Core away, so the stream gets a new try after a failure.
+        reduceCheckFailure(
+          isReleaseDenied(prev) ? update(prev, { streamDenied: false }) : prev,
+          event.error,
+          event.attempt,
+          config,
+          event.info,
+        ),
         { checking: false },
       );
     case "stream.live":
@@ -357,7 +383,7 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
     case "stream.drop":
       return reduceStreamDrop(prev, event.error);
     case "stream.denied":
-      return reduceStreamDenied(prev);
+      return reduceStreamDenied(prev, event.error);
     case "auth.success":
       // a login after a rejected one brings the connection back up
       if (prev.variant === "error" && prev.details.reason === "auth")

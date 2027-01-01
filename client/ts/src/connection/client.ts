@@ -48,8 +48,10 @@ import {
   InProgressError,
   InternalError,
   isConnectionError,
+  isStreamRefusal,
   isTLSError,
   LinkError,
+  LinkReleaseError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -550,10 +552,14 @@ export class Client implements Handle {
   /**
    * Consumes this check's turn at re-demanding a dark stream, returning whether it gets
    * one. A denied stream probes on a slow cadence: every probe costs an open the
-   * cluster refuses until an administrator changes the caller's policies.
+   * cluster refuses until an administrator changes the caller's policies. A stream
+   * refused for the release of a linked Core gets none: the lifecycle lifts that denial
+   * when the release can have changed.
    */
   private takeStreamProbe(): boolean {
-    if (!this.current.details.streamDenied) return true;
+    const { streamDenied, error } = this.current.details;
+    if (!streamDenied) return true;
+    if (LinkReleaseError.matches(error)) return false;
     if (this.probeCountdown > 0) {
       this.probeCountdown -= 1;
       return false;
@@ -590,7 +596,7 @@ export class Client implements Handle {
       )
         this.stream?.ensure().catch((err: unknown) => {
           // the auth observer or the transition into denied already reported it
-          if (AuthError.matches(err)) return;
+          if (AuthError.matches(err) || isStreamRefusal(err)) return;
           this.onInternalError(new InternalError("liveUpdates", { cause: err }));
         });
       return this.current.variant === "loading";

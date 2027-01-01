@@ -26,6 +26,8 @@ import {
   BusyError,
   ExpiredTokenError,
   InvalidTokenError,
+  LinkDownError,
+  LinkReleaseError,
   MissingLicenseError,
   NotFoundError,
   PasswordChangedError,
@@ -195,6 +197,8 @@ describe("HardenedStreamer", () => {
       ["give up on", new SessionRevokedError("session revoked"), 1],
       ["give up on", new PasswordChangedError("password changed"), 1],
       ["give up on", new MissingLicenseError("No license is active"), 1],
+      ["retry", new LinkDownError("Turbines is off"), 3],
+      ["give up on", new LinkReleaseError("Turbines runs 0.63.0"), 1],
     ])("should %s an open that fails with %s", async (_, error, opens) => {
       const opener = createOpener(error);
       const onRetry = vi.fn();

@@ -25,6 +25,7 @@ import {
   AccessDeniedError,
   DisconnectedError,
   InternalError,
+  LinkReleaseError,
   MissingCredentialsError,
   NotFoundError,
 } from "@/index";
@@ -1353,6 +1354,21 @@ describe("openStreamer", () => {
       release();
       await closing;
       expect(closed).toBe(true);
+    });
+
+    it.each([
+      new AccessDeniedError("no permission to stream"),
+      new LinkReleaseError("Turbines runs 0.63.0"),
+    ])("should report a refused open as denied: %s", async (error) => {
+      const onStreamDenied = vi.fn();
+      const openStreamer = vi.fn().mockRejectedValue(error);
+      const listeners = createListeners("test", z.object({}), vi.fn());
+      const args = createCacheArgs({ onStreamDenied, openStreamer, listeners });
+      const cache = createCache(args);
+      await expect(cache.ensureStreaming()).rejects.toBe(error);
+      expect(onStreamDenied).toHaveBeenCalledExactlyOnceWith(error);
+      expect(openStreamer).toHaveBeenCalledTimes(1);
+      await cache.close();
     });
 
     it("should wait for a change in flight when the stream already ended", async () => {

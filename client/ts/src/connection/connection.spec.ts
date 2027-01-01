@@ -757,6 +757,48 @@ describe("connection", () => {
       expect(checked.details.streamDenied).toBe(true);
     });
 
+    describe("a stream refused for the release of a linked Core", () => {
+      const config = createConfig({ requiresStream: true });
+      const error = new LinkReleaseError("Turbines runs 0.63.0. Update it.");
+      const info = createInfo({ nodeVersion: "0.63.0" });
+      const check: lifecycle.Event = { type: "check.success", info };
+      const refused: lifecycle.Event = { type: "stream.denied", error };
+
+      it.each([
+        ["after the first check", [check, refused, check]],
+        ["before the first check", [refused, check]],
+      ])("should settle with what to do when it comes %s", (_, events) => {
+        const { variant, message, description, details } = apply(config, ...events);
+        expect(variant).toEqual("warning");
+        expect(message).toEqual("No live updates");
+        expect(description).toEqual("Turbines runs 0.63.0. Update it.");
+        expect(details.streamDenied).toBe(true);
+      });
+
+      it("should try the stream again when the release changes", () => {
+        const updated = createInfo({ nodeVersion: "0.64.0" });
+        const { variant, description, details } = apply(config, check, refused, {
+          type: "check.success",
+          info: updated,
+        });
+        expect(variant).toEqual("loading");
+        expect(description).toEqual("");
+        expect(details.streamDenied).toBe(false);
+        expect(details.error).toBeUndefined();
+      });
+
+      it("should try the stream again after the Core was away", () => {
+        const down = new LinkDownError("Turbines is off");
+        const away = apply(config, check, refused, {
+          type: "check.failure",
+          error: down,
+          attempt: 1,
+        });
+        expect(away.details.streamDenied).toBe(false);
+        expect(lifecycle.reduce(away, check, config).variant).toEqual("loading");
+      });
+    });
+
     it("should hold connecting on a denied stream until a check names the cluster", () => {
       const config = createConfig({ requiresStream: true });
       const denied = apply(config, { type: "stream.denied" });
@@ -1849,6 +1891,48 @@ describe("connection", () => {
       await expect.poll(() => probes, POLL).toBeGreaterThanOrEqual(2);
       expect(checks - checksAtDenial).toBeGreaterThanOrEqual(3);
       expect(client.status.description).not.toEqual("");
+      expect(internal).toEqual([]);
+      await client.close();
+    });
+
+    it("should ask for a stream refused for a release only once per release", async () => {
+      const internal: Error[] = [];
+      let checks = 0;
+      let probes = 0;
+      let nodeVersion = "0.63.0";
+      const unary: UnaryClient = {
+        send: vi.fn().mockImplementation(async () => {
+          checks += 1;
+          const nodeTime = TimeStamp.now();
+          return { clusterKey: "test-cluster", nodeVersion, nodeTime, license: "ok" };
+        }),
+        use: vi.fn(),
+      };
+      const client: connection.Client = createClient(unary, {
+        requiresStream: true,
+        deniedStreamProbeAfter: 1,
+        stream: {
+          reset: async () => {},
+          ensure: async () => {
+            probes += 1;
+            if (nodeVersion === "0.64.0") {
+              client.notify({ type: "stream.live" });
+              return;
+            }
+            const error = new LinkReleaseError("Turbines runs 0.63.0");
+            client.notify({ type: "stream.denied", error });
+            throw error;
+          },
+        },
+        onInternalError: (error) => internal.push(error),
+      });
+      await untilStatus(client, (s) => s.details.streamDenied);
+      const checksAtDenial = checks;
+      await expect.poll(() => checks - checksAtDenial, POLL).toBeGreaterThanOrEqual(5);
+      expect(probes).toEqual(1);
+      nodeVersion = "0.64.0";
+      await untilStatus(client, (s) => s.variant === "success");
+      expect(probes).toEqual(2);
       expect(internal).toEqual([]);
       await client.close();
     });

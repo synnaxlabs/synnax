@@ -19,7 +19,7 @@ import {
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { AccessDeniedError, InternalError } from "@/errors";
+import { InternalError, isStreamRefusal } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
 import { list } from "@/query/list";
@@ -51,8 +51,9 @@ export interface CacheParams {
   /** Called when the change stream fails and reconnection begins. */
   onStreamDrop?: (error: Error) => void;
   /**
-   * Called when the change stream is refused because the caller lacks access to
-   * the mirrored channels. Only a policy change lifts a denial.
+   * Called when the change stream is refused because the caller lacks access to the
+   * mirrored channels, or because a link leads to a Core on another release. Only a
+   * policy change or an update lifts a denial.
    */
   onStreamDenied?: (error: Error) => void;
   /**
@@ -410,6 +411,8 @@ export class Cache implements References {
    * the records cached before it, so a caller need not await this before a fetch.
    * @throws {AccessDeniedError} if the caller cannot stream the mirrored
    * channels. Answers stop being maintained until a later call succeeds.
+   * @throws {LinkReleaseError} if a link leads to a Core whose release does not work
+   * with this one.
    */
   async ensureStreaming(): Promise<void> {
     const {
@@ -459,7 +462,7 @@ export class Cache implements References {
           if (this.streamer !== streamer) return;
           this.unmaintained = true;
           this.goDown();
-          if (AccessDeniedError.matches(error)) onStreamDenied?.(error);
+          if (isStreamRefusal(error)) onStreamDenied?.(error);
         },
       });
       this.streamer = streamer;
@@ -471,7 +474,7 @@ export class Cache implements References {
       const error = errors.fromUnknown(exc);
       // The first open never reaches onDead: the stream dies before there is
       // one to observe.
-      if (AccessDeniedError.matches(error)) onStreamDenied?.(error);
+      if (isStreamRefusal(error)) onStreamDenied?.(error);
       throw error;
     }
   }

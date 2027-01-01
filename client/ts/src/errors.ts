@@ -493,6 +493,13 @@ export class LinkDownError extends /* @__PURE__ */ LinkError.sub("down") {}
  */
 export class LinkReleaseError extends /* @__PURE__ */ LinkError.sub("release") {}
 
+/**
+ * Whether a Core refused a stream for a reason that a retry does not change: the rights
+ * of the caller, or a link between two releases.
+ */
+export const isStreamRefusal = (error: unknown): boolean =>
+  AccessDeniedError.matches(error) || LinkReleaseError.matches(error);
+
 const belongsTo = (type: string, family: string): boolean =>
   type === family || type.startsWith(`${family}.`);
 
