@@ -2377,6 +2377,120 @@ var _ = Describe("Copy", func() {
 				[]int64{2, 6}, []int64{3, 6}),
 		)
 
+		It("Should cross when made right after a change while the link is down", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 3, 4, 5)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 3, 4, 5)
+			here.settle(ctx, keys, 5)
+			here.cut(line)
+			here.awaitPolicies(ctx)
+			here.apply(ctx, everything())
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, telem.SecondTS.Range(3*telem.SecondTS),
+			)).To(Succeed())
+			here.restore(line)
+			here.arrive(ctx, other, keys, 3, 4, 5)
+		})
+
+		It("Should not cross by a policy that came after it", func(ctx SpecContext) {
+			// A save would wait for the held commit, and the runtime for the save.
+			here.saveInterval = telem.Hour
+			here.reopen(ctx)
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 3, 4, 5)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 3, 4, 5)
+			here.settle(ctx, keys, 5)
+			By("Cutting the link, as the worker of a link that is up looks at once")
+			here.cut(line)
+			keeps := everything()
+			keeps.KeepDeleted = true
+			here.awaitPolicies(ctx)
+			here.apply(ctx, keeps)
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, telem.SecondTS.Range(3*telem.SecondTS),
+			)).To(Succeed())
+			By("Holding the delivery of the commit that lets deletes cross again")
+			held, release := make(chan struct{}), make(chan struct{})
+			disconnect := here.DB.Observe().OnChange(
+				func(ctx context.Context, _ gorp.Commit) {
+					select {
+					case <-held:
+					default:
+						close(held)
+						<-release
+					}
+				},
+			)
+			DeferCleanup(disconnect)
+			var commits sync.WaitGroup
+			commits.Go(func() {
+				defer GinkgoRecover()
+				here.channels(ctx, nil, "spare")
+			})
+			Eventually(held).Should(BeClosed())
+			committed := make(chan struct{})
+			commits.Go(func() {
+				defer GinkgoRecover()
+				defer close(committed)
+				here.apply(ctx, everything())
+			})
+			By("Giving the runtime the time to read that commit")
+			Consistently(committed).WithTimeout(3 * time.Second).ShouldNot(BeClosed())
+			close(release)
+			commits.Wait()
+			here.restore(line)
+			here.store(ctx, keys, 9)
+			here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 9)
+			By("Making a later delete cross, which an earlier one would do first")
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, (4 * telem.SecondTS).Range(5*telem.SecondTS),
+			)).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 2, 3, 5, 9)
+		})
+
+		It(
+			"Should not cross by a move of its channel into a folder that a policy covers",
+			func(ctx SpecContext) {
+				tanks := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return here.Group.NewWriter(tx).Create(ctx, &tanks)
+				})).To(Succeed())
+				move := func(to *group.Key, keys ...channel.Key) {
+					GinkgoHelper()
+					Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return here.Channel.NewWriter(tx).SetGroup(ctx, to, keys...)
+					})).To(Succeed())
+				}
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3, 4, 5)
+				cfg := everything().except(group.ResourceID(tanks.Key))
+				here.apply(ctx, cfg)
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5)
+				here.settle(ctx, keys, 5)
+				move(&tanks.Key, keys...)
+				By("Cutting the link, as the worker of a link that is up looks at once")
+				here.cut(line)
+				here.awaitPolicies(ctx)
+				here.apply(ctx, cfg)
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, telem.SecondTS.Range(3*telem.SecondTS),
+				)).To(Succeed())
+				move(nil, keys...)
+				here.restore(line)
+				here.store(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 9)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (4 * telem.SecondTS).Range(5*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 3, 5, 9)
+			},
+		)
+
 		DescribeTable(
 			"Should never cross for samples that go while no policy covers them",
 			func(

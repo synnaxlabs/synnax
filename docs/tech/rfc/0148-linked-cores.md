@@ -332,8 +332,9 @@ creates at its start.
   delete only the time of the new sample there is not enough.
 - For about 1 s after a change of any rule, or of the settings of a link such as
   `keep_deleted`, the Core does not yet know which deletes cross. Samples that a person
-  deletes here in that time stay on the other Core. A person then deletes them there
-  too.
+  deletes here in that time stay on the other Core when, within that time, the Core
+  stops, or somebody changes the rules or settings again, or any channel, folder,
+  project, or link. A person then deletes them there too.
 - When the session on the other Core ends in the moment between its check and the
   handshake of a stream, the client gets the reason of the other Core, and does not log
   in again by itself.

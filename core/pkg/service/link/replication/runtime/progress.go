@@ -66,6 +66,9 @@ type registry struct {
 	unread map[uuid.UUID]error
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
+	// delivered is the last commit that onCommit saw, or the last one before any delete
+	// that onHistoryChange saw.
+	delivered uint64
 }
 
 // openRegistry returns a registry with each saved progress. When it cannot read one,
@@ -145,6 +148,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	p, ok := r.byCore[there]
 	if !ok {
 		p = newProgress(r.cfg, r.memories, there)
+		p.coverage.Deliver(r.delivered)
 		r.byCore[there] = p
 	}
 	return p
@@ -231,7 +235,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 // deleted a link. After a change of a rule or a destination, no delete crosses until
 // the Runtime has read them. It runs in the commit, and a save waits in its own commit
 // for this one, so it takes no lock that anything holds over a transaction.
-func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
+func (r *registry) onCommit(c gorp.Commit, changesCopies bool) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			for _, p := range r.all() {
@@ -242,6 +246,24 @@ func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	if r.cfg.changesPolicies(c) {
 		for _, p := range r.all() {
 			p.coverage.Doubt(c.Seq)
+		}
+	} else if changesCopies {
+		for _, p := range r.all() {
+			p.coverage.Move(c.Seq)
+		}
+	}
+	r.deliver(c.Seq)
+}
+
+// deliver notes that onCommit saw each commit up to the one with number seq that can
+// come after a delete.
+func (r *registry) deliver(seq uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.delivered = max(r.delivered, seq)
+	for _, p := range r.byCore {
+		if p.coverage.Deliver(seq) {
+			p.unsaved.Store(true)
 		}
 	}
 }

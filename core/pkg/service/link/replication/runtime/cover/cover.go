@@ -53,8 +53,11 @@ type Coverage struct {
 	isRead   bool
 	// doubted is the last commit that changed a policy.
 	doubted uint64
+	// delivered is the last commit of which the Coverage knows whether it changed what
+	// a policy covers.
+	delivered uint64
 	// undecided holds the deletes from while policies was not valid or in doubt, oldest
-	// first. The other Core keeps them until a Set decides.
+	// first. The other Core keeps them until decide runs.
 	undecided []undecided
 	// ends holds the lowest end that each channel, which no engine copies and no
 	// policy covers, had after a loss.
@@ -66,8 +69,8 @@ type undecided struct {
 	channel   channel.Key
 	timeRange telem.TimeRange
 	end       telem.TimeStamp
-	// from is the last commit before the delete that changed a policy, and until the
-	// first one after it, or zero.
+	// from is the last commit before the delete that changed a policy. until is the
+	// first one after it that changed what a policy covers, or zero.
 	from, until uint64
 }
 
@@ -98,12 +101,27 @@ func (c *Coverage) Track(keys channel.Keys) {
 // Doubt notes that the commit with number seq changed a policy. Until a Set that read
 // this commit, the other Core keeps what is deleted here: it can still be deleted there
 // later, and what is deleted there cannot come back. That Set then decides, unless
-// another commit changed a policy before it read them: no Set saw the policies of the
-// delete then, so the other Core keeps the samples.
+// it also read a later change: no Set saw the policies of the delete then, so the other
+// Core keeps the samples.
 func (c *Coverage) Doubt(seq uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.doubted = max(c.doubted, seq)
+	c.end(seq)
+}
+
+// Move notes that the commit with number seq changed what the policies cover, but no
+// policy, such as the move of a channel. A delete that waits for a Set must not cross
+// by it.
+func (c *Coverage) Move(seq uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.end(seq)
+}
+
+// end makes the commit with number seq the first change after each delete that waits
+// and has no earlier one. c.mu must be held.
+func (c *Coverage) end(seq uint64) {
 	for i, u := range c.undecided {
 		if u.from < seq && (u.until == 0 || seq < u.until) {
 			c.undecided[i].until = seq
@@ -111,10 +129,18 @@ func (c *Coverage) Doubt(seq uint64) {
 	}
 }
 
-// Set makes p the policies, and lets each delete cross that waited for them, where they
-// allow that. It returns true when one does. It ignores a snapshot older than that of
-// an
-// earlier Set.
+// Deliver notes that each commit up to the one with number seq went to Doubt or Move
+// where it changed something. It returns true when a delete that waited now crosses.
+func (c *Coverage) Deliver(seq uint64) (crosses bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.delivered = max(c.delivered, seq)
+	return c.decide()
+}
+
+// Set makes p the policies. Once the commits that p read are delivered, each delete
+// that waited for them crosses where they allow that. Set returns true when one does
+// now. It ignores a snapshot older than that of an earlier Set.
 func (c *Coverage) Set(p Policies) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -122,6 +148,17 @@ func (c *Coverage) Set(p Policies) (crosses bool) {
 		return false
 	}
 	c.policies, c.isRead = p, true
+	return c.decide()
+}
+
+// decide lets each delete that waited for the policies cross, or stay there for good.
+// A snapshot reads a commit before its delivery, so until then a change after a delete
+// can hide in the policies. c.mu must be held.
+func (c *Coverage) decide() (crosses bool) {
+	p := c.policies
+	if len(c.undecided) == 0 || !c.isRead || c.delivered < p.Seq {
+		return false
+	}
 	waiting := c.undecided
 	c.undecided = nil
 	for _, u := range waiting {
@@ -166,7 +203,8 @@ func (c *Coverage) StopCopy() {
 }
 
 // Lose notes that the samples of the channel with key in tr left this Core, which ends
-// the channel at end. crosses is false when the other Core keeps them in any case. It
+// the channel at end. crosses is false when the other Core keeps them in any case.
+// While the policies are in doubt, the other Core keeps them until a Set decides. Lose
 // returns false when the other Core got no copy of the channel, and then notes nothing.
 func (c *Coverage) Lose(
 	key channel.Key,
