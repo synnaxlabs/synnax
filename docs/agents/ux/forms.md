@@ -114,9 +114,10 @@ keeps the select.
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
-  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
-  their placeholders. A small name with no label, such as a new row on a Library page,
-  has the placeholder "Name" and an `aria-label` that says which name.
+  localhost:9092"). A modal's title field and the description under it, a search, a
+  filter, and a select prompt keep their placeholders. A small name with no label, such
+  as a new row on a Library page, has the placeholder "Name" and an `aria-label` that
+  says which name.
 - The description of a status, such as a notification, keeps its period, also after one
   sentence. See `../status.md`.
 - Fields that belong together share a row, such as a username and a password. A row is a

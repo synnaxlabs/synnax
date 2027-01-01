@@ -230,7 +230,6 @@ const Create = ({
         path={path.name}
         showLabel={false}
         padHelpText={false}
-        className={CSS.BE("channel-create", "name")}
         inputProps={{
           ref: nameRef,
           autoFocus: true,
@@ -243,7 +242,6 @@ const Create = ({
       <Form.Field<string>
         path={path.description}
         showLabel={false}
-        padHelpText={false}
         className={CSS.BE("channel-create", "description")}
       >
         {(p) => <DescriptionInput {...p} />}

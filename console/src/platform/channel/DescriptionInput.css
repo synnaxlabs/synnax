@@ -14,6 +14,11 @@
     margin-left: -1.5rem;
 }
 
+/* The input has no box, so its error starts where its text does. */
+.console-channel__description + small {
+    margin-left: 0;
+}
+
 /* A description is prose: it wraps, and a long word breaks. Its text never sets the
    width of the form. The field grows with its text and scrolls past the cap. A short
    window lowers the cap, so an error under the field stays in view. */
