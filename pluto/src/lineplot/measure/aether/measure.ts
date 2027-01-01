@@ -671,7 +671,8 @@ export class Measure
 
     const units = unitsOf(oneValue);
     const shared = units === unitsOf(twoValue) ? units : "";
-    const yValue = `${math.smartRound(yDist, bounds.construct(yDist))} ${shared}`;
+    const delta = math.smartRound(yDist, bounds.construct(yDist));
+    const yValue = `${delta} ${shared}`.trimEnd();
     const trunc = xDist.lessThan(TIME_FORMAT_THRESHOLD)
       ? TimeSpan.MICROSECOND
       : TimeSpan.MILLISECOND;

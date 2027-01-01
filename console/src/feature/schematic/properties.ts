@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,8 +71,11 @@ export const useClipboard = (): Clipboard => {
     },
     paste: (keys, categories) => {
       const copied = getCopied();
-      const project = read()?.project;
-      if (client == null || copied == null) return;
+      const current = read();
+      if (client == null || copied == null || current == null) return;
+      const channels = [copied.config, ...targetsIn(current, keys).values()]
+        .map(Category.flowChannelOf)
+        .filter((key) => key != null);
       const lookup: Category.Lookup = {
         dataTypeOf: (key) => {
           const ch = client.channels.watch(key).getCached();
@@ -86,7 +89,9 @@ export const useClipboard = (): Clipboard => {
       };
       handleError(async () => {
         const { config, inlines } = copied;
-        const source = await client.references.fit(config, project, inlines);
+        const source = await client.references.fit(config, current.project, inlines);
+        // The lookup reads the cache, which can miss a channel that another window copied.
+        await client.channels.retrieve({ where: { key: { in: channels } } });
         edit((s) =>
           [...targetsIn(s, keys)].flatMap(([key, base]) =>
             schematic.setChanged({

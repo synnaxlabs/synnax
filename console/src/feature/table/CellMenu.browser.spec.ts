@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -745,6 +745,41 @@ describe("Table cell menu", () => {
       await waitFor(async () => {
         const [d] = await menu.cells("d");
         expect(d).toMatchObject({ config: { textStyle } });
+      });
+    });
+
+    it("should convert a redline that was copied in another window", async () => {
+      const readout = async (owner: typeof client, unit: string, threshold: number) => {
+        const { key } = await owner.channels.create({
+          name: uniqueName("channel"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return table.cellConfigZ.parse({
+          variant: "readout",
+          channel: key,
+          redline: { bands: [{ key: "high", threshold, color: "#FF0000" }] },
+        });
+      };
+      const config = await readout(createTestClient(), "psi", 800);
+      const d = { config: await readout(client, "bar", 1) };
+      const menu = await renderMenu(["d"], createGrid({ d }));
+      act(() => {
+        menu.store.dispatch(
+          Session.Table.copyProperties({
+            cells: [[{ config, borders: {} }]],
+            inlines: {},
+          }),
+        );
+      });
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Redline");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        const bands = [{ threshold: expect.closeTo(55.158, 3) }];
+        expect(d).toMatchObject({ config: { redline: { bands } } });
       });
     });
 

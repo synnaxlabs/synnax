@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import {
   schematic,
   type text,
 } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -1118,20 +1119,22 @@ describe("Schematic tab content", () => {
       });
 
       it("should paste a nominal rate only onto the lines that show a rate", async () => {
-        const createFlow = async (dataType: DataType) => {
-          const { key } = await client.channels.create({
+        const createFlow = async (dataType: DataType, unit = "", owner = client) => {
+          const { key } = await owner.channels.create({
             name: uniqueName("flow"),
             dataType,
             virtual: true,
+            unit,
           });
           return schematic.stateBindingZ.parse({
             key: "flow",
             source: { type: "channel", key },
           });
         };
+        // Each window has its own client, and the windows share what was copied.
         const [copied, rate, state] = await Promise.all([
-          createFlow(DataType.FLOAT32),
-          createFlow(DataType.FLOAT32),
+          createFlow(DataType.FLOAT32, "psi", createTestClient()),
+          createFlow(DataType.FLOAT32, "bar"),
           createFlow(DataType.BOOLEAN),
         ]);
         const line = (
@@ -1166,7 +1169,9 @@ describe("Schematic tab content", () => {
           const configs = await retrieveConfigs(key);
           expect([configs.rate, configs.state]).toEqual([
             expect.objectContaining({
-              states: [{ ...rate, bounds: { lower: 0, upper: 20 } }],
+              states: [
+                { ...rate, bounds: { lower: 0, upper: expect.closeTo(1.379, 3) } },
+              ],
             }),
             expect.objectContaining({ states: [state] }),
           ]);
