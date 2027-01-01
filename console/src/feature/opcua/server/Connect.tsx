@@ -177,7 +177,7 @@ const Connect = (props: Device.ConnectProps) => {
     if (value.type === "pinned") void trustCertificate(value.certificate);
   };
   const handleTrust = ({ pem }: CertificateInfo) =>
-    trust({ name: `${form.get(path.name).value} server certificate`, pem });
+    trust({ name: `${form.get(path.name).value} server certificate`.trim(), pem });
   const problem = error instanceof CertificateError ? error.problem : null;
   // The offer goes away on a click, so a second one cannot save a second certificate.
   const offer = trustVariant === "loading" ? null : (problem?.offer ?? null);

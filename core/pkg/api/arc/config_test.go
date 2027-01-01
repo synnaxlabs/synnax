@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -37,6 +38,7 @@ var _ = Describe("ServiceConfig", func() {
 			Calculation:     &calculation.Service{},
 			RBAC:            &rbac.Service{},
 			Stopper:         &task.Stopper{},
+			Provision:       &provision.Service{},
 			DispatchChannel: func(
 				context.Context,
 				apichannel.DispatchRequest,
@@ -98,6 +100,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiarc.ServiceConfig) { c.Stopper = nil },
 				"stopper: must be non-nil",
 			),
+			Entry(
+				"provision",
+				func(c *apiarc.ServiceConfig) { c.Provision = nil },
+				"provision: must be non-nil",
+			),
 		)
 	})
 
@@ -112,6 +119,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.DispatchChannel).ToNot(BeNil())
 			Expect(merged.Stopper).To(BeIdenticalTo(cfg.Stopper))
+			Expect(merged.Provision).To(BeIdenticalTo(cfg.Provision))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -125,6 +133,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.DispatchChannel).ToNot(BeNil())
 			Expect(merged.Stopper).To(BeIdenticalTo(cfg.Stopper))
+			Expect(merged.Provision).To(BeIdenticalTo(cfg.Provision))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

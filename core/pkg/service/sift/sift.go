@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/gorp"
@@ -67,7 +68,7 @@ func connectionOf(
 	e environment.Environment,
 ) (c connection, err error) {
 	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		c, err = environmentConnection(ctx, snap, cfg, e)
+		c, err = environmentConnection(ctx, snap, cfg, e, cfg.Secret.Lookup(ctx, snap))
 		return err
 	})
 	return c, err
@@ -91,6 +92,28 @@ type connection struct {
 	addr   string
 	creds  credentials.TransportCredentials
 	apiKey string
+}
+
+// handshakeCreds keeps why the last handshake rejected the certificate of the server.
+// gRPC passes that error on only as text.
+type handshakeCreds struct {
+	credentials.TransportCredentials
+	rejected atomic.Pointer[driver.Failure]
+}
+
+// ClientHandshake implements credentials.TransportCredentials.
+func (c *handshakeCreds) ClientHandshake(
+	ctx context.Context,
+	authority string,
+	conn net.Conn,
+) (net.Conn, credentials.AuthInfo, error) {
+	secured, info, err := c.TransportCredentials.ClientHandshake(ctx, authority, conn)
+	if f, ok := driver.CertificateFailure(err); ok {
+		c.rejected.Store(&f)
+	} else {
+		c.rejected.Store(nil)
+	}
+	return secured, info, err
 }
 
 // open opens a connection to the Sift API that sends the API key with every call.
