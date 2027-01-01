@@ -67,7 +67,7 @@ class Shell {
   /** Destroys the window as the OS does, with no request to the page in it. */
   destroy(label: string): void {
     this.windows = this.windows.filter((w) => w !== label);
-    const event = TauriEvent.WINDOW_DESTROYED;
+    const event: string = TauriEvent.WINDOW_DESTROYED;
     const { runCallback } = internalsZ.parse(
       Reflect.get(window, "__TAURI_INTERNALS__"),
     );
