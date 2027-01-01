@@ -215,6 +215,15 @@ var _ = Describe("Conversion", func() {
 				float32(118.149979), "K", "°F", float32(-247.000046)),
 		)
 
+		It("Should convert every sample of a long series", func() {
+			in, want := make([]float32, 300), make([]float32, 300)
+			for i := range in {
+				in[i], want[i] = float32(i), float32(1000*i)
+			}
+			Expect(conversion("kV", "V").Series(telem.NewSeries(in))).
+				To(Equal(telem.NewSeries(want)))
+		})
+
 		It("Should convert the zero of a temperature", func() {
 			Expect(
 				conversion("°C", "°F").Series(telem.NewSeriesV[float32](0, 100, -40)),
