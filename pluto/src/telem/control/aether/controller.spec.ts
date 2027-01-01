@@ -9,7 +9,9 @@
 
 import {
   channel,
+  control as clientControl,
   framer,
+  query,
   schematic,
   SessionEndedError,
   ValidationError,
@@ -33,8 +35,8 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { assert, describe, expect, it, type Mock, vi } from "vitest";
-import type { z } from "zod";
+import { assert, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
 import type { aether } from "@/aether/aether";
 import { control } from "@/telem/control/aether";
@@ -982,10 +984,114 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       controller.takeChannels({ channels: [added.key], absolute: true });
       await expect
         .poll(statuses)
-        .toEqual([text("Failed to take control", "No writer")]);
+        .toEqual([
+          text(
+            "Failed to take control",
+            `Control of ${added.name} did not change. No writer`,
+          ),
+        ]);
       await expect.poll(() => controller.authorityOf(added.key)).toEqual(5);
       expect(await authorities()).toEqual([5, null]);
       expect(status()).toEqual("acquired");
+    });
+
+    it("should keep the authority of one writer when the other does not open", async () => {
+      const openWriter = vi
+        .fn<control.OpenWriter>()
+        .mockImplementationOnce(async (_, config) => await client.openWriter(config))
+        .mockRejectedValueOnce(new Error("no writer"));
+      const { controller, ch, added, authorities, statuses } =
+        await setupAdded(openWriter);
+      controller.takeChannels({ channels: [ch.key, added.key], absolute: true });
+      await expect.poll(authorities).toEqual([255, null]);
+      await expect
+        .poll(() => [ch, added].map(({ key }) => controller.authorityOf(key)))
+        .toEqual([255, 5]);
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text(
+            "Failed to take control",
+            `Control of ${added.name} did not change. No writer`,
+          ),
+        ]);
+    });
+
+    describe("when the Core refuses a change on one of two writers", () => {
+      const setupRefused = async () => {
+        let opened = 0;
+        const refusals = vi.fn(() => {
+          throw new Error("refused");
+        });
+        const mounted = await setupAdded(async (client, config) => {
+          if (++opened === 1) return await client.openWriter(config);
+          return await openWrapped(client, config, () => ({
+            setAuthority: async () => refusals(),
+          }));
+        });
+        mounted.addedCommand.set(1);
+        await expect.poll(mounted.addedStored).toEqual([1]);
+        await expect.poll(mounted.authorities).toEqual([5, 5]);
+        const { controller, ch, added } = mounted;
+        return {
+          ...mounted,
+          keys: [ch.key, added.key],
+          wanted: () => [ch, added].map(({ key }) => controller.authorityOf(key)),
+        };
+      };
+
+      it("should record a take on the other one only", async () => {
+        const { controller, keys, added, authorities, statuses, wanted } =
+          await setupRefused();
+        controller.takeChannels({ channels: keys, absolute: true });
+        await expect.poll(authorities).toEqual([255, 5]);
+        await expect.poll(wanted).toEqual([255, 5]);
+        await expect
+          .poll(statuses)
+          .toEqual([
+            text(
+              "Failed to take control",
+              `Control of ${added.name} did not change. Refused`,
+            ),
+          ]);
+      });
+
+      it("should record an acquire on the other one only", async () => {
+        const { controller, added, authorities, statuses, wanted } =
+          await setupRefused();
+        controller.setState((p) => ({ ...p, authority: 50 }));
+        controller.acquire();
+        await expect.poll(authorities).toEqual([50, 5]);
+        await expect.poll(wanted).toEqual([50, 5]);
+        await expect
+          .poll(statuses)
+          .toEqual([
+            text(
+              "Failed to acquire control",
+              `Control of ${added.name} did not change. Refused`,
+            ),
+          ]);
+      });
+
+      it("should record a return on the other one only", async () => {
+        const { controller, keys, added, authorities, statuses, wanted } =
+          await setupRefused();
+        // A third channel keeps the last return from being a release.
+        const third = await createStored();
+        commandOn(controller, third.key).set(3);
+        await expect.poll(async () => await valuesOf(third.key)).toEqual([3]);
+        controller.returnChannels(keys);
+        await expect.poll(authorities).toEqual([0, 5]);
+        await expect.poll(wanted).toEqual([0, 5]);
+        await expect
+          .poll(statuses)
+          .toEqual([
+            text(
+              "Failed to return control",
+              `Control of ${added.name} did not change. Refused`,
+            ),
+          ]);
+      });
     });
 
     it("should release all when every channel with a writer is returned", async () => {
@@ -1085,6 +1191,88 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(status()).toEqual("acquired");
     });
 
+    it("should command a symbol that another client adds, with no gap for an observer", async () => {
+      const [other, observer] = [createTestClient(), createTestClient()];
+      const [old, next, fence] = await Promise.all([
+        createStored(),
+        createStored(),
+        createStored(),
+      ]);
+      const { key: project } = await client.projects.create({ name: id.create() });
+      const button = (channel: channel.Key) => ({
+        key: id.create(),
+        position: { x: 0, y: 0 },
+        config: { variant: "button", commandChannel: channel },
+      });
+      const { key } = await client.schematics.create({
+        project,
+        name: id.create(),
+        nodes: [],
+        edges: [],
+      });
+      const { controller, status, statuses } = await setup([old.key, next.key]);
+      const { client: mounted } = controller;
+      assert(mounted != null);
+      const commands = new Map<channel.Key, control.SetChannelValue>();
+      const live = mounted.schematics.watch(key);
+      const configZ = z.object({ commandChannel: z.number() });
+      const follow = (): void => {
+        const cached = live.getCached();
+        assert(query.isLive(cached));
+        cached.nodes.forEach(({ config }) => {
+          const { commandChannel: channel } = configZ.parse(config);
+          if (!commands.has(channel))
+            commands.set(channel, commandOn(controller, channel));
+        });
+      };
+      onTestFinished(live.onChange(follow));
+      await live.retrieve();
+      await other.schematics.retrieve(key);
+      await other.schematics.dispatch(
+        key,
+        schematic.setNode({ node: schematic.nodeZ.parse(button(old.key)) }),
+      );
+      await expect.poll(() => controller.state.needsControlOf).toEqual([old.key]);
+
+      await using streamer = await observer.openStreamer("sy_control");
+      controller.setState((p) => ({ ...p, authority: 5 }));
+      controller.acquire();
+      await expect.poll(status).toEqual("acquired");
+      // The Core gives the channel to this writer in any gap, however short.
+      await hold(old.key, { controlSubject: { name: "Arc" }, authorities: 1 });
+      await other.schematics.dispatch(
+        key,
+        schematic.setNode({ node: schematic.nodeZ.parse(button(next.key)) }),
+      );
+      await expect.poll(() => commands.has(next.key)).toBe(true);
+      commands.get(next.key)?.set(1);
+      await expect.poll(async () => await valuesOf(next.key)).toEqual([1]);
+      commands.get(old.key)?.set(2);
+      await expect.poll(async () => await valuesOf(old.key)).toEqual([2]);
+
+      // The observer has every earlier transfer once it has that of the fence.
+      await hold(fence.key);
+      const holders: [channel.Key, string | undefined][] = [];
+      while (!holders.some(([key]) => key === fence.key)) {
+        const frame = await streamer.read();
+        frame
+          .get("sy_control")
+          .parseJSON(clientControl.updateZ)
+          .flatMap(({ transfers }) => transfers)
+          .forEach(({ from, to }) => {
+            const resource = to?.resource ?? from?.resource;
+            if (resource != null) holders.push([resource, to?.subject.name]);
+          });
+      }
+      expect(holders.filter(([key]) => key === old.key)).toEqual([
+        [old.key, CONTROLLER_NAME],
+      ]);
+      expect(holders.filter(([key]) => key === next.key)).toEqual([
+        [next.key, CONTROLLER_NAME],
+      ]);
+      expect(statuses()).toEqual([]);
+    });
+
     describe("when one of two writers ends", () => {
       it.each([
         ["the first", 0, [null, 5]],
@@ -1105,9 +1293,15 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         ends[ended](new ValidationError("refused"));
         await expect.poll(authorities).toEqual(left);
         expect(rest.status()).toEqual("acquired");
-        expect(rest.statuses()).toEqual([
-          text("Lost control of some channels", "Refused"),
-        ]);
+        const { name } = [rest.ch, rest.added][ended];
+        await expect
+          .poll(rest.statuses)
+          .toEqual([
+            text(
+              "Lost control of some channels",
+              `This view no longer has control of ${name}. Refused`,
+            ),
+          ]);
         [command, addedCommand][ended].set(2);
         await expect
           .poll([stored, addedStored][ended])
