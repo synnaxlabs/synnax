@@ -527,7 +527,7 @@ describe("Tank readout", () => {
   const UNITS = `.${CSS.BE("readout", "units")}`;
   const STRIP = `.${CSS.BE("readout", "strip")}`;
 
-  // renderReadout draws a tank that shows its readout with a stand-in for the worker, and
+  // renderReadout draws a tank that shows its readout with a stand-in for the worker. It
   // returns where the worker draws the number and its strip.
   const renderReadout = async (input: Input) => {
     const boxes: Record<"readout" | "strip", box.Box> = {
