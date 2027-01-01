@@ -1003,7 +1003,12 @@ describe("cURL", () => {
         dataType: "float64",
         virtual: true,
       });
-      const binding = { type: "channel", field: value.key, channel: cmd.key } as const;
+      const binding: icd.WriteBinding = {
+        type: "channel",
+        field: value.key,
+        channel: cmd.key,
+        name: "",
+      };
       ep.message = icd.writeMessageZ.parse({
         message: message.key,
         bindings: [binding],

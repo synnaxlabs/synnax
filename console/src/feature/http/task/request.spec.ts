@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -433,7 +433,12 @@ describe("HTTP.Task.Request", () => {
       const accept = createParameter("Accept", "header", "text/plain");
       const old = createParameter("old", "query");
       const message = createMessage("GET", { path: "/a", parameters: [accept, old] });
-      const channel: icd.WriteBinding = { type: "channel", field: "f", channel: 1 };
+      const channel: icd.WriteBinding = {
+        type: "channel",
+        field: "f",
+        channel: 0,
+        name: "tank.level",
+      };
       const next = Request.fromCurl(
         message,
         [createValue(old.key, "1"), channel],
