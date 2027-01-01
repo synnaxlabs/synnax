@@ -345,11 +345,12 @@ class TestBases:
 
 
 class TestFind:
-    def test_checkout(self, home: Path) -> None:
+    @pytest.mark.parametrize("marker", [".git", ".gitignore"])
+    def test_checkout(self, home: Path, marker: str) -> None:
         """Should not search a source checkout, which has thousands of folders."""
         folder = home / "synnax" / "go-build1"
         folder.mkdir(parents=True)
-        (home / "synnax" / ".git").write_text("gitdir: x")
+        (home / "synnax" / marker).write_text("")
         age(folder, DAY)
         run(home)
         assert folder.exists()

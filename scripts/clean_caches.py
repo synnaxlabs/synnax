@@ -125,9 +125,11 @@ def find(roots: list[Path], home: Path) -> Found:
             found.bases.add(path)
         elif {"trim.txt", "00"} <= names:
             found.caches.add(path)
-        # A source checkout holds no cache, but thousands of folders. A home folder can
-        # be one too, when its owner keeps the settings in Git.
-        elif depth < _DEPTH and (".git" not in names or depth == 0 or path == home):
+        # A source checkout, or a copy of one, holds no cache, but thousands of folders.
+        # A home folder can be one too, when its owner keeps the settings in Git.
+        elif depth < _DEPTH and (
+            not names & {".git", ".gitignore"} or depth == 0 or path == home
+        ):
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
