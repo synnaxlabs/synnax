@@ -127,9 +127,6 @@ func (c *Coverage) Deliver(seq uint64, changes bool) (crosses bool) {
 func (c *Coverage) Set(p Policies) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.isRead && p.Seq < c.policies.Seq {
-		return false
-	}
 	c.policies, c.isRead = p, true
 	return c.decide()
 }
