@@ -1966,12 +1966,12 @@ describe("cURL", () => {
     expect(messages).toEqual(ep.messages);
   });
 
-  it("should leave the credentials of -u out of the endpoint", async () => {
+  it("should leave the credentials of a cURL command out of the endpoint", async () => {
     const { draft, statuses } = await renderCapturing();
     await addEndpoint();
     pasteText(
       await screen.findByLabelText(/^Path/),
-      "curl -u admin:hunter2 -d x=1 https://api.example.com/data",
+      "curl -u admin:hunter2 -H 'X-API-Key: hunter2' -b id=hunter2 -d x=1 'https://api.example.com/data?api_key=hunter2'",
     );
     await waitFor(() =>
       expect(statuses).toContainEqual(
@@ -2025,7 +2025,7 @@ describe("cURL", () => {
         expect.objectContaining({
           variant: "error",
           message: "Failed to import cURL command",
-          description: "This endpoint sends GET or POST, and the command sends PUT",
+          description: "This endpoint sends GET or POST, and the command sends PUT.",
         }),
       ),
     );

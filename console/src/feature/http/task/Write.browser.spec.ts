@@ -951,7 +951,7 @@ describe("cURL", () => {
           variant: "error",
           message: "Failed to import cURL command",
           description:
-            "This endpoint sends POST, PUT, or PATCH, and the command sends GET",
+            "This endpoint sends POST, PUT, or PATCH, and the command sends GET.",
         }),
       ),
     );

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -145,7 +145,7 @@ describe("Curl.parse", () => {
 
   it("should throw on a URL that is not valid", () => {
     expect(() => Curl.parse(createServer(), "curl 'http://a b/c'")).toThrow(
-      "The command sends to `http://a b/c`, which is not a valid URL",
+      "The command sends to `http://a b/c`, which is not a valid URL.",
     );
   });
 
@@ -160,7 +160,7 @@ describe("Curl.parse", () => {
         variant: "info",
         message: "Left out credentials of cURL command",
         description:
-          "An endpoint does not store credentials. Set them in the authentication of Shelly.",
+          "An endpoint does not store credentials. The import left out `-u`. Set credentials in the authentication of Shelly.",
       },
     ]);
   });
@@ -202,6 +202,82 @@ describe("Curl.parse", () => {
     expect(notes.map(({ message }) => message)).toEqual([
       "Left out credentials of cURL command",
     ]);
+  });
+
+  it("should leave out the password of a URL with no user", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://:secret@192.168.1.20/a",
+    );
+    expect(request.path).toBe("/a");
+    expect(notes).toHaveLength(1);
+  });
+
+  it.each([
+    ["Authorization", "-H 'Authorization: Basic s3cret' http://192.168.1.20/a"],
+    [
+      "Proxy-Authorization",
+      "-H 'Proxy-Authorization: Basic s3cret' http://192.168.1.20/a",
+    ],
+    ["X-API-Key", "-H 'X-API-Key: s3cret' http://192.168.1.20/a"],
+    ["api-key", "-H 'api-key: s3cret' http://192.168.1.20/a"],
+    ["ApiKey", "-H 'ApiKey: s3cret' http://192.168.1.20/a"],
+    ["X-Auth-Token", "-H 'X-Auth-Token: s3cret' http://192.168.1.20/a"],
+    ["X-Access-Token", "-H 'X-Access-Token: s3cret' http://192.168.1.20/a"],
+    ["cookie", "-H 'cookie: session=s3cret' http://192.168.1.20/a"],
+    ["Cookie", "-b session=s3cret http://192.168.1.20/a"],
+    ["API_KEY", "'http://192.168.1.20/a?API_KEY=s3cret'"],
+    ["apikey", "'http://192.168.1.20/a?apikey=s3cret'"],
+    ["access_token", "-G -d access_token=s3cret http://192.168.1.20/a"],
+  ])("should leave out the credential %s on a server with no auth", (name, args) => {
+    const { request, notes } = Curl.parse(createServer(), `curl ${args}`);
+    expect(request).toMatchObject({ path: "/a", headers: [], queryParams: [] });
+    expect(notes).toEqual([
+      {
+        variant: "info",
+        message: "Left out credentials of cURL command",
+        description: `An endpoint does not store credentials. The import left out \`${name}\`. Set credentials in the authentication of Shelly.`,
+      },
+    ]);
+  });
+
+  it("should leave out a credential that is not the auth of the server", () => {
+    const server = createServer({ auth: { type: "bearer", token: SECRET } });
+    const { request, notes } = Curl.parse(
+      server,
+      "curl -H 'X-API-Key: k' http://192.168.1.20/a",
+    );
+    expect(request.headers).toEqual([]);
+    expect(notes).toHaveLength(1);
+  });
+
+  it("should name each credential once in one note", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -u admin:s3cret -H 'X-API-Key: s3cret' -b a=s3cret 'http://admin:s3cret@192.168.1.20/a?api_key=s3cret&api_key=s3cret&id=1'",
+    );
+    expect(request.queryParams).toEqual([{ parameter: "id", value: "1" }]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].description).toContain(
+      "left out `-u`, `user:password@`, `X-API-Key`, `Cookie`, `api_key`.",
+    );
+    expect(JSON.stringify({ request, notes })).not.toContain("s3cret");
+  });
+
+  it("should keep a parameter and a header whose name can be of any value", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'Token: a' -H 'X-Key: b' 'http://192.168.1.20/a?token=1&key=2'",
+    );
+    expect(request.headers).toEqual([
+      { name: "Token", value: "a" },
+      { name: "X-Key", value: "b" },
+    ]);
+    expect(request.queryParams).toEqual([
+      { parameter: "token", value: "1" },
+      { parameter: "key", value: "2" },
+    ]);
+    expect(notes).toEqual([]);
   });
 
   it("should encode the path as the Driver does", () => {
@@ -273,14 +349,14 @@ describe("Curl.parse", () => {
         variant: "warning",
         message: "Left out end of cURL command",
         description:
-          "The shell runs `| jq .` apart from curl, so the endpoint does not send it",
+          "The shell runs `| jq .` apart from curl, so the endpoint does not send it.",
       },
     ]);
   });
 
   it("should throw on a command it cannot read", () => {
     expect(() => Curl.parse(createServer(), "curl -d @body.json http://a")).toThrow(
-      "The command reads the body from the file `body.json`",
+      "The command reads the body from the file `body.json`.",
     );
   });
 });
@@ -393,6 +469,58 @@ describe("Curl.format", () => {
     expect(param).toContain("?id=a%20b&key=<API_KEY>'");
     for (const command of [bearer, basic, header, param])
       expect(command).not.toContain(SECRET);
+  });
+
+  it("should put a placeholder for each credential of the endpoint", () => {
+    const command = Curl.format(createServer(), {
+      method: "GET",
+      path: "/a?raw=1&access_token=s3cret",
+      queryParams: [
+        { parameter: "api_key", value: "s3cret" },
+        { parameter: "token", value: "1" },
+      ],
+      headers: [
+        { name: "authorization", value: "Basic s3cret" },
+        { name: "X-API-Key", value: "s3cret" },
+        { name: "Cookie", value: "session=s3cret" },
+        { name: "X-Key", value: "b" },
+      ],
+      body: "",
+    });
+    expect(command).toBe(
+      [
+        "curl 'http://192.168.1.20/a?raw=1&access_token=<TOKEN>&api_key=<API_KEY>&token=1' \\",
+        "  -H 'authorization: Basic <TOKEN>' \\",
+        "  -H 'X-API-Key: <API_KEY>' \\",
+        "  -H 'Cookie: <TOKEN>' \\",
+        "  -H 'X-Key: b'",
+      ].join("\n"),
+    );
+  });
+
+  it("should send the auth of the server in place of that of the endpoint", () => {
+    const get: Curl.Request = {
+      ...request,
+      method: "GET",
+      queryParams: [],
+      body: "",
+    };
+    const header = createServer({
+      auth: { type: "api_key_header", header: "X-Key", key: SECRET },
+    });
+    expect(
+      Curl.format(header, { ...get, headers: [{ name: "x-key", value: "s3cret" }] }),
+    ).toBe("curl http://192.168.1.20/rpc \\\n  -H 'X-Key: <API_KEY>'");
+    const param = createServer({
+      auth: { type: "api_key_query_param", parameter: "key", key: SECRET },
+    });
+    expect(
+      Curl.format(param, {
+        ...get,
+        headers: [],
+        queryParams: [{ parameter: "key", value: "s3cret" }],
+      }),
+    ).toBe("curl 'http://192.168.1.20/rpc?key=<API_KEY>'");
   });
 
   it("should read back as the request it formats", () => {

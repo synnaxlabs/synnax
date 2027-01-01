@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -292,56 +292,56 @@ describe("Curl.parseCommand", () => {
 
   it("should throw on a command that is not curl", () => {
     expect(() => Curl.parseCommand("wget http://a")).toThrow(
-      "The command does not start with curl",
+      "The command does not start with curl.",
     );
   });
 
   it("should throw on a command with no URL", () => {
-    expect(() => Curl.parseCommand("curl -X GET")).toThrow("The command has no URL");
+    expect(() => Curl.parseCommand("curl -X GET")).toThrow("The command has no URL.");
   });
 
   it("should throw on a command with two URLs", () => {
     expect(() => Curl.parseCommand("curl http://a http://b")).toThrow(
-      "The command has more than one URL",
+      "The command has more than one URL.",
     );
   });
 
   it("should throw on an option it cannot read", () => {
     expect(() => Curl.parseCommand("curl --proxy x http://a")).toThrow(
-      "The command has the option `--proxy`, which is not supported",
+      "The command has the option `--proxy`, which is not supported.",
     );
     expect(() => Curl.parseCommand("curl -x proxy http://a")).toThrow(
-      "The command has the option `-x`, which is not supported",
+      "The command has the option `-x`, which is not supported.",
     );
   });
 
   it("should throw on a body read from a file", () => {
     expect(() => Curl.parseCommand("curl -d @body.json http://a")).toThrow(
-      "The command reads the body from the file `body.json`",
+      "The command reads the body from the file `body.json`.",
     );
   });
 
   it("should throw on headers read from a file", () => {
     expect(() => Curl.parseCommand("curl -H @headers.txt http://a")).toThrow(
-      "The command reads headers from the file `headers.txt`",
+      "The command reads headers from the file `headers.txt`.",
     );
   });
 
   it("should throw on a quote that does not close", () => {
     expect(() => Curl.parseCommand("curl -d 'a http://a")).toThrow(
-      "The command has a quote that does not close",
+      "The command has a quote that does not close.",
     );
   });
 
   it("should throw on an option with no value", () => {
     expect(() => Curl.parseCommand("curl http://a -H")).toThrow(
-      "The option `-H` has no value",
+      "The option `-H` has no value.",
     );
   });
 
   it("should throw on a method that is not an HTTP method", () => {
     expect(() => Curl.parseCommand("curl -X FETCH http://a")).toThrow(
-      "The command sends the method FETCH, which is not supported",
+      "The command sends the method FETCH, which is not supported.",
     );
   });
 });

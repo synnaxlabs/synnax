@@ -426,7 +426,7 @@ describe("HTTP.Task.Request", () => {
       const message = createMessage("GET", {});
       expect(() =>
         Request.fromCurl(message, [], { ...command, method: "PUT" }, READ),
-      ).toThrow("This endpoint sends GET or POST, and the command sends PUT");
+      ).toThrow("This endpoint sends GET or POST, and the command sends PUT.");
     });
 
     it("should keep the key and default of a parameter that the command names", () => {
