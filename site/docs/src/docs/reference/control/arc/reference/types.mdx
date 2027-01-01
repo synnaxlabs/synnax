@@ -300,6 +300,10 @@ converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
 A force times a distance goes to a channel in N·m and to one in J. In a product, a gauge
 or absolute pressure counts from its own zero: `p_gauge * area` is the net force.
 
+A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
+ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
+`arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
+
 A channel in °C or °F does not compile in math that gives another unit, such as
 `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. Use a difference:
 `(temp - 0degC) / 10s`.
