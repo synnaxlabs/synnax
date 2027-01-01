@@ -303,7 +303,7 @@ export class Paths {
     }
     if (hid.size > 0) {
       this.hides++;
-      this.hideHandlers.forEach((handle) => handle(hid));
+      for (const handle of this.hideHandlers) handle(hid);
     }
     if (off.size === 0) return;
     const { store } = this.cfg.groups;

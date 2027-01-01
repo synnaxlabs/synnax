@@ -29,10 +29,11 @@ export type Lines = filter.Lines<Group, Where, "parents" | "nested" | "ancestors
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Group,
   Where,
-  "key" | "name" | "scope",
+  "key" | "handle" | "name" | "scope",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   scope: filter.matchesSet,
 });
@@ -54,6 +55,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** scope selects by scope. */
@@ -102,11 +105,28 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "name", "scope", "parents", "nested", "ancestorsOf"],
+    [
+      "and",
+      "or",
+      "not",
+      "key",
+      "handle",
+      "name",
+      "scope",
+      "parents",
+      "nested",
+      "ancestorsOf",
+    ],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "scope", "parent"];
+export const LIST_FIELDS: readonly string[] = [
+  "key",
+  "handle",
+  "name",
+  "scope",
+  "parent",
+];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Group): Cursor => ({ key: record.key }),

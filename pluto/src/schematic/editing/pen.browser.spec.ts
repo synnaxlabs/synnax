@@ -332,9 +332,8 @@ describe("Schematic editing", () => {
             expect(added.config.bends).toEqual([]);
             if (dx === 4) expect(pointsOf(added.key)).toHaveLength(2);
             else expect(pointsOf(added.key).length).toBeGreaterThan(2);
-            branch().forEach((p, i) =>
-              expect(xy.distance(p, preview[i])).toBeLessThan(0.05),
-            );
+            for (const [i, p] of branch().entries())
+              expect(xy.distance(p, preview[i])).toBeLessThan(0.05);
           });
         },
       );

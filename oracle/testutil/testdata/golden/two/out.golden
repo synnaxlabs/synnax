@@ -1,0 +1,6 @@
+-- out/a.go --
+package a
+
+var A = 1
+-- out/b.go --
+package b

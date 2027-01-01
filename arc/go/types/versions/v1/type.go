@@ -13,9 +13,45 @@ package v1
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/synnaxlabs/x/telem"
 )
+
+// IntegerMaxValue returns the maximum value representable by this integer type. Panics
+// if the type is not an integer type.
+//
+// Note: For U64, returns math.MaxInt64 for comparison safety since MaxUint64 cannot be
+// represented in int64.
+func (t Type) IntegerMaxValue() int64 {
+	switch t.Kind {
+	case KindI8:
+		return math.MaxInt8
+	case KindI16:
+		return math.MaxInt16
+	case KindI32:
+		return math.MaxInt32
+	case KindI64, KindU64, KindIntegerConstant:
+		return math.MaxInt64
+	case KindU8:
+		return math.MaxUint8
+	case KindU16:
+		return math.MaxUint16
+	case KindU32:
+		return math.MaxUint32
+	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
+		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
+		fallthrough
+	default:
+		panic(
+			fmt.Sprintf(
+				"[type.IntegerMaxValue] attempted to call on non-integer %s",
+				t,
+			),
+		)
+	}
+}
 
 // String returns the string representation of the type.
 func (t Type) String() string {

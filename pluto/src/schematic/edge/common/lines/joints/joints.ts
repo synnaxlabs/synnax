@@ -485,10 +485,12 @@ export const GAP = 3;
  * bridge returns the corners of the patch where `over` passes over another line. The
  * patch cuts the other line, `GAP` clear of each side of `over`, and holds only `over`
  * inside it. Its sides run along both lines, so it fits a crossing at any angle.
+ * `reach` lengthens it along `over`, at each end.
  */
 export const bridge = (
   over: Pick<Tube, "points" | "width">,
   { at, under, direction }: Crossings.Bridge,
+  reach = 0,
 ): xy.XY[] => {
   const { u } = nearest(over.points, at);
   const n = { x: -u.y, y: u.x };
@@ -496,7 +498,7 @@ export const bridge = (
   // the same way.
   const across = { x: -direction.y, y: direction.x };
   const m = xy.dot(across, u) < 0 ? xy.scale(across, -1) : across;
-  const a = under / 2 + 1;
+  const a = under / 2 + 1 + reach;
   const b = over.width / 2 + GAP;
   const c = (sa: number, sb: number): xy.XY => {
     const along = (sa * a - sb * b * xy.dot(m, n)) / xy.dot(m, u);

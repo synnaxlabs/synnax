@@ -238,6 +238,22 @@ integer literals, such as `s i8 s := 1min + 100s`, and an integer variable of a 
 that such a calculation declares with `:=` and that nothing assigns, such as `a`. A
 literal alone that does not fit is an error (`E2007`).
 
+A series converts as a number does, element by element, in a write and in a calculation.
+The result is a new series:
+
+```arc
+delays := [1s, 2s] // series i64 s
+limits series i64 ms := delays // [1000, 2000]
+limits += delays // [2000, 4000]
+late := delays > 1500ms // [false, true]
+```
+
+An integer that converts by a factor that is not whole, or to a larger unit, truncates
+toward zero with warning `W2002`. An element that does not fit its type wraps, with each
+factor, in a write and before an operator uses it. A 64-bit element that converts by a
+factor that is not whole stops at the bounds of the type instead. A series of time spans
+does not take a rate or a series of rates (`E2008`).
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
