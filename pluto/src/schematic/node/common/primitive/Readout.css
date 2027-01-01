@@ -33,6 +33,10 @@
     );
 }
 
+.pluto-command-field.pluto--waiting .pluto-symbol-readout-tray {
+    border-color: var(--pluto-gray-l6);
+}
+
 .pluto-symbol-readout-tray__value {
     min-width: 0;
 }

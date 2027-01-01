@@ -54,6 +54,24 @@ describe("command.agree", () => {
   });
 });
 
+describe("command.approaches", () => {
+  it.each([
+    ["moved up toward it", 100, 6, 0, true],
+    ["moved down toward it", 0, 94, 100, true],
+    ["went past it", 100, 130, 0, true],
+    ["moved by 5% of the change", 100, 5, 0, false],
+    ["moved away from it", 100, -50, 0, false],
+    ["did not move", 100, 0, 0, false],
+  ])("should say whether a number %s", (_, asked, reported, from, moved) => {
+    expect(command.approaches(asked, reported, from)).toBe(moved);
+  });
+
+  it("should take any other entry or text as a move", () => {
+    expect(command.approaches("open", "opening", "shut")).toBe(true);
+    expect(command.approaches("open", "shut", "shut")).toBe(false);
+  });
+});
+
 describe("command.checkBox", () => {
   it("should start after the value, centered on its middle", () => {
     const b = command.checkBox({ x: 40, y: 20 }, 12);

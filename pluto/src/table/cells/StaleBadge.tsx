@@ -47,3 +47,12 @@ export const DeletedBadge = (): ReactElement => (
     <Problem.DeletedBadge />
   </Corner>
 );
+
+/**
+ * Shows beside them that the device did not respond to what a person sent from the cell.
+ */
+export const UnappliedBadge = (): ReactElement => (
+  <Corner>
+    <Problem.UnappliedBadge />
+  </Corner>
+);

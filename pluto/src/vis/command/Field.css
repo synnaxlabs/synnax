@@ -133,6 +133,23 @@
         --pluto-btn-text-color: var(--pluto-symbol-contrast);
     }
 
+    /* Under the light the outline is gray, and the buttons keep their fill. */
+    &.pluto--colored.pluto--waiting:not(.pluto--disabled)
+        :is(
+            .pluto-command-field__control,
+            .pluto-command-field__set,
+            .pluto-command-field__step
+        ) {
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l6);
+        --pluto-active-border-color: var(--pluto-gray-l6);
+    }
+
+    /* Holds the light, which comes last in the stack. */
+    &.pluto--waiting {
+        position: relative;
+    }
+
     .pluto-command-field__stack {
         flex: 1 1 auto;
         width: var(--pluto-command-field-width);
@@ -143,7 +160,7 @@
             border-radius: inherit;
         }
 
-        & > :not(:last-child) {
+        & > :not(:last-child, :has(+ .pluto-command-light)) {
             border-bottom-left-radius: 0;
             border-bottom-right-radius: 0;
         }

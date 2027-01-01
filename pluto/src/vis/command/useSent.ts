@@ -18,26 +18,26 @@ interface Last<V> {
   /** The value as its channel holds it, which can round it. */
   value: V;
   sends: number;
-  /** The value sent just before it, while its channel had not reported that one. */
-  before: V | null;
+  /** The values sent that the channel has yet to report, from first to last. */
+  pending: V[];
   /** What the channel reported when last looked at. */
   reported: V | null;
-  /** Whether the channel has reported the value. */
-  echoed: boolean;
   /** Whether another command followed it, or another took control. */
   over: boolean;
 }
 
 // follow returns what a new report of the command channel makes of the last value sent.
-// The first report can be another value than the one sent, such as a rounded number.
-// Any report after that is another command.
+// The report of a send can be another value than the one sent, such as a rounded number.
+// A report that no send explains is another command.
 const follow = <V>(last: Last<V>, reported: V | null): Last<V> => {
   const next = { ...last, reported };
   if (reported == null) return next;
-  if (reported === last.sent) return { ...next, value: last.sent, echoed: true };
-  if (reported === last.before) return { ...next, before: null };
-  if (last.echoed) return { ...next, over: true };
-  return { ...next, value: reported, echoed: true };
+  const { sent, pending } = last;
+  const index = pending.indexOf(reported);
+  if (index >= 0) return { ...next, pending: pending.slice(index + 1) };
+  if (pending.length > 1) return { ...next, pending: pending.slice(1) };
+  if (pending.length === 1) return { ...next, value: reported, pending: [] };
+  return reported === sent ? { ...next, value: sent } : { ...next, over: true };
 };
 
 export interface UseSentProps<V> {
@@ -77,16 +77,20 @@ export const useSent = <V>({ reported, lost }: UseSentProps<V>): UseSentReturn<V
     },
     record: (key, value) => {
       const now = reported[key] ?? null;
-      setLast((prev) => ({
-        key,
-        sent: value,
-        value,
-        sends: (prev?.sends ?? 0) + 1,
-        before: prev == null || prev.key !== key || prev.echoed ? null : prev.sent,
-        reported: now,
-        echoed: now === value,
-        over: false,
-      }));
+      setLast((prev) => {
+        const before = prev?.key === key ? prev.pending : [];
+        // A channel that already holds the value has nothing new to report.
+        const held = before.at(-1) ?? now;
+        return {
+          key,
+          sent: value,
+          value,
+          sends: (prev?.sends ?? 0) + 1,
+          pending: held === value ? before : [...before, value],
+          reported: now,
+          over: false,
+        };
+      });
     },
     release: () => setLast((prev) => (prev == null ? null : { ...prev, over: true })),
   };

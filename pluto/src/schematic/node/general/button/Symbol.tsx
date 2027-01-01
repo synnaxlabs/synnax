@@ -47,13 +47,22 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const sink = aetherControl.setChannelValue({ channel: commandChannel });
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
-  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
   const reported = Button.useReported({
     aetherKey: `${nodeKey}-state`,
     stateChannel,
     enumeration,
     stalenessTimeout,
   });
+  const { wait, ...presses } = Button.useWait({
+    aetherKey: `${nodeKey}-command`,
+    commandChannel,
+    stateChannel,
+    mode,
+    lost: taken,
+    on: reported.on,
+    received: reported.received,
+  });
+  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard, ...presses });
   const reports = primitive.isNonZero(stateChannel);
   Keepout.useRefit(nodeKey, reports);
   const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
@@ -61,6 +70,7 @@ export const Symbol = ({
   const deleted = gone.has(commandChannel);
   const { stale, received, unmatched } = reported;
   const unset = primitive.isZero(commandChannel);
+  const unapplied = wait === "unapplied";
   // A person styles a button before it has a channel, so its colors show meanwhile.
   const { editable } = Diagram.useContext();
   const text = label.text || name;
@@ -99,8 +109,8 @@ export const Symbol = ({
         channels={[commandChannel]}
         deleted={deleted}
       />
-      {(unset || Problem.isShown(report)) && (
-        <Indicator.Named {...report} beside="body" />
+      {(unset || unapplied || Problem.isShown(report)) && (
+        <Indicator.Named {...report} unapplied={unapplied} beside="body" />
       )}
       <Primitive.Button
         label={label}
@@ -111,6 +121,7 @@ export const Symbol = ({
         {...handlers}
         {...rest}
         state={reports ? reported : undefined}
+        waiting={wait === "waiting"}
         disabled={deleted || (unset && !editable)}
       />
     </Grid.Grid>

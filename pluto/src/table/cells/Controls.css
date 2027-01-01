@@ -66,6 +66,19 @@
     min-height: var(--pluto-table-field-height);
 }
 
+.pluto-table__control--switch {
+    position: relative;
+}
+
+/* On the track of the switch, which is in the middle of the control. */
+.pluto-table__switch-light {
+    --pluto-command-light-radius: 1.25rem;
+
+    inset: calc(50% - 1.25rem) calc(50% - 2.5rem);
+    width: 5rem;
+    height: 2.5rem;
+}
+
 /* The knob is a lighter shade of the track, as it is on a switch with no color. A light
    track takes a darker one. */
 .pluto-table__switch.pluto--colored {

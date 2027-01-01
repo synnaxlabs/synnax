@@ -20,6 +20,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 import { Button as BaseButton } from "@/vis/button";
+import { Command } from "@/vis/command";
 
 interface ButtonProps extends Partial<
   Pick<schematic.ButtonNodeConfig, "orientation" | "size" | "mode" | "onClickDelay">
@@ -32,6 +33,8 @@ interface ButtonProps extends Partial<
   disabled?: boolean;
   /** state is what the device reports. A button without one has no strip. */
   state?: { color?: color.Crude };
+  /** waiting is true while the device can still respond to the press. */
+  waiting?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onMouseDown?: MouseEventHandler<HTMLButtonElement>;
   onMouseUp?: () => void;
@@ -50,6 +53,7 @@ export const Button = ({
   onClickDelay,
   disabled = false,
   state,
+  waiting = false,
 }: ButtonProps): ReactElement => {
   const t = Theming.use();
   const style: CSSProperties = {
@@ -59,7 +63,10 @@ export const Button = ({
   return (
     <Primitive.Div
       orientation={orientation}
-      className={CSS.cls(state != null && Primitive.STRIPPED_CLASS)}
+      className={CSS.cls(
+        state != null && Primitive.STRIPPED_CLASS,
+        waiting && Command.WAITING_CLASS,
+      )}
     >
       <BaseButton.Button
         className={CSS.B("symbol-button")}
@@ -77,6 +84,13 @@ export const Button = ({
       >
         {text}
       </BaseButton.Button>
+      {waiting && (
+        <Command.BoxLight
+          solid
+          color={fillColor}
+          className={CSS.BE("symbol-button", "light")}
+        />
+      )}
       {state != null && (
         <Primitive.ControlStrip
           className={CSS.BE("symbol-button", "strip")}

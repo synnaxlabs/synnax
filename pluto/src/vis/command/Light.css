@@ -1,0 +1,92 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Three strokes of one outline, each shorter and brighter than the last, with one head.
+   Only the dash offset moves: WebKit blurs a zoomed schematic while a part of it
+   animates its opacity or its transform. */
+.pluto-command-light {
+    --pluto-command-light-color: var(--pluto-symbol-display);
+
+    pointer-events: none;
+}
+
+.pluto-command-light__part {
+    fill: none;
+    stroke: var(--pluto-command-light-color);
+    stroke-width: var(--pluto-command-light-width);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-opacity: var(--pluto-command-light-opacity);
+    stroke-dasharray: var(--pluto-command-light-length)
+        calc(100px - var(--pluto-command-light-length));
+    animation: command-light 1.6s linear infinite;
+
+    &.pluto--end {
+        --pluto-command-light-length: 34px;
+        --pluto-command-light-opacity: 0.25;
+    }
+
+    &.pluto--middle {
+        --pluto-command-light-length: 21px;
+        --pluto-command-light-opacity: 0.55;
+    }
+
+    &.pluto--head {
+        --pluto-command-light-length: 9px;
+        --pluto-command-light-opacity: 1;
+    }
+}
+
+/* The heads of the three strokes stay together. */
+@keyframes command-light {
+    from {
+        stroke-dashoffset: var(--pluto-command-light-length);
+    }
+
+    to {
+        stroke-dashoffset: calc(var(--pluto-command-light-length) - 100px);
+    }
+}
+
+.pluto-command-light--box {
+    --pluto-symbol-seed: var(--pluto-primary-z-rgb);
+    --pluto-command-light-width: 2px;
+    --pluto-command-light-radius: var(--pluto-border-radius);
+
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+
+    &.pluto--solid {
+        --pluto-command-light-color: var(--pluto-symbol-contrast);
+        --pluto-command-light-radius: var(--pluto-border-radius-small);
+    }
+
+    /* The stroke stays inside the box, so it covers the border. */
+    & .pluto-command-light__part {
+        x: 1px;
+        y: 1px;
+        width: calc(100% - 2px);
+        height: calc(100% - 2px);
+        rx: calc(var(--pluto-command-light-radius) - 1px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pluto-command-light__part {
+        animation: none;
+        stroke-dasharray: none;
+    }
+}

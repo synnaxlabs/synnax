@@ -13,8 +13,8 @@ import { describe, expect, it } from "vitest";
 import { Command } from "@/vis/command";
 
 const setup = (target: number | null) =>
-  renderHook(({ target }) => Command.useDraft(target), {
-    initialProps: { target },
+  renderHook(({ target, lost }) => Command.useDraft(target, lost), {
+    initialProps: { target } as { target: number | null; lost?: boolean },
   });
 
 const sendFive = (target: number | null) => {
@@ -168,6 +168,29 @@ describe("Command.useDraft", () => {
       const { result } = sendFive(3);
       act(() => result.current.send());
       expect(result.current.asked).toEqual({ value: 5, sends: 2 });
+    });
+  });
+
+  describe("sent", () => {
+    it("should be the value sent, and never what the target held before", () => {
+      const { result } = setup(3);
+      expect(result.current.sent).toEqual({ value: null, sends: 0, waits: false });
+      act(() => result.current.edit(5));
+      expect(result.current.sent.waits).toBe(false);
+      act(() => result.current.send());
+      expect(result.current.sent).toEqual({ value: 5, sends: 1, waits: true });
+    });
+
+    it("should end with a command of another writer, or with control", () => {
+      const { result, rerender } = sendFive(3);
+      rerender({ target: 5 });
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9 });
+      expect(result.current.sent.waits).toBe(false);
+      act(() => result.current.send());
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9, lost: true });
+      expect(result.current.sent.waits).toBe(false);
     });
   });
 

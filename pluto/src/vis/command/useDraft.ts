@@ -87,9 +87,9 @@ export const previewDraft = <V>(value: V | null, dirty: boolean = false): Draft<
  * channel. Without an edit or a pending send, the field follows the target.
  *
  * @param target - is the value the target reports, or null when none is known.
- * @param lost - is true when another took control of the target.
+ * @param lost - is true when another took control of the target. Nothing waits then.
  */
-export const useDraft = <V>(target: V | null, lost: boolean): Draft<V> => {
+export const useDraft = <V>(target: V | null, lost: boolean = false): Draft<V> => {
   const [edited, setEdited] = useState<Edited<V> | null>(null);
   const [pending, setPending] = useState<Pending<V> | null>(null);
   const [typing, setTyping] = useState(false);

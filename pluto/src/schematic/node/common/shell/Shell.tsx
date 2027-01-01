@@ -36,6 +36,11 @@ export interface ShellProps
   >;
   /** unset is true when the symbol needs a channel and has none. */
   unset?: boolean;
+  /**
+   * unapplied is true when the device did not respond to what a person sent from the
+   * symbol.
+   */
+  unapplied?: boolean;
   /** Where the label sits until a person moves it. */
   labelLocation?: location.Location;
   /** leading holds the items that come before the label on a side that has both. */
@@ -61,6 +66,7 @@ export const Shell = ({
   unreadable = NONE,
   deleted = NONE,
   unset = false,
+  unapplied = false,
   labelLocation = "top",
   leading,
   children,
@@ -74,7 +80,8 @@ export const Shell = ({
     deleted,
     unset,
   });
-  const indicated = unset || Problem.isShown(report);
+  const indicated = unset || unapplied || Problem.isShown(report);
+  const problems = { ...report, unapplied };
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (
@@ -93,10 +100,10 @@ export const Shell = ({
         onNameChange={onNameChange}
         location={labelLocation}
       >
-        {indicated && !inside && <Indicator.Named {...report} />}
+        {indicated && !inside && <Indicator.Named {...problems} />}
       </Label.Label>
-      {indicated && named && inside && <Indicator.Named {...report} beside="body" />}
-      {indicated && !named && <Indicator.Unnamed {...report} />}
+      {indicated && named && inside && <Indicator.Named {...problems} beside="body" />}
+      {indicated && !named && <Indicator.Unnamed {...problems} />}
       {children}
     </Grid.Grid>
   );
