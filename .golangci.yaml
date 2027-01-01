@@ -53,7 +53,6 @@ linters:
     # The code holds no mutable globals. AGENTS.md allows package vars that are never
     # mutated, and gochecknoglobals cannot tell them from mutable ones.
     - gochecknoglobals
-    - gomoddirectives # Sibling replace directives link the modules.
     - goconst # Repeated literals in specs and codegen read better inline.
     - gosmopolitan # Specs check Unicode text on purpose.
     - ireturn # Constructors return interfaces for runtime polymorphism.
@@ -126,8 +125,15 @@ linters:
       force-tonot: true
       force-succeed: true
     gocritic:
+      enabled-checks:
+        - badLock # A wrong lock and unlock pair.
+        - deferInLoop # The deferred call waits for the function, not the iteration.
+        - returnAfterHttpError # The handler goes on and writes a second response.
+        - truncateCmp # A narrowed value wraps before the comparison.
       disabled-checks:
         - unlambda # Entries build before BeforeEach, so method values bind too early.
+    gomoddirectives:
+      replace-local: true # Sibling replace directives link the modules.
     gosec:
       excludes:
         - G103 # Codecs and key encoders use unsafe on purpose to skip copies.
