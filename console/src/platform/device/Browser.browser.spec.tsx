@@ -80,6 +80,32 @@ const renderRefreshed = async ({ roots, children }: RenderRefreshedParams) => {
   };
 };
 
+/** Renders a browser on browse, with each node a button to open and close it. */
+const renderBrowser = async (
+  browse: Device.BrowserProps<Device.BrowserNode>["browse"],
+) => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  render(
+    <HaulProvider>
+      <Device.Browser
+        name="Device"
+        browse={browse}
+        failureMessage="Failed to browse"
+        noun="node"
+        truncatedDescription=""
+        matches={() => true}
+        placeholder="Filter"
+        unmatchedMessage=""
+      >
+        {nodeItem}
+      </Device.Browser>
+    </HaulProvider>,
+    { wrapper },
+  );
+};
+
+const items = () => screen.getAllByRole("treeitem").map((item) => item.textContent);
+
 describe("Browser", () => {
   it("should drop what is under a node that a refresh removed", async () => {
     const { items, statuses } = await renderRefreshed({
@@ -145,5 +171,59 @@ describe("Browser", () => {
       "Valve",
       "Seal",
     ]);
+  });
+
+  it("should load a node with a warning again when it opens again", async () => {
+    const answers: Record<string, Result[]> = {
+      "": [{ nodes: [{ key: "tank", name: "Tank" }] }],
+      tank: [
+        { nodes: [{ key: "valve", name: "Valve" }], warning: "Partial" },
+        {
+          nodes: [
+            { key: "valve", name: "Valve" },
+            { key: "pump", name: "Pump" },
+          ],
+        },
+      ],
+    };
+    const browsed: string[] = [];
+    await renderBrowser(async (_, parent) => {
+      browsed.push(parent?.key ?? "");
+      return answers[parent?.key ?? ""].shift()!;
+    });
+    fireEvent.click(await screen.findByText("Tank"));
+    await screen.findByText("Valve");
+    fireEvent.click(screen.getByText("Tank"));
+    await waitFor(() => expect(screen.queryByText("Valve")).toBeNull());
+    fireEvent.click(screen.getByText("Tank"));
+    await screen.findByText("Pump");
+    fireEvent.click(screen.getByText("Tank"));
+    await waitFor(() => expect(screen.queryByText("Valve")).toBeNull());
+    fireEvent.click(screen.getByText("Tank"));
+    await screen.findByText("Pump");
+    expect(browsed).toEqual(["", "tank", "tank"]);
+    expect(items()).toEqual(["Tank", "Valve", "Pump"]);
+  });
+
+  it("should load a node once when it opens again before it loads", async () => {
+    const tank = Promise.withResolvers<Result>();
+    const browsed: string[] = [];
+    await renderBrowser(async (_, parent) => {
+      browsed.push(parent?.key ?? "");
+      if (parent == null) return { nodes: [{ key: "tank", name: "Tank" }] };
+      if (parent.key === "tank") return await tank.promise;
+      return { nodes: [{ key: "seal", name: "Seal", leaf: true }] };
+    });
+    fireEvent.click(await screen.findByText("Tank"));
+    fireEvent.click(screen.getByText("Tank"));
+    fireEvent.click(screen.getByText("Tank"));
+    await act(async () => {
+      tank.resolve({ nodes: [{ key: "valve", name: "Valve" }] });
+      await tank.promise;
+    });
+    fireEvent.click(await screen.findByText("Valve"));
+    await screen.findByText("Seal");
+    expect(browsed).toEqual(["", "tank", "valve"]);
+    expect(items()).toEqual(["Tank", "Valve", "Seal"]);
   });
 });
