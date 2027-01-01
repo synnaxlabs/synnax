@@ -336,7 +336,7 @@ var _ = Describe("Framer", func() {
 				Command: apiframer.IteratorCommandNext,
 				Span:    apiframer.IteratorAutoSpan,
 			})).To(Succeed())
-			Eventually(client.Receive).WithTimeout(5 * time.Second).Should(And(
+			Eventually(ctx, client.Receive).WithTimeout(5 * time.Second).Should(And(
 				HaveField("Variant", apiframer.IteratorResponseVariantAck),
 				HaveField("Ack", BeFalse()),
 			))
