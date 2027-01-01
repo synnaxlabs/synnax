@@ -601,10 +601,7 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
 	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
 		ctx, target, exprType, expr, "assignment type compatibility", mismatch,
 	)
@@ -1507,15 +1504,18 @@ func recordChannelWrite(
 	if errors.Skip(err, query.ErrNotFound) != nil {
 		panic(err)
 	}
-	if fn == nil {
-		return
+	if fn != nil {
+		fn.Channels.Write[channelWriteID(channel)] = channel.Name
 	}
-	// A variable that holds a channel has the ID of that channel in SourceID.
-	id := uint32(channel.ID)
-	if channel.SourceID != nil {
-		id = uint32(*channel.SourceID)
+}
+
+// channelWriteID returns the ID of the channel that a write to sym reaches. A variable
+// that holds an input channel has the ID of that input.
+func channelWriteID(sym *symbol.Symbol) uint32 {
+	if sym.SourceID != nil {
+		return uint32(*sym.SourceID)
 	}
-	fn.Channels.Write[id] = channel.Name
+	return uint32(sym.ID)
 }
 
 func analyzeChannelAssignment(
@@ -1558,11 +1558,10 @@ func analyzeChannelAssignment(
 		if converts {
 			expected.Unit = exprType.Unit
 		}
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
-	// The compiler converts the unit of a scalar, but not of a series.
+	// The compiler converts each element of a series to the unit of the channel.
 	name := parser.AssignmentName(ctx.AST).String()
 	if chanValueType.Kind == types.KindSeries && sameShape(chanValueType, exprType) {
 		if _, ok := checkUnits(
@@ -1932,9 +1931,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	source, target types.Type,
 ) bool {
 	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
-		if !expression.CheckOperandUnits(ctx, target, source) {
-			return false
-		}
+		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
@@ -2090,10 +2087,7 @@ func analyzeValueAssignment(
 	if !ok {
 		return
 	}
-	if varType.Unit != nil && exprType.Unit != nil {
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(

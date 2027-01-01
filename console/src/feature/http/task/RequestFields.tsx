@@ -81,11 +81,11 @@ const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement
     <Input.Item
       label="Body"
       padHelpText={false}
-      showHelpText={false}
       helpText={refused?.error}
       status={refused == null ? undefined : "error"}
     >
       <Input.Text
+        status={refused == null ? undefined : "error"}
         value={refused?.text ?? bodyText(payload) ?? ""}
         onChange={handleChange}
         placeholder="None"

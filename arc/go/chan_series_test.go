@@ -642,6 +642,37 @@ var _ = Describe("Chan series", func() {
 			To(MatchSeriesDataV(2.0, 4.0))
 	})
 
+	DescribeTable("Should convert the unit of a series",
+		func(ctx SpecContext, source string) {
+			h := open(ctx, source+"\ngo -> f(in, out)", telem.Float64T, telem.Float64T)
+			Expect(cycle(ctx, h, true, telem.NewSeriesV(1.0, 2.0))).
+				To(MatchSeriesDataV(1000.0, 2000.0))
+		},
+		Entry("that a write takes from a variable", `
+			func f(from chan series f64, to chan series f64 ms) {
+				s := [1.0s, 2.0s]
+				to = s
+			}`),
+		Entry("that a write takes from a literal", `
+			func f(from chan series f64, to chan series f64 ms) { to = [1.0s, 2.0s] }`),
+		Entry("that a write takes from a read", `
+			func f(from chan series f64 s, to chan series f64 ms) { to = from }`),
+		Entry("that a variable takes from a read", `
+			func f(from chan series f64 s, to chan series f64 ms) {
+				s series f64 ms := from
+				to = s
+			}`),
+		Entry("that an argument takes from a read", `
+			func same(s series f64 ms) series f64 ms { return s }
+			func f(from chan series f64 s, to chan series f64 ms) { to = same(from) }`),
+		Entry("for a variable that takes the unit of its channel", `
+			func f(from chan series f64, to chan f64 ms) {
+				x chan series f64 := to
+				s := [1.0s, 2.0s]
+				x = s
+			}`),
+	)
+
 	DescribeTable("Should reject a use that does not fit",
 		func(ctx SpecContext, source, message string) {
 			ambient := stl.NewSymbols()
@@ -676,13 +707,6 @@ var _ = Describe("Chan series", func() {
 		Entry("another unit in a variable of a chan series", `
 			func f(c chan series f64 psi) { x chan series f64 bar := c }
 			go -> f(in)`, "to 'x' (type chan series f64 bar)"),
-		Entry("the unit that a variable takes from its channel", `
-			func f(c chan f64 psi) {
-				x chan series f64 := c
-				s := [1.0bar]
-				x = s
-			}
-			go -> f(in)`, "'x' is a series in psi and cannot take a series in bar"),
 		Entry("another dimension", `
 			func g(c chan series f64 kg) { }
 			func f(c chan series f64 psi) { g(c) }
@@ -709,12 +733,6 @@ var _ = Describe("Chan series", func() {
 		Entry("a write of a value", `
 			func f(c chan series f64) { c = 1.0 }
 			go -> f(in)`, "cannot write exact integer float to channel 'c' (type series f64)"),
-		Entry("a write of a series in another unit", `
-			func f(c chan series f64 psi) {
-				s := [1.0bar]
-				c = s
-			}
-			go -> f(in)`, "'c' is a series in psi and cannot take a series in bar"),
 		Entry("a write of a series to a chan", `
 			func f(c chan series f64) { in = c }
 			go -> f(in)`, "cannot write series f64 to channel 'in' (type f64)"),

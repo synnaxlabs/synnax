@@ -153,8 +153,11 @@ func storeArcs(
 	texts, bodies []string,
 ) []svcarc.Key {
 	GinkgoHelper()
-	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
-		To(Succeed())
+	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
+	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{
+		DB: n.DB, Status: statuses,
+	})).Close()).To(Succeed())
+	Expect(statuses.Close()).To(Succeed())
 	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
@@ -216,7 +219,7 @@ func storeNamedArcV062(
 		ctx,
 		n.DB,
 		"Arc",
-		arcversions.NewMigrations(uuid.Nil()),
+		arcversions.NewMigrations(uuid.Nil(), nil),
 		"v61_arcs_root_directory",
 	)
 	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{

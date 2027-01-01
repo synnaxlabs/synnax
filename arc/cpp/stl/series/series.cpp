@@ -22,6 +22,8 @@
 
 #include "wasmtime.hh"
 
+#include "x/cpp/telem/convert.h"
+
 #include "arc/cpp/stl/series/series.h"
 
 namespace arc::stl::series {
@@ -190,6 +192,45 @@ void bind_arithmetic(
     series_op("compare_le_", "comparison", std::less_equal<>());
     series_op("compare_eq_", "comparison", std::equal_to<>());
     series_op("compare_ne_", "comparison", std::not_equal_to<>());
+}
+
+/// @brief registers the product of a series of the integer type T and an f64 factor.
+/// Each sample truncates toward zero. One that does not fit wraps, or stops at the
+/// bounds of a 64-bit type. A missing series gives handle 0.
+template<typename T>
+void bind_scale(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "scale_" + suffix,
+            [ss](uint32_t handle, double factor) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                std::vector<double> scaled(s->size());
+                for (size_t i = 0; i < scaled.size(); i++)
+                    scaled[i] = static_cast<double>(s->at<T>(static_cast<int>(i))) *
+                                factor;
+                auto wide = x::telem::saturate(
+                    x::telem::Series(scaled),
+                    sizeof(T) == sizeof(int64_t) ? s->data_type() : x::telem::INT64_T
+                );
+                if constexpr (sizeof(T) == sizeof(int64_t))
+                    return ss->store(std::move(wide.first));
+                else {
+                    std::vector<T> out(s->size());
+                    for (size_t i = 0; i < out.size(); i++)
+                        out[i] = static_cast<T>(
+                            wide.first.template at<int64_t>(static_cast<int>(i))
+                        );
+                    return ss->store(x::telem::Series(out));
+                }
+            }
+        )
+        .unwrap();
 }
 
 /// @brief returns the series that holds op of each sample of the str series s.
@@ -481,6 +522,15 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
     BIND_SERIES_OPS(f64, double, x::telem::FLOAT64_T)
 
 #undef BIND_SERIES_OPS
+
+    bind_scale<uint8_t>(linker, ss, "u8");
+    bind_scale<uint16_t>(linker, ss, "u16");
+    bind_scale<uint32_t>(linker, ss, "u32");
+    bind_scale<uint64_t>(linker, ss, "u64");
+    bind_scale<int8_t>(linker, ss, "i8");
+    bind_scale<int16_t>(linker, ss, "i16");
+    bind_scale<int32_t>(linker, ss, "i32");
+    bind_scale<int64_t>(linker, ss, "i64");
 
     bind_str_elements(linker, ss, this->str_state);
     bind_str_operators(linker, ss, this->str_state);

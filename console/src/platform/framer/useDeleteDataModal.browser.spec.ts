@@ -185,6 +185,20 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [1, 2, 6, 7, 8, 9, 10]);
   });
 
+  it("should follow a time that changes by one nanosecond", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await chooseTime("Between");
+    await typeTime(await screen.findByText("Set a start time"), at(3));
+    await typeTime(await screen.findByLabelText("End time"), at(6));
+    expect((await findSizedDelete()).textContent).toContain("Delete 48 B");
+    await typeTime(
+      await screen.findByLabelText("End time"),
+      at(6).add(TimeSpan.NANOSECOND),
+    );
+    expect(await screen.findByText("Delete 64 B")).toBeTruthy();
+  });
+
   it("should not take an end that is before the start", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
@@ -563,6 +577,17 @@ describe("useDeleteDataModal", () => {
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
     await pressDelete();
     await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("should start with the time that it opens on, and show it up close", async () => {
+    const { ch, at, between } = await createWritten();
+    await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+    await open({ channels: [ch.key], timeRange: between(3, 5) });
+    expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
+    // With all the time in view, each bar would be a few seconds or more.
+    expect(await screen.findByText("Saved data per second")).toBeTruthy();
+    await pressDelete();
+    await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("should start with the channels in a folder, at any depth", async () => {

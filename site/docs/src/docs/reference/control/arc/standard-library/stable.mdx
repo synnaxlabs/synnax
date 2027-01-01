@@ -44,7 +44,7 @@ close the window early. A hold needs a second sample with the same value, so a c
 that writes only new values never triggers `stable.for`. `stable.for` resets on stage
 entry. In this example, `high_pt` is a `boolean` channel:
 
-```arc channels="tank_pt, high_pt"
+```arc channels="tank_pt, high_pt" types="high_pt bool"
 import stable
 
 tank_pt > 500 -> stable.for(duration=500ms) -> high_pt
