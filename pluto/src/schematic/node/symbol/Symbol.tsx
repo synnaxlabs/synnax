@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
@@ -39,6 +40,7 @@ import { Vessels } from "@/schematic/node/vessels";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
 
@@ -99,6 +101,11 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /**
+   * outline is the line that a light follows while the device can still respond to what
+   * a person sent. Absent, there is no light.
+   */
+  outline?: Custom.Outline | null;
   /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
   still?: boolean;
 }
@@ -124,10 +131,17 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  outline,
   still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  const t = Theming.use();
+  const looks = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  // Under the light the outline is gray, whatever state it shows.
+  const paints =
+    outline == null || outline.selectors.length === 0
+      ? looks
+      : [...looks, { selectors: outline.selectors, stroke: Custom.grayOf("wall", t) }];
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(
@@ -150,6 +164,7 @@ const Drawn = ({
       onClickDelay={onClickDelay}
       frame={frame}
       cycle={cycle}
+      light={outline == null ? undefined : { outline, color: nodeColor }}
     />
   );
   if (onClick == null)
@@ -270,6 +285,37 @@ interface ClickActions {
   ask: (r: Request) => void;
 }
 
+interface UseWaitProps {
+  /** What the symbol sent last. */
+  sent: command.Sent<number>;
+  /** own is the state of that command in the drawing, and bound with its bindings. */
+  own?: schematic.symbol.State;
+  bound?: schematic.symbol.State;
+  /** reports is true when the state reads a channel. */
+  reports: boolean;
+  readings: Custom.Readings;
+}
+
+// useWait follows the command that a person sent last. The state of a switch or a valve
+// waits for the entry that the command selects, and any other for its number.
+const useWait = ({
+  sent,
+  own,
+  bound,
+  reports,
+  readings,
+}: UseWaitProps): command.WaitPhase => {
+  const value = bound == null ? undefined : readings.get(bound.key)?.value;
+  const known = bound != null && value != null && !Number.isNaN(value);
+  const isEntry = own?.type === "enumeration";
+  const shown = isEntry && sent.value != null ? Custom.matched(own, sent.value) : null;
+  return Command.useWait<number | string>({
+    sent: isEntry ? { ...sent, value: shown?.toString() ?? null } : sent,
+    reports,
+    reported: !known ? null : isEntry ? Custom.matched(bound, value).toString() : value,
+  });
+};
+
 // resolveClick returns what a click does for interaction, where spec is symbol with the
 // node's bindings. It is undefined when a click does nothing, such as a command with no
 // target.
@@ -357,16 +403,33 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     commands: targets,
     stalenessTimeout,
   });
-  const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
+  const commands = Command.useNewest({
+    reported: commanded,
+    lost: taken,
+    channels: Bind.channels(states),
+  });
+  // The key of the state of the command that a person sent last.
+  const [askedState, setAskedState] = useState<string>();
+  const isAsked = ({ key }: Pick<schematic.symbol.State, "key">): boolean =>
+    key === askedState;
+  const source = states.find(isAsked)?.source;
+  const wait = useWait({
+    sent: commands.sent,
+    own: resolved.spec?.states.find(isAsked),
+    bound: bound.spec?.states.find(isAsked),
+    reports: source?.type === "channel" && source.key != null,
+    readings,
+  });
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
-  const send = ({ target, value: v }: Sendable): void => {
+  const send = ({ command, target, value: v }: Sendable): void => {
     if (target.type === "channel") {
       const key = Bind.targetKey(target);
       set(key, v);
-      lastSent.record(key, v);
+      commands.record(key, v);
+      setAskedState(command.state);
     } else
       onConfigChange({
         states: states.map((s) =>
@@ -375,7 +438,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       });
   };
   const newest = (target: Bind.Target): number | null =>
-    target.type === "channel" ? lastSent.get(Bind.targetKey(target)) : null;
+    target.type === "channel" ? commands.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {
@@ -449,6 +512,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       missing={missing}
       unmatched={unmatched}
       deleted={deleted}
+      unapplied={wait === "unapplied"}
     >
       {readout != null && (
         <Readout
@@ -484,6 +548,11 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
         disabled={isDeleted}
+        outline={
+          wait === "waiting" && resolved.spec != null
+            ? Custom.outlineOf(resolved.spec)
+            : undefined
+        }
       />
       <Dialog.Frame
         visible={promptVisible}

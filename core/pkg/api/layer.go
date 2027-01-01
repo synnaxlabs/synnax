@@ -601,18 +601,18 @@ type Transport struct {
 	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
-	ArcCreate         freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
-	ArcDelete         freighter.UnaryServer[arc.DeleteRequest, struct{}]
-	ArcRetrieve       freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
-	ArcCalculations   freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
-	ArcDispatch       freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
-	ArcUpdateTask     freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
-	ArcUnitChanges    freighter.UnaryServer[arc.UnitChangesRequest, arc.UnitChangesResponse]
-	ArcRetrieveFolder freighter.UnaryServer[arcfolder.RetrieveRequest, arcfolder.RetrieveResponse]
-	ArcCreateFolder   freighter.UnaryServer[arc.CreateFolderRequest, arc.CreateFolderResponse]
-	ArcDispatchFolder freighter.UnaryServer[arc.DispatchFolderRequest, arc.DispatchFolderResponse]
-	ArcDeleteFolder   freighter.UnaryServer[arc.DeleteFolderRequest, struct{}]
-	ArcLSP            freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
+	ArcCreate           freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
+	ArcDelete           freighter.UnaryServer[arc.DeleteRequest, struct{}]
+	ArcRetrieve         freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
+	ArcCalculations     freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
+	ArcDispatch         freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
+	ArcUpdateTask       freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
+	ArcAffectedPrograms freighter.UnaryServer[arc.AffectedProgramsRequest, arc.AffectedProgramsResponse]
+	ArcRetrieveFolder   freighter.UnaryServer[arcfolder.RetrieveRequest, arcfolder.RetrieveResponse]
+	ArcCreateFolder     freighter.UnaryServer[arc.CreateFolderRequest, arc.CreateFolderResponse]
+	ArcDispatchFolder   freighter.UnaryServer[arc.DispatchFolderRequest, arc.DispatchFolderResponse]
+	ArcDeleteFolder     freighter.UnaryServer[arc.DeleteFolderRequest, struct{}]
+	ArcLSP              freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
 	// VIEW
 	ViewCreate   freighter.UnaryServer[view.CreateRequest, view.CreateResponse]
 	ViewRetrieve freighter.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]
@@ -1167,7 +1167,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
-		t.ArcUnitChanges,
+		t.ArcAffectedPrograms,
 		t.ArcRetrieveFolder,
 		t.ArcCreateFolder,
 		t.ArcDispatchFolder,
@@ -1776,7 +1776,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
-	t.ArcUnitChanges.BindHandler(l.Arc.UnitChanges)
+	t.ArcAffectedPrograms.BindHandler(l.Arc.AffectedPrograms)
 	bind.Retrieve(l.binder, t.ArcRetrieveFolder, l.Arc.RetrieveFolders)
 	t.ArcCreateFolder.BindHandler(bind.Write(l.binder, l.Arc.CreateFolder))
 	t.ArcDispatchFolder.BindHandler(bind.Write(l.binder, l.Arc.DispatchFolder))
@@ -2264,7 +2264,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			l.Channel.PrepareDispatch,
 			l.Channel.DispatchPrepared,
 		),
-		Stopper: cfg.Service.TaskStopper,
+		Stopper:   cfg.Service.TaskStopper,
+		Provision: cfg.Service.TaskProvision,
 	}); err != nil {
 		return nil, err
 	}

@@ -85,8 +85,9 @@ class Client:
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty, a lifetime is not positive, a
-            time is not in the future, or either is past the Core's lifetime limit.
+        :raises ValidationError: if the name is empty or has whitespace at an end, a
+            lifetime is not positive, a time is not in the future, or either is past the
+            Core's lifetime limit.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,

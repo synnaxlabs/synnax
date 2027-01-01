@@ -280,8 +280,23 @@ export const useContextMenu = ({
   };
 };
 
+/** Saves a new name. Resolves to whether it did. */
+export interface SaveName {
+  (name: string): Promise<boolean>;
+}
+
+/**
+ * Edits a name where it shows, and calls `save` when the user commits another one. The
+ * edit shows the new name until `save` settles, and the promise settles with the edit.
+ */
+export interface EditName {
+  (save: SaveName): Promise<void>;
+}
+
 export interface ContextMenuMenuProps extends ContextMenuState {
   keys: string[];
+  /** Edits the name that the menu opened over. Absent where no name can be edited. */
+  editName?: EditName;
 }
 
 export interface ContextMenuProps

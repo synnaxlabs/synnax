@@ -11,7 +11,8 @@ import "@synnaxlabs/lyra/dist/base.css";
 import "@/main.css";
 
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
-import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { failOnConsoleOutput, reportBigInts } from "@synnaxlabs/x/testutil";
 
 failOnConsoleOutput();
+reportBigInts();
 setupBrowser();

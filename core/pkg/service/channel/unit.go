@@ -49,28 +49,65 @@ type UnitLabel struct {
 	New string
 }
 
-// setUnit returns c with the unit that text names for its new samples. The samples that
-// c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
-// another unit, because no automation can keep reading in the old one yet, when c has
-// no entry left for the unit, and when text is not one short line.
+// UnitMove is a change of the unit that the new samples of a channel are in. The
+// samples that the channel has keep theirs.
+type UnitMove struct {
+	// Key is the entry of Channel.Units that numbers beside the channel were in: the
+	// unit of its new samples, or the first unit when those had none.
+	Key UnitKey
+	// Old is the text of the entry. It equals New when no number moves to another unit,
+	// which only a heal does.
+	Old string
+	// New is the text of the same entry of the channel after the change.
+	New string
+	// Healed is nil, unless the numbers move to another channel in a heal. It then maps
+	// each entry of Channel.Units of the deleted channel to the one that names the same
+	// unit in the other channel, or to telem.UnknownUnit for none, and Key is an entry
+	// of the other channel.
+	Healed map[UnitKey]UnitKey
+}
+
+// Uses returns uses as a program that has them needs them after m, a move of the
+// numbers beside the channel with key. A program that names no unit for the channel
+// keeps the one that m leaves. After a heal, one that names a unit names the same one
+// of the other channel, or ignores units when nobody knows the unit of that channel.
+func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
+	at := slices.IndexFunc(uses, func(u UnitUse) bool { return u.Channel == key })
+	if at < 0 {
+		if m.Old == m.New {
+			return uses
+		}
+		return PinUnit(uses, key, m.Key)
+	}
+	if m.Healed == nil || uses[at].Unit == UnitKey(telem.UnknownUnit) {
+		return uses
+	}
+	to, ok := m.Healed[uses[at].Unit]
+	if !ok {
+		to = UnitKey(telem.UnknownUnit)
+	}
+	uses = slices.Clone(uses)
+	uses[at].Unit = to
+	return uses
+}
+
+// setUnit returns c with the unit that text names for its new samples, or with no unit
+// for empty text. The samples that c has keep theirs. It returns an error wrapping
+// validate.ErrValidation when c has no entry left for the unit, and when text is not
+// one short line.
 func setUnit(c Channel, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
-	has := c.UnitText()
-	if text == has {
+	if text == c.UnitText() {
 		return c, nil
 	}
-	if has != "" {
-		return Channel{}, validate.PathedError(
-			validate.Errorf("channel %q already has the unit %q", c.Name, has),
-			"unit",
-		)
-	}
+	// Samples with no unit can be in any one, so each stretch of them has an entry that
+	// a person can label on its own.
 	found, ok := c.Distribution().FindUnit(text)
 	key := UnitKey(found)
-	if !ok {
+	if !ok || text == "" {
 		if c, key, err = addUnit(c, text); err != nil {
 			return Channel{}, err
 		}
@@ -108,30 +145,44 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	}
 	labels := make(map[Key]UnitLabel)
 	for _, c := range channels {
-		text, err := parseUnit(units[c.Key()])
+		text, err := ParseUnit(units[c.Key()])
 		if err != nil {
 			return validate.PathedError(err, c.Key().String())
 		}
 		if _, ok := c.Distribution().FindUnit(text); ok || text == "" {
 			continue
 		}
-		next, key, err := addUnit(c, text)
+		next, err := w.storeUnit(ctx, c, text)
 		if err != nil {
 			return validate.PathedError(err, c.Key().String())
 		}
-		if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-			return err
-		}
-		w.dispatcher.Attach(
-			w.tx,
-			c.Key(),
-			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
-		)
 		if label, ok := labelChange(c, next); ok {
 			labels[c.Key()] = label
 		}
 	}
 	return w.unitsLabeled(ctx, labels, nil)
+}
+
+// storeUnit gives c, a stored channel, a new entry of Channel.Units for text, and
+// returns it.
+func (w Writer) storeUnit(
+	ctx context.Context,
+	c Channel,
+	text string,
+) (Channel, error) {
+	c, key, err := addUnit(c, text)
+	if err != nil {
+		return Channel{}, err
+	}
+	if err = w.svc.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+		return Channel{}, err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		c.Key(),
+		NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
+	)
+	return c, nil
 }
 
 // labelChange returns the label that the unit of prev got in next, and false when it
@@ -144,6 +195,99 @@ func labelChange(prev, next Channel) (UnitLabel, bool) {
 	}
 	label := UnitLabel{Old: prev.Units[key], New: next.Units[key]}
 	return label, label.Old != label.New
+}
+
+// unitMoveOf returns the move of the numbers beside a channel when it changes from prev
+// to next. It returns the zero move and false when those numbers stay in the same
+// entry, or were in none, as with the first unit of a channel.
+func unitMoveOf(prev, next Channel) (UnitMove, bool) {
+	from, to := unitEntry(prev), unitEntry(next)
+	if from == to || next.Units[from] == "" {
+		return UnitMove{}, false
+	}
+	return UnitMove{Key: from, Old: next.Units[from], New: next.Units[to]}, true
+}
+
+// unitsChanged runs the hooks of the Service for a change of the units of a channel
+// from prev to next.
+func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
+	if label, ok := labelChange(prev, next); ok {
+		labels := map[Key]UnitLabel{next.Key(): label}
+		if err := w.unitsLabeled(ctx, labels, nil); err != nil {
+			return err
+		}
+	}
+	move, ok := unitMoveOf(prev, next)
+	if !ok || w.svc.cfg.UnitMoved == nil {
+		return nil
+	}
+	return w.svc.cfg.UnitMoved(ctx, w.tx, next.Key(), move, nil)
+}
+
+// healUnits keeps the numbers beside each deleted channel of moves as they are when its
+// holders move to the channel that moves maps it to, one of channels. A holder of a
+// channel that had no unit ignores the one of the other channel, and a holder of one
+// that had a unit keeps it. The holders that keep accepts stay as they are.
+func (w Writer) healUnits(
+	ctx context.Context,
+	channels []Channel,
+	moves map[Key]Key,
+	keep func(holder gorp.Target) bool,
+) error {
+	taken, err := w.svc.TombstonesOf(ctx, w.tx, slices.Collect(maps.Keys(moves))...)
+	if err != nil {
+		return err
+	}
+	live := lo.KeyBy(channels, Channel.Key)
+	labels := make(map[Key]UnitLabel, len(taken))
+	for _, t := range taken {
+		dead, next := Channel{Unit: t.Unit, Units: t.Units}, live[moves[t.Key]]
+		if unitText(dead) == "" {
+			if text := unitText(next); text != "" {
+				labels[t.Key] = UnitLabel{New: text}
+			}
+			continue
+		}
+		move, err := w.healedUnits(ctx, dead, next)
+		if err != nil {
+			return err
+		}
+		if f := w.svc.cfg.UnitMoved; f != nil {
+			if err = f(ctx, w.tx, t.Key, move, keep); err != nil {
+				return err
+			}
+		}
+	}
+	return w.unitsLabeled(ctx, labels, keep)
+}
+
+// healedUnits returns the move of the numbers beside dead to next. It gives next an
+// entry for each unit of dead that it never had, but none when next has no unit at all:
+// nobody knows that its samples are in one.
+func (w Writer) healedUnits(ctx context.Context, dead, next Channel) (UnitMove, error) {
+	healed := make(map[UnitKey]UnitKey, len(dead.Units))
+	known := unitText(next) != ""
+	for _, key := range slices.Sorted(maps.Keys(dead.Units)) {
+		text := dead.Units[key]
+		if !known || text == "" {
+			healed[key] = UnitKey(telem.UnknownUnit)
+			continue
+		}
+		if _, ok := next.Distribution().FindUnit(text); !ok {
+			var err error
+			if next, err = w.storeUnit(ctx, next, text); err != nil {
+				return UnitMove{}, err
+			}
+		}
+		found, _ := next.Distribution().FindUnit(text)
+		healed[key] = UnitKey(found)
+	}
+	move := UnitMove{Healed: healed}
+	if known {
+		move.Key = healed[unitEntry(dead)]
+		move.Old, move.New = unitText(dead), unitText(next)
+	}
+	return move, nil
 }
 
 // unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,
@@ -167,29 +311,8 @@ func (s *Service) UnitTexts(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
-}
-
-// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
-func (s *Service) AllUnitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.Match(
-		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
-	))
-}
-
-func (s *Service) unitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	filter gorp.Filter[Key, *Channel],
-) (map[Key]string, error) {
-	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(filter).
-		SkipMissingKeys(), &channels).
-		Exec(ctx, snap); err != nil {
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
 		return nil, err
 	}
 	units := make(map[Key]string)
@@ -199,6 +322,44 @@ func (s *Service) unitTexts(
 		}
 	}
 	return units, nil
+}
+
+// UnitMoves returns the move of each channel of keys from its first unit to the one of
+// UnitTexts, as snap holds them, without the channels where both are the same. It keeps
+// the numbers of a record that names no unit and can be older than the moves, such as
+// one from a file.
+func (s *Service) UnitMoves(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) (map[Key]UnitMove, error) {
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	moves := make(map[Key]UnitMove)
+	for _, c := range channels {
+		if first := channel.FirstUnit(c.Units); first != unitEntry(c) {
+			moves[c.Key()] = UnitMove{
+				Key: first, Old: c.Units[first], New: unitText(c),
+			}
+		}
+	}
+	return moves, nil
+}
+
+// existing returns the channels of keys that snap holds.
+func (s *Service) existing(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+) ([]Channel, error) {
+	var channels []Channel
+	err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		SkipMissingKeys(), &channels).
+		Exec(ctx, snap)
+	return channels, err
 }
 
 // unitText returns the text of the unitEntry of c, or empty text for none.
@@ -219,7 +380,7 @@ func unitEntry(c Channel) UnitKey {
 // returns an error wrapping validate.ErrValidation when c has no such entry, or when
 // text is not one short line.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -236,10 +397,10 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	return c, nil
 }
 
-// parseUnit returns the form of text that the Core stores. It returns an error wrapping
+// ParseUnit returns the form of text that the Core stores. It returns an error wrapping
 // validate.ErrValidation when text is not one line of valid UTF-8 with at most
 // maxUnitLength characters.
-func parseUnit(text string) (string, error) {
+func ParseUnit(text string) (string, error) {
 	text = unit.Normalize(text)
 	v := validate.New()
 	v.Ternary("unit", !utf8.ValidString(text), "must be valid UTF-8")
@@ -249,7 +410,10 @@ func parseUnit(text string) (string, error) {
 		"must be one line of text",
 	)
 	v.MaxLength("unit", text, maxUnitLength)
-	return text, v.Error()
+	if err := v.Error(); err != nil {
+		return "", err
+	}
+	return text, nil
 }
 
 // nextUnit returns the key of a new entry of units for text, and false when none is

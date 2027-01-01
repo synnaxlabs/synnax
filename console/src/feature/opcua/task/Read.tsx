@@ -210,7 +210,6 @@ const Properties = (): ReactElement => {
           <Task.Fields.StreamRate />
         )}
         <Task.Fields.NaNFill />
-        <Task.FolderField />
       </Flex.Box>
     </>
   );

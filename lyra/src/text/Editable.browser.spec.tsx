@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { fireEvent } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { renderThemed, selectedByTripleClick, withBodySelectionOff } from "@/styletest";
@@ -129,6 +130,92 @@ describe("Editable", () => {
       await userEvent.keyboard("{Enter}");
       await expect.poll(() => el.textContent).toBe(LONG_NAME);
       expect(el.scrollLeft).toBe(0);
+    });
+  });
+
+  describe("a parent that hides its overflow", () => {
+    it.each(["{Enter}", "{Escape}", "blur"])(
+      "should go back to where it was when %s ends an edit",
+      async (end) => {
+        const { getByText } = await renderThemed(
+          <div style={{ width: "8rem", overflow: "hidden" }}>
+            <Text.Editable
+              id={ID}
+              value={LONG_NAME}
+              overflow="nowrap"
+              onChange={() => {}}
+            />
+          </div>,
+        );
+        const el = getByText(LONG_NAME).element() as HTMLElement;
+        const parent = el.parentElement as HTMLElement;
+        parent.scrollLeft = 5;
+        Text.edit(ID);
+        await expect.poll(() => document.activeElement).toBe(el);
+        await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+        expect(parent.scrollLeft).toBeGreaterThan(5);
+        if (end === "blur") el.blur();
+        else await userEvent.keyboard(end);
+        await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+        expect(parent.scrollLeft).toBe(5);
+      },
+    );
+
+    it("should go back to where it was after an edit of vertical text", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ height: "8rem", overflow: "hidden" }}>
+          <Text.Editable
+            value={LONG_NAME}
+            overflow="nowrap"
+            style={{ writingMode: "vertical-rl" }}
+            onChange={() => {}}
+          />
+        </div>,
+      );
+      const el = getByText(LONG_NAME).element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      parent.scrollTop = 5;
+      fireEvent.doubleClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      expect(parent.scrollTop).toBeGreaterThan(5);
+      el.blur();
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(parent.scrollTop).toBe(5);
+    });
+
+    it("should keep its place when a double click selects a word", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ width: "8rem", overflow: "hidden" }}>
+          <Text.Editable value={LONG_NAME} overflow="nowrap" onChange={() => {}} />
+        </div>,
+      );
+      const el = getByText(LONG_NAME).element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      fireEvent.doubleClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      const place = parent.scrollLeft;
+      expect(place).toBeGreaterThan(0);
+      fireEvent.doubleClick(el);
+      expect(parent.scrollLeft).toBe(place);
+    });
+
+    it("should stay where the user scrolled it on the side that scrolls", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ height: "4rem", overflowX: "hidden", overflowY: "auto" }}>
+          <Text.Editable value="Name" onChange={() => {}} />
+          <div style={{ height: "40rem" }} />
+        </div>,
+      );
+      const el = getByText("Name").element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      parent.scrollTop = 30;
+      el.blur();
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(parent.scrollTop).toBe(30);
     });
   });
 
@@ -280,6 +367,54 @@ describe("Editable", () => {
       const el = container.querySelector(`#${ID}`) as HTMLElement;
       Text.revert(ID, "Name");
       await expect.poll(() => el.textContent).toBe("Name");
+    });
+  });
+
+  describe("reflows", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    interface ModeFieldProps extends Partial<Text.EditableProps> {
+      mode: "horizontal-tb" | "vertical-rl";
+    }
+
+    // The writing mode comes from the parent, as on the label of a plot axis.
+    const ModeField = ({ mode, ...rest }: ModeFieldProps): ReactElement => (
+      <div style={{ writingMode: mode }}>
+        <Text.Editable id={ID} value="Name" onChange={() => {}} {...rest} />
+      </div>
+    );
+
+    // A reflow reads offsetHeight once.
+    const spyOnReflows = () => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+
+    it.each([
+      ["not reflow horizontal text", "horizontal-tb", 0],
+      ["reflow vertical text", "vertical-rl", 1],
+    ] as const)(
+      "should %s when its value or its wrap width changes",
+      async (_, mode, count) => {
+        const { rerender } = await renderThemed(<ModeField mode={mode} />);
+        const reflows = spyOnReflows();
+        await rerender(<ModeField mode={mode} value="Other" />);
+        expect(reflows).toHaveBeenCalledTimes(count);
+        const style = { maxInlineSize: 100 };
+        await rerender(<ModeField mode={mode} value="Other" style={style} />);
+        expect(reflows).toHaveBeenCalledTimes(count * 2);
+      },
+    );
+
+    it.each([
+      ["not reflow horizontal text", "horizontal-tb", 0],
+      ["reflow vertical text", "vertical-rl", 3],
+    ] as const)("should %s on each key", async (_, mode, count) => {
+      const { container } = await renderThemed(<ModeField mode={mode} />);
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      Text.edit(ID);
+      await expect.poll(() => document.activeElement).toBe(el);
+      const reflows = spyOnReflows();
+      await userEvent.keyboard("abc");
+      expect(el.textContent).toBe("abc");
+      expect(reflows).toHaveBeenCalledTimes(count);
     });
   });
 });

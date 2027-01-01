@@ -203,7 +203,7 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
     const { container, key } = await renderDraft(dev.key, [entry]);
     await awaitEditableForm();
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue(`${name}_2`);
+    await screen.findByPlaceholderText(`${name}_2`);
     const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
     const [{ channel }] = config.entries[0].messages[0].bindings;
     expect((await client.channels.retrieve(channel)).name).toBe(`${name}_2`);

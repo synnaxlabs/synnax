@@ -39,7 +39,7 @@
 namespace driver::opcua::connection {
 /// @brief how often a task tries again to read what failed while its connection stays
 /// up, since a server can add nodes and types while it runs.
-const auto RETRY_INTERVAL = 10 * x::telem::SECOND;
+inline constexpr auto RETRY_INTERVAL = 10 * x::telem::SECOND;
 
 /// @brief the most children that one browse lists, across all of its nodes, so that a
 /// server cannot fill the memory of the Driver.

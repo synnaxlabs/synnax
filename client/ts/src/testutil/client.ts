@@ -367,7 +367,7 @@ export const countRequests = async (
   };
   const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
   onTestFinished(() => {
-    stops.forEach((stop) => stop());
+    for (const stop of stops) stop();
     send.mockRestore();
   });
   const clear = async (): Promise<void> => {

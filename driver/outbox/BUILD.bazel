@@ -33,6 +33,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":call_grpc",
+        "//client/cpp/auth",
         "//client/cpp/color",
         "//client/cpp/errors",
         "//client/cpp/ranger",
@@ -73,6 +74,7 @@ cc_test(
     deps = [
         ":call_grpc",
         ":outbox",
+        "//client/cpp/auth",
         "//client/cpp/color",
         "//client/cpp/errors",
         "//client/cpp/ranger",

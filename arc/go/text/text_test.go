@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -324,7 +324,7 @@ var _ = Describe("Text", func() {
 				applied := applyFix(source, fix)
 				Expect(applied).To(Equal(fixed[i]))
 				_, after := analyzeText(ctx, applied)
-				Expect(*after).To(BeEmpty())
+				Expect(after).To(HaveNoDiagnostics())
 			}
 			return found[0]
 		}
@@ -1087,7 +1087,7 @@ var _ = Describe("Text", func() {
 					ctx,
 					"func f(t i64 s) i64 {\nreturn 10 / t\n}",
 				)
-				Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1097,7 +1097,7 @@ var _ = Describe("Text", func() {
 					_, diagnostics := analyzeText(ctx, "func f(t i64 s) {\nx "+
 						declaration+"\n"+write+"\n}")
 					if message == "" {
-						Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						continue
 					}
 					Expect(diagnostics.String()).To(ContainSubstring(message))
@@ -1110,35 +1110,32 @@ var _ = Describe("Text", func() {
 			Entry("two units of two dimensions", `i64 psi := 4psi`, "/", ""),
 		)
 
-		notWhole := "a series of i64 in psi does not convert to Pa, " +
-			"use a float series or the same unit"
 		DescribeTable(
-			"Should check an integer series that meets a value in a smaller unit",
-			func(ctx SpecContext, body, message string) {
+			"Should warn when the conversion of an integer series truncates it",
+			func(ctx SpecContext, body string, warnings int) {
 				_, diagnostics := analyzeText(ctx, "func f() {\n"+body+"\n}")
-				if message == "" {
-					Expect(diagnostics).To(HaveNoDiagnostics())
-					return
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
+				Expect(*diagnostics).To(HaveLen(warnings), diagnostics.String())
+				for _, d := range *diagnostics {
+					Expect(d.Code).To(Equal(codes.UnitPrecisionLoss.Code))
 				}
-				Expect(diagnostics.String()).To(ContainSubstring(message))
 			},
 			Entry("a sum by a factor that is not whole",
-				"xs := [5psi]\nys := xs + 1Pa", notWhole),
+				"xs := [5psi]\nys := xs + 1Pa", 1),
 			Entry("a product by a factor that is not whole",
-				"xs := [5psi]\nys := xs * 1Pa", notWhole),
+				"xs := [5psi]\nys := xs * 1Pa", 1),
 			Entry("a comparison by a factor that is not whole",
-				"xs := [5psi]\nbs := xs > 1Pa", notWhole),
+				"xs := [5psi]\nbs := xs > 1Pa", 1),
 			Entry("a compound product by a factor that is not whole",
-				"xs := [5psi]\nxs *= 1Pa", notWhole),
+				"xs := [5psi]\nxs *= 1Pa", 1),
 			Entry("a series by a factor that is not whole",
-				"xs := [5psi]\nps := [5Pa]\nys := xs + ps", notWhole),
+				"xs := [5psi]\nps := [5Pa]\nys := xs + ps", 1),
+			Entry("a write to a larger unit",
+				"xs := [1500ms]\nys series i64 s := xs", 1),
 			Entry("a 32-bit series by a factor that does not fit",
-				"xs series i32 min := [5min]\nys := xs + 1ns",
-				"a series of i32 in min does not convert to ns"),
-			Entry("a compound sum, which converts the value",
-				"xs := [5psi]\nxs += 1Pa", ""),
-			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", ""),
-			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", ""),
+				"xs series i32 min := [5min]\nys := xs + 1ns", 0),
+			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", 0),
+			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", 0),
 		)
 
 		It("Should warn when a series in the smaller unit meets a value by a factor "+
@@ -1266,31 +1263,36 @@ var _ = Describe("Text", func() {
 				"sequence main() {\nstage s1 {\n5s -> count_ch\n}\n}"),
 		)
 
-		DescribeTable("Should reject a series written to a series in another unit",
-			func(ctx SpecContext, source, message string) {
-				_, diagnostics := analyzeText(ctx, source)
+		DescribeTable(
+			"Should reject a rate for a series of time spans",
+			func(ctx SpecContext, body, target string) {
+				_, diagnostics := analyzeText(ctx,
+					"func f() series i64 ms {\nr := 10hz\nxs := [10hz]\n"+
+						"ys series i64 ms $= [1ms]\n"+body+"\n}")
 				Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-				Expect(diagnostics.Errors()[0].Message).
-					To(Equal("type mismatch: " + message))
+				Expect(diagnostics.Errors()[0].Message).To(Equal(
+					"incompatible dimensions: cannot write hz to " + target + " (ms)",
+				))
 			},
-			Entry("an assignment",
-				"func f() i64 ms {\nxs := [1s, 2s]\nys := [1ms, 2ms]\nys = xs\n"+
-					"return ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
-			Entry("a declaration",
-				"func f() i64 ms {\nxs := [1s, 2s]\nys series i64 ms := xs\n"+
-					"return ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
-			Entry("a result",
-				"func f() series i64 ms {\nxs := [1s, 2s]\nreturn xs\n}",
-				"the result of 'f' is a series in ms and cannot take a series in s"),
-			Entry("an argument",
-				"func g(v series i64 ms) i64 ms {\nreturn v[0]\n}\n"+
-					"func f() i64 ms {\nxs := [1s, 2s]\nreturn g(xs)\n}",
-				"parameter 'v' of 'g' is a series in ms and cannot take a series in s"),
-			Entry("a compound assignment",
-				"func f() i64 ms {\nxs := [1s]\nys := [1ms]\nys += xs\nreturn ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
+			Entry(
+				"a declared literal",
+				"zs series i64 ms := [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("a declared variable", "zs series i64 ms := xs\nreturn zs", "'zs'"),
+			Entry(
+				"a stateful literal",
+				"zs series i64 ms $= [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("an assigned literal", "ys = [10hz]\nreturn ys", "'ys'"),
+			Entry("an assigned variable", "ys = xs\nreturn ys", "'ys'"),
+			Entry("an added literal", "ys += [10hz]\nreturn ys", "'ys'"),
+			Entry("a subtracted variable", "ys -= xs\nreturn ys", "'ys'"),
+			Entry("a number that each element adds", "ys += r\nreturn ys", "'ys'"),
+			Entry("a returned literal", "return [10hz]", "the result of 'f'"),
+			Entry("a negated returned literal", "return -[10hz]", "the result of 'f'"),
+			Entry("a returned variable", "return xs", "the result of 'f'"),
 		)
 
 		DescribeTable("Should give one error",
@@ -4739,11 +4741,12 @@ sensor -> math.avg() -> output`
 							ID:   200,
 						},
 					}
-					// The juxtaposition `(1 > 0) select()` never wires the comparison
-					// into select's selector, leaving select's required bool input with
-					// no source. Previously this compiled and panicked at runtime when
-					// the node state tried to materialize a series from a nil value.
-					source := `trigger -> (1 > 0) select() -> { true: "hello" + "!" -> log,}`
+					// A comparison on the line above `select()` is not wired into
+					// select's selector, so select's required bool input has no source.
+					// Previously this compiled and panicked at runtime when the node
+					// state tried to materialize a series from a nil value.
+					source := "trigger -> (1 > 0)\n" +
+						`select() -> { true: "hello" + "!" -> log,}`
 					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(
 						diags.String(),
@@ -8798,6 +8801,19 @@ time.wait(duration=500ms) -> output`
 					},
 					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
 				),
+				Entry(
+					"a func with no output in a step of a sequence",
+					"func sink() {v f32} {\n}\nsequence main() {\n    input -> sink() -> input\n}",
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+					},
+					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
+				),
 			)
 		})
 
@@ -9778,7 +9794,9 @@ time.wait(duration=500ms) -> output`
 			stage {
 			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+			parsedText := MustSucceed(text.Parse(
+				text.Text{Raw: source}, parser.Config{FreeLines: true},
+			))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 			Expect(diagnostics).To(HaveNoDiagnostics())
 

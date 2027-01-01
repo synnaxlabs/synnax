@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -284,6 +284,11 @@ func InferPostfix(
 			}
 			// Analysis freshens the call with the same key, so the types agree.
 			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
+			// The arguments can bind the output to a type that holds a unit.
+			bound := ctx.Constraints.ApplySubstitutions(t)
+			if bound.Kind != types.KindVariable {
+				t = bound
+			}
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem

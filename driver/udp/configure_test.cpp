@@ -152,6 +152,32 @@ TEST_F(UDPConfigure, RefusesSecondReadTaskOnDevice) {
     EXPECT_NE(this->configure_task(entry), nullptr);
 }
 
+/// @brief it should pass a connection test of a socket whose local port its own task
+/// holds, and fail one of another socket on that port.
+TEST_F(UDPConfigure, TestsSocketThatTaskHasOpen) {
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    const auto test = [this](const synnax::udp::socket::Socket &socket) {
+        return bus::testutil::test_connection(
+            *this->factory,
+            SCAN_TASK_TYPE,
+            socket.to_json()
+        );
+    };
+    bus::testutil::expect_passed(test(this->socket));
+    auto other = this->socket;
+    other.key = x::uuid::create();
+    bus::testutil::expect_failed(
+        test(other),
+        "failed to bind UDP port 127.0.0.1:5031: "
+    );
+    tsk->stop(false);
+}
+
 /// @brief it should configure a read task of an ICD with no framing, since each
 /// datagram holds one message.
 TEST_F(UDPConfigure, ConfiguresReadTaskOfUnframedICD) {

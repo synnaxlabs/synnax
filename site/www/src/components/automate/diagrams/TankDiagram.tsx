@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,6 +60,26 @@ const Valve = ({ x, y, color, active, label }: ValveProps): ReactElement => (
   </g>
 );
 
+interface PipeProps {
+  y1: number;
+  y2: number;
+  color: string;
+  active: boolean;
+}
+
+const Pipe = ({ y1, y2, color, active }: PipeProps): ReactElement => (
+  <line
+    x1="150"
+    y1={y1}
+    x2="150"
+    y2={y2}
+    stroke={color}
+    strokeWidth="2"
+    strokeDasharray={active ? "8 4" : "none"}
+    className={active ? "flow-line" : ""}
+  />
+);
+
 export const TankDiagram = ({
   state,
   fullScalePressure,
@@ -89,16 +109,7 @@ export const TankDiagram = ({
   return (
     <svg viewBox="-30 -10 450 350" className="automate-diagram-svg">
       <g transform="translate(45, 0)">
-        <line
-          x1="150"
-          y1="-10"
-          x2="150"
-          y2="53"
-          stroke={pressColor}
-          strokeWidth="2"
-          strokeDasharray={pressActive ? "8 4" : "none"}
-          className={pressActive ? "flow-line" : ""}
-        />
+        <Pipe y1={-10} y2={53} color={pressColor} active={pressActive} />
 
         <Valve
           x={150}
@@ -108,16 +119,7 @@ export const TankDiagram = ({
           label="Press Valve"
         />
 
-        <line
-          x1="150"
-          y1="83"
-          x2="150"
-          y2="110"
-          stroke={pressColor}
-          strokeWidth="2"
-          strokeDasharray={pressActive ? "8 4" : "none"}
-          className={pressActive ? "flow-line" : ""}
-        />
+        <Pipe y1={83} y2={110} color={pressColor} active={pressActive} />
 
         <path
           d={tankPath}
@@ -151,16 +153,7 @@ export const TankDiagram = ({
           {state.pressure.toFixed(1)} psi
         </text>
 
-        <line
-          x1="150"
-          y1="230"
-          x2="150"
-          y2="260"
-          stroke={ventColor}
-          strokeWidth="2"
-          strokeDasharray={ventActive ? "8 4" : "none"}
-          className={ventActive ? "flow-line" : ""}
-        />
+        <Pipe y1={230} y2={260} color={ventColor} active={ventActive} />
 
         <Valve
           x={150}
@@ -170,16 +163,7 @@ export const TankDiagram = ({
           label="Vent Valve"
         />
 
-        <line
-          x1="150"
-          y1="290"
-          x2="150"
-          y2="340"
-          stroke={ventColor}
-          strokeWidth="2"
-          strokeDasharray={ventActive ? "8 4" : "none"}
-          className={ventActive ? "flow-line" : ""}
-        />
+        <Pipe y1={290} y2={340} color={ventColor} active={ventActive} />
       </g>
       <g className="diagram-badges">
         {authorityVisible && (

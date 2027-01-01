@@ -10,6 +10,7 @@
 import "schemas/arc/program"
 import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 
 Key = v0.Key
@@ -25,6 +26,15 @@ Base struct extends v4.Base {
     source
     folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
+    }
+    handle  string = "" {
+        @doc value           """
+            names the Arc in files, links, and scripts. The handle of a module is the
+            last segment of its import path. It is unique in its folder. In a create, an
+            empty handle asks the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
     }
     reads   channel.Key[] = [] {
         @doc value """
@@ -51,6 +61,10 @@ Base struct extends v4.Base {
         @doc value """
             is the project that holds the Arc. Absent when the Arc is global.
         """
+    }
+    name    resource.Name     {
+        @doc value           "is a human-readable name for the module."
+        @validate min_length 1
     }
 }
 

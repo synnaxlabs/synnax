@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,7 +72,7 @@ describe("Tooltip.Overflow", () => {
     advance(PAST_DELAY);
     const tips = getTooltips();
     expect(tips).toHaveLength(1);
-    expect(tips[0].textContent).toBe(LONG_NAME);
+    expect(mustAt(tips, 0).textContent).toBe(LONG_NAME);
   });
 
   it("should show the full text of a label cut by its line clamp", () => {
@@ -111,7 +112,7 @@ describe("Tooltip.Overflow", () => {
     advance(PAST_DELAY);
     const tips = getTooltips();
     expect(tips).toHaveLength(1);
-    expect(tips[0].closest("dialog")).toBe(label.closest("dialog"));
+    expect(mustAt(tips, 0).closest("dialog")).toBe(label.closest("dialog"));
   });
 
   it("should not show a tooltip for a label that fits", () => {
@@ -169,7 +170,7 @@ describe("Tooltip.Overflow", () => {
     advance(PAST_DELAY);
     const tips = getTooltips();
     expect(tips).toHaveLength(1);
-    expect(tips[0].textContent).toBe("Own tooltip");
+    expect(mustAt(tips, 0).textContent).toBe("Own tooltip");
   });
   it("should open an element's tooltip at once after a cut label's tooltip", () => {
     const c = render(
