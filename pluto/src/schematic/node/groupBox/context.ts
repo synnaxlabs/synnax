@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,9 @@ export const Locked = Store.createMembership("GroupBox.Locked");
 /** Held holds the keys of the nodes that a person drags. */
 export const Held = Store.createMembership("GroupBox.Held");
 
+/** Unseen holds the keys of the groups that draw nothing of their own. */
+export const Unseen = Store.createMembership("GroupBox.Unseen");
+
 /** useMembers returns the keys of the nodes that the group box holds. */
 export const useMembers = (key: string): string[] =>
   [...Parents.useEntries()].flatMap(([k, parent]) => (parent === key ? [k] : []));
@@ -37,6 +40,20 @@ export const ancestorsOf = (
   }
   return ancestors;
 };
+
+/** seenIn returns the keys of the nodes that a person sees as the parts of a group: its
+ * own, and in place of a group that draws nothing, the parts of that one. */
+export const seenIn = (
+  group: string,
+  parentOf: ReadonlyMap<string, string>,
+  unseen: ReadonlySet<string>,
+): string[] =>
+  [...parentOf.keys()].filter((key) => {
+    if (unseen.has(key)) return false;
+    const around = ancestorsOf(key, parentOf);
+    const depth = around.indexOf(group);
+    return depth >= 0 && around.slice(0, depth).every((k) => unseen.has(k));
+  });
 
 /** depthOf returns how many group boxes hold the key, one inside the next. */
 export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number =>

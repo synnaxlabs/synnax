@@ -137,6 +137,12 @@ const configOf = async (
 
 const nodeEl = (key: string): Element => query(`.react-flow__node[data-id="${key}"]`);
 
+/** frameOf returns where the frame of a group draws on the screen. */
+const frameOf = (key: string): DOMRect =>
+  query(
+    `.react-flow__node[data-id="${key}"] .pluto-group-box__frame`,
+  ).getBoundingClientRect();
+
 const enter = async (key: string): Promise<void> => {
   await act(async () => void fireEvent.dblClick(nodeEl(key)));
   await waitFor(() => expect(selectedKeys()).toEqual([key]));
@@ -306,21 +312,39 @@ describe("Schematic editing", () => {
         tile("b", inner, "inner"),
         tile("c", xy.translate(AT, { x: 150, y: 0 }), "g"),
       ]);
-      const height = (): number =>
-        query(
-          '.react-flow__node[data-id="g"] .pluto-group-box__frame',
-        ).getBoundingClientRect().height;
       await enter("c");
       const drop = await hold("c", { x: 10, y: 10 });
       await waitFor(async () =>
         expect((await placeOf(s)).inner.y).toBeGreaterThan(AT.y),
       );
-      const held = height();
+      const held = frameOf("g").height;
       expect((await nodesOf(s)).c.parent).toBe("g");
       await drop();
       await waitFor(async () => expect((await placeOf(s)).c.y).toBe(AT.y));
       await act(async () => await frame());
-      expect(held).toBeCloseTo(height(), 0);
+      expect(held).toBeCloseTo(frameOf("g").height, 0);
+    });
+
+    it("should line up by the parts of a group that draws nothing, in a drag too", async () => {
+      const inner = xy.translate(AT, { x: 72, y: 0 });
+      const s = await renderSchematic([
+        group("g", AT, { layout: ROW }),
+        tile("a", AT, "g", 150),
+        group("inner", inner, { layout: COLUMN }, "g"),
+        { ...tile("b", inner, "inner"), name: "Supply" },
+        tile("c", xy.translate(AT, { x: 150, y: 0 }), "g"),
+      ]);
+      await enter("c");
+      const drop = await hold("c", { x: 10, y: 10 });
+      const y = AT.y + NAMED;
+      await waitFor(async () =>
+        expect(await placeOf(s)).toMatchObject({ a: { y }, b: { y } }),
+      );
+      const held = frameOf("g").height;
+      await drop();
+      await waitFor(async () => expect((await placeOf(s)).c.y).toBe(y));
+      await act(async () => await frame());
+      expect(held).toBeCloseTo(frameOf("g").height, 0);
     });
 
     it("should paste a group with its layout as one undo step", async () => {
@@ -770,11 +794,6 @@ describe("Schematic editing", () => {
     });
 
     describe("nested", () => {
-      const frameIn = (key: string): DOMRect =>
-        query(
-          `.react-flow__node[data-id="${key}"] .pluto-group-box__frame`,
-        ).getBoundingClientRect();
-
       const framed = (key: string, by: number, parent?: string): NewNode =>
         group(
           key,
@@ -806,7 +825,7 @@ describe("Schematic editing", () => {
           const name = screen.getByText("A tank with a wide name");
           const { left, right } = name.getBoundingClientRect();
           expect(left).toBeLessThan(nodeEl("a").getBoundingClientRect().left - 5);
-          const [outer, inner] = [frameIn("g"), frameIn("inner")];
+          const [outer, inner] = [frameOf("g"), frameOf("inner")];
           expect(left - inner.left).toBeCloseTo(10, 0);
           expect(inner.right - right).toBeCloseTo(10, 0);
           expect(inner.left - outer.left).toBeCloseTo(10, 0);
@@ -822,7 +841,7 @@ describe("Schematic editing", () => {
           named("left", "A"),
         ]);
         const before = await waitFor(() => {
-          const outer = frameIn("g");
+          const outer = frameOf("g");
           expect(outer.left).toBeLessThan(
             nodeEl("a").getBoundingClientRect().left - 25,
           );
@@ -830,10 +849,10 @@ describe("Schematic editing", () => {
         });
         await rename("A", "A longer name");
         await waitFor(() => {
-          expect(frameIn("inner").left).toBeLessThan(before.left);
-          expect(frameIn("inner").left - frameIn("g").left).toBeCloseTo(10, 0);
+          expect(frameOf("inner").left).toBeLessThan(before.left);
+          expect(frameOf("inner").left - frameOf("g").left).toBeCloseTo(10, 0);
         });
-        expect(frameIn("g").right).toBeCloseTo(before.right, 0);
+        expect(frameOf("g").right).toBeCloseTo(before.right, 0);
       });
     });
 

@@ -42,6 +42,14 @@ const EMPTY: dimensions.Dimensions = {
 export const labelOf = (config: Config, name: string): string =>
   isPlain(config) ? Label.drawnText(config.label, name) : "";
 
+/** isSeen returns whether a group draws a fill, a border, or a label. One that does
+ * lines up by its frame in the group around it, and one that does not by its parts. */
+export const isSeen = (config: Config, name: string): boolean =>
+  isPlain(config) &&
+  (config.fillColor != null ||
+    config.strokeColor != null ||
+    labelOf(config, name) !== "");
+
 /**
  * fitsNames returns whether the frame of a group holds the names of its parts too. One
  * with no label and no look fits only their bodies.

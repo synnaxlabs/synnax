@@ -1118,7 +1118,8 @@
 - The bodies of the parts line up, not their names, so a pipe between two of them stays
   straight. A name, a readout, or a placed control icon that reaches past a body gets
   its own room, and the gap starts after it, so no name draws over the next part. A
-  group inside another lines up by its frame, which holds the names of its parts.
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.

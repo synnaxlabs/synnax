@@ -33,6 +33,17 @@ export const drawnBox = ({ box: body, reach }: Part): box.Box => {
   });
 };
 
+/** partIn returns the part that draws in the box and has the body. */
+export const partIn = (drawn: box.Box, body: box.Box): Part => ({
+  box: body,
+  reach: {
+    above: box.top(body) - box.top(drawn),
+    below: box.bottom(drawn) - box.bottom(body),
+    left: box.left(body) - box.left(drawn),
+    right: box.right(drawn) - box.right(body),
+  },
+});
+
 /** Gap is the space between two columns, or between two lines, of a layout. */
 export interface Gap {
   /** axis is "x" for a space between two columns. */

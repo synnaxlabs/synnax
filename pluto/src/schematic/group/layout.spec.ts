@@ -304,7 +304,64 @@ describe("Group.layOut", () => {
     expect(run(s, [at("outer", 0, 0)])).toMatchObject({
       inner: [0, 0],
       a: [10, 10],
-      c: [70, 0],
+      c: [70, 10],
+    });
+  });
+
+  describe("a group inside a row", () => {
+    const named = drawn({ a: { above: 18 } });
+    const nested = (fields: Parameters<typeof createConfig>[0], name?: string) =>
+      doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        { ...group("inner", 50, 0, { layout: COLUMN, ...fields }, "outer"), name },
+        part("a", 50, 18, { parent: "inner" }),
+        part("b", 50, 68, { parent: "inner" }),
+      );
+
+    it("should line up by its parts when it draws nothing of its own", () => {
+      expect(run(nested({}), [at("outer", 0, 0)], { drawnOf: named })).toEqual({
+        outer: [0, 0],
+        c: [0, 18],
+        inner: [50, 0],
+        a: [50, 18],
+        b: [50, 68],
+      });
+    });
+
+    it("should line up by the parts of a group inside it that draws nothing", () => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        group("middle", 50, 0, { layout: COLUMN }, "outer"),
+        group("inner", 50, 0, { layout: COLUMN }, "middle"),
+        part("a", 50, 18, { parent: "inner" }),
+      );
+      expect(run(s, [at("outer", 0, 0)], { drawnOf: named })).toMatchObject({
+        c: [0, 18],
+        a: [50, 18],
+      });
+    });
+
+    it.each([
+      ["a fill", nested({ fillColor: RED, padding: Node.GroupBox.evenly(0) })],
+      ["a border", nested({ strokeColor: RED, padding: Node.GroupBox.evenly(0) })],
+    ])("should line up by its frame when it has %s", (_, s) => {
+      expect(run(s, [at("outer", 0, 0)], { drawnOf: named })).toMatchObject({
+        c: [0, 0],
+        a: [50, 18],
+      });
+    });
+
+    it("should line up by its frame when it has a label", () => {
+      const drawnOf = drawn({
+        a: { above: 18 },
+        inner: { label: { width: 30, height: 20 } },
+      });
+      expect(run(nested({}, "Pumps"), [at("outer", 0, 0)], { drawnOf })).toMatchObject({
+        c: [0, 0],
+        a: [50, 18 + 26],
+      });
     });
   });
 

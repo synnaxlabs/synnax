@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 
-const { drawnBox, inOrder, slotsOf, withMoving } = Node.GroupBox;
+const { drawnBox, inOrder, partIn, slotsOf, withMoving } = Node.GroupBox;
 
 const layout = (input: z.input<typeof schematic.groupLayoutZ>): schematic.GroupLayout =>
   schematic.groupLayoutZ.parse(input);
@@ -57,6 +57,13 @@ const place = (
     key: "abcdefgh"[i],
     box: box.construct(at, sizes[i]),
   }));
+
+describe("GroupBox.partIn", () => {
+  it("should give the part with the body that draws in the box", () => {
+    const drawn = part(40, 30, { above: 18, below: 4, left: 7, right: 9 });
+    expect(partIn(drawnBox(drawn), drawn.box)).toEqual(drawn);
+  });
+});
 
 describe("GroupBox.slotsOf", () => {
   it("should put the parts of a row side by side, the gap apart", () => {

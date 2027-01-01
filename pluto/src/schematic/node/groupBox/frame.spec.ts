@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 
-const { createConfig, fitsNames, frameOf, labelOf, paddingOf, withIconRoom } =
+const { createConfig, fitsNames, frameOf, isSeen, labelOf, paddingOf, withIconRoom } =
   Node.GroupBox;
 
 const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
@@ -95,6 +95,20 @@ describe("GroupBox.labelOf", () => {
     expect(labelOf(createConfig({ label: HIDDEN }), "Fuel")).toEqual("");
     expect(labelOf(createConfig({ wall: WALL }), "Fuel")).toEqual("");
     expect(labelOf(createConfig({ assembly: true }), "Fuel")).toEqual("");
+  });
+});
+
+describe("GroupBox.isSeen", () => {
+  it.each([
+    ["a group with no name", {}, "", false],
+    ["a group with a name", {}, "Fuel", true],
+    ["a hidden label", { label: HIDDEN }, "Fuel", false],
+    ["a fill", { fillColor: RED }, "", true],
+    ["a border", { strokeColor: RED }, "", true],
+    ["a layout", { layout: ROW }, "", false],
+    ["an assembly", { assembly: true }, "Fuel", false],
+  ])("should tell it of %s", (_, fields, name, want) => {
+    expect(isSeen(createConfig(fields), name)).toBe(want);
   });
 });
 

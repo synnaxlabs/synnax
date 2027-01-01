@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,6 +48,7 @@ import {
   useSingleDispatch,
   useUndo,
   useUngroup,
+  useUnseen,
   useWholeGroup,
 } from "@/schematic/queries";
 import { Relayout } from "@/schematic/Relayout";
@@ -335,22 +336,25 @@ const Provider = ({
   const parentOf = useParentOf();
   const locked = useLocked();
   const lock = useLock();
+  const unseen = useUnseen();
   return (
     <Node.GroupBox.Parents.Context value={parentOf}>
       <Node.GroupBox.Locked.Context
         value={[...locked]}
         onItem={(key) => lock.set([String(key)], !locked.has(String(key)))}
       >
-        <HighlightProvider>
-          <DragScope>
-            <Problem.Provider visible={visible} editable={editable}>
-              <Lens.Focus />
-              <LinesProvider snap={snap}>
-                <Tooltip.Provider>{children}</Tooltip.Provider>
-              </LinesProvider>
-            </Problem.Provider>
-          </DragScope>
-        </HighlightProvider>
+        <Node.GroupBox.Unseen.Context value={[...unseen]}>
+          <HighlightProvider>
+            <DragScope>
+              <Problem.Provider visible={visible} editable={editable}>
+                <Lens.Focus />
+                <LinesProvider snap={snap}>
+                  <Tooltip.Provider>{children}</Tooltip.Provider>
+                </LinesProvider>
+              </Problem.Provider>
+            </DragScope>
+          </HighlightProvider>
+        </Node.GroupBox.Unseen.Context>
       </Node.GroupBox.Locked.Context>
     </Node.GroupBox.Parents.Context>
   );

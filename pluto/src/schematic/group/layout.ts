@@ -24,7 +24,9 @@ const {
   isConfig,
   isContainer,
   isLaidOut,
+  isSeen,
   paddingOf,
+  partIn,
   slotsOf,
   inOrder,
   withIconRoom,
@@ -87,9 +89,16 @@ class Boxes {
     const parts = this.partsOf(key, config);
     if (parts == null) return null;
     const label = this.drawnOf(key)?.label;
-    // A group lines up by its frame, which holds the names of its parts.
-    const frame = frameOf({ config, name, position, parts, label, held: this.held });
-    return { box: frame.box };
+    const { box: b } = frameOf({
+      config,
+      name,
+      position,
+      parts,
+      label,
+      held: this.held,
+    });
+    if (isSeen(config, name) || parts.length === 0) return { box: b };
+    return partIn(b, box.bound(parts.map((p) => p.box)));
   }
 
   /** partsOf returns the parts that the frame of a group fits, or null when the canvas
