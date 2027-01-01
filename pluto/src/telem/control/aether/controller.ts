@@ -133,19 +133,25 @@ export class Controller
   private readonly registry = new Set<AetherControllerTelem>();
   private needsScheduled = false;
   private readonly openWriter: OpenWriter;
-  private writer?: framer.Writer;
   /**
-   * The key of the control subject of the newest writer. It outlives the writer, whose
-   * release can reach the control state later.
+   * The open writer of each channel. The Core adds no channel to an open writer, so a
+   * channel that comes while the controller has control gets a writer of its own.
    */
-  private subjectKey?: string;
+  private readonly writers = new Map<channel.Key, framer.Writer>();
+  /** The channels whose writer ended with no release. The next open takes them back. */
+  private readonly lost = new Set<channel.Key>();
+  /**
+   * The keys of the control subjects of the writers since the controller last had none.
+   * They outlive the writers, whose release can reach the control state later.
+   */
+  private readonly subjectKeys = new Set<string>();
   /**
    * The unit of each channel that the writer opened in. A corrected label changes the
    * text of a unit, and never its key.
    */
-  private unitKeys = new Map<channel.Key, channel.UnitKey>();
-  /** Why the last writer ended with no release. Its status is already shown. */
-  private lostErr?: Error;
+  private readonly unitKeys = new Map<channel.Key, channel.UnitKey>();
+  /** Why writers ended with no release. The status of each is already shown. */
+  private readonly lostErrs = new WeakSet<Error>();
   /**
    * Changes with each release, and is null while a release closes the writer. A
    * command opens a writer only while it is the same, so it never undoes a release.
@@ -213,12 +219,12 @@ export class Controller
   }
 
   /**
-   * @returns true when the subject is the writer of this controller. The control state
+   * @returns true when the subject is a writer of this controller. The control state
    * can name a new writer before the reply to its open brings its key, so while one
    * opens, any subject with the source of this controller counts.
    */
   holds({ key, source }: control.Subject): boolean {
-    if (key === this.subjectKey) return true;
+    if (this.subjectKeys.has(key)) return true;
     if (this.acquirePromise == null || source == null) return false;
     return deep.equal(source, this.state.source);
   }
@@ -300,7 +306,7 @@ export class Controller
     );
   }
 
-  /** Returns control of some channels, and closes the writer with the last one. */
+  /** Returns control of some channels, and closes every writer with the last one. */
   returnChannels(channels: channel.Key[]): void {
     this.internal.runAsync(() => this.request(() => this.doReturnChannels(channels)), {
       message: RETURN_FAILED,
@@ -345,14 +351,14 @@ export class Controller
 
   private async doAcquireAll(): Promise<void> {
     // A writer that is open, or that opens now, can have less authority.
-    const widens = this.writer != null || this.acquirePromise != null;
+    const widens = this.hasWriter || this.acquirePromise != null;
     const before = new Map(this.wanted);
     const wasPartial = this.partial;
     this.wantAll();
     // The end of an earlier request can have cleared it.
-    this.acquireExplicit = this.writer == null;
-    if (this.writer == null) await this.doAcquire();
-    if (!widens || this.writer == null) return;
+    this.acquireExplicit = !this.hasWriter;
+    if (!this.hasWriter) await this.doAcquire();
+    if (!widens || !this.hasWriter) return;
     try {
       await this.setAuthority(this.state.needsControlOf, this.state.authority);
     } catch (err) {
@@ -389,16 +395,16 @@ export class Controller
     if (this.acquirePromise != null) await this.acquirePromise;
     const before = new Map(this.wanted);
     const wasPartial = this.partial;
-    const opens = this.writer == null;
+    const opens = !this.hasWriter;
     if (opens) {
       this.wanted.clear();
       this.partial = true;
     }
     keys.forEach((key) => this.wanted.set(key, authority));
     try {
-      if (opens) await this.doAcquire(TAKE_FAILED);
+      if (opens) await this.doAcquire(TAKE_FAILED, keys);
       else await this.setAuthority(keys, authority, TAKE_FAILED);
-      if (this.writer != null) return;
+      if (this.covers(keys)) return;
     } catch (err) {
       this.restore(before, wasPartial);
       throw errors.fromUnknown(err);
@@ -416,15 +422,18 @@ export class Controller
   private async doReturnChannels(channels: channel.Key[]): Promise<void> {
     if (this.acquirePromise != null) await this.acquirePromise;
     // With no writer, this controller holds no control.
-    if (this.writer == null) return;
+    if (!this.hasWriter) return;
     const before = channels.map((key) => [key, this.authorityOf(key)] as const);
     channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
     const holdsNone = this.state.needsControlOf.every(
-      (key) => this.authorityOf(key) === control.ZERO_AUTHORITY,
+      (key) =>
+        !this.writers.has(key) || this.authorityOf(key) === control.ZERO_AUTHORITY,
     );
     if (holdsNone) return await this.doRelease(RETURN_FAILED);
     try {
-      await this.setAuthority(channels, control.ZERO_AUTHORITY, RETURN_FAILED);
+      // A channel with no writer has no control to return.
+      const held = channels.filter((key) => this.writers.has(key));
+      await this.setAuthority(held, control.ZERO_AUTHORITY, RETURN_FAILED);
     } catch (err) {
       // The Core still gives the channels to the writer.
       before.forEach(([key, authority]) => this.wanted.set(key, authority));
@@ -437,7 +446,8 @@ export class Controller
    * @param units - The unit of the values. Empty, or text that names no unit, writes
    * them as they are.
    * @throws ValidationError when the values do not convert to the unit of the writer,
-   * or when control is released before they are sent.
+   * when another writer keeps a channel that this controller has not taken yet, or when
+   * control is released before they are sent.
    */
   async command(
     key: channel.Key,
@@ -448,8 +458,9 @@ export class Controller
     const command = this.claim(key, tenure).then(
       async () =>
         await this.withRetry(
-          async () =>
-            await this.writer?.write(key, await this.convert(key, values, units)),
+          [key],
+          async (writer) =>
+            await writer.write(key, await this.convert(key, values, units)),
           undefined,
           tenure,
         ),
@@ -465,15 +476,38 @@ export class Controller
   /**
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
+   * @throws {ValidationError} if the channel has no writer yet and another one keeps it.
    */
   private async claim(key: channel.Key, tenure: symbol | null): Promise<void> {
     const { client } = this.internal;
-    if (client == null || this.writer == null) return;
+    if (client == null || !this.hasWriter) return;
+    if (!this.writers.has(key)) await this.checkTakeable(client, key);
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
     this.checkTenure(tenure);
     this.wanted.set(key, this.state.authority);
-    await this.setAuthority([key], this.state.authority);
+    // A writer that opens for the channel opens with the wanted authority.
+    if (this.writers.has(key)) await this.setAuthority([key], this.state.authority);
+  }
+
+  /**
+   * The Core drops a write to a channel that another writer keeps, with no error.
+   * @throws {ValidationError} if a new writer would not get control of the channel.
+   */
+  private async checkTakeable(client: Synnax, key: channel.Key): Promise<void> {
+    const others = await this.othersOn(client, [key]);
+    if (others.length === 0) return;
+    const { name, virtual, concurrency } = await client.channels.retrieve(key);
+    const isShared = virtual && concurrency === xcontrol.Concurrency.shared;
+    const own = this.authorityOf(key);
+    // On equal authority the first writer keeps a channel that is not shared.
+    const keeper = others.find(({ authority }) =>
+      isShared ? authority > own : authority >= own,
+    );
+    if (keeper == null) return;
+    throw new ValidationError(
+      `${keeper.subject.name} has control of ${name}, so the command was not sent. Take control of ${name}, then send the command again.`,
+    );
   }
 
   /** Converts values to the unit that the writer writes the channel in. */
@@ -520,10 +554,50 @@ export class Controller
     });
   }
 
-  /** Opens a writer. A failure shows a status with the message, and throws nothing. */
-  private async doAcquire(message: string = ACQUIRE_FAILED): Promise<void> {
+  private get hasWriter(): boolean {
+    return this.writers.size > 0;
+  }
+
+  /** @returns whether each channel has an open writer, and at least one is open. */
+  private covers(keys: channel.Key[]): boolean {
+    return this.hasWriter && keys.every((key) => this.writers.has(key));
+  }
+
+  /** Forgets a writer, and returns the channels that it had. */
+  private drop(writer: framer.Writer): channel.Key[] {
+    const keys = Array.from(this.writers.keys()).filter(
+      (key) => this.writers.get(key) === writer,
+    );
+    keys.forEach((key) => this.writers.delete(key));
+    return keys;
+  }
+
+  /**
+   * @returns the channels that the next writer opens on. The first writer takes every
+   * channel. A later one takes only what was asked for or lost, so a symbol that another
+   * person adds takes no control before a person here commands it.
+   */
+  private channelsToOpen(asked: channel.Key[]): channel.Key[] {
+    const { needsControlOf } = this.state;
+    const commanded = this.commanded();
+    const keys = new Set([
+      ...needsControlOf.filter((key) => !this.hasWriter || this.lost.has(key)),
+      // The lookup leaves a deleted channel out of needsControlOf.
+      ...asked.filter((key) => needsControlOf.includes(key) || !commanded.has(key)),
+    ]);
+    return Array.from(keys).filter((key) => !this.writers.has(key));
+  }
+
+  /**
+   * Opens a writer on the channels that {@link channelsToOpen} gives. A failure shows a
+   * status with the message, and throws nothing.
+   */
+  private async doAcquire(
+    message: string = ACQUIRE_FAILED,
+    asked: channel.Key[] = [],
+  ): Promise<void> {
     if (this.acquirePromise != null) return await this.acquirePromise;
-    this.acquirePromise = this.doAcquireImpl(message);
+    this.acquirePromise = this.doAcquireImpl(message, asked);
     try {
       await this.acquirePromise;
     } finally {
@@ -533,7 +607,7 @@ export class Controller
     }
   }
 
-  private async doAcquireImpl(message: string): Promise<void> {
+  private async doAcquireImpl(message: string, asked: channel.Key[]): Promise<void> {
     const { client, addStatus } = this.internal;
     const { name } = this.state;
     if (client == null)
@@ -556,8 +630,9 @@ export class Controller
             ...missing.map((e) => e.message),
           ].join("\n"),
         });
-      const needsControlOf = this.state.needsControlOf;
-      if (needsControlOf.length === 0)
+      const keys = this.channelsToOpen(asked);
+      if (keys.length === 0 && this.hasWriter) return;
+      if (keys.length === 0)
         return addStatus({
           variant: "warning",
           name,
@@ -567,7 +642,7 @@ export class Controller
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
-      const channels = await client.channels.retrieve(needsControlOf);
+      const channels = await client.channels.retrieve(keys);
       const timeGroups = channels.filter((c) => !c.virtual).map((c) => [c.key]);
       // A writer that names its unit keeps it when the unit of the channel changes.
       const units = Object.fromEntries(
@@ -576,15 +651,19 @@ export class Controller
           .map((c) => [c.key, c.unit]),
       );
       const writer = await this.openWriter(client, {
-        channels: needsControlOf,
+        channels: keys,
         controlSubject: { name: this.state.name, source: this.state.source },
-        authorities: needsControlOf.map((key) => this.authorityOf(key)),
+        authorities: keys.map((key) => this.authorityOf(key)),
         units,
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
-      this.writer = writer;
-      this.subjectKey = writer.subjectKey;
-      this.unitKeys = new Map(channels.map((c) => [c.key, c.unitKey]));
+      if (!this.hasWriter) this.subjectKeys.clear();
+      this.subjectKeys.add(writer.subjectKey);
+      keys.forEach((key) => {
+        this.writers.set(key, writer);
+        this.lost.delete(key);
+      });
+      channels.forEach((c) => this.unitKeys.set(c.key, c.unitKey));
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)
@@ -592,21 +671,26 @@ export class Controller
       this.setState((p) => ({ ...p, status: "acquired" }));
       writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
-      this.setState((p) => ({ ...p, status: "failed" }));
+      if (!this.hasWriter) this.setState((p) => ({ ...p, status: "failed" }));
       addStatus(cstatus.fromException(err, { message, name }));
     }
   }
 
   /** Drops a writer that ended with no release. The next command opens a new one. */
   private handleEnd(writer: framer.Writer, err: Error): void {
-    if (this.writer !== writer) return;
-    this.writer = undefined;
-    this.setState((p) => ({ ...p, status: "failed" }));
+    const keys = this.drop(writer);
+    if (keys.length === 0) return;
+    keys.forEach((key) => this.lost.add(key));
+    const { hasWriter } = this;
+    if (!hasWriter) this.setState((p) => ({ ...p, status: "failed" }));
     // The Console already shows a lost connection and an ended session.
     if (Controller.isWriterEnded(err) || SessionEndedError.matches(err)) return;
-    this.lostErr = err;
+    this.lostErrs.add(err);
     this.internal.addStatus(
-      cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
+      cstatus.fromException(err, {
+        message: hasWriter ? "Lost control of some channels" : "Lost control",
+        name: this.state.name,
+      }),
     );
   }
 
@@ -620,20 +704,26 @@ export class Controller
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
     this.tenure = null;
-    try {
-      await this.writer?.close();
-    } catch (err) {
+    const closes = await Promise.allSettled(
+      Array.from(
+        new Set(this.writers.values()),
+        async (writer) => await writer.close(),
+      ),
+    );
+    for (const close of closes) {
+      if (close.status === "fulfilled") continue;
+      const err: unknown = close.reason;
       // The Core frees a writer's control when its session or its connection ends.
-      if (SessionEndedError.matches(err) || Controller.isConnectionLost(err)) return;
+      if (SessionEndedError.matches(err) || Controller.isConnectionLost(err)) continue;
       this.internal.addStatus(
         cstatus.fromException(err, { message, name: this.state.name }),
       );
-    } finally {
-      this.wantAll();
-      this.setState((p) => ({ ...p, status: "released" }));
-      this.writer = undefined;
-      this.tenure = Symbol("tenure");
     }
+    this.wantAll();
+    this.setState((p) => ({ ...p, status: "released" }));
+    this.writers.clear();
+    this.lost.clear();
+    this.tenure = Symbol("tenure");
   }
 
   private static isConnectionLost(e: unknown): boolean {
@@ -655,8 +745,8 @@ export class Controller
     } catch (e) {
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
     } finally {
-      // Another command can have opened the next writer during the close.
-      if (this.writer === writer) this.writer = undefined;
+      // A handler of the end can have dropped it, and a command opened the next one.
+      this.drop(writer).forEach((key) => this.lost.add(key));
     }
   }
 
@@ -668,37 +758,58 @@ export class Controller
     );
   }
 
-  private async ensureWriter(tenure: symbol | null, message?: string): Promise<void> {
+  private async ensureWriter(
+    keys: channel.Key[],
+    tenure: symbol | null,
+    message?: string,
+  ): Promise<void> {
     this.checkTenure(tenure);
-    if (this.writer != null) return;
-    await this.doAcquire(message);
-    // A disabled controller drops the request without an error.
-    if (!this.state.disabled) this.checkTenure(tenure);
+    while (!this.covers(keys)) {
+      const opening = this.acquirePromise;
+      await (opening ?? this.doAcquire(message, keys));
+      // A disabled controller drops the request without an error.
+      if (!this.state.disabled) this.checkTenure(tenure);
+      // A writer that opened for another request can leave out some of the channels.
+      if (opening == null || !this.hasWriter) return;
+    }
   }
 
+  /** The writer of the channels, or any writer when the caller names none. */
+  private writerOf([key]: channel.Key[]): framer.Writer | undefined {
+    return key == null ? this.writers.values().next().value : this.writers.get(key);
+  }
+
+  /**
+   * Calls fn with the writer of the channels, which it opens first when there is none.
+   * It calls nothing when no writer opens, as the open showed why.
+   * @param keys - Channels that share one writer. Empty lets fn use any writer.
+   */
   private async withRetry(
-    fn: () => Promise<void>,
+    keys: channel.Key[],
+    fn: (writer: framer.Writer) => Promise<void>,
     message?: string,
     tenure: symbol | null = this.tenure,
   ): Promise<void> {
     if (this.state.disabled) return;
-    await this.ensureWriter(tenure, message);
-    const { writer } = this;
+    await this.ensureWriter(keys, tenure, message);
+    const writer = this.writerOf(keys);
+    if (writer == null) return;
     try {
-      await fn();
+      await fn(writer);
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
-      if (e === this.lostErr) return;
+      if (e instanceof Error && this.lostErrs.has(e)) return;
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
       // Another command can have opened the next writer already.
-      if (writer != null && this.writer === writer) await this.closeWriter(writer);
-      await this.ensureWriter(tenure, message);
-      await fn();
+      if (this.writerOf(keys) === writer) await this.closeWriter(writer);
+      await this.ensureWriter(keys, tenure, message);
+      const next = this.writerOf(keys);
+      if (next != null) await fn(next);
     }
   }
 
   /**
-   * Writes to the channels of the controller, as {@link framer.Writer.write} does.
+   * Writes to channels that share one writer, as {@link framer.Writer.write} does.
    * @throws ValidationError when control is released before the write is sent.
    */
   async set(
@@ -708,7 +819,11 @@ export class Controller
       | Record<channel.Key | channel.Name, framer.CrudeSamples>,
     series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
-    await this.withRetry(async () => await this.writer?.write(channelsOrData, series));
+    const keys = typeof channelsOrData === "number" ? [channelsOrData] : [];
+    await this.withRetry(
+      keys,
+      async (writer) => await writer.write(channelsOrData, series),
+    );
   }
 
   /**
@@ -721,10 +836,22 @@ export class Controller
     value: control.Authority,
     message?: string,
   ): Promise<void> {
-    await this.withRetry(
-      async () =>
-        await this.writer?.setAuthority(new Map(channels.map((k) => [k, value]))),
-      message,
+    if (this.state.disabled || channels.length === 0) return;
+    const { tenure } = this;
+    await this.ensureWriter(channels, tenure, message);
+    const byWriter = Map.groupBy(channels, (key) => this.writers.get(key));
+    await Promise.all(
+      Array.from(byWriter, async ([writer, keys]) => {
+        // The open showed why these channels have no writer.
+        if (writer == null) return;
+        const authorities = new Map(keys.map((key) => [key, value]));
+        await this.withRetry(
+          keys,
+          async (writer) => await writer.setAuthority(authorities),
+          message,
+          tenure,
+        );
+      }),
     );
   }
 

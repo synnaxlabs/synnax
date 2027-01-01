@@ -283,6 +283,22 @@ describe("telem/control/parts/Store", () => {
     expect(onChange).toHaveBeenCalledOnce();
   });
 
+  it("should show the writers of this view as one holder", () => {
+    store.register("fan", { name: "F-1", channels: [5] });
+    store.update(CONFIG, [
+      { ...held(1, "writer-b"), mine: true },
+      { ...held(5, "writer-a", control.ABSOLUTE_AUTHORITY), mine: true },
+      { ...held(2, "writer-c"), mine: true },
+      { ...held(3, "writer-b"), mine: true },
+    ]);
+    expect(
+      store.getGroups().map(({ holder, items }) => [holder.absolute, items.length]),
+    ).toEqual([
+      [false, 2],
+      [true, 1],
+    ]);
+  });
+
   it("should group the parts by holder, with absolute control apart", () => {
     store.register("heater", { name: "XV-10", channels: [4] });
     store.register("fan", { name: "F-1", channels: [5] });
