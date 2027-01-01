@@ -54,7 +54,6 @@ export const Relayout = (): null => {
     if (client == null) return;
     const { schematics } = client;
     let wait: Wait | null = null;
-    let placing = false;
 
     const end = (): actions.Transaction<schematic.Action> | null => {
       if (wait == null) return null;
@@ -79,10 +78,7 @@ export const Relayout = (): null => {
           : [],
       );
       const actions = preprocess(s, moves);
-      if (actions.length === 0) return;
-      placing = true;
-      wait.tx.add(actions);
-      placing = false;
+      if (actions.length > 0) wait.tx.add(actions);
     };
 
     const schedule = (): void => {
@@ -91,7 +87,6 @@ export const Relayout = (): null => {
     };
 
     const handleEdit = (edit: schematic.Action[]): void => {
-      if (placing) return;
       const keys = Group.resizedBy(read()?.nodes ?? [], edit);
       if (keys.length === 0) return;
       if (wait == null) {
@@ -113,8 +108,14 @@ export const Relayout = (): null => {
     const handleUndo = (): void => {
       if (wait == null) return;
       const undone = schematics.hasRedo(key);
-      if (undone && !wait.undone) end()?.abort();
-      else wait.undone = undone;
+      if (!undone || wait.undone) {
+        wait.undone = undone;
+        return;
+      }
+      // The undo writes the schematic only after this call, with the moves in it, so
+      // the abort that takes them out comes next.
+      const tx = end();
+      queueMicrotask(() => tx?.abort());
     };
 
     const stops = [

@@ -38,8 +38,6 @@ const path = deep.path<schematic.GroupBoxNodeConfig>();
 
 const COLUMN_BOUNDS = { lower: 1, upper: 20 };
 
-const SPACING_DRAG_SCALE = { x: 0.25, y: 2 };
-
 /** FREE is the key of the layout option that places no parts, which reads as an absent
  * layout. */
 const FREE = "free";
@@ -166,10 +164,8 @@ const LayoutSection = ({ partCount }: Pick<FormProps, "partCount">): ReactElemen
           <Input.Numeric
             value={layout.gap}
             onChange={(gap) => change({ gap })}
+            {...Form.DIMENSIONS_INPUT_PROPS}
             bounds={SPACING_BOUNDS}
-            dragScale={SPACING_DRAG_SCALE}
-            integer
-            endContent="px"
           />
         </Input.Item>
       )}
@@ -215,10 +211,7 @@ const AppearanceSection = (): ReactElement => (
         <Input.Numeric
           value={value ?? BORDER_RADIUS}
           onChange={onChange}
-          bounds={SPACING_BOUNDS}
-          dragScale={SPACING_DRAG_SCALE}
-          integer
-          endContent="px"
+          {...Form.DIMENSIONS_INPUT_PROPS}
         />
       )}
     </Base.Field>

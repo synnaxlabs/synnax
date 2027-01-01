@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, sleep, TimeSpan, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -130,6 +131,14 @@ const nodeEl = (key: string): Element => query(`.react-flow__node[data-id="${key
 const enter = async (key: string): Promise<void> => {
   await act(async () => void fireEvent.dblClick(nodeEl(key)));
   await waitFor(() => expect(selectedKeys()).toEqual([key]));
+};
+
+/** rename types a name in place of the one that a symbol draws. */
+const rename = async (from: string, to: string): Promise<void> => {
+  const label = await screen.findByText(from);
+  fireEvent.doubleClick(label);
+  label.innerText = to;
+  fireEvent.keyDown(label, { key: "Enter" });
 };
 
 /** hold presses on a node and moves it, and returns the drop. */
@@ -346,10 +355,7 @@ describe("Schematic editing", () => {
         { ...tile("a", first, "g"), name: "A" },
         tile("b", second, "g"),
       ]);
-      const label = await screen.findByText("A");
-      fireEvent.doubleClick(label);
-      label.innerText = "A tank with a name that takes two lines";
-      fireEvent.keyDown(label, { key: "Enter" });
+      await rename("A", "A tank with a name that takes two lines");
       await waitFor(async () =>
         expect((await placeOf(s)).a.y).toBeGreaterThan(first.y + 5),
       );
@@ -362,6 +368,24 @@ describe("Schematic editing", () => {
       expect((await nodesOf(s)).a.name).not.toBe("A");
       s.undo();
       await waitFor(async () => expect((await nodesOf(s)).a.name).toBe("A"));
+    });
+
+    it("should take back the room for a longer name when an undo comes at once", async () => {
+      const first = { x: AT.x, y: AT.y + NAMED };
+      const second = { x: AT.x, y: first.y + SIZE.height + 10 };
+      const s = await renderSchematic([
+        group("g", AT, { layout: COLUMN }),
+        { ...tile("a", first, "g"), name: "A" },
+        tile("b", second, "g"),
+      ]);
+      await rename("A", "A tank with a name that takes two lines");
+      await waitFor(async () =>
+        expect((await placeOf(s)).a.y).toBeGreaterThan(first.y + 5),
+      );
+      s.undo();
+      await waitFor(async () => expect((await nodesOf(s)).a.name).toBe("A"));
+      await act(async () => await sleep.sleep(SETTLED));
+      expect(await placeOf(s)).toMatchObject({ a: first, b: second, g: AT });
     });
 
     it("should lay out the group again after an edit makes a part wider", async () => {
@@ -379,6 +403,32 @@ describe("Schematic editing", () => {
         b: xy.translate(second, by),
         c: xy.translate(third, by),
       });
+    });
+
+    it("should move no part when one grows with no edit, as a live value does", async () => {
+      const s = await renderSchematic(row());
+      const [a, b, c] = placesOf(3);
+      const el = nodeEl("a");
+      assert(el instanceof HTMLElement);
+      await act(async () => {
+        el.style.minWidth = "140px";
+        await sleep.sleep(SETTLED);
+      });
+      // The frame holds what the part covers now, and b stays under it.
+      expect(el.offsetWidth).toBe(140);
+      expect(await placeOf(s)).toMatchObject({ a, b, c, g: AT });
+    });
+
+    it("should move no part after an edit from another client", async () => {
+      const s = await renderSchematic(row());
+      const [a, b, c] = placesOf(3);
+      const path = ["nodes", "a", "config", "dimensions", "width"];
+      const remote = createTestClient();
+      await remote.schematics.retrieve(s.key);
+      await remote.schematics.dispatch(s.key, schematic.set({ path, value: 120 }));
+      await waitFor(() => expect(nodeEl("a").clientWidth).toBeGreaterThan(110));
+      await act(async () => await sleep.sleep(SETTLED));
+      expect(await placeOf(s)).toMatchObject({ a, b, c, g: AT });
     });
   });
 

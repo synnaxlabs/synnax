@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, map, patch, xy } from "@synnaxlabs/x";
+import { box, type dimensions, patch, xy } from "@synnaxlabs/x";
 
+import { buildParentOf, childrenOf } from "@/schematic/group/group";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 
@@ -46,9 +47,9 @@ const NONE: ReadonlySet<string> = new Set();
 class Boxes {
   readonly nodes: ReadonlyMap<string, schematic.Node>;
   readonly parentOf: ReadonlyMap<string, string>;
-  readonly children = new Map<string, string[]>();
+  readonly children: ReadonlyMap<string, string[]>;
   /** at holds the place of each node. */
-  readonly at = new Map<string, xy.XY>();
+  readonly at: Map<string, xy.XY>;
   /** held are the nodes that a person drags. */
   readonly held: ReadonlySet<string>;
   private readonly drawnOf: DrawnOf;
@@ -59,16 +60,12 @@ class Boxes {
     held: ReadonlySet<string> = NONE,
   ) {
     this.nodes = new Map(nodes.map((n) => [n.key, n]));
+    this.at = new Map(nodes.map((n) => [n.key, n.position]));
     this.drawnOf = drawnOf;
     this.held = held;
-    const parentOf = new Map<string, string>();
-    for (const { key, position, parent } of nodes) {
-      this.at.set(key, position);
-      if (parent == null) continue;
-      parentOf.set(key, parent);
-      map.getOrInsert(this.children, parent, () => []).push(key);
-    }
+    const parentOf = buildParentOf(nodes);
     this.parentOf = parentOf;
+    this.children = childrenOf(parentOf);
   }
 
   /** of returns the box that a node draws in, or null when the canvas does not draw all
@@ -155,9 +152,7 @@ export const resizedBy = (
 ): string[] => {
   const laidOut = new Set(nodes.filter((n) => isLaidOut(n.config)).map((n) => n.key));
   if (laidOut.size === 0) return [];
-  const parentOf = new Map(
-    nodes.flatMap(({ key, parent }) => (parent == null ? [] : [[key, parent]])),
-  );
+  const parentOf = buildParentOf(nodes);
   const keys = new Set<string>();
   for (const action of actions) {
     const key = editedOf(action);
@@ -184,7 +179,7 @@ class Plan {
   constructor({ current, actions, drawnOf, held = false }: LayOutParams) {
     this.before = new Map(current.nodes.map((n) => [n.key, n]));
     const { nodes } = schematic.reduceAll(current, actions).next;
-    const parentOf = new Map(nodes.map((n) => [n.key, n.parent]));
+    const parentOf = buildParentOf(nodes);
     const moved = new Set<string>();
     for (const a of actions) {
       if (a.type !== "set_node_position") continue;
@@ -223,9 +218,7 @@ class Plan {
   // with a layout. A container keeps its size, so nothing around it changes.
   private dirty(): Set<string> {
     const { nodes, parentOf } = this.boxes;
-    const was = new Map<string, string>();
-    for (const { key, parent } of this.before.values())
-      if (parent != null) was.set(key, parent);
+    const was = buildParentOf([...this.before.values()]);
     const dirty = new Set<string>();
     const climb = (start?: string, parents = parentOf): void => {
       if (start == null) return;
