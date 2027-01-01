@@ -24,9 +24,8 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-// CoverageTable is the table that holds what each rule covered in the last day. An
-// entry
-// has the key of its rule.
+// CoverageTable names the table of what each rule covered in the last day. An entry has
+// the key of its rule.
 const CoverageTable = "retention_coverage"
 
 // Grace is how long a person has to correct a mistake before a rule deletes for it: a

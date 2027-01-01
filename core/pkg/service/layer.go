@@ -2492,9 +2492,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	}
 }
 
-// recordOf returns the function that gives the record that a holder stands for: the
-// rule
-// of a retention coverage, which no client knows, or else what holders gives.
+// recordOf returns the function that gives the record that a holder stands for. The
+// coverage of a retention rule, which no client knows, stands for its rule.
 func recordOf(holders *taskconfig.Holders) func(gorp.Target) resource.ID {
 	return func(holder gorp.Target) resource.ID {
 		if holder.Table == retention.CoverageTable {
