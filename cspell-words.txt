@@ -44,7 +44,9 @@ authenticode
 authorised
 autocapture
 autoclean
+autoenables
 automations
+autoresizing
 autosequence
 aveva
 awst
@@ -209,6 +211,7 @@ emptyable
 endable
 endgroup
 enumerationv
+enumerationversions
 errchkjson
 errgroup
 errmatch
@@ -353,6 +356,7 @@ imagebuilder
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -411,6 +415,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -687,6 +692,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -755,8 +761,10 @@ structpb
 styletest
 subpackages
 subtabs
+subview
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcauth
 svcs
@@ -789,6 +797,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 temurin
 ternaryf
 tescom
@@ -847,6 +856,7 @@ undrawn
 undurable
 unfavoriting
 unfetched
+unfiled
 unflushed
 ungated
 ungroup
@@ -936,6 +946,7 @@ xcontrol
 xcrun
 xhttp
 xjson
+xjsonschema
 xmsgpack
 xstg
 xtce

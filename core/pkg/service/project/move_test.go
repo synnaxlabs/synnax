@@ -73,16 +73,24 @@ var _ = Describe("Move", func() {
 		return e
 	}
 
-	move := func(ctx SpecContext, keys ...uuid.UUID) ([]uuid.UUID, error) {
+	moveTo := func(
+		ctx SpecContext,
+		to *project.Key,
+		keys ...uuid.UUID,
+	) ([]uuid.UUID, error) {
 		var moved []uuid.UUID
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			moved, err = project.Move(
-				ctx, tx, table, p, keys,
+				ctx, tx, table, to, keys,
 				func(e *moveEntry) **project.Key { return &e.Project },
 			)
 			return err
 		})
 		return moved, err
+	}
+
+	move := func(ctx SpecContext, keys ...uuid.UUID) ([]uuid.UUID, error) {
+		return moveTo(ctx, &p, keys...)
 	}
 
 	retrieve := func(ctx SpecContext, k uuid.UUID) *moveEntry {
@@ -113,6 +121,15 @@ var _ = Describe("Move", func() {
 		out := create(ctx, &other)
 		Expect(move(ctx, in.Key, out.Key)).To(Equal([]uuid.UUID{out.Key}))
 		Expect(retrieve(ctx, in.Key).Project).To(Equal(&p))
+	})
+
+	It("Should make a record of a project global for a nil project", func(
+		ctx SpecContext,
+	) {
+		in := create(ctx, &p)
+		global := create(ctx, nil)
+		Expect(moveTo(ctx, nil, in.Key, global.Key)).To(Equal([]uuid.UUID{in.Key}))
+		Expect(retrieve(ctx, in.Key).Project).To(BeNil())
 	})
 
 	It("Should skip a key that does not exist", func(ctx SpecContext) {

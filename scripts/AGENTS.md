@@ -215,6 +215,12 @@ The GitHub App needs actions write for the rerun. On a spot interruption notice 
 rebalance recommendation in the instance metadata, `agent.py` stops the GitHub runner
 after its job, so no new job starts on the instance.
 
+`fail_fast.py` cancels the CI run of a merge group on its first failed job, which frees
+the runners of its other jobs. On attempt 1 it also starts `Merge - Rerun`. While the
+controller is down, a failed group runs to its end and gets no rerun. When the webhook
+of a failed job never arrives, the failure of `OK` or the queue read every 5 minutes
+takes its place.
+
 `seats.py` starts a stopped agent, review, or issue seat (`infra/agent-runner`) when a
 job that asks for its labels queues. It finds a seat by its instance tags, because the
 seat runners belong to the organization. A seat stops itself when it is idle. Each seat

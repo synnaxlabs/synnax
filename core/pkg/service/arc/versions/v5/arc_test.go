@@ -19,6 +19,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -68,7 +69,7 @@ var _ = Describe("Arc", func() {
 
 		It("Should carry the units of the file", func() {
 			a := v5.Arc{Variant: v5.AutomationArc{Base: base}}
-			b := body(v5.File{Arc: a, Units: []v5.FileUnit{
+			b := body(v5.File{Arc: a, Units: []channelversions.FileUnit{
 				{Channel: 1, Unit: "psi"}, {Channel: 2},
 			}})
 			Expect(b).To(HaveKeyWithValue("units", HaveExactElements(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -377,7 +377,7 @@ describe("BandStrip", () => {
       expect(draw()).toEqual(full);
     });
 
-    it("should dim and fade a translucent band from its own strength", () => {
+    it("should dim a translucent band from its own strength", () => {
       const translucent = color.setOpacity(RED, 0.5);
       const scale = scaleOf({ threshold: 136, color: translucent, flashing: true });
       const { clock, draw } = setup(150, { scale });
@@ -386,11 +386,6 @@ describe("BandStrip", () => {
       clock.setValue(1);
       expect(draw().fills[0].color).toBe(
         color.hex(color.over(RED, gray.l1, strength * bands.FLASH_OPACITY)),
-      );
-      const { strip, draw: drawStale } = setup(150, { scale });
-      strip.setState((p) => ({ ...p, stale: true }));
-      expect(drawStale().fills[0].color).toBe(
-        color.hex(color.over(RED, gray.l1, strength * 0.4)),
       );
     });
 
@@ -405,16 +400,14 @@ describe("BandStrip", () => {
       expect(recorder.loopCalls).toHaveLength(1);
     });
 
-    it("should hold still and fade with its pointer while stale", () => {
+    it("should stop its flash and keep its colors while stale", () => {
       const { clock, recorder, draw, strip } = setup(150, { scale: FLASHING });
+      const fresh = draw();
       strip.setState((p) => ({ ...p, stale: true }));
-      const faded = draw();
-      expect(faded.fills[0].color).toBe(color.hex(color.over(RED, gray.l1, 0.4)));
-      expect(faded.pointer?.color).toBe(color.hex(color.over(gray.l11, gray.l1, 0.4)));
       recorder.clear();
       clock.setValue(1);
       expect(recorder.loopCalls).toHaveLength(0);
-      expect(draw()).toEqual(faded);
+      expect(draw()).toEqual(fresh);
     });
   });
 });

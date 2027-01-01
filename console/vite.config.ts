@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -198,6 +198,20 @@ const browserProject = ({
   };
 };
 
+// The built Pluto holds Monaco in chunks of up to 8 MB. Vite and Vitest split a chunk
+// with `import.meta.url` into tokens, and merge its map after each transform. That
+// blocks the server, and with it every running spec, for seconds. The URLs of the built
+// Pluto are absolute, so the page is as good a base. The new text has the length of the
+// old one, so the map still fits.
+const lightenPluto = (code: string, map: string) => {
+  const { sources }: { sources: string[] } = JSON.parse(map);
+  const isDependency = sources.every((source) => source.includes("/node_modules/"));
+  return {
+    code: code.replaceAll("import.meta.url", "self.location  "),
+    map: isDependency ? { mappings: "" } : map,
+  };
+};
+
 // Rollup ignores the sourceMappingURL comment inside prebuilt workspace bundles, so
 // the Console's map would bottom out at pluto/dist/pluto.js and friends. Loading the
 // adjacent .map here lets Rollup chain it, so crash-screen frames resolve all the way
@@ -219,7 +233,9 @@ const workspaceSourcemaps = (): Plugin => {
           fs.readFile(cleanId, "utf-8"),
           fs.readFile(`${cleanId}.map`, "utf-8"),
         ]);
-        return { code, map };
+        const isBuiltPluto =
+          !fromSource && cleanId.startsWith(`${distRoot}/pluto/dist/`);
+        return isBuiltPluto ? lightenPluto(code, map) : { code, map };
       } catch {
         // A dist file without a map falls through to the default loader.
         return null;

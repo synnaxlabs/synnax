@@ -22,9 +22,9 @@ permissions:
 jobs:
   ci:
     name: CI
-    # A called workflow gets no more than its caller grants. In CI, the fail-fast job
-    # asks for actions: write and checks: read, the shepherd job asks for issues: read,
-    # and the Changes job asks for pull-requests: read.
+    # A called workflow gets no more than its caller grants. In CI, the Go jobs ask
+    # for actions: write, the integration job asks for checks: read, the shepherd job
+    # asks for issues: read, and the Changes job asks for pull-requests: read.
     permissions:
       actions: write
       checks: read

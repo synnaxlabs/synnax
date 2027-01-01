@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -147,6 +147,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// Internal reports whether the Core keeps a channel that people can see, as it
+	// keeps its metrics channels (resource.Placed).
+	//
+	// [OPTIONAL] - Defaults to keeping no such channel.
+	Internal func(Channel) bool
 	// DeviceChannels returns the keys of the channels that tasks read or write on any
 	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
 	// MatchDevices matches these channels.
@@ -189,6 +194,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
 	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.Internal = override.Nil(c.Internal, other.Internal)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
@@ -233,6 +239,12 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// created counts the channels toward the channel limit that the transaction tx
+		// created and has not committed. Only the limit check of tx reads it.
+		created struct {
+			tx    gorp.Tx
+			count int
+		}
 		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
 		owedTimes map[Key]owedCopy
 	}

@@ -25,4 +25,6 @@ Role struct extends v0.Role {
         """
         @validate min_length 1
     }
+
+    @go imex
 }
