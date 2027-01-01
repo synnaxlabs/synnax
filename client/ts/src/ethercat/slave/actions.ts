@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, TimeStamp, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { TimeStamp, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -16,7 +15,6 @@ import { etherCATMaster } from "@/ethercat/master";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/ethercat/slave/actions.gen";
 import {
@@ -49,12 +47,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Slave>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { slave }) => actions.replace(state, slave),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

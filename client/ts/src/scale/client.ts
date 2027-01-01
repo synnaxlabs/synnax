@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -191,30 +191,14 @@ export class Client extends query.Retriever<
     const parsed = array
       .toArray(scales)
       .map((s) => zod.parse(scaleZ, s, { label: "scale" }));
-    const keys = parsed.map(({ key }) => key);
-    const req = this.dispatcher.createRequest("/scale/create", keys, (dispatchKey) => ({
-      scales: parsed,
-      dispatchKey,
-      renameIfTaken,
-    }));
-    return {
-      ...req,
-      apply: () => {
-        // The uses land first, so a query that asks for them lists each new record.
-        const unuse = this.uses.created(keys);
-        const unset = this.store.set(parsed);
-        const untrack = req.apply();
-        return () => {
-          untrack();
-          unset();
-          unuse();
-        };
-      },
-      applyResponse: (res) => {
-        req.applyResponse(res);
-        this.store.set(zod.parse(createResZ, res, { label: "create response" }).scales);
-      },
-    };
+    return this.dispatcher.createDocsRequest(
+      "/scale/create",
+      parsed,
+      (dispatchKey) => ({ scales: parsed, dispatchKey, renameIfTaken }),
+      (res) => zod.parse(createResZ, res, { label: "create response" }).scales,
+      // The uses land first, so a query that asks for them lists each new record.
+      () => this.uses.created(parsed.map(({ key }) => key)),
+    );
   }
 
   async rename(key: Key, name: string): Promise<void> {
