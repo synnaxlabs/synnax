@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { net, strings } from "@synnaxlabs/x";
+import type { ClipboardEvent } from "react";
 
 /** The parts of an address that a person pasted. */
 export interface Pasted {
@@ -35,15 +36,7 @@ const parse = (address: string): URL | null => {
   }
 };
 
-/**
- * Splits a pasted URL, or a host with a port, into the parts of an address.
- * @param schemes - The URL schemes that the address takes.
- * @returns null for any other text, which the host input takes as it is.
- */
-export const parsePasted = (
-  text: string,
-  schemes: readonly string[],
-): Pasted | null => {
+const parsePasted = (text: string, schemes: readonly string[]): Pasted | null => {
   const trimmed = text.trim();
   const match = URL_TEXT.exec(trimmed);
   const scheme = match == null ? null : match[1].toLowerCase();
@@ -64,6 +57,22 @@ export const parsePasted = (
     path: url.pathname === "/" ? "" : url.pathname,
     rest,
   };
+};
+
+/**
+ * Splits the text that a person pastes into a host input, and keeps the input from
+ * taking it.
+ * @param schemes - The URL schemes that the address takes. Empty by default, which
+ * splits only a host with a port.
+ * @returns null for any other text, which the input takes as it is.
+ */
+export const splitPaste = (
+  e: ClipboardEvent<HTMLInputElement>,
+  schemes: readonly string[] = [],
+): Pasted | null => {
+  const pasted = parsePasted(e.clipboardData.getData("text/plain"), schemes);
+  if (pasted != null) e.preventDefault();
+  return pasted;
 };
 
 /** @returns the sentence that says which parts of a pasted URL no field took. */

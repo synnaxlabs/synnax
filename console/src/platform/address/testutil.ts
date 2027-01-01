@@ -25,14 +25,15 @@ export const expectNarrowPort = (input: HTMLInputElement): void => {
 
 /**
  * Pastes text into the host input.
+ * @param label - The label of the input. "Host" by default.
  * @returns whether the input takes the text as it is, and no field splits it.
  */
-export const pasteHost = (text: string): boolean => {
+export const pasteHost = (text: string, label: RegExp = /^Host/): boolean => {
   // jsdom has no ClipboardEvent, and a browser builds one only from a DataTransfer.
   const event = new Event("paste", { bubbles: true, cancelable: true });
   const clipboardData = { getData: () => text };
   return fireEvent(
-    screen.getByLabelText(/^Host/),
+    screen.getByLabelText(label),
     Object.assign(event, { clipboardData }),
   );
 };

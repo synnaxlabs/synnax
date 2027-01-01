@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 
-import { describeLeftOut, parsePasted } from "@/platform/address/parsePasted";
+import { describeLeftOut, splitPaste } from "@/platform/address/paste";
 import { PortInput } from "@/platform/address/Port";
 
 interface PortFieldProps {
@@ -64,8 +64,6 @@ interface LeftOut {
   message: string;
 }
 
-const NO_SCHEMES: readonly string[] = [];
-
 /**
  * A host field and a port field. An empty port takes the default port. A URL, or a host
  * with a port, that a person pastes into the host fills each field it names. The
@@ -75,7 +73,7 @@ export const Field = ({
   path,
   defaultPort,
   autoFocus = false,
-  schemes = NO_SCHEMES,
+  schemes,
   urlPath,
   onScheme,
   children,
@@ -84,9 +82,8 @@ export const Field = ({
   const host = Form.useFieldValue(path.host);
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
   const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    const pasted = parsePasted(e.clipboardData.getData("text/plain"), schemes);
+    const pasted = splitPaste(e, schemes);
     if (pasted == null) return;
-    e.preventDefault();
     set(path, pasted.address);
     const rest = [...pasted.rest];
     if (pasted.scheme != null) {
