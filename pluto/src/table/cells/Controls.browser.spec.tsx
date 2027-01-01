@@ -67,11 +67,12 @@ const LAYOUT = {
 
 const client = createTestClient();
 
-const createChannels = async (count: number): Promise<channel.Key[]> => {
+const createChannels = async (count: number, unit = ""): Promise<channel.Key[]> => {
   const channels = Array.from({ length: count }, () => ({
     name: id.create(),
     dataType: DataType.FLOAT32,
     virtual: true,
+    unit,
   }));
   return (await client.channels.create(channels)).map(({ key }) => key);
 };
@@ -893,6 +894,15 @@ describe("Cell.Select", () => {
     await expect.poll(() => textOf("control-state")).toBe("High");
     await expect.poll(() => textOf("field")).toBe("High");
     expect(s.commandUnits()).toBe("psi");
+  });
+
+  it.each([
+    ["the unit of its channel when it names none", "", "psi"],
+    ["a unit that does not convert, which fails the command", "°C", "°C"],
+  ])("should send its option in %s", async (_, units, expected) => {
+    const [commandChannel] = await createChannels(1, "psi");
+    const s = await setup({ variant: "select", commandChannel, units }, { client });
+    await expect.poll(s.commandUnits).toBe(expected);
   });
 
   it("should send the last commanded option again", async () => {
