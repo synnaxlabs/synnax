@@ -36,8 +36,8 @@ const (
 var movingAvgDoc = doc.New(
 	doc.Paragraph(
 		"Computes a sliding average over the last count samples or the samples in "+
-			"the last duration. Set exactly one of the two. Output is always f64, "+
-			"one value for each input sample.",
+			"the last duration. Set exactly one of the two. Output is always f64 in "+
+			"the unit of the input, one value for each input sample.",
 	),
 	doc.Divider(),
 	doc.Code(
@@ -55,13 +55,14 @@ var movingAvgDoc = doc.New(
 )
 
 func newMovingAvgSymbol() *symbol.Symbol {
+	input := types.Variable("T", &f64Constraint)
 	return &symbol.Symbol{
 		Name: movingAvgSymbolName,
 		Kind: symbol.KindFunction,
 		Exec: symbol.ExecFlow,
 		Type: types.Function(types.FunctionProperties{
 			Inputs: types.Params{
-				{Name: ir.DefaultInputParam, Type: types.Variable("T", &f64Constraint)},
+				{Name: ir.DefaultInputParam, Type: input},
 				{
 					Name:  durationInputParam,
 					Type:  types.TimeSpan(),
@@ -69,7 +70,10 @@ func newMovingAvgSymbol() *symbol.Symbol {
 				},
 				{Name: countInputParam, Type: types.I64(), Value: 0},
 			},
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+			Outputs: types.Params{{
+				Name: ir.DefaultOutputParam,
+				Type: types.WithUnitOf(types.F64(), input),
+			}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
 		Doc:              movingAvgDoc,

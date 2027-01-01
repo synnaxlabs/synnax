@@ -143,7 +143,8 @@ tank_pt -> math.min(count=1000) -> tank_pt_min
 Gives the average of the last trigger values: a sliding window.
 
 - Trigger -> a numeric value, but not a time in `i64 ns`: `f64` cannot hold it exactly.
-- Output -> one `f64` value for each trigger value, with the same timestamp.
+- Output -> one `f64` value for each trigger value, in the same unit and with the same
+  timestamp.
 - Runs -> on each new trigger. Its window empties when its stage starts.
 
 Set exactly one of these parameters. The compiler rejects a call with both or neither.

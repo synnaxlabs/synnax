@@ -18,6 +18,8 @@ SAMPLES = [(0.0, 1.0), (1.0, 2.0), (2.0, 6.0), (5.0, 10.0), (5.5, 20.0)]
 """The seconds after the first sample, and the value, of each sample."""
 FRAME_SIZES = [3, 2]
 """The number of samples in each frame. A window goes on over the end of a frame."""
+BAR = 6.894757293168362
+"""100 psi in bar."""
 
 
 class StlMovingAvg(ArcCase):
@@ -25,6 +27,7 @@ class StlMovingAvg(ArcCase):
 
     - A count window averages the samples so far, then the last samples only.
     - A duration window drops the samples that the stamp of the current one left behind.
+    - The average of a channel in psi reaches a channel in bar in bar.
     """
 
     arc_name_prefix = "ArcStlMovingAvg"
@@ -38,15 +41,26 @@ class StlMovingAvg(ArcCase):
             f"moving_avg_duration_out_{tag}": [1.0, 1.5, 4.0, 10.0, 15.0],
         }
         count_out, duration_out = self.expected
+        self.psi = f"moving_avg_psi_{tag}"
+        self.bar = f"moving_avg_bar_{tag}"
         self.arc_source = f"""
 import math
 {self.input} -> math.moving_avg(count=3) -> {count_out}
 {self.input} -> math.moving_avg(duration=2s) -> {duration_out}
+{self.psi} -> math.moving_avg(count=2) -> {self.bar}
 """
-        self.subscribe_channels = list(self.expected)
+        self.subscribe_channels = [*self.expected, self.bar]
         create_channel(self.client, self.input, data_type=sy.DataType.FLOAT64)
         create_channels(
             self.client, [(name, sy.DataType.FLOAT64) for name in self.expected]
+        )
+        self.client.channels.create(
+            [
+                sy.Channel(
+                    name=name, data_type=sy.DataType.FLOAT64, virtual=True, unit=unit
+                )
+                for name, unit in ((self.psi, "psi"), (self.bar, "bar"))
+            ]
         )
         super().setup()
 
@@ -84,3 +98,6 @@ import math
         for channel in self.expected:
             self.log(f"=== {channel} ===")
             self._verify_output(channel, since)
+        self.log("Writing 100 psi")
+        self.writer.write(self.psi, 100.0)
+        self.wait_for_near(self.bar, BAR, tolerance=1e-9)
