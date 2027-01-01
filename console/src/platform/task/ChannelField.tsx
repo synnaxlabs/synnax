@@ -23,6 +23,60 @@ import { useKey } from "@/platform/task/useKey";
 /** The key of a channel that the next deploy creates. */
 const NEW: channel.Key = 0;
 
+export interface NewOrExistingSelectProps extends Pick<
+  Channel.SelectSingleProps,
+  "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible" | "filter"
+> {
+  /** The key of the channel, or 0 for a new one. */
+  value: channel.Key;
+  onChange: (channel: channel.Key) => void;
+  /** The data types of the channels to list. Lists none while it is absent. */
+  accepts?: telem.DataType[];
+}
+
+/** Selects a channel that exists, or a new one from the item pinned at the bottom. */
+export const NewOrExistingSelect = ({
+  value,
+  onChange,
+  accepts,
+  ...rest
+}: NewOrExistingSelectProps): ReactElement => (
+  <Channel.SelectSingle
+    {...rest}
+    value={value}
+    onChange={(next: channel.Key | null) => {
+      if (next != null && next !== value) onChange(next);
+    }}
+    allowNone={false}
+    // The item of a new channel brings its own icon.
+    {...(value === NEW && { icon: undefined })}
+    query={
+      accepts == null
+        ? null
+        : {
+            where: { dataType: { in: accepts }, virtual: false, calculated: false },
+            includeUses: true,
+            order: { field: "name", descending: false },
+          }
+    }
+    footer={
+      <Select.Item<channel.Key>
+        itemKey={NEW}
+        textValue="Create channel"
+        label={
+          <>
+            <Icon.Add />
+            New channel
+          </>
+        }
+      >
+        <Icon.Add />
+        Create channel
+      </Select.Item>
+    }
+  />
+);
+
 /** Where a task keeps a channel and what follows it. */
 export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
@@ -66,8 +120,7 @@ export const ChannelSelect = ({
   const taskKey = useKey();
   const slot = useChannelSlot(path);
   const held = useHeldChannels();
-  const handleChange = (next: channel.Key | null): void => {
-    if (next == null || next === value) return;
+  const handleChange = (next: channel.Key): void => {
     if (onPick != null) {
       onPick(next);
       return;
@@ -92,42 +145,12 @@ export const ChannelSelect = ({
           direction === "write" && id.type === "task" && id.key !== taskKey,
       ));
   return (
-    <Channel.SelectSingle
+    <NewOrExistingSelect
       {...rest}
       value={value}
       onChange={handleChange}
-      allowNone={false}
-      // The item of a new channel brings its own icon.
-      {...(value === NEW && { icon: undefined })}
-      query={
-        slot == null
-          ? null
-          : {
-              where: {
-                dataType: { in: slot.accepts },
-                virtual: false,
-                calculated: false,
-              },
-              includeUses: true,
-              order: { field: "name", descending: false },
-            }
-      }
+      accepts={slot?.accepts}
       filter={isOpen}
-      footer={
-        <Select.Item<channel.Key>
-          itemKey={NEW}
-          textValue="Create channel"
-          label={
-            <>
-              <Icon.Add />
-              New channel
-            </>
-          }
-        >
-          <Icon.Add />
-          Create channel
-        </Select.Item>
-      }
     />
   );
 };
