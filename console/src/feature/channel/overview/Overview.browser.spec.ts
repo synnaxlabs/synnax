@@ -933,6 +933,19 @@ describe("Channel.Overview", () => {
       expect(queryUnit()).toBeNull();
     });
 
+    it("should name what sets the unit behind a task that states none", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const s = await createScale(client);
+      // The Core lists a LabJack task before a Modbus one.
+      await createLabJackRead(ch, { type: "digital", port: "DIO4" });
+      const entry = { type: "holding_register", address: 1, scale: s.key };
+      await createReadTask(client, [ch.key], entry);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails(s.name);
+      expect(queryUnit()).toBeNull();
+    });
+
     it("should let a person edit a unit that the task does not state", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       const tsk = await createReadTask(client, [ch.key]);

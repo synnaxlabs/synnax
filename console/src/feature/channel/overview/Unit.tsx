@@ -178,13 +178,9 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     },
   });
   const invalidateChanges = Arc.useInvalidateAffectedPrograms();
-  // A disabled input states no unit, and another task can write the channel.
-  const writer = useSplitUses(ch.key)?.sources.find(
-    ({ id, points }) =>
-      id.type === "task" &&
-      (points.length === 0 || points.some(({ disabled }) => !disabled)),
-  )?.id.key;
-  const stated = Task.useStatedUnit(writer, ch.key);
+  const sources = useSplitUses(ch.key)?.sources ?? [];
+  const tasks = sources.filter(({ id }) => id.type === "task").map(({ id }) => id.key);
+  const stated = Task.useStatedUnit(tasks, ch.key);
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);
@@ -216,9 +212,7 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
             {ch.unit === "" ? "None" : ch.unit}
           </Text.Text>
         )}
-        {writer != null && stated != null && (
-          <UnitSource stated={stated} taskKey={writer} unit={ch.unit} />
-        )}
+        {stated != null && <UnitSource stated={stated} unit={ch.unit} />}
         {next != null && (
           <Change
             key={next}
