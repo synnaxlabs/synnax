@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package types
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 
@@ -72,72 +71,4 @@ func PluralName[T any]() string {
 func PackageName(t reflect.Type) string {
 	pkgPath := t.PkgPath()
 	return pkgPath[strings.LastIndexByte(pkgPath, '/')+1:]
-}
-
-// ValueName returns the semantic name of a type, including information about whether
-// pointers are nil. For non-pointer types, it behaves the same as before.
-func ValueName(v reflect.Value) string {
-	if !v.IsValid() {
-		return "nil"
-	}
-	t := v.Type()
-	switch t.Kind() {
-	case reflect.Pointer:
-		if v.IsNil() {
-			return "*" + t.Elem().String() + " (nil)"
-		}
-		return "*" + t.Elem().String()
-	case reflect.Slice:
-		if v.IsNil() {
-			return "[]" + t.Elem().String() + " (nil)"
-		}
-		return "[]" + t.Elem().String()
-	case reflect.Map:
-		if v.IsNil() {
-			return fmt.Sprintf("map[%s]%s (nil)", t.Key().String(), t.Elem().String())
-		}
-		return fmt.Sprintf("map[%s]%s", t.Key().String(), t.Elem().String())
-	case reflect.Chan:
-		if v.IsNil() {
-			return chanPrefix(t.ChanDir()) + t.Elem().String() + " (nil)"
-		}
-		return chanPrefix(t.ChanDir()) + t.Elem().String()
-	case reflect.Func:
-		if v.IsNil() {
-			return "func (nil)"
-		}
-		return "func"
-	case reflect.Interface:
-		if v.IsNil() {
-			if t.Name() != "" {
-				return t.String()
-			}
-			return "any (nil)"
-		}
-		if t.Name() != "" {
-			return t.String()
-		}
-		return "any"
-	default:
-		if t.Name() != "" {
-			if t.PkgPath() != "" {
-				return PackageName(t) + "." + t.Name()
-			}
-			return t.Name()
-		}
-		return t.String()
-	}
-}
-
-func chanPrefix(dir reflect.ChanDir) string {
-	switch dir {
-	case reflect.SendDir:
-		return "chan<- "
-	case reflect.RecvDir:
-		return "<-chan "
-	case reflect.BothDir:
-		return "chan "
-	default:
-		panic(fmt.Sprintf("types: invalid channel direction %d", dir))
-	}
 }
