@@ -227,11 +227,12 @@ func (p *Plugin) generateOutput(
 	unions := o.unions[outputPath]
 	distinct := o.distinct[outputPath]
 	var namespace, filePath string
-	if len(structs) > 0 {
+	switch {
+	case len(structs) > 0:
 		namespace, filePath = structs[0].Namespace, structs[0].FilePath
-	} else if len(unions) > 0 {
+	case len(unions) > 0:
 		namespace, filePath = unions[0].Namespace, unions[0].FilePath
-	} else if len(distinct) > 0 {
+	case len(distinct) > 0:
 		namespace, filePath = distinct[0].Namespace, distinct[0].FilePath
 	}
 	enums := enum.CollectReferenced(structs, req.Resolutions)
