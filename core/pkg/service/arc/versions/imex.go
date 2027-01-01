@@ -38,17 +38,13 @@ func DecodeImExEnvelope(
 	env imex.Envelope,
 ) (Arc, error) {
 	var (
-		a     Arc
-		units []channel.UnitUse
-		err   error
+		a   Arc
+		err error
 	)
 	if env.Version > legacy.LastVersion {
 		var typed imex.Envelope
 		if typed, err = withVariantType(env); err == nil {
 			a, err = autoDecodeEnvelope(ctx, typed)
-		}
-		if err == nil {
-			units, err = decodeUnits(env)
 		}
 	} else {
 		var doc legacy.Document
@@ -74,7 +70,6 @@ func DecodeImExEnvelope(
 	// fallback the imex service applies. Console-era decodes drop it, so it is stamped
 	// here for every path.
 	b.Name = env.Name
-	b.Units = units
 	a.SetBase(b)
 	return a, nil
 }
@@ -90,14 +85,14 @@ func RewriteText(a Arc) Arc {
 	return v5.HoistArc(a)
 }
 
-// decodeUnits returns the units in the file env. It leaves out one whose channel has no
-// match here.
-func decodeUnits(env imex.Envelope) ([]channel.UnitUse, error) {
-	file, err := env.Decode[v5.FileUnits]()
-	if err != nil {
-		return nil, err
+// DecodeUnits returns the units that the file env names. A file from an older version
+// names none.
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
+	if env.Version <= legacy.LastVersion {
+		return nil, nil
 	}
-	return channel.UsesOf(file.Units)
+	file, err := env.Decode[v5.FileUnits]()
+	return file.Units, err
 }
 
 // withVariantType replaces the file type in env's body with the Arc type it names, or

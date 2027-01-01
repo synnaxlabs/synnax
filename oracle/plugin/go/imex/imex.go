@@ -20,10 +20,13 @@
 // shapes older than the first export builds the first exported shape and calls
 // liftFirst, so a version bump never edits it. A resource whose file carries more than
 // its record declares `@go imex hand` and gets all of this but Export and Lift, which
-// it writes by hand. A type another resource exports declares `@go imex body` and gets
-// an exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst,
-// Export, and Lift. A field at any depth that declares `@go imex omit` stays in the
-// Core: Export leaves it out, and a ladder names it in Omit.
+// it writes by hand. A resource whose record changes before it is encoded, such as a
+// table that names the units of its numbers, declares `@go imex prepare`: Export calls
+// prepareExport of its service. A type another resource exports declares
+// `@go imex body` and gets an exported <Type>Ladder over body blobs instead of the
+// envelope ladder, liftFirst, Export, and Lift. A field at any depth that declares
+// `@go imex omit` stays in the Core: Export leaves it out, and a ladder names it in
+// Omit.
 package imex
 
 import (
@@ -93,7 +96,8 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, Service.Export, and Service.Lift; `@go imex hand` adds only the first two;
+// liftFirst, Service.Export, and Service.Lift; `@go imex prepare` adds a call of
+// prepareExport to Service.Export; `@go imex hand` adds only the first two;
 // `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
 // file in a Go output package that this run does not emit, such as Version constants
 // below the earliest exported version or all files of a type that dropped @go imex. It
@@ -200,7 +204,10 @@ type target struct {
 	// body is true for `@go imex body`: another resource exports the type.
 	body bool
 	// hand is true for `@go imex hand`: the service writes Export by hand.
-	hand     bool
+	hand bool
+	// prepare is true for `@go imex prepare`: Export calls prepareExport of the
+	// service.
+	prepare  bool
 	livePath string
 	current  int
 	floor    int
@@ -267,6 +274,7 @@ func newTarget(
 		links:    links,
 		body:     marker == bodyMarker,
 		hand:     marker == handMarker,
+		prepare:  marker == prepareMarker,
 		livePath: livePath,
 		current:  current,
 		floor:    floor,
@@ -362,6 +370,9 @@ const (
 	// handMarker is the @go imex argument that marks a type whose Export is
 	// hand-written.
 	handMarker = "hand"
+	// prepareMarker is the @go imex argument that marks a type whose service changes
+	// the record before Export encodes it.
+	prepareMarker = "prepare"
 	// decodesMarker is the @go migrate argument of a version whose step decodes an
 	// opaque payload, so the ladder passes it the decode options of an import.
 	decodesMarker = "decodes"
@@ -474,6 +485,7 @@ func (p *Plugin) generateExport(
 		Runtime:  p.options.RuntimeImportPath,
 		Resource: p.options.ResourceImportPath,
 		Omit:     t.omit,
+		Prepare:  t.prepare,
 	}); err != nil {
 		return err
 	}
@@ -573,6 +585,8 @@ type exportData struct {
 	Runtime  string
 	Resource string
 	Omit     []string
+	// Prepare is true when Export calls prepareExport.
+	Prepare bool
 }
 
 var exportTemplate = template.Must(
@@ -608,6 +622,11 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+{{- if .Prepare}}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
+{{- end}}
 	return s.envelopeOf(v)
 }
 
