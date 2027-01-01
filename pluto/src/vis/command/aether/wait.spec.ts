@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -205,14 +205,21 @@ describe("command.Wait", () => {
       expect(s.wait.phase).toBe("unapplied");
     });
 
-    it("should measure from the first number of a device that reports late", () => {
-      const s = setup<number>(null);
-      s.send(100);
-      vi.advanceTimersByTime(1000);
-      s.report(20);
-      vi.advanceTimersByTime(4000);
-      expect(s.wait.phase).toBe("unapplied");
-    });
+    it.each([
+      ["stays there", 20, "unapplied"],
+      ["moves on", 60, "idle"],
+    ])(
+      "should measure from the first number of a device that reports late and %s",
+      (_, last, phase) => {
+        const s = setup<number>(null);
+        s.send(100);
+        vi.advanceTimersByTime(1000);
+        s.report(20);
+        s.report(last);
+        vi.advanceTimersByTime(4000);
+        expect(s.wait.phase).toBe(phase);
+      },
+    );
 
     it("should go when the value arrives, and not before", () => {
       const s = setup<number>(0);
