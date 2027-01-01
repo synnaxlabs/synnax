@@ -9,6 +9,7 @@
 
 import { DataType, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -19,18 +20,16 @@ import { NI } from "@/feature/ni";
 import { PagerDuty } from "@/feature/pagerduty";
 import { DataSaving } from "@/feature/task/dataSaving";
 import { awaitCommand, createTaskStatus } from "@/platform/task/testutil";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
-
-const confirmDeploy = async () => true;
 
 describe("DataSaving.useSet", () => {
   let wrapper: React.FC<PropsWithChildren>;
   let rack: { key: number; createTask: (...args: any[]) => Promise<any> };
 
   beforeEach(async () => {
-    wrapper = await createAsyncSynnaxWrapper({ client });
+    ({ wrapper } = await createConsoleWrapper({ client }));
     rack = await client.racks.create({ name: `test-rack-${id.create()}` });
   });
 
@@ -61,12 +60,17 @@ describe("DataSaving.useSet", () => {
     });
   };
 
+  const renderSet = () =>
+    renderHook(
+      () => ({ set: DataSaving.useSet(), notices: Status.useNotifications().statuses }),
+      { wrapper },
+    ).result;
+
   const setDataSaving = async (key: task.Key, dataSaving: boolean) => {
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    const result = renderSet();
     await act(async () => {
-      await result.current.updateAsync({ keys: [key], dataSaving, confirmDeploy });
+      expect(await result.current.set({ keys: [key], dataSaving })).toBe(true);
     });
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
     return await client.tasks.retrieve(key);
   };
 
@@ -105,14 +109,7 @@ describe("DataSaving.useSet", () => {
     });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     try {
-      const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-      await act(async () => {
-        await result.current.updateAsync({
-          keys: [t.key],
-          dataSaving: true,
-          confirmDeploy,
-        });
-      });
+      await setDataSaving(t.key, true);
       const cmd = await awaitCommand(streamer, t.key, "start");
       const updated = await createTestClient().tasks.retrieve({ key: t.key });
       expect(updated.configHash).not.toEqual(t.configHash);
@@ -148,44 +145,49 @@ describe("DataSaving.useSet", () => {
     const t = await createRunningRead([
       { type: "analog", key: "a", port: "AIN0", channel: text.key },
     ]);
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    const result = renderSet();
     await act(async () => {
-      await result.current.updateAsync({
-        keys: [t.key],
-        dataSaving: true,
-        confirmDeploy,
-      });
+      await result.current.set({ keys: [t.key], dataSaving: true });
     });
-    expect(result.current.status).toMatchObject({
-      variant: "error",
-      description: expect.stringMatching(
-        new RegExp(`^Channel ${text.name} holds string`),
-      ),
-    });
+    expect(result.current.notices).toMatchObject([
+      {
+        variant: "error",
+        description: expect.stringMatching(
+          new RegExp(`^Channel ${text.name} holds string`),
+        ),
+      },
+    ]);
     const { config } = await createTestClient().tasks.retrieve({ key: t.key });
     expect(config).toMatchObject({ dataSavingDisabled: false });
   });
 
-  it("should restart the other tasks when the Core refuses one", async () => {
-    const text = await client.channels.create({
-      name: `text_${id.create()}`,
-      dataType: DataType.STRING,
-      virtual: true,
-    });
+  it("should restart the other tasks, and say why the Core refuses each one", async () => {
     const entry = { type: "analog", key: "a", port: "AIN0" };
-    const refused = await createRunningRead([{ ...entry, channel: text.key }]);
+    const texts = await client.channels.create(
+      [1, 2].map(() => ({
+        name: `text_${id.create()}`,
+        dataType: DataType.STRING,
+        virtual: true,
+      })),
+    );
+    const refused = await Promise.all(
+      texts.map(
+        async ({ key }) => await createRunningRead([{ ...entry, channel: key }]),
+      ),
+    );
     const other = await createRunningRead([entry]);
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     onTestFinished(() => streamer.close());
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-    const keys = [refused.key, other.key];
+    const result = renderSet();
+    const keys = [...refused, other].map(({ key }) => key);
     await act(async () => {
-      await result.current.updateAsync({ keys, dataSaving: true, confirmDeploy });
+      expect(await result.current.set({ keys, dataSaving: true })).toBe(false);
     });
-    expect(result.current.status).toMatchObject({
-      variant: "error",
-      description: expect.stringContaining(`Channel ${text.name} holds string`),
-    });
+    expect(result.current.notices).toHaveLength(1);
+    for (const { name } of texts)
+      expect(result.current.notices[0].description).toContain(
+        `Channel ${name} holds string`,
+      );
     await awaitCommand(streamer, other.key, "start");
   });
 
@@ -201,17 +203,18 @@ describe("DataSaving.useSet", () => {
       message: "Driver is starting",
       details: { running: false },
     });
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-    act(() =>
-      result.current.update({ keys: [t.key], dataSaving: true, confirmDeploy }),
-    );
+    const result = renderSet();
+    let saved = Promise.resolve(false);
+    act(() => {
+      saved = result.current.set({ keys: [t.key], dataSaving: true });
+    });
     await waitFor(() =>
       expect(client.statuses.ownedBy(task.resourceID(t.key))?.message).toBe(
         "Waiting for the Driver to start",
       ),
     );
     await act(async () => await t.stop());
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
+    await expect(saved).resolves.toBe(true);
   });
 
   it("should skip tasks without the field in config", async () => {

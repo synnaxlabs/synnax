@@ -9,11 +9,16 @@
 
 import { PathError, type Synnax, task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
-import { errors, verbs } from "@synnaxlabs/x";
+import { errors, strings, verbs } from "@synnaxlabs/x";
+
+import { Task as PlatformTask } from "@/platform/task";
 
 export interface SetParams {
   keys: task.Key[];
   dataSaving: boolean;
+}
+
+interface UpdateParams extends SetParams {
   /** Asks before a deploy of the tasks that keeps a program from starting again. */
   confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
 }
@@ -53,10 +58,13 @@ const throwFailures = (results: PromiseSettledResult<unknown>[]): void => {
     .map(({ reason }) => errors.fromUnknown(reason));
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1)
-    throw new AggregateError(failures, failures.map((e) => e.message).join("\n"));
+    throw new AggregateError(
+      failures,
+      failures.map((e) => strings.completeSentence(e.message)).join(" "),
+    );
 };
 
-export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
+const { useUpdate } = Flux.createUpdate<UpdateParams>({
   name: Task.RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
@@ -79,3 +87,14 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
     return data;
   },
 });
+
+/**
+ * Returns a function that turns data saving on or off for tasks, then restarts the ones
+ * that run. It first asks once when the restarts keep a program from starting again,
+ * and a no leaves the setting saved. It resolves to false when a task fails.
+ */
+export const useSet = (): ((params: SetParams) => Promise<boolean>) => {
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
+  const { updateAsync } = useUpdate();
+  return async (params) => await updateAsync({ ...params, confirmDeploy });
+};
