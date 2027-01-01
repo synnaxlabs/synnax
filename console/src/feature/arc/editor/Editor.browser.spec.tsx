@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, task } from "@synnaxlabs/client";
+import { arc, channel, DataType, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Code, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Suspense } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -42,6 +42,7 @@ const SCROLLBAR = ".monaco-editor .editor-scrollable > .scrollbar.horizontal";
 const LONG_STATUS = "The task could not start on the Driver. ".repeat(100);
 
 interface Pane {
+  key: arc.Key;
   controls: HTMLElement;
   /** How far the bottom of the controls is above the bottom of the pane. */
   bottomGap: () => number;
@@ -102,7 +103,7 @@ const renderPane = async (
   const pane = getBySelector<HTMLElement>(container, ".console-arc");
   const bottomGap = (): number =>
     pane.getBoundingClientRect().bottom - controls.getBoundingClientRect().bottom;
-  return { container, controls, bottomGap };
+  return { key, container, controls, bottomGap };
 };
 
 const TEXT: arc.New["source"] = {
@@ -117,6 +118,36 @@ const expand = async (controls: HTMLElement): Promise<void> => {
     .poll(() => controls.getBoundingClientRect().height)
     .toBeGreaterThan(height);
 };
+
+describe("Arc editor units", { timeout: MONACO_TIMEOUT }, () => {
+  it("should take the numbers to be in the unit that the channel has now", async () => {
+    const [input, out] = await client.channels.create([
+      {
+        name: uniqueName("pressure"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      },
+      { name: uniqueName("high"), dataType: DataType.BOOLEAN, virtual: true },
+    ]);
+    const { container, key } = await renderPane(
+      { mode: "text", text: { raw: `${input.name} > 50 -> ${out.name}` } },
+      900,
+      600,
+    );
+    await expect
+      .poll(async () => (await client.arcs.retrieve(key)).reads)
+      .toContain(input.key);
+    expect(screen.queryByText(/^Numbers for/)).toBeNull();
+    await client.channels.dispatch(input.key, [channel.setUnit({ unit: "bar" })]);
+    await screen.findByText(
+      `Numbers for ${input.name} are in psi. The channel is in bar now.`,
+    );
+    fireEvent.click(within(container).getByRole("button", { name: "Use bar" }));
+    await waitFor(() => expect(screen.queryByText(/^Numbers for/)).toBeNull());
+    await expect.poll(async () => (await client.arcs.retrieve(key)).units).toEqual([]);
+  });
+});
 
 describe("Arc editor layout", { timeout: MONACO_TIMEOUT }, () => {
   it.each([500, 900])(
