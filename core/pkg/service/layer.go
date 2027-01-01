@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -329,6 +329,13 @@ func (c LayerConfig) Validate() error {
 // hash.
 const passwordDataKeyKey = "sy_password_data_key"
 
+// ResetSecretsKey starts a reset when k does not open the secrets or the passwords in
+// db, and changes nothing when it does. The next OpenLayer on db finishes the reset: it
+// clears the value of each stored secret and the password of each user.
+func ResetSecretsKey(ctx context.Context, db *gorp.DB, k secret.EncryptionKey) error {
+	return secret.ResetEncryptionKey(ctx, db, k, passwordDataKeyKey)
+}
+
 // Layer contains all relevant services within the Synnax service layer.
 // The service layer wraps the distribution layer to provide the core services of
 // synnax that do not require network awareness.
@@ -647,12 +654,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	if cfg.SecretsKeyResetAllowed {
-		if err = secret.ResetEncryptionKey(
-			ctx,
-			cfg.Distribution.DB,
-			cfg.SecretsKey,
-			passwordDataKeyKey,
-		); err != nil {
+		if err = ResetSecretsKey(ctx, cfg.Distribution.DB, cfg.SecretsKey); err != nil {
 			return nil, err
 		}
 	}

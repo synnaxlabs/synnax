@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,13 +25,13 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
+	layer "github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const longText = `Rebuilds a lost Core from a backup of its metadata, in an empty data folder. The Core
@@ -39,8 +39,9 @@ then has the records, the users, and the identity of the Core that made the back
 Stop the Core first. Without --data, the command uses the data directory of the Core
 service, if there is one.
 
-It needs the secrets.key file of the old Core, because the stored secrets do not open
-with another key. The first start then turns off the auto start of every task.
+Give the secrets.key file of the old Core with --secrets-key-file. Without it, the first
+start clears the value of every stored secret and the password of every user, and a
+person must set them again. The first start also turns off the auto start of every task.
 
 To go back to a backup that an update made, run synnax update undo.`
 
@@ -74,13 +75,12 @@ func NewCmd() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			cmd.SilenceUsage = true
-			if keyFile == "" {
-				return errNoKeyFile
-			}
 			// The user of the data folder may not have access to these files.
-			key, err := secret.ReadEncryptionKey(keyFile)
-			if err != nil {
-				return err
+			var key secret.EncryptionKey
+			if keyFile != "" {
+				if key, err = secret.ReadEncryptionKey(keyFile); err != nil {
+					return err
+				}
 			}
 			backup, err := os.Open(filepath.Clean(args[0]))
 			if err != nil {
@@ -115,13 +115,6 @@ func NewCmd() *cobra.Command {
 	return cmd
 }
 
-// errNoKeyFile refuses a restore with no --secrets-key-file.
-var errNoKeyFile = errors.Wrap(
-	validate.ErrValidation,
-	"give the secrets.key file of the old Core with --secrets-key-file. Its secrets do "+
-		"not open without it",
-)
-
 // noticeText says what a restore does, before the question. Its verb takes the path of
 // the data folder.
 const noticeText = `This puts the backup into %s.
@@ -138,6 +131,17 @@ keeps its running tasks, and writes to this Core when it connects.
 
 This Core takes the identity of the Core that made the backup. Two Cores with one
 identity damage each other's data.
+`
+
+// lostKeyText says what a restore with no key file costs, before the question.
+const lostKeyText = `
+You gave no secrets.key file. The first start then clears what only that key opens:
+  - the value of every stored secret, such as the password of a device
+  - the password of every user
+
+The secrets and the users stay, and API keys still work. Each value and each password
+must be set again. If you can still get the file, stop here, and run the command again
+with --secrets-key-file.
 `
 
 const question = "Is the old Core off, and will it stay off?"
@@ -160,13 +164,23 @@ func (r restore) run(ctx context.Context) error {
 			if _, asked = fmt.Fprintf(r.out, noticeText, r.dir); asked != nil {
 				return false
 			}
+			if r.keyFile == "" {
+				if _, asked = fmt.Fprint(r.out, lostKeyText); asked != nil {
+					return false
+				}
+			}
 			agreed, asked = confirm.Ask(r.in, r.out, r.yes, question)
 			return agreed
 		},
-		CheckStore:   r.checkKey,
-		ChangeStore:  skipLostKeys,
-		WriteKeyFile: func() error { return secret.WriteEncryptionKey(keyPath, r.key) },
-		KeyFilename:  start.SecretsKeyFilename,
+		CheckStore:  r.checkKey,
+		ChangeStore: r.change,
+		WriteKeyFile: func() error {
+			if r.keyFile == "" {
+				return nil
+			}
+			return secret.WriteEncryptionKey(keyPath, r.key)
+		},
+		KeyFilename: start.SecretsKeyFilename,
 	}, storage.LayerConfig{Dirname: r.dir, Version: version.Get()})
 	if errors.Is(err, storage.ErrInvalidBackup) {
 		err = errors.Wrapf(
@@ -183,6 +197,16 @@ func (r restore) run(ctx context.Context) error {
 		_, err = fmt.Fprintln(r.out, "\nChanged nothing.")
 		return err
 	}
+	if r.keyFile == "" {
+		_, err = fmt.Fprintf(
+			r.out,
+			"\nRestored the backup. The Core can start.\nIts first start sets the "+
+				"password of the root user from --%s, or writes a new one to %s.\n",
+			start.FlagPassword,
+			filepath.Join(r.dir, start.RootPasswordFilename),
+		)
+		return err
+	}
 	_, err = fmt.Fprintf(
 		r.out,
 		"\nRestored the backup. The Core can start.\nThe secrets key is in %s. If the "+
@@ -194,6 +218,19 @@ func (r restore) run(ctx context.Context) error {
 		r.keyFile,
 	)
 	return err
+}
+
+// change prepares store for the first start of the restored Core. With no key file, it
+// starts the reset of the secrets key, which that start finishes under its own key.
+func (r restore) change(ctx context.Context, store kv.DB) error {
+	if err := skipLostKeys(ctx, store); err != nil {
+		return err
+	}
+	if r.keyFile != "" {
+		return nil
+	}
+	// The reset drops each data key, so the key that it takes opens nothing later.
+	return layer.ResetSecretsKey(ctx, gorp.Wrap(store), secret.NewEncryptionKey())
 }
 
 // skipLostKeys raises the key counters in store past the keys that the lost Core could
@@ -212,6 +249,9 @@ func skipLostKeys(ctx context.Context, store kv.DB) error {
 
 // checkKey returns an error when the key does not open the secrets of store.
 func (r restore) checkKey(ctx context.Context, store kv.DB) error {
+	if r.keyFile == "" {
+		return nil
+	}
 	return errors.Wrapf(
 		secret.CheckEncryptionKey(ctx, gorp.Wrap(store), r.key),
 		"%s does not open the secrets of this backup",
