@@ -96,7 +96,7 @@ func (w Writer) create(ctx context.Context, c *Certificate) error {
 		base.Key = uuid.New()
 		c.SetBase(base)
 	}
-	if err := w.handled.Take(ctx, w.tx, c); err != nil {
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
@@ -357,6 +357,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					)
 					added = append(added, broadcast[i])
 				}
+			}
+			if err := w.handled.CheckChange(&prev, &next); err != nil {
+				return nil, err
 			}
 			if err := next.Validate(); err != nil {
 				return nil, err

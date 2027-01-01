@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
 
@@ -301,16 +303,35 @@ func newStatusCmd() *cobra.Command {
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
-// the service as the defaults of the paths.
+// the service as the defaults of the paths. With --copy-data, the data and certificates
+// folders keep the defaults of a Core that a person starts in a terminal, and a
+// relative path that no flag sets is an error, because the folder of that terminal is
+// not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
+	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
+	viper.SetDefault(instrumentation.FlagLogFilePath, log)
+	if viper.GetBool(flagCopyData) {
+		// The config file in the docs up to 0.62 has a log path that is relative to the
+		// folder of the terminal.
+		if !filepath.IsAbs(viper.GetString(instrumentation.FlagLogFilePath)) {
+			viper.Set(instrumentation.FlagLogFilePath, log)
+		}
+		for _, key := range pathKeys {
+			p := viper.GetString(key)
+			if p != "" && !filepath.IsAbs(p) && !cmd.Flags().Changed(key) {
+				cmd.SilenceUsage = true
+				return errors.Mark(errors.Newf(
+					"write the full path of %s in %s. %q is not a full path",
+					key, viper.ConfigFileUsed(), p,
+				), validate.ErrValidation)
+			}
+		}
+		return nil
+	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(ConfigDir(), "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
 }

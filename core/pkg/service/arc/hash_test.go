@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	arclang "github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
@@ -181,6 +182,54 @@ var _ = Describe("Hash", func() {
 				).To(Equal(want))
 			}
 		})
+
+		DescribeTable(
+			"The unit of a channel",
+			func(
+				ctx SpecContext, raw, text string, same bool,
+			) {
+				withUnit := func(text string) string {
+					GinkgoHelper()
+					t := types.Chan(units.In(types.F32(), text))
+					root := symboltestutil.NewRoot(
+						nil,
+						symbol.Symbol{
+							Name: "x",
+							Kind: symbol.KindChannel,
+							Type: t,
+							ID:   1,
+						},
+						symbol.Symbol{
+							Name: "a",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   3,
+						},
+					)
+					return MustSucceed(arc.HashProgram(
+						MustSucceed(
+							arclang.CompileText(ctx, arclang.Text{Raw: raw}, root),
+						),
+					))
+				}
+				if same {
+					Expect(withUnit(text)).To(Equal(withUnit("")))
+				} else {
+					Expect(withUnit(text)).ToNot(Equal(withUnit("")))
+				}
+			},
+			Entry(
+				"keeps the hash for a number with no unit",
+				"x > 50 -> a",
+				"psi",
+				true,
+			),
+			Entry("keeps the hash for a number in the same unit",
+				"x > 50psi -> a", "psi", true),
+			Entry("moves the hash for a number in another unit",
+				"x > 50psi -> a", "bar", false),
+			Entry("keeps the hash for a unit with no size", "x > 50 -> a", "°C", true),
+		)
 
 		It("Should hash the channels of a group in ascending order", func(
 			ctx SpecContext,

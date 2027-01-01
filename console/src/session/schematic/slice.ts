@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { schematic, text } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
@@ -18,7 +18,7 @@ import {
   Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, record, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -126,8 +126,8 @@ const migrateV0 = (raw: unknown): unknown => {
 
 const copiedZ = z.object({
   config: schematic.elementConfigZ,
-  /** The size and the weight of each text style in the config, by the style's key. */
-  looks: z.record(text.keyZ, text.fixedRefZ),
+  /** What replaces each named reference in the config that a paste cannot keep. */
+  inlines: z.record(z.string(), record.unknownZ()),
 });
 export interface Copied extends z.infer<typeof copiedZ> {}
 

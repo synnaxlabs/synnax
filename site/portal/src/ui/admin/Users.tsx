@@ -72,8 +72,9 @@ export const Users = ({ entries, now }: UsersProps): ReactElement => {
               />
             ))}
           </Facts>
-          <Flex.Box x justify="between" align="center" gap="medium" full="x">
+          <Flex.Box x justify="between" align="center" gap="medium" full="x" wrap>
             <Input.Text
+              aria-label="Search users"
               value={search}
               onChange={setSearch}
               placeholder={

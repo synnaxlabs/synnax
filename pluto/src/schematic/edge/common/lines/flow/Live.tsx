@@ -58,12 +58,12 @@ export const Live = ({
   const flow = binding == null ? undefined : readings.get(binding.key)?.value;
   const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
   const missing =
-    deleted ||
+    deleted.length > 0 ||
     (channel != null && dataType == null) ||
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
   const stale = Bind.stale(readings);
-  const unreadable = loaded === "error" && !deleted;
+  const unreadable = loaded === "error";
   const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
   Problem.useReport(line.key, {
     name: "",

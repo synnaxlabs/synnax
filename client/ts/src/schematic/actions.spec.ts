@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -135,7 +136,7 @@ describe("schematic reducer", () => {
         nodes: [node("n1", 0, 0, tank("Pump")), node("n2", 1, 1, tank("Valve"))],
       });
       const out = apply(state, set(["nodes", "n1", "config", "label", "text"], "Tank"));
-      expect(out.nodes[1].config).toBe(state.nodes[1].config);
+      expect(mustAt(out.nodes, 1).config).toBe(mustAt(state.nodes, 1).config);
     });
 
     it("should keep the config of a node that moves by identity", () => {
@@ -144,7 +145,7 @@ describe("schematic reducer", () => {
         state,
         schematic.setNodePosition({ key: "n1", position: { x: 9, y: 9 } }),
       );
-      expect(out.nodes[0].config).toBe(state.nodes[0].config);
+      expect(mustAt(out.nodes, 0).config).toBe(mustAt(state.nodes, 0).config);
     });
 
     it.each([
@@ -199,7 +200,7 @@ describe("schematic reducer", () => {
         insert,
         set(["nodes", "n1", "config", "label", "text"], "New"),
       );
-      expect(out.nodes[0].config).toEqual(tank("New"));
+      expect(mustAt(out.nodes, 0).config).toEqual(tank("New"));
       expect(insert).toEqual(before);
     });
 
@@ -219,7 +220,7 @@ describe("schematic reducer", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump", "#ff0000"))] });
       const actions = schematic.setChanged({ key: "n1", base, next: tank("Valve") });
       const out = apply(state, ...encoded(state, actions));
-      expect(out.nodes[0].config).toEqual(tank("Valve", "#ff0000"));
+      expect(mustAt(out.nodes, 0).config).toEqual(tank("Valve", "#ff0000"));
     });
 
     it("should name the node, its config, and its variant in each action", () => {
@@ -258,7 +259,7 @@ describe("schematic reducer", () => {
       const state = empty({ nodes: [node("n1", 0, 0, base)] });
       const actions = schematic.setChanged({ key: "n1", base, next: tank("Pump") });
       const out = apply(state, ...encoded(state, actions));
-      expect(out.nodes[0].config).toEqual(tank("Pump"));
+      expect(mustAt(out.nodes, 0).config).toEqual(tank("Pump"));
     });
 
     it("should replace the config when the symbol changes variant", () => {
@@ -269,7 +270,9 @@ describe("schematic reducer", () => {
       });
       const state = empty({ nodes: [node("n1", 0, 0, base)] });
       const actions = schematic.setChanged({ key: "n1", base, next });
-      expect(apply(state, ...encoded(state, actions)).nodes[0].config).toEqual(next);
+      expect(mustAt(apply(state, ...encoded(state, actions)).nodes, 0).config).toEqual(
+        next,
+      );
     });
 
     it("should list no action when nothing differs", () => {
@@ -439,7 +442,7 @@ describe("schematic reducer inverses", () => {
     const { next, inverse } = schematic.reduceAll(state, [
       schematic.setNode({ node: node("n1", 9, 9, tank("New")) }),
     ]);
-    expect(inverse).toEqual([schematic.setNode({ node: state.nodes[0] })]);
+    expect(inverse).toEqual([schematic.setNode({ node: mustAt(state.nodes, 0) })]);
     expect(apply(next, ...inverse)).toEqual(state);
   });
 
@@ -465,7 +468,7 @@ describe("schematic reducer inverses", () => {
       // Matches pushOnto's coalescing: inverse = [next.inverse, ...top.inverse]
       const mergedInverse = [...r2.inverse, ...r1.inverse];
       const restored = schematic.reduceAll(r2.next, mergedInverse).next;
-      expect(restored.nodes[0].config).toEqual(initial.nodes[0].config);
+      expect(mustAt(restored.nodes, 0).config).toEqual(mustAt(initial.nodes, 0).config);
     });
   });
 });

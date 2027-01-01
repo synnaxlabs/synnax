@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package json
 
 import (
-	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -236,11 +235,7 @@ func (p *Plugin) generateFile(
 		data.Unions = append(data.Unions, dispatch)
 	}
 
-	var buf bytes.Buffer
-	if err := jsonTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(jsonTemplate, data)
 }
 
 func (p *Plugin) processArrayWrapper(
@@ -932,28 +927,77 @@ func (p *Plugin) parentTypes(
 	return parents
 }
 
-// objectMap returns the map type behind ref, whether its values are structs, and
-// whether to_json must build its JSON object by hand: nlohmann_json writes non-string
-// keys as an array of pairs, cannot reach the to_json member of a struct, and writes
-// bytes as an array instead of base64.
+// objectMap returns the map type behind ref when to_json must build its JSON object by
+// hand: nlohmann_json writes non-string keys as an array of pairs, cannot reach the
+// to_json member or overload of a value, and writes bytes as an array instead of
+// base64.
 func objectMap(
 	ref resolution.TypeRef,
 	table *resolution.Table,
-) (resolution.TypeRef, bool, bool) {
+) (resolution.TypeRef, bool) {
+	ref, ok := mapType(ref, table)
+	if !ok {
+		return resolution.TypeRef{}, false
+	}
+	key := ref.TypeArgs[0]
+	return ref, key.IsTypeParam() || mapKeyBase(key, table) != "string" ||
+		mapValueKindOf(ref.TypeArgs[1], table) != mapValuePlain
+}
+
+// mapType returns the map that ref stands for.
+func mapType(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) (resolution.TypeRef, bool) {
 	if _, target, ok := resolution.Dealias(ref, table); ok {
 		ref = target
 	}
-	if ref.Name != "Map" || len(ref.TypeArgs) < 2 {
-		return resolution.TypeRef{}, false, false
+	return ref, ref.Name == "Map" && len(ref.TypeArgs) >= 2
+}
+
+// mapValueKind is the way that to_json writes the values of a map.
+type mapValueKind uint8
+
+const (
+	// mapValuePlain is a value that nlohmann_json writes.
+	mapValuePlain mapValueKind = iota
+	// mapValueStruct is a value with a to_json member.
+	mapValueStruct
+	// mapValueUnion is a value with a to_json overload in the namespace of its union.
+	mapValueUnion
+	// mapValueAny is a value that x::json::to_json writes.
+	mapValueAny
+)
+
+// mapValueKindOf returns the way that to_json writes a map value of the type value.
+func mapValueKindOf(value resolution.TypeRef, table *resolution.Table) mapValueKind {
+	value = typeParamDefault(value)
+	if value.TypeParam != nil {
+		return mapValueAny
 	}
-	isStruct := false
-	if value, _, ok := resolution.Dealias(ref.TypeArgs[1], table); ok {
-		_, isStruct = value.Form.(resolution.StructForm)
+	if target, _, ok := resolution.Dealias(value, table); ok {
+		switch target.Form.(type) {
+		case resolution.StructForm:
+			return mapValueStruct
+		case resolution.UnionForm:
+			return mapValueUnion
+		}
 	}
-	key := ref.TypeArgs[0]
-	return ref, isStruct, isStruct || key.IsTypeParam() ||
-		mapKeyBase(key, table) != "string" ||
-		resolution.PrimitiveBase(ref.TypeArgs[1], table) == "bytes"
+	switch resolution.PrimitiveBase(value, table) {
+	case "bytes", "uuid":
+		return mapValueAny
+	default:
+		return mapValuePlain
+	}
+}
+
+// typeParamDefault returns the default of the type parameter ref, or ref when it is not
+// a type parameter with a default.
+func typeParamDefault(ref resolution.TypeRef) resolution.TypeRef {
+	for ref.TypeParam != nil && ref.TypeParam.HasDefault() {
+		ref = *ref.TypeParam.Default
+	}
+	return ref
 }
 
 // mapKeyBase returns the primitive that a map key is written as. C++ holds a string
@@ -976,7 +1020,7 @@ func checkMapKey(
 	field resolution.Field,
 	table *resolution.Table,
 ) error {
-	ref, _, ok := objectMap(field.Type, table)
+	ref, ok := objectMap(field.Type, table)
 	if !ok || ref.TypeArgs[0].IsTypeParam() {
 		return nil
 	}
@@ -1055,7 +1099,7 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 			data.AddSystem("string")
 			return "std::string"
 		}
-		return resolved.Name
+		return data.qualifiedName(resolved)
 	}
 	if _, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
 		data.addAliasedStructInclude(typeRef)
@@ -1174,6 +1218,12 @@ func (p *Plugin) parseExprForField(
 	if elemType, isArray := arrays.ElementType(typeRef, data.table); isArray {
 		return f.array(elemType)
 	}
+	if mapRef, isMap := mapType(typeRef, data.table); isMap {
+		value := typeParamDefault(mapRef.TypeArgs[1])
+		if union, isUnion := dealiasUnion(value, data.table); isUnion {
+			return f.unionMap(union)
+		}
+	}
 	if resolved, ok := typeRef.Resolve(data.table); ok {
 		if expr, ok := f.named(resolved); ok {
 			return expr
@@ -1280,6 +1330,7 @@ func (f fieldParser) arrayWrapperType() (string, bool) {
 }
 
 func (f fieldParser) array(elemType resolution.TypeRef) string {
+	elemType = typeParamDefault(elemType)
 	innerType := f.typeRefToCpp(elemType, f.data)
 	if elemType.TypeParam != nil {
 		return f.vector(elemType.TypeParam.Name)
@@ -1445,6 +1496,31 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	return qualify(outputPath, unionType), qualify(outputPath, parseFn)
 }
 
+// unionMap parses a map whose values are a union, with the parse function of the union.
+func (f fieldParser) unionMap(union resolution.Type) string {
+	_, parseFn := f.unionNames(union)
+	mapType := f.cppType
+	if f.field.Optional {
+		mapType = fmt.Sprintf("std::optional<%s>", mapType)
+	}
+	if fallback := f.compositeFallback(f.field, f.cppType, f.data); fallback != "" &&
+		!f.field.Optional {
+		return fmt.Sprintf(
+			`parser.map_field<%s>("%s", %s, %s)`,
+			mapType,
+			f.jsonName,
+			parseFn,
+			fallback,
+		)
+	}
+	return fmt.Sprintf(
+		`parser.map_field<%s>("%s", %s)`,
+		mapType,
+		f.jsonName,
+		parseFn,
+	)
+}
+
 func (f fieldParser) union(union resolution.Type) string {
 	unionType, parseFn := f.unionNames(union)
 	if f.field.Optional {
@@ -1578,8 +1654,8 @@ func toJSONExprForField(
 	if wrapsArray(typeRef, data.table) {
 		return w.method("to_json")
 	}
-	if mapRef, isStruct, ok := objectMap(typeRef, data.table); ok {
-		return w.objectMap(mapRef, isStruct)
+	if mapRef, ok := objectMap(typeRef, data.table); ok {
+		return w.objectMap(mapRef)
 	}
 	if elemType, isArray := arrays.ElementType(typeRef, data.table); isArray {
 		return w.array(elemType)
@@ -1650,12 +1726,18 @@ func (w fieldWriter) method(name string) string {
 	return w.set(fmt.Sprintf("%s.%s()", w.member, name))
 }
 
-func (w fieldWriter) objectMap(mapRef resolution.TypeRef, isStruct bool) string {
+func (w fieldWriter) objectMap(mapRef resolution.TypeRef) string {
 	value := "item"
-	if isStruct {
+	switch mapValueKindOf(mapRef.TypeArgs[1], w.data.table) {
+	case mapValueStruct:
 		value = "item.to_json()"
-	} else if resolution.PrimitiveBase(mapRef.TypeArgs[1], w.data.table) == "bytes" {
+	case mapValueUnion:
+		union, _ := dealiasUnion(typeParamDefault(mapRef.TypeArgs[1]), w.data.table)
+		value = w.data.unionQualifier(union) + "::to_json(item)"
+	case mapValueAny:
 		value = "x::json::to_json(item)"
+	case mapValuePlain:
+	default:
 	}
 	return w.guard(fmt.Sprintf(`{
         auto obj = x::json::json::object();
@@ -1681,6 +1763,7 @@ func (w fieldWriter) mapKey(key resolution.TypeRef) string {
 }
 
 func (w fieldWriter) array(elemType resolution.TypeRef) string {
+	elemType = typeParamDefault(elemType)
 	if elemType.TypeParam != nil {
 		return w.call("x::json::to_array")
 	}

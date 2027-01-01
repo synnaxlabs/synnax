@@ -106,7 +106,9 @@ export const Heading = ({
           onOpenChange={(next) => onOpenChange(key, next)}
           actions={record != null && <Open record={record} />}
         >
-          {record == null ? <Icon.Group color={8} /> : <RecordIcon record={record} />}
+          <span className={CSS.BE(B, "icon")}>
+            {record == null ? <Icon.Group color={8} /> : <RecordIcon record={record} />}
+          </span>
           <span className={CSS.BE(B, "name")}>{name}</span>
           {project != null && (
             <Text.Text level="small" color={9}>

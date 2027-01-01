@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,12 +20,15 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,6 +49,7 @@ var _ = Describe("Service", func() {
 			DB:     env.DB,
 			Status: env.Status,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: env.DB}))
 		tx = DeferClose(env.DB.OpenTx())
 	})
 
@@ -83,6 +87,48 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) bus.Action {
 		return bus.NewSetAction(bus.SetPayload{Path: path, Value: value})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[bus.Key, *bus.Bus] {
+		return svctestutil.Handles[bus.Key, *bus.Bus]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *bus.Bus {
+				r := newBus()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *bus.Bus) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *bus.Bus, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *bus.Bus) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key bus.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, bus.NewSetAction(
+					bus.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*bus.Bus, error) {
+				match, err := bus.MatchWhere(bus.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []bus.Bus
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
@@ -298,7 +344,19 @@ var _ = Describe("Service", func() {
 				Expect(hash(ctx, &s.Key)).To(Equal(before))
 			},
 			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry("a new handle", set([]string{"handle"}, "renamed")),
 		)
+
+		It("Should not change when the bus moves to a project", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			p := project.Project{Key: uuid.New(), Name: "Plant"}
+			Expect(gorp.NewCreate[project.Key, *project.Project]().
+				Entry(&p).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, set([]string{"project"}, p.Key))
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
 
 		It("Should hash no bus and a missing bus alike", func(ctx SpecContext) {
 			s := create(ctx)

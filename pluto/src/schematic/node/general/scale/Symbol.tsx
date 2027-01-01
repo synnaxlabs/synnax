@@ -7,94 +7,69 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/node/common/primitive/primitive.css";
-
 import type { schematic } from "@synnaxlabs/client";
-import { box, dimensions, location, primitive, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type direction, location } from "@synnaxlabs/x";
+import { type ReactElement, useRef } from "react";
 
-import { Channel } from "@/channel";
-import { Color } from "@/color";
-import { CSS } from "@/css";
-import { Lens } from "@/schematic/lens";
-import { Scale as BaseScale } from "@/schematic/node/common/scale";
-import { Shell } from "@/schematic/node/common/shell";
-import { Scale } from "@/schematic/node/general/scale/Primitive";
+import { Gauge } from "@/schematic/node/common/gauge";
+import type { Grid } from "@/schematic/node/common/grid";
 import type { NodeProps } from "@/schematic/node/spec";
-import { telem } from "@/telem/aether";
-import { Scale as VisScale } from "@/vis/scale";
 
-export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
-  const { nodeKey, position, onConfigChange, config } = props;
-  const { dimensions: dims, orientation, channel, rollingAverage } = config;
-  const dir = location.direction(orientation);
-  // The configured dimensions are the bar's own. The ticks live beside it, so the
-  // symbol takes the gutter on top of them.
-  const vis = BaseScale.useVisProps(config);
-  const gutter = VisScale.gutter(vis);
-  const outer: dimensions.Dimensions =
-    dir === "y"
-      ? { width: dims.width + gutter, height: dims.height }
-      : { width: dims.width, height: dims.height + gutter };
-  const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = VisScale.use({
-    faded,
-    ...vis,
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
-    aetherKey: nodeKey,
-    box: box.construct(position ?? xy.ZERO, outer),
-    direction: dir,
-  });
-  const deleted = Channel.useDeleted(channel);
-  Lens.useReport(nodeKey, {
-    reading: true,
-    lost: Lens.isLost({ channel, stale, received, deleted }),
-  });
-  // The bar has one orientation per axis, so rotating it toggles between them.
-  const handleRotate = (): void =>
-    onConfigChange({
-      orientation: dir === "y" ? "right" : "top",
-      dimensions: dimensions.swap(dims),
-      side: location.swapAxis(config.side),
-      caretSide: location.swapAxis(config.caretSide),
-    });
-  const handleResize = ({ width, height }: dimensions.Dimensions): void =>
-    onConfigChange({
-      dimensions:
-        dir === "y"
-          ? { width: Math.max(0, width - gutter), height }
-          : { width, height: Math.max(0, height - gutter) },
-    });
-  return (
-    <Shell.Shell
-      {...props}
-      grid={{
-        orientation,
-        onRotate: handleRotate,
-        resizeValue: dims,
-        onResize: handleResize,
-      }}
-      stale={stale ? [channel] : []}
-      missing={received || deleted ? [] : [channel]}
-      deleted={deleted}
-      unset={primitive.isZero(channel)}
-    >
-      <div style={outer} className={CSS.B("symbol-primitive")} />
-    </Shell.Shell>
-  );
+const MIN_LENGTH = 20;
+
+const RESIZE_HANDLES: Record<direction.Direction, Grid.GridProps["resizeHandles"]> = {
+  x: ["left", "right"],
+  y: ["top", "bottom"],
 };
 
-/**
- * Renders the scale in the symbol list and in a thumbnail, with its colors resolved
- * for the theme.
- */
-export const Preview = ({
-  levelColor,
-  axisColor,
-  ...rest
-}: schematic.ScaleNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+// useLengthResize returns Grid resize props that change the length of the bar by the
+// change in the dragged side, so the rest of the symbol keeps its size.
+const useLengthResize = (
+  length: number,
+  dir: direction.Direction,
+  onChange: (length: number) => void,
+): Pick<
+  Grid.GridProps,
+  "resizeHandles" | "onResizeStart" | "onResize" | "resizeValue"
+> => {
+  // The part of the dragged side that the bar does not take.
+  const rest = useRef(0);
+  const side = dir === "x" ? "width" : "height";
+  return {
+    resizeHandles: RESIZE_HANDLES[dir],
+    resizeValue: { label: "Length", value: length },
+    onResizeStart: (dims) => {
+      rest.current = dims[side] - length;
+    },
+    onResize: (dims) => {
+      const next = Math.max(MIN_LENGTH, Math.round(dims[side] - rest.current));
+      onChange(next);
+      return { ...dims, [side]: next + rest.current };
+    },
+  };
+};
+
+export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
+  const {
+    onConfigChange,
+    config: { orientation, length, scaleHidden, valueHidden },
+  } = props;
+  const direction = location.direction(orientation);
+  const resize = useLengthResize(length, direction, (length) =>
+    onConfigChange({ length }),
+  );
   return (
-    <Scale {...rest} levelColor={resolve(levelColor)} axisColor={resolve(axisColor)} />
+    <Gauge.Gauge
+      {...props}
+      track={{ variant: "straight", direction, length, valueHidden }}
+      numbered={!scaleHidden}
+      grid={{
+        orientation,
+        // The bar has one orientation for each axis, so a turn goes between them.
+        onRotate: () =>
+          onConfigChange({ orientation: direction === "y" ? "right" : "top" }),
+        ...resize,
+      }}
+    />
   );
 };

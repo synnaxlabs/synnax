@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the properties of an [ICD](/reference/hardware/icds), its messages, and
@@ -370,7 +370,13 @@ a message by the value at one pointer, or by a value that is present at a pointe
   as `StringJSONMatch`.
 </Field.Item>
 
-<Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
+<Field.Item
+  id="match-pointer"
+  label="Pointer"
+  field="pointer"
+  type="string"
+  default='""'
+>
   The JSON pointer to the value that the rule tests, such as `/type`.
 </Field.Item>
 
@@ -863,8 +869,9 @@ byte `0xC0` (SLIP). A read task drops an empty frame.
 
 A check of an ICD finds these problems. A problem under [Properties](#properties) breaks
 a rule of the ICD's schema, and Synnax does not save the ICD. The other problems do not
-stop a save. The ICD editor marks each problem on its property shortly after an edit. In
-code, `client.icds.check` returns the problems of an ICD.
+stop a save. The ICD editor marks each problem on its property shortly after an edit,
+and starts the message with a capital letter. In code, `client.icds.check` returns the
+problems of an ICD, with the messages as this page lists them.
 
 ### Properties
 
@@ -1349,7 +1356,7 @@ save.
 
 <Problem.List>
 
-<Problem.Item message={"id 0x<id> exceeds the maximum 0x<max>"}>
+<Problem.Item message={"ID 0x<id> exceeds the maximum 0x<max>"}>
   <Problem.Cause>
     The CAN identifier is larger than `0x7FF`, or `0x1FFFFFFF` for an extended
     identifier.

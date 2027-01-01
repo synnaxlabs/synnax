@@ -29,6 +29,7 @@ import { useConnectModal } from "@/platform/core/useConnectModal";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Link } from "@/platform/link";
+import { Modals } from "@/platform/modals";
 import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
@@ -46,7 +47,17 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const openConnect = useConnectModal();
   const keys = Session.Core.useSelectOrder();
 
-  const handleRemove = (key: string): void => {
+  const confirm = Modals.useConfirm();
+  const handleRemove = async (key: string): Promise<void> => {
+    const confirmed = await confirm({
+      message: `Are you sure you want to remove ${cores.find((c) => c.key === key)?.name}?`,
+      description:
+        "This Console forgets the address of the Core, and you must log in again if you add it back. The Core keeps its data.",
+      confirm: { variant: "error", label: "Remove" },
+      title: "Core.Remove",
+      icon: <Icon.Core />,
+    });
+    if (confirmed !== true) return;
     if (key === value) onChange(keys.find((k) => k !== key));
     dispatch(Session.Core.remove(key));
   };
@@ -116,11 +127,11 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
           onClick={() => {
             const core = cores.find((c) => c.key === key);
             if (core == null) return;
-            handleLink({ clusterKey: core.clusterKey, name: core.name });
+            handleLink({ core, name: core.name });
           }}
         />
         <Menu.Divider />
-        <Menu.Item itemKey="remove" onClick={() => handleRemove(key)}>
+        <Menu.Item itemKey="remove" onClick={() => void handleRemove(key)}>
           <Icon.Delete />
           Remove
         </Menu.Item>

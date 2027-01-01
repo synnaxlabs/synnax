@@ -2076,6 +2076,109 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Data Writing", func() {
+			It("Should write no element of a cycle when one does not convert", func(
+				ctx SpecContext,
+			) {
+				state := newState([]channels.Digest{{Key: 100, DataType: telem.Int32T}})
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				sink := MustSucceed(host.Create(rnode.Config{
+					Node: ir.Node{
+						Type: "write",
+						Inputs: types.Params{
+							{
+								Name: ir.DefaultInputParam,
+								Type: types.Series(types.F64()),
+							},
+							{Name: "channel", Type: types.U32(), Value: uint32(100)},
+						},
+					},
+					State: progState.Node("sink"),
+				}))
+				upstream := progState.Node("upstream")
+				*upstream.Output(0) = telem.NewSeriesV(
+					telem.NewSeriesV(1.0, 2.0).Data, telem.NewSeriesV(1e20).Data,
+				)
+				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+				upstream.MarkFresh(0)
+				var reported error
+				sink.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { Fail("a failed write must not emit") },
+					ReportError:   func(err error) { reported = err },
+				})
+				Expect(reported).To(MatchError(ContainSubstring("out of range")))
+				fr, _, _ := state.Flush(telem.Frame[uint32]{}, 1)
+				Expect(fr.Empty()).To(BeTrue())
+			})
+
+			It(
+				"Should write each element of a series 1 ns apart",
+				func(ctx SpecContext) {
+					sinkState := progState.Node("sink")
+					sink := MustSucceed(factory.Create(rnode.Config{
+						Node: ir.Node{
+							Type: "write",
+							Inputs: types.Params{
+								{
+									Name: ir.DefaultInputParam,
+									Type: types.Series(types.F64()),
+								},
+								{
+									Name:  "channel",
+									Type:  types.U32(),
+									Value: uint32(100),
+								},
+							},
+						},
+						State: sinkState,
+					}))
+					upstream := progState.Node("upstream")
+					// cycle sends each of series and returns what the cycle writes.
+					cycle := func(now telem.TimeStamp, series ...telem.Series) telem.Frame[uint32] {
+						GinkgoHelper()
+						data := make([][]byte, len(series))
+						stamps := make([]telem.TimeStamp, len(series))
+						for i, s := range series {
+							data[i], stamps[i] = s.Data, now
+						}
+						*upstream.Output(0) = telem.NewSeriesV(data...)
+						*upstream.OutputTime(0) = telem.NewSeriesV(stamps...)
+						upstream.MarkFresh(0)
+						changed := false
+						sink.Next(rnode.Context{
+							Context:       ctx,
+							ReserveStamps: testutil.ReserveStamps(0),
+							MarkChanged:   func(int) { changed = true },
+							ReportError: func(err error) {
+								Expect(err).ToNot(HaveOccurred())
+							},
+						})
+						Expect(changed).To(BeTrue())
+						fr, _, _ := channelState.Flush(telem.Frame[uint32]{}, now)
+						return fr
+					}
+
+					By("Writing two series of one cycle one after the other")
+					fr := cycle(500, telem.NewSeriesV(1.5, 2.5), telem.NewSeriesV(3.5))
+					Expect(fr.Get(100).Series).To(HaveLen(1))
+					Expect(
+						fr.Get(100).Series[0],
+					).To(MatchSeriesDataV[float32](1.5, 2.5, 3.5))
+					Expect(fr.Get(101).Series[0]).
+						To(MatchSeriesDataV[telem.TimeStamp](500, 501, 502))
+
+					By("Starting after the last write of the cycle before")
+					fr = cycle(501, telem.NewSeriesV(4.5, 5.5))
+					Expect(fr.Get(101).Series[0]).
+						To(MatchSeriesDataV[telem.TimeStamp](503, 504))
+
+					By("Writing nothing for an empty series")
+					Expect(cycle(600, telem.Series{DataType: telem.Float64T}).Empty()).
+						To(BeTrue())
+				},
+			)
+
 			It("Should write channel data when input available", func(ctx SpecContext) {
 				sinkState := progState.Node("sink")
 				sink := MustSucceed(factory.Create(rnode.Config{

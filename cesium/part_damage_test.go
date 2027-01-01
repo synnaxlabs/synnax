@@ -38,7 +38,9 @@ var _ = Describe("Clock parts", func() {
 	It("Should reject a missing second part before starting a chunk",
 		func(ctx SpecContext) {
 			mem := xfs.NewMem()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			db := mustOpenParted(ctx, mem, clock)
 			awaitSwitchArmed(clock)
 			chs := withIndex(1, 2, telem.Int64T)
@@ -102,7 +104,9 @@ var _ = Describe("Part reopen", func() {
 	It("Should call the clear handler at the first head that commits after an open "+
 		"whose head names a part, and not at the open", func(ctx SpecContext) {
 		mem := xfs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		cleared := make(chan error, 10)
 		open := func() (*cesium.DB, func()) {
@@ -420,8 +424,8 @@ var _ = Describe("Unread parts", func() {
 		Eventually(changes).Should(Receive(&second))
 		start := 5 * telem.SecondTS
 		Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-			historyChange(1, start, start+1),
-			historyChange(2, start, start+1),
+			historyChange(cesium.HistoryAdded, 1, start, start+1),
+			historyChange(cesium.HistoryAdded, 2, start, start+1),
 		))
 		r.fail("")
 		Expect(r.read(ctx)).To(Equal([]int64{5, 10, 11, 12}))

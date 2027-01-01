@@ -29,7 +29,7 @@ import {
   createStubRegistry,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
-import { inPointer } from "@/platform/vis/testutil";
+import { inPointer, opacityOf } from "@/platform/vis/testutil";
 import { getBySelector } from "@/testutil";
 
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
@@ -91,13 +91,8 @@ const findCount = async (): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: COUNT }, TIMEOUT);
 
 /** @returns whether a person sees the count. */
-const isSeen = (): boolean => {
-  let opacity = 1;
-  let el: Element | null = screen.getByRole("button", { name: COUNT });
-  for (; el != null; el = el.parentElement)
-    opacity *= Number(getComputedStyle(el).opacity);
-  return opacity === 1;
-};
+const isSeen = (): boolean =>
+  opacityOf(screen.getByRole("button", { name: COUNT })) === 1;
 
 const reasons = (): number => document.querySelectorAll(".pluto-problem-reason").length;
 
@@ -143,7 +138,9 @@ describe("LinePlot problems", () => {
     await userEvent.click(count);
     await screen.findByRole("button", { name: CAUSE }, TIMEOUT);
     await userEvent.unhover(document.body);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The rest of the toolbar fades out, which would take the count with it.
+    const [buttons] = getBySelector(document.body, ".console-controls").children;
+    await expect.poll(() => opacityOf(buttons)).toBe(0);
     expect(isSeen()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => screen.queryByRole("button", { name: CAUSE })).toBeNull();

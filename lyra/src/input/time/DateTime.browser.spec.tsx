@@ -504,6 +504,22 @@ describe("Input.DateTime", () => {
       expect(committed).toBe(at(new TimeStamp(TimeSpan.DAY)));
     });
 
+    it("should read nothing in an epoch that no timestamp holds", () => {
+      expect(edit("9223372036854775808").readings).toEqual([]);
+      expect(edit("9999999999999999999").readings).toEqual([]);
+    });
+
+    it("should read nothing in a time that no timestamp holds", () => {
+      for (const text of [
+        "9999-01-01",
+        "9999-01-01 14:00",
+        "dec 1 9999",
+        "99999999 days",
+        "+99999999 days",
+      ])
+        expect(edit(text).readings, text).toEqual([]);
+    });
+
     it("should commit a typed epoch to the nanosecond", () => {
       expect(edit("86400000001600").committed).toBe("86400000001600");
     });
@@ -670,24 +686,30 @@ describe("Input.DateTime", () => {
     });
 
     it("should drop the readings of a phrase that fail", () => {
-      const onChange = vi.fn();
-      const start = TimeStamp.now();
-      const { container } = render(
-        <Input.DateTime
-          value={VALUE}
-          onChange={onChange}
-          bound="end"
-          check={(to) => (to.before(start) ? "Too early" : null)}
-        />,
-      );
-      const field = open(container);
-      type(field, "yesterday");
-      fireEvent.keyDown(field, { key: "Enter" });
-      expect(screen.getByText("Too early")).toBeTruthy();
-      expect(onChange).not.toHaveBeenCalled();
-      type(field, "tomorrow");
-      fireEvent.keyDown(field, { key: "Enter" });
-      expect(onChange).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 9, 4, 14, 5));
+        const onChange = vi.fn();
+        const start = TimeStamp.now();
+        const { container } = render(
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            bound="end"
+            check={(to) => (to.before(start) ? "Too early" : null)}
+          />,
+        );
+        const field = open(container);
+        type(field, "yesterday");
+        fireEvent.keyDown(field, { key: "Enter" });
+        expect(screen.getByText("Too early")).toBeTruthy();
+        expect(onChange).not.toHaveBeenCalled();
+        type(field, "tomorrow");
+        fireEvent.keyDown(field, { key: "Enter" });
+        expect(onChange).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("should disable only the actions that fail, and say why", async () => {

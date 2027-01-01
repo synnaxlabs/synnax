@@ -22,11 +22,9 @@ describe("Core Commands", () => {
     });
     store.dispatch(Session.Core.set(createCore("local", { name: "Local" })));
     store.dispatch(Session.Core.select("local"));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe("local");
+    expect(store.getState().core.selected).toBe("local");
     await openCommandPalette();
     await selectCommand("Log out");
-    await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined(),
-    );
+    await waitFor(() => expect(store.getState().core.selected).toBeUndefined());
   });
 });

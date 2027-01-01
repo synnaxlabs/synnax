@@ -9,11 +9,12 @@
 
 import { installation, status } from "@synnaxlabs/client";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { semver, url } from "@synnaxlabs/x";
+import { semver } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { check, Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 
+import { Address } from "@/platform/address";
 import { isDev, isDevBuild } from "@/platform/version/build";
 import { format } from "@/platform/version/format";
 import { Session } from "@/session";
@@ -32,16 +33,24 @@ export type Available =
 
 /**
  * An update that the Console refuses: a downgrade over an insecure connection to the
- * Core, or a release with no ML-DSA signature.
+ * Core, or a release that lacks a signature.
  */
 export interface Blocked {
   variant: "blocked";
   status: status.Status;
 }
 
-type Served = ConstructorParameters<typeof Update>[0] & {
+type Metadata = ConstructorParameters<typeof Update>[0];
+
+type Served = Metadata & {
   downgrade: boolean;
-  mlDsaSigned: boolean;
+  signed: boolean;
+};
+
+/** Returns the newest release when it is newer than the running Console, else null. */
+const checkLatest = async (): Promise<Update | null> => {
+  const latest = await invoke<Metadata | null>("updater_check_latest");
+  return latest == null ? null : new Update(latest);
 };
 
 /** The Core that the Console checks for updates. */
@@ -66,9 +75,8 @@ export const useTarget = (): Target | null => {
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   const latestGranted = Access.useUpdateGranted(installation.RESOURCE_ID);
   if (core == null || nodeVersion == null) return null;
-  const scheme = core.insecure ? "http" : "https";
   return {
-    endpoint: `${scheme}://${url.formatAddress(core.host, core.port)}${MANIFEST_PATH}`,
+    endpoint: `${Address.toURL(core)}${MANIFEST_PATH}`,
     version: nodeVersion,
     secure: !core.insecure,
     cnsa2: core.cnsa2,
@@ -81,14 +89,14 @@ export const useTarget = (): Target | null => {
  * Finds the update that the Console offers, or null. The update is breaking when it
  * takes a granted user past the minor version of the Core. Returns a Blocked when the
  * Core is at an older minor version and the connection to it is not secure, or when the
- * release of the Core has no ML-DSA signature.
+ * release of the Core lacks a signature.
  */
 export const find = async (
   target: Target | null,
 ): Promise<Available | Blocked | null> => {
   if (Session.Runtime.ENGINE !== "tauri" || (await isDevBuild())) return null;
   if (Session.Runtime.CORE_EMBEDDED) {
-    const update = await check();
+    const update = await checkLatest();
     return update == null ? null : { update, variant: "upgrade" };
   }
   if (target == null) return null;
@@ -101,7 +109,7 @@ export const find = async (
   });
   if (served != null) {
     const update = new Update(served);
-    if (!served.mlDsaSigned) {
+    if (!served.signed) {
       await update.close();
       return {
         variant: "blocked",
@@ -109,7 +117,7 @@ export const find = async (
           variant: "warning",
           name: "Console",
           message: `Cannot install Console ${served.version} automatically`,
-          description: `Console ${served.version} has no ML-DSA signature, because it is older than ML-DSA signatures. Install it by hand.`,
+          description: `Console ${served.version} does not have both the Ed25519 and the ML-DSA signature, because it is older than these signatures. Install it by hand.`,
         }),
       };
     }
@@ -132,7 +140,7 @@ export const find = async (
   if (!target.latestGranted) return null;
   let latest: Update | null;
   try {
-    latest = await check();
+    latest = await checkLatest();
   } catch (error) {
     // A network with no internet access cannot reach the docs site.
     console.warn(error);

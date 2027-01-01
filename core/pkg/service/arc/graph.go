@@ -39,7 +39,7 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 		return nil
 	}
 	r := &pathResolver{
-		Resolver: resolver.New(s.cfg.Channel, tx, b.Project),
+		Resolver: resolver.New(s.cfg.Channel, tx, b.Project, b.Units...),
 		channels: s.cfg.Channel,
 		snap:     tx,
 	}

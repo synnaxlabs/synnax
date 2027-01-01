@@ -17,9 +17,11 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
+  SessionRevokedError,
   user,
   ValidationError,
 } from "@synnaxlabs/client";
@@ -65,11 +67,20 @@ const credentialsZ = z.object({
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
   size: "large",
+  name: "username",
+  autoComplete: "username",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   type: "password",
   size: "large",
+  name: "password",
+  autoComplete: "current-password",
+};
+
+const NEW_PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
+  ...PASSWORD_INPUT_PROPS,
+  autoComplete: "new-password",
 };
 
 /** Says why the Core refused a login, or undefined when no login failed. */
@@ -78,11 +89,14 @@ const errorMessage = (status: connection.Status): string | undefined => {
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
   if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
-  if (
-    InvalidTokenError.matches(error) ||
-    ExpiredTokenError.matches(error) ||
-    SessionEndedError.matches(error)
-  )
+  if (PasswordChangedError.matches(error))
+    return "Your password changed. Log in with the new one.";
+  if (SessionRevokedError.matches(error))
+    return "Your session was logged out. Log in again.";
+  if (ExpiredTokenError.matches(error))
+    return "Your session was idle for too long. Log in again.";
+  // the Core does not know why these sessions ended
+  if (InvalidTokenError.matches(error) || SessionEndedError.matches(error))
     return "Your session ended. Log in again.";
   return error.message;
 };
@@ -255,7 +269,7 @@ const ProvidersFailure = ({
       <Status.Indicator variant="error" />
       Failed to retrieve the login providers
     </Text.Text>
-    <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+    <Text.Text level="p" color={9}>
       {error.message}
     </Text.Text>
     <Button.Button
@@ -298,7 +312,7 @@ export const Login = (): ReactElement => {
   const [left, setLeft] = useState(false);
   // A page that a Core serves reaches it through the browser, never the proxy.
   const reached = servingCore == null ? selectedCore : undefined;
-  const proxyReason = Session.Core.proxyReasonOf(reached);
+  const proxyReason = Session.Core.useProxyReason(reached);
   const certificateRead = Trust.use(reached);
   // no field shows for a Core that the Console does not trust
   const untrusted = Trust.statusOf(reached, certificateRead.certificate) != null;
@@ -614,6 +628,12 @@ export const Login = (): ReactElement => {
                     </Text.Text>
                   </Flex.Box>
                 )}
+                {target != null && passwordAccepted && (
+                  <Core.PlainTextWarning
+                    host={target.host}
+                    insecure={target.insecure}
+                  />
+                )}
               </Flex.Box>
               {reached != null && untrusted ? (
                 <Certificate core={reached} {...certificateRead} />
@@ -668,7 +688,11 @@ export const Login = (): ReactElement => {
                           path={path.password}
                           helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
-                          inputProps={PASSWORD_INPUT_PROPS}
+                          inputProps={
+                            inviteRevealed
+                              ? NEW_PASSWORD_INPUT_PROPS
+                              : PASSWORD_INPUT_PROPS
+                          }
                         />
                       </Flex.Box>
                       <Button.Button
@@ -691,7 +715,7 @@ export const Login = (): ReactElement => {
                           <Status.Indicator variant="warning" />
                           No way to log in
                         </Text.Text>
-                        <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+                        <Text.Text level="p" color={9}>
                           This Core accepts neither a password nor a provider login. Ask
                           an administrator to turn on password login or to add a
                           provider.

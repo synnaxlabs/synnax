@@ -9,14 +9,9 @@
 
 import { deep, type direction, record, type xy } from "@synnaxlabs/x";
 
+import { useSingleDispatch } from "@/table/dispatch";
 import { setFrozen } from "@/table/format";
-import {
-  createSelector,
-  type KeyParams,
-  useColumns,
-  useRows,
-  useSingleDispatch,
-} from "@/table/queries";
+import { createSelector, type KeyParams, useColumns, useRows } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
 // The keys of the last column and the last row that stay in view.

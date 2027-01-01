@@ -79,6 +79,12 @@ describe("ICD commands", () => {
     expect(created.messages.map((m) => m.name)).toEqual(["Engine"]);
   });
 
+  it("should name an ICD without the space at the end of the name of its file", async () => {
+    const name = uniqueName("engine");
+    const palette = await importFile(fakePickedFile(`${name} .csv`, ENGINE_CSV));
+    expect((await retrieveFocusedICD(palette)).name).toBe(name);
+  });
+
   it("should import an XTCE file picked by its .xml extension", async () => {
     const name = uniqueName("spacecraft");
     const palette = await importFile(fakePickedFile(`${name}.xml`, SPACECRAFT_XTCE));
@@ -111,7 +117,7 @@ describe("ICD commands", () => {
       variant: "error",
       message: "Failed to import ICD",
       description:
-        'row 1: unknown column "Name": expected message, id, extended, ' +
+        'Row 1: unknown column "Name": expected message, id, extended, ' +
         "length, field, start_bit, bit_length, byte_order, kind, scale, offset, " +
         "units, min, or max",
     });

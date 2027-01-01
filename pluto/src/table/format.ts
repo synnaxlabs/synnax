@@ -12,11 +12,19 @@ import { deep, type direction, type location } from "@synnaxlabs/x";
 
 import { readRows, type RowsReader } from "@/table/readRows";
 
-/** The fill, the lines, and the alignment of a cell. */
-export interface CellFormat extends Pick<
-  table.Cell,
-  "key" | "fillColor" | "borders" | "align"
-> {}
+// The format that a cell does not share with the cells beside it. A copy, a fill, a new
+// row or column, and a merged cell all carry these fields.
+const LOOK_FIELDS = ["fillColor", "align"] as const;
+
+/** The format of a cell without its lines. */
+export interface Look extends Pick<table.Cell, (typeof LOOK_FIELDS)[number]> {}
+
+/** @returns the look of a cell, without the rest of it. */
+export const lookOf = (cell: Look): Look =>
+  Object.fromEntries(LOOK_FIELDS.map((field) => [field, cell[field]]));
+
+/** The look and the lines of a cell. */
+export interface CellFormat extends Look, Pick<table.Cell, "key" | "borders"> {}
 
 /** A row of a table, with the format of each cell. */
 export interface RowFormat extends Pick<table.Row, "key"> {
@@ -26,11 +34,10 @@ export interface RowFormat extends Pick<table.Row, "key"> {
 /** @returns the format of each cell, without the cell configs. */
 export const formatOf: RowsReader<RowFormat> = readRows(({ key, cells }) => ({
   key,
-  cells: cells.map(({ key, fillColor, borders, align }) => ({
-    key,
-    fillColor,
-    borders,
-    align,
+  cells: cells.map((cell) => ({
+    key: cell.key,
+    borders: cell.borders,
+    ...lookOf(cell),
   })),
 }));
 
@@ -38,17 +45,6 @@ const write = (path: string[], key: string, value: unknown): table.Action =>
   value === undefined
     ? table.remove({ path, key })
     : table.set({ path: [...path, key], value });
-
-// The format that a cell does not share with the cells beside it. A paste, a fill, a
-// new row or column, and a merged cell all carry these fields.
-const LOOK_FIELDS = ["fillColor", "align"] as const;
-
-/** The format of a cell without its lines. */
-export interface Look extends Pick<table.Cell, (typeof LOOK_FIELDS)[number]> {}
-
-/** @returns the look of a cell, without the rest of it. */
-export const lookOf = (cell: Look): Look =>
-  Object.fromEntries(LOOK_FIELDS.map((field) => [field, cell[field]]));
 
 type Field = keyof Look | "merge";
 

@@ -16,6 +16,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -855,10 +856,10 @@ var _ = Describe("Service", func() {
 				),
 			).Error().
 				To(MatchError(ContainSubstring(fmt.Sprintf(
-					"version: versioned_test version %d is newer than this Core supports "+
-						"(latest: %d): validation error",
-					arcversions.Latest+1,
+					"version: this Core supports \"versioned_test\" up to version %d, "+
+						"and the file has version %d: validation error",
 					arcversions.Latest,
+					arcversions.Latest+1,
 				))))
 		})
 
@@ -1323,7 +1324,9 @@ var _ = Describe("Service", func() {
 			Expect(decoding.Decode(
 				ctx, arcversions.Latest+1, msgpack.EncodedJSON{},
 			)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
-				"decode_test version %d is newer than this Core supports",
+				"this Core supports \"decode_test\" up to version %d, and the file "+
+					"has version %d",
+				arcversions.Latest,
 				arcversions.Latest+1,
 			))))
 		})
@@ -1901,6 +1904,22 @@ var _ = Describe("With a detach reference", func() {
 				Expect(hashes).To(HaveExactElements(Not(Equal(before))))
 			},
 		)
+
+		It("Should take its hooks while a record that it uses changes", func(
+			ctx SpecContext,
+		) {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				defer GinkgoRecover()
+				setTarget(ctx, "b")
+			})
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				},
+			})
+			wg.Wait()
+		})
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
 			svc.SetHooks(config.Hooks{

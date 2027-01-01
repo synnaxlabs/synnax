@@ -418,19 +418,19 @@ describe("Schematic Slice", () => {
 
     it("should keep the copied properties for every window and document", () => {
       const config = createValve();
-      const looks = {
+      const inlines = {
         [uuid.create()]: { type: "fixed" as const, size: 31, weight: 650 },
       };
-      store.dispatch(Schematic.copyProperties({ config, looks }));
+      store.dispatch(Schematic.copyProperties({ config, inlines }));
       const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
-      expect(result.current).toEqual({ config, looks });
+      expect(result.current).toEqual({ config, inlines });
       expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
     });
 
     it("should replace the properties copied before", () => {
-      store.dispatch(Schematic.copyProperties({ config: createValve(), looks: {} }));
+      store.dispatch(Schematic.copyProperties({ config: createValve(), inlines: {} }));
       const pipe = schematic.elementConfigZ.parse({ variant: "pipe" });
-      store.dispatch(Schematic.copyProperties({ config: pipe, looks: {} }));
+      store.dispatch(Schematic.copyProperties({ config: pipe, inlines: {} }));
       expect(store.getState()[Schematic.SLICE_NAME].copied?.config.variant).toBe(
         "pipe",
       );
@@ -438,10 +438,10 @@ describe("Schematic Slice", () => {
   });
 
   describe("recordSymbolUse", () => {
-    const record = (...symbols: string[]) =>
-      symbols.forEach((symbol) =>
-        store.dispatch(Schematic.recordSymbolUse({ symbol })),
-      );
+    const record = (...symbols: string[]) => {
+      for (const symbol of symbols)
+        store.dispatch(Schematic.recordSymbolUse({ symbol }));
+    };
 
     it("should list the symbols placed last, newest first, for every window", () => {
       record("tank", "ball_valve");
@@ -499,12 +499,12 @@ describe("persistence", () => {
         windows: inWindow(structuredClone(documents)),
         copied: {
           config: schematic.elementConfigZ.parse({ variant: "pipe" }),
-          looks: {},
+          inlines: {},
         },
         recentSymbols: ["tank", "ball_valve"],
       },
     };
-    Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Schematic.PERSIST_EXCLUDE) exclude(stored);
     const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
     const { copied, recentSymbols } = stored[Schematic.SLICE_NAME];
     return Object.assign(purged, { copied, recentSymbols });

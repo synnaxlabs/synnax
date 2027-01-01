@@ -68,11 +68,10 @@ export class Edits {
       if (event.variant === "delete") this.held.delete(event.key);
     });
     // Echoes sent while the stream is down never arrive.
-    cache.onStreamDown(() =>
-      [...this.held].forEach(([key, h]) => {
+    cache.onStreamDown(() => {
+      for (const [key, h] of [...this.held])
         if (h.inFlight === 0) this.release(key, this.rebuild(h));
-      }),
-    );
+    });
   }
 
   /**

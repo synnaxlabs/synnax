@@ -26,21 +26,40 @@ import (
 const (
 	// maxLength is the longest handle that the schema accepts.
 	maxLength = 63
+	// maxCasedLength is the longest handle of a type that keeps capitals.
+	maxCasedLength = 128
 	// folder is the file that holds the name of a folder.
 	folder = "folder"
 )
 
 // reserved reports whether no file of a record can have the name h.
-func reserved(h Handle) bool { return h == folder || filename.IsReserved(h) }
+func reserved(h Handle) bool {
+	return strings.EqualFold(h, folder) || filename.IsReserved(h)
+}
+
+// CheckChange returns an error wrapping validate.ErrValidation when a record with the
+// handle prev cannot take the handle next: next is empty, or Check refuses it. A handle
+// that does not change passes, since an upgrade can leave one that Check refuses.
+func CheckChange(prev, next Handle) error {
+	if next == prev {
+		return nil
+	}
+	if next == "" {
+		return errors.Wrap(
+			validate.ErrValidation, "a handle can change, but it cannot be empty",
+		)
+	}
+	return Check(next)
+}
 
 // Check returns an error wrapping validate.ErrValidation when h cannot name a file: the
-// word folder, or a device name of Windows such as com1. The schema checks the
-// characters and the length of a handle.
+// word folder, or a device name of Windows such as com1, in any case. The schema checks
+// the characters and the length of a handle.
 func Check(h Handle) error {
 	if reserved(h) {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"%s is a reserved word. Use another handle, such as _%s",
+			`"%s" is a reserved word. Use another handle, such as "_%s"`,
 			h,
 			h,
 		)
@@ -53,14 +72,35 @@ func Check(h Handle) error {
 // underscore. It puts an underscore before a first digit and before a word that Check
 // refuses. It returns fallback when the name holds no letter or digit of a handle.
 func From(name string, fallback Handle) Handle {
+	return from(cases.Fold().String(norm.NFKD.String(name)), fallback, maxLength)
+}
+
+// FromCased returns the handle of a record whose type keeps capitals, such as DAQ_Read
+// for "DAQ Read". It returns a name that is a handle as it is, unless Check refuses it,
+// and makes any other as From does.
+func FromCased(name string, fallback Handle) Handle {
+	if FitsCased(name) && !reserved(name) {
+		return name
+	}
+	return from(norm.NFKD.String(name), fallback, maxCasedLength)
+}
+
+// FitsCased reports whether the schema of a type that keeps capitals accepts name as a
+// handle.
+func FitsCased(name string) bool {
+	return len(name) <= maxCasedLength && validate.IsIdentifier(name)
+}
+
+// from makes a handle of at most length bytes from the letters and digits of text.
+func from(text string, fallback Handle, length int) Handle {
 	var b strings.Builder
-	b.Grow(len(name))
+	b.Grow(len(text))
 	gap := false
-	for _, r := range cases.Fold().String(norm.NFKD.String(name)) {
+	for _, r := range text {
 		if unicode.Is(unicode.Mn, r) {
 			continue
 		}
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
 			gap = true
 			continue
 		}
@@ -77,7 +117,7 @@ func From(name string, fallback Handle) Handle {
 	if b.Len() == 0 {
 		return fallback
 	}
-	made := cut(b.String(), maxLength)
+	made := cut(b.String(), length)
 	if reserved(made) {
 		return "_" + made
 	}
@@ -86,9 +126,16 @@ func From(name string, fallback Handle) Handle {
 
 // Numbered returns base with the number n after it, such as daq_read_2. It cuts base
 // where the result would be too long for a handle.
-func Numbered(base Handle, n int) Handle {
+func Numbered(base Handle, n int) Handle { return numbered(base, n, maxLength) }
+
+// NumberedCased returns what Numbered does for a type that keeps capitals.
+func NumberedCased(base Handle, n int) Handle {
+	return numbered(base, n, maxCasedLength)
+}
+
+func numbered(base Handle, n, length int) Handle {
 	suffix := "_" + strconv.Itoa(n)
-	return cut(base, maxLength-len(suffix)) + suffix
+	return cut(base, length-len(suffix)) + suffix
 }
 
 // cut returns s with at most length bytes and no underscore where it cuts.

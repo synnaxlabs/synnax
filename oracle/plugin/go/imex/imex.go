@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,10 +21,13 @@
 // liftFirst, so a version bump never edits it. Definition names the JSON Schema of the
 // type, which the jsonschema plugin writes. A resource whose file carries more than
 // its record declares `@go imex hand` and gets all of this but Export and Lift, which
-// it writes by hand. A type another resource exports declares `@go imex body` and gets
-// an exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst,
-// Export, and Lift. A field at any depth that declares `@go imex omit` stays in the
-// Core: Export leaves it out, and a ladder names it in Omit.
+// it writes by hand. A resource whose record changes before it is encoded, such as a
+// table that names the units of its numbers, declares `@go imex prepare`: Export calls
+// prepareExport of its service. A type another resource exports declares
+// `@go imex body` and gets an exported <Type>Ladder over body blobs instead of the
+// envelope ladder, liftFirst, Export, and Lift. A field at any depth that declares
+// `@go imex omit` stays in the Core: Export leaves it out, and a ladder names it in
+// Omit.
 package imex
 
 import (
@@ -94,7 +97,8 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, Service.Export, and Service.Lift; `@go imex hand` adds only the first two;
+// liftFirst, Service.Export, and Service.Lift; `@go imex prepare` adds a call of
+// prepareExport to Service.Export; `@go imex hand` adds only the first two;
 // `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
 // file in a Go output package that this run does not emit, such as Version constants
 // below the earliest exported version or all files of a type that dropped @go imex. It
@@ -201,7 +205,10 @@ type target struct {
 	// body is true for `@go imex body`: another resource exports the type.
 	body bool
 	// hand is true for `@go imex hand`: the service writes Export by hand.
-	hand     bool
+	hand bool
+	// prepare is true for `@go imex prepare`: Export calls prepareExport of the
+	// service.
+	prepare  bool
 	livePath string
 	current  int
 	floor    int
@@ -224,24 +231,10 @@ func newTarget(
 	targets refdomain.Targets,
 ) (target, error) {
 	livePath := strings.TrimSuffix(typ.FilePath, ".oracle")
-	var chains map[string]versions.Chain
-	if req.Versions != nil {
-		chains = req.Versions.Chains()
-	}
-	chain, ok := chains[livePath]
-	if !ok {
-		return target{}, errors.Newf(
-			"%s declares @go imex without a version chain", typ.QualifiedName,
-		)
-	}
-	if ended, err := req.Versions.Ended(livePath); err != nil {
+	current, err := currentVersion(req, typ, livePath)
+	if err != nil {
 		return target{}, err
-	} else if ended {
-		return target{}, errors.Newf(
-			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
-		)
 	}
-	current := chain.Current()
 	floor, err := firstImexVersion(req, livePath, typ.Name, current)
 	if err != nil {
 		return target{}, err
@@ -282,6 +275,7 @@ func newTarget(
 		links:    links,
 		body:     marker == imexdomain.Body,
 		hand:     marker == imexdomain.Hand,
+		prepare:  marker == imexdomain.Prepare,
 		livePath: livePath,
 		current:  current,
 		floor:    floor,
@@ -289,6 +283,33 @@ func newTarget(
 		steps:    steps,
 		decodes:  decodes,
 	}, nil
+}
+
+// currentVersion returns the current version in the chain of livePath, the schema that
+// declares typ. It returns an error when that schema has no chain or its chain ended.
+func currentVersion(
+	req *plugin.Request,
+	typ resolution.Type,
+	livePath string,
+) (int, error) {
+	var chains map[string]versions.Chain
+	if req.Versions != nil {
+		chains = req.Versions.Chains()
+	}
+	chain, ok := chains[livePath]
+	if !ok {
+		return 0, errors.Newf(
+			"%s declares @go imex without a version chain", typ.QualifiedName,
+		)
+	}
+	if ended, err := req.Versions.Ended(livePath); err != nil {
+		return 0, err
+	} else if ended {
+		return 0, errors.Newf(
+			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
+		)
+	}
+	return chain.Current(), nil
 }
 
 // decodingSteps returns the steps whose version declares typ with
@@ -382,18 +403,18 @@ func (p *Plugin) generateVersion(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := versionTemplate.Execute(&buf, &versionData{
+	content, err := plugin.Render(versionTemplate, &versionData{
 		Package: naming.DerivePackageName(dir),
 		Subject: subject,
 		Version: k,
 		Runtime: p.options.RuntimeImportPath,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    dir + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -409,8 +430,7 @@ func (p *Plugin) generateExport(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := exportTemplate.Execute(&buf, &exportData{
+	content, err := plugin.Render(exportTemplate, &exportData{
 		Package: naming.DerivePackageName(outputPath),
 		Type:    t.goName,
 		Name:    name,
@@ -425,12 +445,14 @@ func (p *Plugin) generateExport(
 		Runtime:  p.options.RuntimeImportPath,
 		Resource: p.options.ResourceImportPath,
 		Omit:     t.omit,
-	}); err != nil {
+		Prepare:  t.prepare,
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -525,6 +547,8 @@ type exportData struct {
 	Runtime  string
 	Resource string
 	Omit     []string
+	// Prepare is true when Export calls prepareExport.
+	Prepare bool
 }
 
 var exportTemplate = template.Must(
@@ -560,6 +584,11 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+{{- if .Prepare}}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
+{{- end}}
 	return s.envelopeOf(v)
 }
 

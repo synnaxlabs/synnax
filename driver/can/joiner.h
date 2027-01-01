@@ -38,11 +38,11 @@ constexpr std::size_t MAX_FAST_PACKET_LENGTH = 223;
 
 /// @brief BROADCAST_TIMEOUT is the longest wait for the next frame of a J1939 broadcast
 /// or of a fast packet, as T1 of J1939-21.
-const x::telem::TimeSpan BROADCAST_TIMEOUT = 750 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan BROADCAST_TIMEOUT = 750 * x::telem::MILLISECOND;
 
 /// @brief CONNECTION_TIMEOUT is the longest wait for the next frame of a J1939
 /// connection, from its sender or its receiver, as T2 and T3 of J1939-21.
-const x::telem::TimeSpan CONNECTION_TIMEOUT = 1250 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan CONNECTION_TIMEOUT = 1250 * x::telem::MILLISECOND;
 
 /// @brief Joined is a message that a transport protocol carried in its own frames.
 struct Joined {

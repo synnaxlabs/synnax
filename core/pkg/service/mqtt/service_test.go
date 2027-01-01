@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -116,10 +116,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -218,9 +219,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 4 is newer than this Core supports (latest: 3)"
+				newer := "this Core supports %q up to version 3, and the file has version 4"
 				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
 			Entry("write", func(s *mqtt.Service) config.Store { return s.Write }),
@@ -346,6 +347,50 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("messages", BeEmpty()),
 			)))
 		})
+
+		DescribeTable("Should give the stored name and the default name of a channel",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				list string,
+				entry map[string]any,
+				fallback string,
+			) {
+				b := createBroker(ctx, uuid.New())
+				entry["key"] = "a"
+				if list == "entries" {
+					entry["name"] = "engine.fuel."
+				} else {
+					entry["command"] = map[string]any{
+						"type": "create",
+						"name": "engine.fuel.",
+					}
+				}
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": b.Key, list: []any{entry},
+				}))
+				Expect(store().Slots(ctx, db, key)).To(HaveExactElements(SatisfyAll(
+					HaveField("Name", "engine.fuel."),
+					HaveField("Default", HaveSuffix(fallback)),
+				)))
+			},
+			Entry("read entry", func() config.Store { return svc.Read }, "entries",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV"),
+			Entry("write target", func() config.Store { return svc.Write }, "targets",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV_cmd"),
+			Entry("edge tag", func() config.Store { return svc.Edge }, "tags",
+				map[string]any{"name": "Tank.PV"}, "Tank_PV_cmd"),
+		)
 
 		It("Should reject a null read entry", func(ctx SpecContext) {
 			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
@@ -1103,11 +1148,6 @@ var _ = Describe("Service", func() {
 					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
-
-			It("Should match the hash of the stored config", func(ctx SpecContext) {
-				set(ctx, pointerPath(f.m, 1), "/temperature")
-				Expect(hash(ctx)).To(Equal(MustSucceed(svc.Read.Hash(ctx, db, key))))
-			})
 		})
 	})
 
@@ -1827,22 +1867,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version, in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {

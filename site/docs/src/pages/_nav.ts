@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
 import { Nav } from "@/components/nav";
 import { ALARMS_NAV } from "@/pages/reference/alarms/_nav";
 import { CHANNELS_NAV } from "@/pages/reference/channels/_nav";
@@ -18,7 +20,6 @@ import { GET_STARTED_NAV } from "@/pages/reference/get-started/_nav";
 import { HARDWARE_NAV } from "@/pages/reference/hardware/_nav";
 import { RANGES_NAV } from "@/pages/reference/ranges/_nav";
 import { VISUALIZE_NAV } from "@/pages/reference/visualize/_nav";
-import { normalizeRoute } from "@/util/route";
 
 export const REFERENCE_PAGES: Nav.PageNavNode[] = [
   GET_STARTED_NAV,

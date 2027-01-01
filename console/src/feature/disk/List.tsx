@@ -10,10 +10,12 @@
 import "@/feature/disk/List.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
@@ -71,7 +73,12 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
   return (
     <>
       <Menu.ContextMenu menu={menu} {...menuProps} />
-      <div role="treegrid" aria-label="Folders by size" onContextMenu={menuProps.open}>
+      <div
+        role="treegrid"
+        aria-label="Folders by size"
+        className={Tree.RULED_CLASS}
+        onContextMenu={menuProps.open}
+      >
         <Line head>
           <Text.Text role="columnheader" level="small" color={9}>
             Name
@@ -160,6 +167,7 @@ const Line = ({
     onPointerLeave={() => onLight?.(false)}
   >
     {children}
+    <Tree.Rules depth={level - 1} />
   </div>
 );
 
@@ -201,7 +209,7 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
             onClick={opens ? () => setOpen(!open) : undefined}
           >
             <span className={CSS.BE(B, "caret")}>
-              {opens && (open ? <Icon.Caret.Down /> : <Icon.Caret.Right />)}
+              {opens && <Caret.Disclosure open={open} />}
             </span>
             {depth === 0 && <i className={CSS.BE(B, "swatch")} />}
             <Text.Text overflow="fade">{name}</Text.Text>

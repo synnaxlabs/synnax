@@ -21,6 +21,7 @@ export * from "@/feature/ni/task/commands";
 export * from "@/feature/ni/task/create";
 export * from "@/feature/ni/task/devicePorts";
 export * from "@/feature/ni/task/integration";
+export * from "@/feature/ni/task/sourceConfig";
 export * from "@/feature/ni/task/types";
 export * from "@/feature/ni/task/useToggleScanner";
 

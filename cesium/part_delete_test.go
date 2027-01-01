@@ -300,7 +300,9 @@ var _ = Describe("Part keep", func() {
 		"read on from the part that holds the live record",
 		func(ctx SpecContext) {
 			disk := fstestutil.Intercept(xfs.NewMem())
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			db := mustOpenParted(ctx, disk, clock, watch)
 			chs := withIndex(1, 2, telem.Int64T)
@@ -381,7 +383,9 @@ var _ = Describe("Part keep", func() {
 		ctx SpecContext,
 	) {
 		mem := xfs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db := mustOpenParted(ctx, mem, clock, watch)
 		chs := withIndex(1, 2, telem.Int64T)
@@ -433,7 +437,9 @@ var _ = Describe("Part keep", func() {
 	It("Should read every sample of a data key with its stamps after a switch "+
 		"removes the part of its clock between two calls", func(ctx SpecContext) {
 		mem := xfs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db := mustOpenParted(ctx, mem, clock, watch)
 		chs := append(
@@ -549,7 +555,9 @@ var _ = Describe("Deletes over parts", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		mem = xfs.NewMem()
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken = watchHeads()
 		open(ctx)
 		stop = StartRun(db.Run)
@@ -611,7 +619,9 @@ var _ = Describe("Channel deletes over parts", func() {
 		"the channel in a part, and reopen with the samples of the kept channel",
 		func(ctx SpecContext, held bool) {
 			mem := xfs.NewMem()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			var (
 				mu       sync.Mutex
@@ -747,7 +757,9 @@ var _ = Describe("Frozen part keep", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		mem, faults = fstestutil.Intercept(xfs.NewMem()), make(chan error, 4)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken = watchHeads()
 		db = openParted(ctx, mem, clock,
 			watch,

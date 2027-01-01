@@ -26,12 +26,7 @@ const FRAMES: Places.Frame[] = location.OUTER_LOCATIONS.flatMap((orientation) =>
 const LABEL: Places.Placeable = { itemKey: "label", location: "top" };
 const READOUT: Places.Placeable = { itemKey: "readout", location: "bottom" };
 const CONTROL: Places.Placeable = { itemKey: "control", location: "bottom" };
-const DELETED: Places.Placeable = {
-  itemKey: "deleted",
-  location: "bottom",
-  fixed: true,
-};
-const ITEMS = [LABEL, READOUT, CONTROL, DELETED];
+const ITEMS = [LABEL, READOUT, CONTROL];
 
 const keysOn = (sides: Places.Sides, side: location.Location): string[] =>
   sides[side].items.map(({ item }) => item.itemKey);
@@ -100,10 +95,10 @@ describe("Places", () => {
   });
 
   describe("arrange", () => {
-    it("should put each item on its own side, a fixed one last", () => {
+    it("should put each item on its own side", () => {
       const sides = arrange({});
       expect(keysOn(sides, "top")).toEqual(["label"]);
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
       expect(sides.bottom).toMatchObject({ direction: "y", align: "center" });
       expect(sides.left).toMatchObject({ direction: "x", align: "center", items: [] });
     });
@@ -130,23 +125,17 @@ describe("Places", () => {
         "control",
         "label",
         "readout",
-        "deleted",
       ]);
     });
 
     it("should put an item with no place before the listed one that it comes before", () => {
       const sides = arrange({ items: [{ item: "control", side: "bottom" }] });
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
     });
 
     it("should put an item with no place after a listed one that comes before it", () => {
       const sides = arrange({ items: [{ item: "label", side: "bottom" }] });
-      expect(keysOn(sides, "bottom")).toEqual([
-        "label",
-        "readout",
-        "control",
-        "deleted",
-      ]);
+      expect(keysOn(sides, "bottom")).toEqual(["label", "readout", "control"]);
     });
 
     it("should hold a label inside a body that allows it, and no other item", () => {
@@ -156,7 +145,7 @@ describe("Places", () => {
       ] as const;
       const sides = arrange({ items: [...items] }, Places.UPRIGHT, true);
       expect(keysOn(sides, "center")).toEqual(["label"]);
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
     });
 
     it("should put a label inside a body that cannot hold it on its own side", () => {
@@ -391,14 +380,6 @@ describe("Places", () => {
         "readout top",
         "label left",
       ]);
-    });
-
-    it("should store no item that is fixed", () => {
-      const side = {
-        ...arrange({}).bottom,
-        items: [{ item: DELETED, nudge: xy.ZERO }],
-      };
-      expect(Places.write(EMPTY, Places.UPRIGHT, [side]).items).toEqual([]);
     });
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
+	// deploys is the task of ForDeploy, or zero.
+	deploys resource.ID
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -54,6 +56,14 @@ func (w Writer) Announce(key Key, acts ...Action) uint64 {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// ForDeploy returns a copy of the writer for a deploy of task, which opens its writers
+// again after the edits and names the units that it states. A unit then changes while a
+// writer that names none has the channel open, and CheckUnit gets task.
+func (w Writer) ForDeploy(task resource.ID) Writer {
+	w.deploys = task
 	return w
 }
 
@@ -156,7 +166,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit {
+	if next.Unit != prev.Unit && w.deploys.IsZero() {
 		w.claimUnit(next)
 	}
 	if typed && !setsDataType(acts) {
@@ -168,7 +178,46 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	return computed, nil
+	return computed, w.unitsEdited(ctx, prev, next, acts)
+}
+
+// unitsEdited runs unitsChanged for each of acts, the edits that made prev into next,
+// that changes the units. The hooks read the channel in the transaction, so each step
+// of several is stored before its hooks run. A label that a later edit leaves then
+// still reaches the numbers that it names.
+func (w Writer) unitsEdited(
+	ctx context.Context,
+	prev, next Channel,
+	acts []Action,
+) error {
+	acts = lo.Filter(acts, func(a Action, _ int) bool {
+		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
+	})
+	first, moved := prev, false
+	for _, act := range acts {
+		edited, err := Reduce(prev, act)
+		if err != nil {
+			return err
+		}
+		step := next
+		step.Unit, step.Units = edited.Unit, edited.Units
+		if len(acts) > 1 {
+			if err = w.svc.table.NewCreate().Entry(&step).Exec(ctx, w.tx); err != nil {
+				return err
+			}
+		}
+		if err = w.unitsChanged(ctx, prev, step); err != nil {
+			return err
+		}
+		_, left := unitMoveOf(prev, step)
+		moved = moved || left
+		prev = step
+	}
+	f := w.svc.cfg.CheckUnit
+	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+		return nil
+	}
+	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it
@@ -563,7 +612,7 @@ func (w Writer) create(
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	return w.attachCreates(ctx, written)
+	return w.attachCreates(ctx, channels, written)
 }
 
 // validateDescription returns a validation error when the description of ch is not
@@ -732,8 +781,13 @@ func sameGroup(a, b *group.Key) bool {
 	return *a == *b
 }
 
-// attachCreates attaches a create action that holds the stored channel for each key.
-func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
+// attachCreates attaches a create action that holds the stored channel for each key,
+// and gives each of channels the units that its stored channel has.
+func (w Writer) attachCreates(
+	ctx context.Context,
+	channels []Channel,
+	keys Keys,
+) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -745,6 +799,13 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 	}
 	for _, c := range stored {
 		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
+	}
+	// A heal can give a channel the units of the one that it replaces.
+	byKey := lo.KeyBy(stored, Channel.Key)
+	for i, c := range channels {
+		if now, ok := byKey[c.Key()]; ok {
+			channels[i].Units = now.Units
+		}
 	}
 	return nil
 }

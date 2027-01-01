@@ -33,7 +33,9 @@ type DeniedError struct {
 
 // Error implements error.
 func (e DeniedError) Error() string {
-	return fmt.Sprintf("%s cannot %s %s: %s", e.Subject, e.Action, e.Object, ErrDenied)
+	return fmt.Sprintf(
+		"subject %s cannot %s %s: %s", e.Subject, e.Action, e.Object, ErrDenied,
+	)
 }
 
 // Unwrap returns ErrDenied.

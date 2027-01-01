@@ -1341,6 +1341,7 @@ func SlaveToPB(r slave.Slave) (*Slave, error) {
 		return nil, err
 	}
 	pb := &Slave{
+		Handle:            r.Handle,
 		Rack:              uint32(r.Rack),
 		Name:              r.Name,
 		Serial:            r.Serial,
@@ -1416,6 +1417,7 @@ func SlaveFromPB(pb *Slave) (slave.Slave, error) {
 	if err != nil {
 		return slave.Slave{}, err
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Serial = pb.Serial
@@ -1791,6 +1793,13 @@ func WhereToPB(r slave.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -1869,6 +1878,13 @@ func WhereFromPB(pb *Where) (slave.Where, error) {
 			return slave.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return slave.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

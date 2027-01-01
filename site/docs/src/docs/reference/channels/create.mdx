@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Create a [channel](/reference/channels) when no task creates it for you: to store data
@@ -135,10 +135,15 @@ Use this option to run the same script many times.
 ### In a project
 
 In the Console, a channel that you create goes in the open project, or in the project of
-its folder. A channel that a task or a script creates is global, unless the script puts
-it in a project. In a script, pass the key of the project, or the key of a folder in
-that project. Two projects can hold channels with the same name, but a project cannot
-use a name that is at the top level of Global. See
+its folder. A channel that a script creates is global, unless the script puts it in a
+project: pass the key of the project, or the key of a folder in that project.
+
+A channel that a task creates goes in the folder that its name gives, such as
+`engine.fuel.level`. When you deploy the task, Synnax makes each folder that does not
+exist, in the project of the task. A channel with no folder in its name is global.
+
+Two projects can hold channels with the same name, but a project cannot use a name that
+is at the top level of Global. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
 <Client.Tabs>

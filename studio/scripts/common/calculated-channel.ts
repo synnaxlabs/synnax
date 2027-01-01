@@ -17,9 +17,10 @@ const NAME = "cpu_calc";
 /** A point in the empty panel with no control under it, for the end of a shot. */
 export const PARK = { x: 1180, y: 680 };
 
-/** Locators and actions for the calculated channel modal. */
+/** Locators and actions for the calculated channel modal and the editor in it. */
 export interface Modal {
   modal: Locator;
+  /** The expression editor, in the modal or on the page of a channel. */
   editor: Locator;
   /** zoom frames the modal, which is too large for its fit to zoom. */
   zoom: () => Promise<void>;
@@ -56,7 +57,7 @@ export const setup = async (session: capture.CaptureSession): Promise<Modal> => 
   await session.moveTo({ x: 800, y: 450 });
 
   const modal = page.locator(capture.MODAL);
-  const editor = modal.locator(".console-calculated-editor").first();
+  const editor = page.locator(".console-calculated-editor").first();
   return {
     modal,
     editor,

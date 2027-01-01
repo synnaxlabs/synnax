@@ -13,7 +13,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -280,11 +279,7 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // addTypes adds to data the enums, structs, and unions that survive @pb omit filtering.

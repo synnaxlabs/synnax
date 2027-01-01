@@ -116,7 +116,7 @@ describe("Menu.Bar", () => {
     const { created } = await renderWindow();
     const menu = created().find(({ kind }) => kind === "Menu");
     expect(menu?.items.map((s) => (typeof s === "string" ? s : s.text))).toEqual([
-      "Synnax",
+      "Synnax Console",
       "File",
       "Edit",
       "View",

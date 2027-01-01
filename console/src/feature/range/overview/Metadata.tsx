@@ -100,17 +100,21 @@ const PairDraft = ({ rangeKey, onClose }: DraftProps): ReactElement => {
   return (
     <Form.Form<typeof Ranger.metadataFormSchema> {...form}>
       <RecordPage.Field
+        draft
         name={
           <Form.TextField
             path={pairPath.key}
             showLabel={false}
-            showHelpText={false}
+            padHelpText={false}
+            className={CSS.cls(
+              CSS.BE("record-page", "field-name"),
+              CSS.BE("record-page", "field-input"),
+            )}
             inputProps={{
               autoFocus: true,
               variant: "shadow",
               placeholder: "Key",
               onKeyDown: handleKeyDown,
-              className: CSS.BE("record-page", "field-input"),
             }}
           />
         }
@@ -124,12 +128,12 @@ const PairDraft = ({ rangeKey, onClose }: DraftProps): ReactElement => {
         <Form.TextField
           path={pairPath.value}
           showLabel={false}
-          showHelpText={false}
+          padHelpText={false}
+          className={CSS.BE("record-page", "field-value")}
           inputProps={{
             variant: "shadow",
             placeholder: "Value",
             onKeyDown: handleKeyDown,
-            className: CSS.BE("record-page", "field-value"),
           }}
         />
       </RecordPage.Field>

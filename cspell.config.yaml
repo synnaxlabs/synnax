@@ -112,10 +112,10 @@ overrides:
     ignoreRegExpList:
       # Names of NumPy, such as "np.issubdtype".
       - '/\bnp\.[\w.]+/g'
-  - filename: "**/*.nsi"
+  - filename: "**/*.{nsh,nsi}"
     ignoreRegExpList:
       # Constants of NSIS, such as "MB_ICONSTOP".
-      - '/\b(?:MUI|MB)_[A-Z_]+\b|\$\{?[A-Z_]+\b|\bIDOK\b/g'
+      - '/\b(?:MUI|MB|NSIS)_[A-Z_]+\b|\$\{?[A-Z_]+\b|\bIDOK\b/g'
 ignorePaths:
   # Generated code: fix the generator or its schema, not its output.
   - "**/*.gen.*"

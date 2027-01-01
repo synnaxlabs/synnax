@@ -508,6 +508,26 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Named", func() {
+		It("Should return the IDs of the records of a type with a name", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Named(ctx, db, resource.TypeRack, "pump")).
+				To(Equal([]resource.ID{racks.id("1")}))
+		})
+
+		It("Should return none for a name that only another type has", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Named(ctx, db, resource.TypeRack, "valve")).To(BeEmpty())
+		})
+
+		It("Should refuse a type with no Provider", func(ctx SpecContext) {
+			Expect(svc.Named(ctx, db, resource.TypeUser, "pump")).Error().
+				To(MatchError(`type: unknown resource type "user"`))
+		})
+	})
+
 	Describe("Names", func() {
 		It("Should return the name of each ID in the order of the IDs", func(
 			ctx SpecContext,

@@ -42,7 +42,7 @@ export const Question = ({ core, ca }: QuestionProps): ReactElement => {
       <Text.Text level="h3" color={11} className={CSS.BE("certificate", "code")}>
         {installation.certificateCode(ca)}
       </Text.Text>
-      <Text.Text flow level="p" color={9} className={CSS.BE("certificate", "text")}>
+      <Text.Text flow level="p" color={9}>
         Synnax Core Manager on the computer of the Core shows its code. On a computer
         without it, <Text.Code>synnax cert code</Text.Code> prints it.
       </Text.Text>
@@ -79,7 +79,7 @@ const Problem = ({ core, status, pending, onRetry }: ProblemProps): ReactElement
         <Status.Indicator variant="error" />
         {status.message}
       </Text.Text>
-      <Text.Text level="p" color={9} className={CSS.BE("certificate", "text")}>
+      <Text.Text level="p" color={9}>
         {status.description}
       </Text.Text>
       <Button.Button

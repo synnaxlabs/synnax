@@ -31,15 +31,20 @@ import {
 import { Session } from "@/session";
 import {
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   dragOnto,
+  expectNear,
+  getBySelector,
+  getCaret,
   getIconButton,
   getIconButtons,
   queryIcon,
   renderHookWithConsole,
   resolveFocusedTab,
   type TestStore,
+  textLeftOf,
   uniqueToken,
 } from "@/testutil";
 
@@ -285,6 +290,20 @@ describe("channel/Toolbar parts", () => {
       JSON.parse(JSON.stringify(store.getState()[Session.Project.SLICE_NAME])),
     );
     expect(globalOpen).toEqual(["channel"]);
+  });
+
+  it("should line up the heading of Global with the folders under it", async () => {
+    const folder = await createFolder();
+    await renderChannelToolbar(GLOBAL_OPEN);
+    const global = await findGlobal();
+    const row = await findTreeRow(folder.name, global);
+    const header = within(global).getByRole("button", { name: "Global" });
+    expectNear(centerOf(getCaret(header)), centerOf(getCaret(row)));
+    expectNear(
+      centerOf(getBySelector(global, ".lyra-icon--core")),
+      centerOf(getBySelector(row, ".lyra-icon--group")),
+    );
+    expectNear(textLeftOf(header), textLeftOf(within(row).getByText(folder.name)));
   });
 
   it("should show the channels of the project that opens next", async () => {

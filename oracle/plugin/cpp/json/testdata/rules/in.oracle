@@ -1,0 +1,291 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/telem"
+
+@cpp output "client/cpp/rules"
+
+Port = int32 {
+    @validate min 1
+}
+
+Tag = string {
+    @validate pattern "^[a-z]+$"
+}
+
+Ref = uuid {
+    @validate required
+}
+
+Code = uint32 {
+    @validate required
+}
+
+Word = string {
+    @validate min_length 3
+    @validate required
+}
+
+Name = string {
+    @validate required
+}
+
+Speed = telem.Rate {
+    @validate max 1000
+}
+
+Gain = float64 {
+    @validate finite
+    @validate max    10
+}
+
+Items struct {
+    names  Name[]
+    speeds Speed[]
+    gains  Gain[]
+    ports  Port[]
+    pair   Port[2]
+    named  map<string, Port>
+    tags   Tag[]?
+    refs   Ref[]
+    codes  Code[]
+    words  Word[]
+}
+
+Range struct {
+    lower float64 {
+        @cpp validate lt upper "must be below upper"
+    }
+    upper float64
+    max   float64
+    label string
+}
+
+Child struct extends Range {
+    name string
+}
+
+Narrow struct extends Range {
+    lower float64 {
+        @cpp validate lt max
+    }
+}
+
+Shape union on type extends Range {
+    span {
+        lower float64 {
+            @doc value "is the start."
+        }
+    }
+    flat {
+        -label
+    }
+    inline {
+        first float64 {
+            @cpp validate lt last
+        }
+        last  float64
+    }
+}
+
+Device struct {
+    name    string  {
+        @validate pattern "^[a-z]+$" "lowercase only"
+    }
+    tag     string? {
+        @validate pattern "^t"
+    }
+    nodeKey string  {
+        @validate pattern "^n"
+    }
+}
+
+Tagged struct<T> {
+    tag   string {
+        @validate pattern "^t"
+    }
+    value T
+}
+
+Host = string {
+    @validate pattern "^h"
+}
+
+Router struct extends Tagged<Host> {
+    name string
+}
+
+Numbers struct {
+    gain   float64        {
+        @validate finite
+        @validate gt     0
+        @validate max    10
+    }
+    port   uint32?        {
+        @validate min 1
+    }
+    period telem.TimeSpan {
+        @validate max         3600s
+        @validate min         1s
+        @validate multiple_of 1ms
+    }
+    rate   telem.Rate     {
+        @validate gt  0
+        @validate max 1000000000
+    }
+}
+
+Zero struct<T extends numeric = float64> {
+    key   uint32    {
+        @validate required
+    }
+    code  Code
+    name  Name
+    lower T         {
+        @validate required
+    }
+    list  float64[] {
+        @validate min_length 2
+    }
+}
+
+Unit struct extends Device {
+    scale string {
+        @validate pattern "^s"
+    }
+}
+
+Rated struct {
+    rate  float64 = 10 {
+        @validate gt 0
+    }
+    label string
+}
+
+Conn union on type extends Rated {
+    fast {
+        -label
+        rate float64 = 50 {
+            @validate max 100
+        }
+    }
+    tcp {
+        host string {
+            @validate pattern "^h"
+        }
+        port uint16 {
+            @validate min 1
+        }
+    }
+}
+
+Lengths struct {
+    name      string          {
+        @validate max_bytes  16
+        @validate max_length 8
+        @validate min_length 3
+    }
+    label     string?         {
+        @validate min_length 1
+    }
+    host      string          {
+        @validate min_length 1
+        @validate required
+    }
+    data_type telem.DataType  {
+        @validate max_length 12
+    }
+    fallback  telem.DataType? {
+        @validate min_length 1
+    }
+    key       bytes           {
+        @validate min_length 32
+    }
+}
+
+Read struct {
+    key     string
+    channel uint32
+}
+
+Lists struct {
+    reads    Read[]     {
+        @validate min_length 2
+        @validate unique     channel
+        @validate unique     key
+    }
+    points   float64[]? {
+        @validate increasing
+    }
+    steps    Read[]     {
+        @validate increasing channel
+    }
+    hosts    string[]   {
+        @validate required
+    }
+    brokers  Read[]     {
+        @validate required
+    }
+    shapes   Shape[]    {
+        @validate required
+    }
+    optional string[]
+}
+
+Rates struct {
+    sample_rate float64 = 10
+    stream_rate float64 = 5 {
+        @validate lte sample_rate
+    }
+}
+
+FastRates struct extends Rates {
+    sample_rate float64 = 50
+    stream_rate float64 = 25
+}
+
+Base struct {
+    disabled bool = false
+    port     uint16
+}
+
+Chan union on type extends Base {
+    a {}
+    b {
+        -port
+    }
+}
+
+Item struct {
+    enabled bool = false
+}
+
+Unless struct {
+    sample_rate float64
+    stream_rate float64
+    channels    Chan[]
+
+    @validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+}
+
+If struct {
+    sample_rate float64
+    stream_rate float64
+    items       Item[]
+
+    @validate max_samples_per_read 100 sample_rate stream_rate items if enabled
+}
+
+All struct {
+    sample_rate float64
+    stream_rate float64
+    items       Item[]
+
+    @validate max_samples_per_read 100 sample_rate stream_rate items
+}

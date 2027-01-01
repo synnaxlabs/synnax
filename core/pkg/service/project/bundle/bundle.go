@@ -83,7 +83,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Arc stores the Arc directories of an imported project.
+	// Arc stores the Arc folders of an imported project.
 	//
 	// [REQUIRED]
 	Arc *arc.Service
@@ -355,7 +355,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.legacyMembers[i].write = write
 	}
@@ -368,7 +368,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.members[i].write = write
 	}
@@ -418,7 +418,7 @@ func (s *Service) Import(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.path] = id
 	}
@@ -429,18 +429,18 @@ func (s *Service) Import(
 		}
 		p, err := panel.DecodeBundle(ctx, m.env, refs)
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		p.Name = lo.CoalesceOrEmpty(
 			strings.TrimSpace(p.Name),
 			strings.TrimSpace(filename.Stem(m.path)),
 		)
 		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		p.Project = &proj.Key
 		if err = panelWriter.Create(ctx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 	}
 	return proj, nil
@@ -469,7 +469,7 @@ func (s *Service) importLegacy(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.layoutKey] = id
 	}
@@ -494,7 +494,7 @@ type importMember struct {
 func decodeManifest(data []byte, file string) (imex.Manifest, error) {
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(data, &manifest); err != nil {
-		return imex.Manifest{}, errors.Wrap(err, file)
+		return imex.Manifest{}, errors.Wrapf(err, "%q", file)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, errors.Wrapf(
@@ -540,12 +540,12 @@ func (s *Service) bundleMembers(files zip.Files) ([]importMember, error) {
 	for _, path := range paths {
 		var env imex.Envelope
 		if err := imex.Codec.Decode(files[path], &env); err != nil {
-			return nil, errors.Wrap(err, path)
+			return nil, errors.Wrapf(err, "%q", path)
 		}
 		if env.Type != string(resource.TypePanel) {
 			typ, err := s.cfg.ImEx.ResolveType(env)
 			if err != nil {
-				return nil, errors.Wrap(err, path)
+				return nil, errors.Wrapf(err, "%q", path)
 			}
 			env.Type = typ
 		}
@@ -626,7 +626,7 @@ func (s *Service) createGroups(
 			Parent: &parent,
 		}
 		if err := writer.Create(ctx, &g); err != nil {
-			return nil, errors.Wrap(err, dir)
+			return nil, errors.Wrapf(err, "%q", dir)
 		}
 		groups[dir] = &g.Key
 	}

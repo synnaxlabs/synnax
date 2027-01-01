@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -79,6 +79,21 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[v3.Channel]()).To(Equal("Channel"))
 			Expect(types.Name[*v3.Channel]()).To(Equal("Channel"))
 		})
+	})
+	Describe("UnitUse", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.UnitUse) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.UnitUse
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.UnitUse{Channel: v3.Key(2), Unit: v3.UnitKey(3)}),
+			Entry("zero values", v3.UnitUse{Channel: v3.Key(0), Unit: v3.UnitKey(0)}),
+		)
 	})
 	Describe("Where", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -322,6 +337,23 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeUnitUse(b *testing.B) {
+	seed := v3.UnitUse{Channel: v3.Key(2), Unit: v3.UnitKey(3)}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.UnitUse
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeWhere(b *testing.B) {
 	seed := v3.Where{
 		And: []v3.Where{
@@ -526,6 +558,45 @@ func FuzzDecodeChannel(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v3.Channel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeUnitUse(f *testing.F) {
+	{
+		seed := v3.UnitUse{Channel: v3.Key(2), Unit: v3.UnitKey(3)}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.UnitUse{Channel: v3.Key(0), Unit: v3.UnitKey(0)}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.UnitUse
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.UnitUse
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

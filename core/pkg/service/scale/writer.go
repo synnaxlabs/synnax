@@ -26,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Scale]
 	named      group.NamedTable[Key, *Scale]
+	handled    group.HandledTable[Key, *Scale]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -65,20 +66,26 @@ func (w Writer) create(ctx context.Context, s *Scale) error {
 		s.Key = uuid.New()
 	}
 	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, s)
 	})
 }
 
-// replace gives s the key of the stored scale id and writes s in its place, by the
-// rules of CreateMany. It returns an error wrapping query.ErrNotFound when there is
-// none.
+// replace gives s the key and the handle of the stored scale id and writes s in its
+// place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
+// when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Scale) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Scale](s.Key)).
-		Change(func(gorp.Context, *Scale) *Scale { return s }).
+		Change(func(_ gorp.Context, stored *Scale) *Scale {
+			s.Handle = stored.Handle
+			return s
+		}).
 		Exec))
 }
 
@@ -122,6 +129,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, s *Scale) (*Scale, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &next); err != nil {
 				return nil, err
 			}
 			if err := check(next); err != nil {

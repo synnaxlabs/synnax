@@ -54,7 +54,7 @@ func (w Writer) Create(ctx context.Context, r *Role) error {
 	if r.Internal && !w.allowInternal {
 		return errors.Wrap(validate.ErrValidation, "cannot create internal role")
 	}
-	if err := w.handled.Take(ctx, w.tx, r); err != nil {
+	if err := w.handled.Take(ctx, w.tx, r, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	return w.write(ctx, r, func(ctx context.Context, tx gorp.Tx) error {

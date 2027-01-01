@@ -118,7 +118,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Secret: secrettestutil.OpenService(ctx, db),
 		Rack:   secrettestutil.CoreRack,
 	}))
-	arcTable := MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+	arcTable := MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 	arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:     db,
@@ -183,7 +183,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:           arcSvc.Resources(),
-			resource.TypeArcDirectory:  arcSvc.DirectoryResources(),
+			resource.TypeArcFolder:     arcSvc.FolderResources(),
 			resource.TypeCalculation:   calculationSvc.Resources(),
 			resource.TypeChannel:       channelSvc.Resources(),
 			resource.TypeRetentionRule: retentionSvc.Resources(),

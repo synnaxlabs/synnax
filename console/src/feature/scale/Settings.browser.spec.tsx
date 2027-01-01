@@ -107,7 +107,7 @@ describe("Scale.Settings", () => {
       const made = await client.scales.retrieve({ name: [name] });
       await client.scales.delete(made.map((s) => s.key));
     });
-    fireEvent.change(await screen.findByPlaceholderText("Scale name"), {
+    fireEvent.change(await screen.findByLabelText("Scale name"), {
       target: { value: name },
     });
     await act(async () => {

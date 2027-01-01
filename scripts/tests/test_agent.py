@@ -1856,6 +1856,26 @@ class TestHeldWorkflows:
         assert info["branch"] == remote.branches()[0]
         assert info["pr"] is None
 
+    def test_should_push_the_rest_when_gpg_refuses_the_key(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        remote: Remote,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        key = tmp_path / "key.asc"
+        key.write_text("not a key\n")
+        argv = [*change_agent(tmp_path, MIXED), *patch_args(tmp_path, key)]
+        assert main(argv) == 0
+        error = capsys.readouterr().err
+        assert "The change was not saved" in error
+        assert "gpg failed" in error
+        assert not (tmp_path / "change" / "change.patch.asc").exists()
+        [branch] = remote.branches()
+        assert "fixed.txt" in remote.tree(branch)
+        assert ".github/workflows/ci.yaml" not in remote.tree(branch)
+        assert "could not save the change" in remote.summary.read_text()
+
     def test_should_keep_the_change_when_the_push_is_refused(
         self,
         repo: Path,

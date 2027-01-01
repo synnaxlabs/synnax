@@ -488,8 +488,8 @@ func (r *records) locate(p resource.Placed) (record, error) {
 				return record{}, err
 			}
 			above = folder.Places
-			if id.Type == resource.TypeArcDirectory && len(above) == 0 {
-				// The root directory holds every Arc and is no part of a path.
+			if id.Type == resource.TypeArcFolder && len(above) == 0 {
+				// The root folder holds every Arc and is no part of a path.
 				continue
 			}
 			rec.folders = append(rec.folders, folder.Resource)
@@ -555,5 +555,5 @@ func (r *records) listRules() error {
 }
 
 func isFolder(t resource.Type) bool {
-	return t == resource.TypeGroup || t == resource.TypeArcDirectory
+	return t == resource.TypeGroup || t == resource.TypeArcFolder
 }

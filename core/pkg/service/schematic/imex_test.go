@@ -350,6 +350,7 @@ var _ = Describe("ImEx", func() {
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
 				Expect(res.Name).To(Equal("round-trip (1)"))
+				Expect(res.Handle).To(Equal("round_trip_2"))
 				Expect(res.Nodes).To(Equal(original.Nodes))
 				Expect(res.Edges).To(Equal(original.Edges))
 			},

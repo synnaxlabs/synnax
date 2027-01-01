@@ -60,7 +60,7 @@ from synnax.telem import (
     TimeSpan,
     Timestamp,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import key_of, request_where, returns_one, sole
 from x import filter
 from x.interop import ArrayOperators
 from x.lists import normalize
@@ -324,7 +324,7 @@ class Range(Payload, _Clients):
             key=key,
             color=None if color is None else color_.to_ref(color),
             labels=list(labels),
-            parent=parent.key if isinstance(parent, Payload) else parent,
+            parent=key_of("range", parent) if isinstance(parent, Payload) else parent,
             has_children=has_children,
             configuration=configuration,
         )
@@ -945,12 +945,12 @@ class Client:
         :param parent: The parent range, or its key.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If the parent is the range itself or a range nested
-            in it.
+            in it, or if it is a range that was not created.
         """
         if parent is None:
             self.dispatch(key, _remove("parent"))
             return
-        parent_key = parent.key if isinstance(parent, Payload) else parent
+        parent_key = key_of("range", parent) if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
 
     def get_metadata(self, key: Key | str) -> MetadataClient:

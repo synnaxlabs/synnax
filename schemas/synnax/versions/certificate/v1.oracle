@@ -24,7 +24,10 @@ Base struct extends v0.Base {
             Core.
         """
     }
-    name
+    name   resource.Name  {
+        @doc value           "is a human-readable name for the certificate."
+        @validate min_length 1
+    }
     uses   resource.ID[]? {
         @doc value  """
             are the resources that use the certificate and that the caller can read,

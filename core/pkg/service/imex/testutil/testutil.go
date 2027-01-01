@@ -129,9 +129,11 @@ func ItImports(imports func() Imports) {
 				LoadEnvelope("versions/testdata/import_bad_version.json"),
 				imex.ImportOptions{Parent: i.Parent},
 			)).Error().To(gomega.SatisfyAll(
-				gomega.MatchError(gomega.ContainSubstring(i.Type+" version 99")),
+				gomega.MatchError(gomega.ContainSubstring(
+					"this Core supports %q up to version", i.Type,
+				)),
 				gomega.MatchError(
-					gomega.ContainSubstring("newer than this Core supports"),
+					gomega.ContainSubstring("the file has version 99"),
 				),
 			))
 		},
@@ -205,7 +207,7 @@ func ItImports(imports func() Imports) {
 			gomega.Expect(imports().Service.Lift(
 				ctx, LoadEnvelope("versions/testdata/import_bad_version.json"),
 			)).Error().To(gomega.MatchError(
-				gomega.ContainSubstring("newer than this Core supports"),
+				gomega.ContainSubstring("and the file has version"),
 			))
 		},
 	)

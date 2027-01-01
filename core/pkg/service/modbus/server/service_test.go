@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,12 +21,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,6 +51,7 @@ var _ = Describe("Service", func() {
 			DB:     db,
 			Status: stat,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 	})
 
@@ -83,6 +87,48 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *server.Server) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
@@ -334,12 +380,16 @@ var _ = Describe("Service", func() {
 			Entry("gap", []string{"request_policy", "max_gap"}, 0),
 		)
 
-		It("Should not change with a rename", func(ctx SpecContext) {
-			s := create(ctx)
-			before := hash(ctx, &s.Key)
-			apply(ctx, s.Key, []string{"name"}, "Renamed")
-			Expect(hash(ctx, &s.Key)).To(Equal(before))
-		})
+		DescribeTable("Should not change with an edit to",
+			func(ctx SpecContext, field string) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, []string{field}, "renamed")
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("the name", "name"),
+			Entry("the handle", "handle"),
+		)
 
 		It("Should not change when the server moves to a group", func(ctx SpecContext) {
 			s := create(ctx)
@@ -356,6 +406,20 @@ var _ = Describe("Service", func() {
 			apply(ctx, s.Key, []string{"group"}, g.Key)
 			Expect(hash(ctx, &s.Key)).To(Equal(before))
 		})
+
+		It(
+			"Should not change when the server moves to a project",
+			func(ctx SpecContext) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, s.Key, []string{"project"}, p.Key)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+		)
 
 		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
 			s := create(ctx)

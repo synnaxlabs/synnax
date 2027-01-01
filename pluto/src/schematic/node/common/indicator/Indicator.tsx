@@ -14,7 +14,10 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { Problem } from "@/vis/problem";
 
-type Problems = Problem.Lost & Pick<Problem.Report, "unset">;
+interface Problems extends Problem.Lost, Pick<Problem.Report, "unset"> {
+  /** Whether the device did not respond to what a person sent from the symbol. */
+  unapplied?: boolean;
+}
 
 export interface NamedProps extends Problems {
   /** What the badges sit beside. Defaults to the name. */
@@ -27,14 +30,18 @@ export interface NamedProps extends Problems {
  * beside it, so render it beside the body there. It takes no room, so a badge that
  * comes or goes moves nothing.
  */
-export const Named = ({ beside = "name", ...problems }: NamedProps): ReactElement => (
+export const Named = ({
+  beside = "name",
+  unapplied,
+  ...problems
+}: NamedProps): ReactElement => (
   <div
     className={CSS.cls(
       CSS.B("node-indicator"),
       CSS.BM("node-indicator", `beside-${beside}`),
     )}
   >
-    <Problem.Badges {...Problem.badgesOf(problems)} />
+    <Problem.Badges {...Problem.badgesOf(problems)} unapplied={unapplied} />
   </div>
 );
 
@@ -47,14 +54,18 @@ export const Unnamed = ({
   missing,
   unmatched,
   unreadable,
+  deleted,
   unset = false,
+  unapplied = false,
 }: Problems): ReactElement | null => {
   const showsStale = !Problem.useIsRepeated("stale", stale);
   const showsMissing = !Problem.useIsRepeated("missing", missing);
   const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
   const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
+  const showsDeleted = !Problem.useIsRepeated("deleted", deleted);
   const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
-  if (!showsStale && !showsUnknown && !unset) return null;
+  if (!showsStale && !showsUnknown && !showsDeleted && !unset && !unapplied)
+    return null;
   return (
     <div
       className={CSS.cls(
@@ -62,7 +73,13 @@ export const Unnamed = ({
         CSS.BM("node-indicator", "beside-body"),
       )}
     >
-      <Problem.Badges stale={showsStale} unknown={showsUnknown} unset={unset} />
+      <Problem.Badges
+        stale={showsStale}
+        deleted={showsDeleted}
+        unknown={showsUnknown}
+        unset={unset}
+        unapplied={unapplied}
+      />
     </div>
   );
 };

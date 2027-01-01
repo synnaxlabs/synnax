@@ -244,7 +244,7 @@ var _ = Describe("Delete", Ordered, func() {
 				Picks: picksOf(map[string]impact.Effect{"task:none": word}),
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(string(word)+" is not a choice")),
+				MatchError(ContainSubstring("%q is not a choice", word)),
 			))
 		},
 		Entry("restrict", impact.EffectRestrict),
@@ -320,9 +320,9 @@ var _ = Describe("Delete", Ordered, func() {
 				db,
 				deleteOf(ch.Key()),
 				impact.PlanOptions{Picks: invalid},
-			)).Error().To(MatchError(ContainSubstring("keep_a is not a choice")))
+			)).Error().To(MatchError(ContainSubstring("\"keep_a\" is not a choice")))
 			Expect(apply(ctx, impact.ApplyOptions{Picks: invalid}, ch.Key())).
-				Error().To(MatchError(ContainSubstring("keep_a is not a choice")))
+				Error().To(MatchError(ContainSubstring("\"keep_a\" is not a choice")))
 		}
 		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
 	})

@@ -15,21 +15,28 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v10.Key
@@ -386,6 +393,10 @@ type XAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 	// Kind is what the axis plots against.
 	Kind XAxisKind `json:"kind" msgpack:"kind"`
 }
@@ -464,6 +475,10 @@ type YAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -637,7 +652,7 @@ func (l Line) Validate() error {
 	return v.Error()
 }
 
-// Rule is a horizontal or vertical annotation line drawn over the plot.
+// Rule is a horizontal or vertical line drawn over the plot.
 type Rule struct {
 	// Key is the unique rule identifier within the line plot.
 	Key string `json:"key" msgpack:"key"`
@@ -700,8 +715,11 @@ func (r Rule) Validate() error {
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the line plot in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Title is the plot title configuration.
 	Title Title `json:"title" msgpack:"title"`
 	// Legend is the plot legend configuration.
@@ -716,7 +734,7 @@ type LinePlot struct {
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
 	Lines []Line `json:"lines" msgpack:"lines"`
-	// Rules holds annotation rules drawn over the plot.
+	// Rules holds the rules drawn over the plot.
 	Rules []Rule `json:"rules" msgpack:"rules"`
 	// Group is the group the line plot sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
@@ -754,7 +772,12 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (l LinePlot) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
+	if l.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(l.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })
 	v.Exec(func() error { return validate.PathedError(l.Channels.Validate(), "channels") })

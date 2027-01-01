@@ -20,4 +20,16 @@ describe("app/command/commands", () => {
       .map(({ commandName }) => commandName);
     expect(misplaced).toEqual([]);
   });
+
+  it("should say what a person does first for the keys that need it, and no others", () => {
+    // The window provides each command that has a handler, and those of these two jobs.
+    const everyView = ["General", "Toolbars"];
+    const wrong = Command.COMMANDS.filter(({ keys }) => keys.length > 0)
+      .filter(
+        ({ Handler, job, requires }) =>
+          (requires == null) !== (Handler != null || everyView.includes(job)),
+      )
+      .map(({ commandName }) => commandName);
+    expect(wrong).toEqual([]);
+  });
 });

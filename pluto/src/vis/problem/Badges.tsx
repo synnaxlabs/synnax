@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,18 +19,43 @@ import { CSS } from "@/css";
 import type { Lost, Report } from "@/vis/problem/report";
 import { Staleness } from "@/vis/staleness";
 
-/** Unknown shows that a state has no data, or names no entry. */
-const Unknown = (): ReactElement => (
+interface WarningProps {
+  label: string;
+  icon: Icon.FC;
+  /** What the browser shows while a person points at the badge. */
+  title?: string;
+}
+
+/** Warning shows a problem in yellow. */
+const Warning = ({ label, icon: Glyph, title }: WarningProps): ReactElement => (
   <Badge.Badge
     status="warning"
     className={CSS.B("problem-badge")}
     role="img"
-    aria-label="Unknown"
+    aria-label={label}
+    title={title}
   >
     <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("problem-badge", "icon")} />
+      <Glyph className={CSS.BE("problem-badge", "icon")} />
     </Status.Indicator>
   </Badge.Badge>
+);
+
+/** Marks a part whose channel the Core deleted. */
+export const DeletedBadge = (): ReactElement => (
+  <Warning label="Deleted channel" icon={Icon.Close} />
+);
+
+/**
+ * Marks a control whose device did not respond to what a person sent from it. No data
+ * is lost, so a report of lost data leaves it out.
+ */
+export const UnappliedBadge = (): ReactElement => (
+  <Warning
+    label="Not applied"
+    title="The device did not report what was sent"
+    icon={Icon.Warning}
+  />
 );
 
 /** Unset shows a part that needs a channel and has none. Gray: no data is lost. */
@@ -46,20 +71,26 @@ const Unset = (): ReactElement => (
 
 export interface BadgesProps {
   stale: boolean;
+  deleted?: boolean;
   unknown?: boolean;
   unset?: boolean;
+  unapplied?: boolean;
 }
 
 /** Badges shows the badges of a part side by side. */
 export const Badges = ({
   stale,
+  deleted = false,
   unknown = false,
   unset = false,
+  unapplied = false,
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
+    {unapplied && <UnappliedBadge />}
+    {deleted && <DeletedBadge />}
     {stale && <Staleness.Badge />}
-    {unknown && <Unknown />}
+    {unknown && <Warning label="Unknown" icon={Icon.QuestionMark} />}
   </Flex.Box>
 );
 
@@ -69,9 +100,11 @@ export const badgesOf = ({
   missing,
   unmatched,
   unreadable,
+  deleted,
   unset,
 }: Lost & Pick<Report, "unset">): BadgesProps => ({
   unset,
+  deleted: deleted.length > 0,
   stale: stale.length > 0,
   unknown: missing.length > 0 || unmatched.length > 0 || unreadable.length > 0,
 });

@@ -81,21 +81,29 @@ var _ = Describe("Replace", func() {
 		Expect(retrieve(ctx)).To(Equal([]device.Device{want}))
 	})
 
-	It("Should name every difference in one error and change nothing", func(
+	It("Should refuse a replacement on another rack and change nothing", func(
 		ctx SpecContext,
 	) {
 		other := rack.Rack{Name: "Other"}
 		Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		next.Model, next.Rack = device.ModelT4, other.Key
+		next.Rack = other.Key
 		create(ctx)
 		Expect(svc.NewWriter(tx).Replace(ctx, old.Key, next.Key)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("T7 202 is a T4, but DAQ left is a T7")),
 			MatchError(ContainSubstring(
 				"T7 202 must be on the same rack as DAQ left",
 			)),
 		))
 		Expect(retrieve(ctx)).To(ConsistOf(old, next))
+	})
+
+	It("Should give the device the model of the replacement", func(ctx SpecContext) {
+		next.Model = device.ModelT4
+		create(ctx)
+		Expect(svc.NewWriter(tx).Replace(ctx, old.Key, next.Key)).To(Succeed())
+		Expect(retrieve(ctx)).To(HaveExactElements(SatisfyAll(
+			HaveField("Key", old.Key), HaveField("Model", device.ModelT4),
+		)))
 	})
 
 	It("Should refuse to replace a device with itself", func(ctx SpecContext) {

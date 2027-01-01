@@ -454,8 +454,7 @@ const createArcs = async (client: Synnax): Promise<void> => {
       source: { mode: "text", text: { raw: ALARM_PROGRAM } },
     },
   ]);
-  const [rack] = await client.racks.retrieve({ integrations: "arc", embedded: true });
-  if (rack == null) throw new Error("No rack can run Arc programs");
+  const rack = await client.racks.retrieveEmbedded("arc");
   const bar = await client.arcs.updateTask(k.bar, { rack: rack.key });
   await client.arcs.updateTask(k.alarm, { rack: rack.key });
   if (bar == null) throw new Error("The bar converter has no task");

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -71,9 +72,11 @@ var _ = Describe("Group migrations", func() {
 			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-			DB:         db,
-			Namespace:  "group",
-			Migrations: []gorp.Migration{groupv1.Migration, groupv1.ParentMigration},
+			DB:        db,
+			Namespace: "group",
+			Migrations: []gorp.Migration{
+				groupv1.Migration, groupv1.ParentMigration, groupv2.Migration,
+			},
 		})).To(Succeed())
 		Expect(gorp.NewCreate[rack.Key, *rack.Rack]().
 			Entries(new(lo.ToSlicePtr(rackRows))).
@@ -91,12 +94,12 @@ var _ = Describe("Group migrations", func() {
 		})).To(Succeed())
 	}
 
-	retrieveGroups := func(ctx context.Context) map[groupv1.Key]groupv1.Group {
+	retrieveGroups := func(ctx context.Context) map[groupv2.Key]groupv2.Group {
 		GinkgoHelper()
-		var out []groupv1.Group
-		Expect(gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &out).
+		var out []groupv2.Group
+		Expect(gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group](), &out).
 			Exec(ctx, db)).To(Succeed())
-		byKey := make(map[groupv1.Key]groupv1.Group, len(out))
+		byKey := make(map[groupv2.Key]groupv2.Group, len(out))
 		for _, g := range out {
 			byKey[g.Key] = g
 		}

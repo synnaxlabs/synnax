@@ -800,23 +800,26 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
 				{
+					Entry:   "a",
 					Channel: channels[0],
 					Device:  slave.ResourceID(device.TypedKey("slave")),
 					Address: "0x6000:01",
 				},
 				{
+					Entry:   "a",
 					Channel: channels[3],
 					Device:  slave.ResourceID(device.TypedKey("slave")),
 					Address: "0x6000:01",
 				},
 				{
+					Entry:    "b",
 					Channel:  channels[1],
 					Device:   slave.ResourceID(device.TypedKey("el1008")),
 					Address:  "0x001A:1F",
 					Disabled: true,
 				},
-				{Channel: channels[2], Address: "Input", Disabled: true},
-				{Address: "0x6010:01"},
+				{Entry: "c", Channel: channels[2], Address: "Input", Disabled: true},
+				{Entry: "d", Address: "0x6010:01"},
 			}))
 		})
 
@@ -875,7 +878,7 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(7))
 			Expect(found[0]).To(Equal(config.Slot{
-				Name:         "s1_Value",
+				Default:      "s1_Value",
 				Entry:        "0x6000:01 of slave",
 				DataType:     telem.Int16T,
 				Accepts:      config.AnalogTypes(),
@@ -893,14 +896,14 @@ var _ = Describe("Service", func() {
 				Exclusive: true,
 				RawOf:     true,
 			}))
-			Expect(found[2].Name).To(Equal("di_Input_6010_01"))
+			Expect(found[2].Default).To(Equal("di_Input_6010_01"))
 			Expect(found[3].DataType).To(Equal(telem.Float64T))
 			Expect(found[3].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
 			Expect(found[3].Converts).To(BeFalse())
-			Expect(found[4].Name).To(Equal("s1_6050_01"))
+			Expect(found[4].Default).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
-			Expect(found[6].Name).To(Equal("di_Channel_3_Input"))
+			Expect(found[6].Default).To(Equal("di_Channel_3_Input"))
 		})
 
 		It("Should take only a float for a calibrated input that has a scale", func(
@@ -921,7 +924,7 @@ var _ = Describe("Service", func() {
 			}))
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(1))
-			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
+			Expect(found[0].Default).To(Equal("s1_Value_scaled"))
 			Expect(found[0].DataType).To(Equal(telem.Float64T))
 			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[0].Converts).To(BeFalse())
@@ -929,12 +932,15 @@ var _ = Describe("Service", func() {
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
 			identify(ctx, "slave", "s1")
+			entry := entryAt("a", "slave", 0x7000)
+			entry["cmd_channel_name"] = "engine.vent"
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
-				"channels": []any{entryAt("a", "slave", 0x7000)},
+				"channels": []any{entry},
 			}))
-			slot := func(field, name string) config.Slot {
+			slot := func(field, name, defaultName string) config.Slot {
 				return config.Slot{
 					Name:         name,
+					Default:      defaultName,
 					Entry:        "0x7000:01 of slave",
 					DataType:     telem.Int16T,
 					Accepts:      config.AnalogTypes(),
@@ -943,11 +949,12 @@ var _ = Describe("Service", func() {
 					Path:         []string{"channels", "a", field},
 					Position:     []string{"channels", "0", field},
 					NamePosition: []string{"channels", "0", field + "_name"},
+					Command:      field == "cmd_channel",
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{
-				slot("cmd_channel", "s1_Output_cmd"),
-				slot("state_channel", "s1_Output_state"),
+				slot("cmd_channel", "engine.vent", "s1_Output_cmd"),
+				slot("state_channel", "", "s1_Output_state"),
 			}))
 		})
 
@@ -983,13 +990,13 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
 				Expect(found).To(HaveLen(3))
-				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Default).To(BeEmpty())
 				Expect(found[0].NotReady).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
-				Expect(found[1].Name).ToNot(BeEmpty())
-				Expect(found[2].Name).To(Equal(found[1].Name))
+				Expect(found[1].Default).ToNot(BeEmpty())
+				Expect(found[2].Default).To(Equal(found[1].Default))
 				Expect(found[2].NotReady).ToNot(HaveOccurred())
 			},
 			Entry("no slave", map[string]any{"type": "entry"},
@@ -1000,7 +1007,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should give a name on a slave with no identifier only when one is typed",
+			"Should give no default name on a slave with no identifier",
 			func(
 				ctx SpecContext,
 			) {
@@ -1021,8 +1028,8 @@ var _ = Describe("Service", func() {
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
 				Expect(found).To(HaveLen(2))
 				Expect(found[0].Name).To(Equal("speed"))
-				Expect(found[0].Unnamed).ToNot(HaveOccurred())
 				Expect(found[1].Name).To(BeEmpty())
+				Expect(found).To(HaveEach(HaveField("Default", BeEmpty())))
 				Expect(found[1].Unnamed).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -1058,10 +1065,10 @@ var _ = Describe("Service", func() {
 			}))
 			id := slave.ResourceID(device.TypedKey("slave"))
 			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "0x7000:01"},
-				{Channel: channels[1], Device: id, Address: "0x7000:01"},
-				{Channel: channels[2], Address: "Output", Disabled: true},
-				{Channel: channels[3], Address: "Output", Disabled: true},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "0x7000:01"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "0x7000:01"},
+				{Entry: "b", Channel: channels[2], Address: "Output", Disabled: true},
+				{Entry: "b", Channel: channels[3], Address: "Output", Disabled: true},
 			}))
 		})
 	})

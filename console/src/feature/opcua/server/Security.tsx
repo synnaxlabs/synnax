@@ -53,7 +53,7 @@ const toMode = (prev: opcua.server.Security, mode: Mode): opcua.server.Security 
 };
 
 const ModeField = ({ value, onChange }: Input.Control<opcua.server.Security>) => (
-  <Flex.Box x justify="between" align="start" grow>
+  <Flex.Box x wrap justify="between" align="start" grow>
     <Select.Buttons<Mode>
       value={value.mode}
       onChange={(mode: Mode) => onChange(toMode(value, mode))}
@@ -132,7 +132,7 @@ export const Security = ({
   const { set } = Form.useContext();
   if (security.mode === "none")
     return (
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
     );
@@ -142,7 +142,7 @@ export const Security = ({
   const trust = security.serverTrust;
   return (
     <>
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
       <Form.Field path={SECURED.policy} label="Policy" padHelpText={false}>

@@ -100,24 +100,29 @@ const inheritEdgeColor = (
   });
 };
 
+/** Params are what the preprocess of a batch reads of the canvas. */
+export interface Params extends Pick<Group.LayOutParams, "drawnOf" | "held"> {}
+
 /**
- * preprocess rewrites a batch of actions on the schematic before it applies. Group
- * moves and assembly resizes precede edge paths so every moved part gets an update.
- * Heal follows them so it sees every pipe the batch removes. Still moves drop after
- * the fan-out, so a member that the batch holds in place stays there. Box refits run
- * after heal, so they see each junction that heal removes, and a still frame refits
- * nothing. A nozzle leaves with its pipe last, once heal has settled which pipes stay.
+ * createPreprocess returns a function that rewrites a batch of actions on the schematic
+ * before it applies. Group moves and assembly resizes come first, then the layouts of
+ * groups, and edge paths follow them, so every moved part gets an update. Heal follows
+ * the paths so it sees every pipe the batch removes. Still moves drop after the
+ * layouts, which a still move asks for, so a member that the batch holds in place stays
+ * there. Box refits run after heal, so they see each junction that heal removes, and a
+ * still frame refits nothing. A nozzle leaves with its pipe last, once heal has settled
+ * which pipes stay.
  */
-export const preprocess = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const stacked = Order.stackNew(current, actions);
-  const moved = Group.fanOutMoves(current, stacked);
-  const fitted = Assembly.reflow(current, moved);
-  const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
-  const healed = tee.heal(current, inheritEdgeColor(current, paths));
-  const refits = Group.refitBoxes(current, healed).slice(healed.length);
-  const boxes = augmentWithEdgePaths(current, refits);
-  return Node.Tank.release(current, [...healed, ...boxes]);
-};
+export const createPreprocess =
+  ({ drawnOf, held }: Params) =>
+  (current: schematic.Schematic, actions: schematic.Action[]): schematic.Action[] => {
+    const stacked = Order.stackNew(current, actions);
+    const moved = Group.fanOutMoves(current, stacked);
+    const fitted = Assembly.reflow(current, moved);
+    const placed = Group.layOut({ current, actions: fitted, drawnOf, held });
+    const paths = augmentWithEdgePaths(current, dropStillMoves(current, placed));
+    const healed = tee.heal(current, inheritEdgeColor(current, paths));
+    const refits = Group.refitBoxes(current, healed).slice(healed.length);
+    const boxes = augmentWithEdgePaths(current, refits);
+    return Node.Tank.release(current, [...healed, ...boxes]);
+  };

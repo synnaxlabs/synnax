@@ -15,7 +15,7 @@ import { Status } from "@/status";
 describe("Description", () => {
   it("should render a span in backticks as code in flowing text", () => {
     const c = render(<Status.Description>Run `synnax start` now.</Status.Description>);
-    const code = c.getByText("synnax start");
+    const code = c.getByRole("code");
     expect(code.tagName).toBe("CODE");
     expect(code.parentElement?.className).toContain("lyra-text--flow");
     expect(code.parentElement?.textContent).toBe("Run synnax start now.");
@@ -39,7 +39,7 @@ describe("Description", () => {
         Set `PATH`.
       </Status.Description>,
     );
-    const el = c.getByText("PATH").parentElement;
+    const el = c.getByRole("code").parentElement;
     expect(el?.tagName).toBe("SPAN");
     expect(el?.className).toContain("lyra-text--small");
     expect(el?.className).toContain("extra");

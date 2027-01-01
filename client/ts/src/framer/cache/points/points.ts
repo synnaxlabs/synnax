@@ -157,11 +157,10 @@ export class Points {
     if (!this.landed && this.previous != null)
       this.snapshot = { ...this.previous, status };
     else {
-      const { series, time } = this.spans.points();
-      const empty = series.length === 0;
+      const points = this.spans.points();
       this.snapshot = {
-        series: new MultiSeries(empty ? [] : [series]),
-        time: new MultiSeries(empty ? [] : [time]),
+        series: new MultiSeries(points.map(({ series }) => series)),
+        time: new MultiSeries(points.map(({ time }) => time)),
         status,
         end: this.spans.end ?? undefined,
       };

@@ -12,8 +12,10 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -237,7 +239,7 @@ Rule struct {
         @doc value "is the value-space position of the rule along its anchored axis."
     }
 
-    @doc value  "is a horizontal or vertical annotation line drawn over the plot."
+    @doc value  "is a horizontal or vertical line drawn over the plot."
     @go marshal
 }
 
@@ -246,12 +248,19 @@ LinePlot struct {
         @doc value "is the unique identifier for this line plot."
         @key
     }
-    name     string       {
-        @doc value         "is a human-readable name for the line plot."
-        @index sibling     group project
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @search
+    }
+    name     resource.Name {
+        @doc value     "is a human-readable name for the line plot."
+        @index sibling group project
         @index sorted
         @search
-        @validate required
     }
     title    Title = {} {
         @doc value "is the plot title configuration."
@@ -271,22 +280,22 @@ LinePlot struct {
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."
     }
-    lines    Line[]       {
+    lines    Line[]        {
         @doc value """
             holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
         """
     }
-    rules    Rule[]       {
-        @doc value "holds annotation rules drawn over the plot."
+    rules    Rule[]        {
+        @doc value "holds the rules drawn over the plot."
     }
-    group    group.Key?   {
+    group    group.Key?    {
         @doc value     "is the group the line plot sits in, if any."
         @group scope   project
         @ref kind      place
         @ref on_delete detach
     }
-    project  project.Key? {
+    project  project.Key?  {
         @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade
@@ -461,6 +470,16 @@ LinePlot struct {
         """
     }
 
+    action SetAxisUnits {
+        key   AxisKey
+        units string
+
+        @doc value """
+            sets the unit that the axis identified by key draws in. It changes no bound
+            and no rule, so send their values in the new unit in the same write.
+        """
+    }
+
     action SetAxisBounds {
         key           AxisKey
         bounds        spatial.ClosedBounds?
@@ -625,7 +644,7 @@ LinePlot struct {
         zoom and pan capabilities.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "lineplot"
@@ -634,6 +653,7 @@ LinePlot struct {
 
 Where filter LinePlot {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the line plots in any of the given groups."
     }
@@ -750,6 +770,13 @@ XAxis struct {
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -792,6 +819,13 @@ YAxis struct {
     }
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."

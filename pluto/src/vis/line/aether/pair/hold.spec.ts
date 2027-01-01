@@ -87,6 +87,36 @@ const heldBack = (
 
 describe("Hold", () => {
   describe("x", () => {
+    it("should keep the unit of x", () => {
+      const xs = multi(
+        [
+          [
+            [1, 2],
+            [1, 2],
+          ],
+        ],
+        X_CLOCK,
+      );
+      const inUnit = new MultiSeries(
+        xs.series.series.map(
+          ({ data }) =>
+            new Series({ data, timeRange: RANGE, clock: X_CLOCK, unit: "psi" }),
+        ),
+      );
+      const ys = multi(
+        [
+          [
+            [0, 0],
+            [1.5, 2.5],
+          ],
+        ],
+        Y_CLOCK,
+      );
+      const out = new pair.Hold().x(inUnit, xs.time, ys.series, ys.time);
+      const units = out.series.filter((s) => s.clock === Y_CLOCK).map((s) => s.unit);
+      expect(new Set(units)).toEqual(new Set(["psi"]));
+    });
+
     it("should hold across the series of x", () => {
       expect(
         held(

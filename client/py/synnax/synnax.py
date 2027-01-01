@@ -262,7 +262,7 @@ class Synnax(framer.Client):
         this computer, comes before the default. The credentials and the TLS options
         (insecure, ca_cert) each come whole from the first source that sets one of them.
 
-        :param host: Hostname of a Core in the Synnax cluster.
+        :param host: Hostname of the Core.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
@@ -504,7 +504,9 @@ class Synnax(framer.Client):
     @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
-        return ni_.Client(client=self._transport.unary)
+        return ni_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def tasks(self) -> task.Client:
@@ -512,6 +514,7 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            channel_retriever=self._channel_retriever,
             status_client=self.statuses,
         )
 
@@ -581,7 +584,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def labjack(self) -> labjack_.Client:
-        return labjack_.Client(client=self._transport.unary)
+        return labjack_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def logix(self) -> logix_.Client:
@@ -596,7 +601,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:

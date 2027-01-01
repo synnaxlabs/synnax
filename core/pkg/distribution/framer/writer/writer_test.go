@@ -1390,11 +1390,20 @@ var _ = Describe("Writer", func() {
 						defer mu.Unlock()
 						return slices.Clone(changes)
 					}).Should(ConsistOf(
-						framer.HistoryChange{Key: keys[0], TimeRange: tr},
-						framer.HistoryChange{Key: keys[1], TimeRange: tr},
+						framer.HistoryChange{
+							Key:       keys[0],
+							TimeRange: tr,
+							Kind:      framer.HistoryLost,
+						},
+						framer.HistoryChange{
+							Key:       keys[1],
+							TimeRange: tr,
+							Kind:      framer.HistoryLost,
+						},
 						framer.HistoryChange{
 							Key:       clocksOf(holder, keys)[0],
 							TimeRange: tr,
+							Kind:      framer.HistoryLost,
 						},
 					))
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))

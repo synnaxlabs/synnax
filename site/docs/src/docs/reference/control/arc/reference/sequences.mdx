@@ -6,8 +6,8 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A sequence runs its steps in order, one step at a time. Newlines or commas separate the
@@ -17,7 +17,7 @@ steps.
 sequence = "sequence" name? ("(" params? ")")? "{" step* "}"
 ```
 
-```arc channels="start_cmd, ox_start_cmd, press_vlv_cmd, ox_press_vlv_cmd, tank_pt, ox_pt" bodies="press, press_to"
+```arc channels="start_cmd, ox_start_cmd, press_vlv_cmd, ox_press_vlv_cmd, tank_pt, ox_pt" bodies="press, press_to" types="press_vlv_cmd bool, ox_press_vlv_cmd bool, ox_pt f32"
 import time
 
 sequence press() {
@@ -102,7 +102,7 @@ steps can read it. To learn when it goes back to its first value, see
 [entering a stage](/reference/control/arc/execution-model#entering-a-stage). A variable
 that holds a stage or sequence is a step, and it runs at its line.
 
-```arc channels="start_cmd, remote_start_cmd, press_vlv_cmd, tank_pt" bodies="press"
+```arc channels="start_cmd, remote_start_cmd, press_vlv_cmd, tank_pt" bodies="press" types="start_cmd bool, remote_start_cmd bool, press_vlv_cmd bool"
 sequence press() {
     target := 300.0
     true -> press_vlv_cmd

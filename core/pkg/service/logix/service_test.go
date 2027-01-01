@@ -353,7 +353,7 @@ var _ = Describe("Service", func() {
 			types := config.SwitchTypes()
 			Expect(svc.Read.Slots(ctx, db, key)).To(Equal([]config.Slot{
 				{
-					Name:         "Main_Speed",
+					Default:      "Main_Speed",
 					Entry:        "program:Main.Speed",
 					DataType:     telem.BooleanT,
 					Accepts:      types,
@@ -373,6 +373,7 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:         "tank_level",
+					Default:      "Level",
 					Entry:        "Level",
 					DataType:     telem.Int16T,
 					Accepts:      types,
@@ -471,7 +472,7 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{{
-				Name:         "Valves_3__Open_cmd",
+				Default:      "Valves_3__Open_cmd",
 				Entry:        "Valves[3].Open",
 				DataType:     telem.Int32T,
 				Accepts:      config.SwitchTypes(),
@@ -480,6 +481,7 @@ var _ = Describe("Service", func() {
 				Position:     []string{"channels", "0", "cmd_channel"},
 				NamePosition: []string{"channels", "0", "name"},
 				Exclusive:    true,
+				Command:      true,
 			}}))
 		})
 
@@ -510,10 +512,10 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(store.Slots(ctx, db, key))
 				Expect(found).To(HaveExactElements(
-					HaveField("Name", BeEmpty()),
-					HaveField("Name", BeEmpty()),
+					HaveField("Default", BeEmpty()),
+					HaveField("Default", BeEmpty()),
 					HaveField("Name", "level"),
-					HaveField("Name", "Speed"+suffix),
+					HaveField("Default", "Speed"+suffix),
 				))
 				Expect(found[0].NotReady).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -545,18 +547,46 @@ var _ = Describe("Service", func() {
 				}))
 				id := controller.ResourceID(plc.Key)
 				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: "Program:Main.Speed"},
 					{
+						Entry:   "a",
+						Channel: channels[0],
+						Device:  id,
+						Address: "Program:Main.Speed",
+					},
+					{
+						Entry:    "b",
 						Channel:  channels[1],
 						Device:   id,
 						Address:  "Valves[3].Open",
 						Disabled: true,
 					},
-					{Device: id, Address: "Level"},
+					{Entry: "c", Device: id, Address: "Level"},
 				}))
 			},
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+
+		DescribeTable("Should return the edit that moves an entry to another tag",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "tag": "Program:Main.Speed"},
+					},
+				}))
+				at := config.Point{Entry: "a", Address: "Program:Main.Speed"}
+				Expect(
+					store().Place(ctx, db, key, at),
+				).To(HaveField("Edits", BeEmpty()))
+				at.Address = "Program:Main.Torque"
+				Expect(store().Place(ctx, db, key, at)).
+					To(HaveField("Edits", Equal([]patch.Set{{
+						Path: []string{"tag"}, Value: at.Address,
+					}})))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
 		)
 
 		It("Should return the tag of the raw readings of a channel", func(
@@ -573,8 +603,8 @@ var _ = Describe("Service", func() {
 			}))
 			id := controller.ResourceID(plc.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "Level"},
-				{Channel: channels[1], Device: id, Address: "Level"},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "Level"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "Level"},
 			}))
 		})
 	})

@@ -14,15 +14,15 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Access, LinePlot, Panel, Text } from "@synnaxlabs/pluto";
+import { Access, LinePlot, Panel, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Download } from "@/feature/lineplot/download";
-import { Annotations } from "@/feature/lineplot/toolbar/Annotations";
 import { Axes } from "@/feature/lineplot/toolbar/Axes";
 import { Data } from "@/feature/lineplot/toolbar/Data";
 import { Lines } from "@/feature/lineplot/toolbar/Lines";
 import { Properties } from "@/feature/lineplot/toolbar/Properties";
+import { Rules } from "@/feature/lineplot/toolbar/Rules";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -67,7 +67,7 @@ const Internal = (): ReactElement => {
                   tooltip="Download data"
                   size="medium"
                   variant="text"
-                  onClick={download}
+                  onClick={() => download()}
                 >
                   <Icon.DownloadData />
                 </Button.Button>
@@ -84,13 +84,13 @@ const Internal = (): ReactElement => {
                 <Tabs.Tab itemKey="lines">Lines</Tabs.Tab>
                 <Tabs.Tab itemKey="axes">Axes</Tabs.Tab>
                 <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
-                <Tabs.Tab itemKey="annotations">Rules</Tabs.Tab>
+                <Tabs.Tab itemKey="rules">Rules</Tabs.Tab>
               </Tabs.Selector>
             )}
           </Flex.Box>
         </Base.Header>
         {hasUpdatePermission ? (
-          <Text.ProjectProvider value={project}>
+          <Project.DocumentProvider value={project}>
             <Tabs.Content itemKey="data">
               <Data />
             </Tabs.Content>
@@ -103,10 +103,10 @@ const Internal = (): ReactElement => {
             <Tabs.Content itemKey="properties">
               <Properties />
             </Tabs.Content>
-            <Tabs.Content itemKey="annotations">
-              <Annotations />
+            <Tabs.Content itemKey="rules">
+              <Rules />
             </Tabs.Content>
-          </Text.ProjectProvider>
+          </Project.DocumentProvider>
         ) : (
           <Empty.Action message={`${name} is not editable`} />
         )}

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { icd } from "@/icd";
@@ -110,10 +111,12 @@ describe("scale.Client", () => {
 
     it("should retrieve scales by where", async () => {
       const prefix = `where-${id.create()}`;
-      const [kept, dropped] = await client.scales.create([
+      const created = await client.scales.create([
         { name: `${prefix}-kept`, curve: PRESSURE },
         { name: `${prefix}-dropped`, curve: PRESSURE },
       ]);
+      const kept = mustAt(created, 0);
+      const dropped = mustAt(created, 1);
       const retrieved = await createTestClient().scales.retrieve({
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });
@@ -225,10 +228,10 @@ describe("scale.Client", () => {
         name,
         curve: PRESSURE,
       });
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       const icdName = `Valves ${id.create()}`;
       const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
-      const [{ key: icdKey }] = icdCreate.payload.icds;
+      const { key: icdKey } = mustAt(icdCreate.payload.icds, 0);
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.scales.retrieve(key)).name).toEqual(name);
@@ -242,7 +245,7 @@ describe("scale.Client", () => {
         { name, curve: PRESSURE },
         { renameIfTaken: true },
       );
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       await client.batch.send([create]);
       for (const c of [client, createTestClient()])
         expect((await c.scales.retrieve(key)).name).toBe(`${name} (1)`);
@@ -257,7 +260,7 @@ describe("scale.Client", () => {
         name: "Discarded",
         curve: PRESSURE,
       });
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       const err = await client.batch
         .send([
           create,
@@ -271,9 +274,7 @@ describe("scale.Client", () => {
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(
-          /^requests\.1: \[key\]: the path names no editable field/,
-        ),
+        message: expect.stringMatching(/^\[key\]: the path names no editable field/),
       });
       for (const c of [client, createTestClient()])
         await expect(c.scales.retrieve(key)).rejects.toThrow(
@@ -290,7 +291,7 @@ describe("scale.Client", () => {
           name: id.create(),
           curve: PRESSURE,
         });
-        const [{ key }] = create.payload.scales;
+        const { key } = mustAt(create.payload.scales, 0);
         await client.batch.send([create], {
           onOptimistic: async () =>
             await expect

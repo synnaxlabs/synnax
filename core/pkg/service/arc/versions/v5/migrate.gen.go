@@ -45,9 +45,8 @@ func autoMigrateArc(ctx context.Context, old v4.Arc) (Arc, error) {
 
 func autoMigrateBase(_ context.Context, old v4.Base) (Base, error) {
 	return Base{
-		Key:       old.Key,
-		Name:      old.Name,
-		Source:    old.Source,
-		Directory: old.Directory,
+		Key:    old.Key,
+		Name:   old.Name,
+		Source: old.Source,
 	}, nil
 }

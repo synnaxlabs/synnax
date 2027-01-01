@@ -54,7 +54,7 @@ export const GlobalSection = ({
         onOpenChange={handleOpenChange}
         className={CSS.BE(B, "header")}
       >
-        <Icon.Core />
+        <Icon.Core className={CSS.BE(B, "icon")} />
         Global
       </Header.Group>
       {open && <div className={CSS.BE(B, "body")}>{children}</div>}

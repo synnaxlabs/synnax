@@ -39,7 +39,7 @@ const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
   // tails[l] is the position in keys of the smallest last index of a run of length l+1.
   const tails: number[] = [];
   const before: number[] = [];
-  at.forEach((value, i) => {
+  for (const [i, value] of at.entries()) {
     let lo = 0;
     let hi = tails.length;
     while (lo < hi) {
@@ -49,7 +49,7 @@ const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
     }
     before[i] = lo > 0 ? (tails[lo - 1] ?? -1) : -1;
     tails[lo] = i;
-  });
+  }
   const run = new Set<string>();
   for (let i = tails.at(-1) ?? -1; i >= 0; i = before[i] ?? -1) run.add(keys[i] ?? "");
   return run;

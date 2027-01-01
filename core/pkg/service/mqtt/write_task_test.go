@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"math"
+	"sync"
 	"time"
 	"uuid"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -751,6 +753,110 @@ var _ = Describe("Write task", func() {
 		Entry("with a token that never completes", false),
 		Entry("with a call that blocks", true),
 	)
+
+	DescribeTable("Should connect again while the old client still blocks a publish",
+		func(ctx SpecContext, closeConn func(context.Context)) {
+			stall := newPublishStall(true)
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			connects := len(broker.connectedIDs())
+			closeConn(ctx)
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connects + 1))
+			Expect(publishWatchers()).To(BeNumerically(">", 0))
+		},
+		Entry("for an edit of the broker", func(ctx context.Context) {
+			editBroker(ctx, dev, "client_id", "line-12")
+		}),
+		Entry("for a dropped connection", func(context.Context) {
+			broker.dropClients()
+		}),
+	)
+
+	It(
+		"Should keep the connection until the client holds a publish of the stopped task",
+		func(ctx SpecContext) {
+			held := newHeldCall(publishLine, true)
+			factory = held.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			_, configured := start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/held", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			release := sync.OnceFunc(func() { close(held.release) })
+			DeferCleanup(release)
+			var client paho.Client
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(held.client).To(Receive(&client))
+			})
+			stopped := make(chan error, 1)
+			go func() { stopped <- configured.Stop(ctx) }()
+			Consistently(client.IsConnectionOpen).Should(BeTrue())
+			release()
+			// A client that closed under the publish would block it for
+			// heldCallTimeout.
+			Eventually(held.returned).Should(BeClosed())
+			Eventually(stopped).Should(Receive(BeNil()))
+			Eventually(func() []string { return payloads("plant/held") }).
+				Should(ContainElement(`{"v":1}`))
+		},
+	)
+
+	It(
+		"Should connect again after a session that fails while the client blocks a publish",
+		func(ctx SpecContext) {
+			stall := newPublishStall(true)
+			stall.operationTimeout = time.Second
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			data := createChannels(ctx, telem.Float64T)
+			reading := configure(ctx, factory, newTask(
+				ctx, rackKey, mqtt.ReadTaskType,
+				readConfig(ctx, dev, plainEntry("plant/read", field("v", data[0], ""))),
+			))
+			Expect(reading.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+				To(Succeed())
+			DeferCleanup(stall.release)
+			connected := len(broker.connectedIDs())
+			stall.subscribe.Store(true)
+			broker.dropClients()
+			Eventually(stall.subscribe.Load, 5*time.Second).Should(BeFalse())
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connected + 2))
+		},
+	)
+
+	It("Should stop while the client blocks a publish", func(ctx SpecContext) {
+		stall := newPublishStall(true)
+		factory = stall.factory()
+		ch := createVirtual(ctx, telem.Float64T)
+		_, configured := start(ctx, writeConfig(dev, fieldTarget(
+			ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+		)))
+		DeferCleanup(stall.release)
+		stall.armed.Store(true)
+		command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+			g.Expect(stall.stalled.Load()).To(BeTrue())
+		})
+		stopped := make(chan error, 1)
+		go func() { stopped <- configured.Stop(ctx) }()
+		Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+		Expect(publishWatchers()).To(BeNumerically(">", 0))
+	})
 
 	Describe("Configuration errors", func() {
 		expectRejected := func(ctx context.Context, t task.Task, message string) {

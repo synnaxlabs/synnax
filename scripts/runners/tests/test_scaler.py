@@ -400,15 +400,10 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-        }
-        cycle(s, status={A: IDLE}, running=set(), **poll)
-        cycle(s, status={A: BUSY}, running=set(), **poll)
-        cycle(s, status={A: BUSY}, running={A}, **poll)
+        poll = idle_poll()
+        cycle(s, status={A: IDLE}, **poll)
+        cycle(s, status={A: BUSY}, **poll)
+        cycle(s, status={A: BUSY}, **(poll | {"running": {A}}))
         assert instance_commands(client) == []
 
     def test_should_drain_an_offline_runner_before_its_instance_stops(
@@ -441,31 +436,21 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
-        cycle(s, status={A: IDLE}, queued={}, **poll)
-        cycle(s, status={A: OFFLINE}, queued={POOL: 1}, **poll)
+        poll = idle_poll()
+        cycle(s, status={A: IDLE}, **poll)
+        cycle(s, status={A: OFFLINE}, **(poll | {"queued": {POOL: 1}}))
         assert instance_commands(client) == [False]
 
     def test_should_enable_a_drained_runner_once_its_instance_is_stopped(
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "running": set(),
-        }
-        up = {"i-0aaa": instance("running")}
-        cycle(s, status={A: IDLE}, found=up, **poll)
-        cycle(s, status={A: OFFLINE}, found=up, **poll)
+        poll = idle_poll()
+        cycle(s, status={A: IDLE}, **poll)
+        cycle(s, status={A: OFFLINE}, **poll)
         assert runner_commands(client) == [True, False]
-        cycle(s, status={A: OFFLINE}, found={"i-0aaa": instance("stopped")}, **poll)
+        down = {"found": {"i-0aaa": instance("stopped")}}
+        cycle(s, status={A: OFFLINE}, **(poll | down))
         assert runner_commands(client) == [True, False, True]
 
     def test_should_leave_a_stopped_runner_drained_while_the_gate_is_closed(
@@ -579,15 +564,10 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-        }
-        cycle(s, status={A: IDLE}, running=set(), **poll)
+        poll = idle_poll()
+        cycle(s, status={A: IDLE}, **poll)
         s.enabled = False
-        cycle(s, status={A: BUSY}, running={A}, **poll)
+        cycle(s, status={A: BUSY}, **(poll | {"running": {A}}))
         assert runner_commands(client) == [True, False, True]
         assert instance_commands(client) == []
 

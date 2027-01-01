@@ -10,10 +10,13 @@
 package parser_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/parser"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 func asStructFull(structDef parser.IStructDefContext) *parser.StructFullContext {
@@ -833,6 +836,72 @@ var _ = Describe("Parser", func() {
 			MustSucceed(parser.Parse(`
 				AxisKey enum extends XAxisKey, YAxisKey {}
 			`))
+		})
+	})
+
+	Describe("Limits", func() {
+		arrays := func(depth int) string {
+			return "Rows const Row = " +
+				strings.Repeat("[", depth) + strings.Repeat("]", depth)
+		}
+		maps := func(depth int) string {
+			return "Rows " +
+				strings.Repeat("map<string, ", depth) + "x" + strings.Repeat(">", depth)
+		}
+		structs := func(depth int) string {
+			return "Rows const Row = [" + strings.Repeat("{a = ", depth-1) + "1" +
+				strings.Repeat("}", depth-1) + "]"
+		}
+
+		DescribeTable("Should parse 100 open brackets and refuse 101", func(
+			nested func(depth int) string,
+		) {
+			MustSucceed(parser.Parse(nested(100)))
+			Expect(parser.Parse(nested(101))).Error().To(MatchError(
+				ContainSubstring("nesting is deeper than the limit of 100"),
+			))
+		},
+			Entry("arrays", arrays),
+			Entry("maps", maps),
+			Entry("structs", structs),
+		)
+
+		It("Should refuse brackets that never close at the first one too deep", func() {
+			_, diags := parser.Parse("\n" + strings.Repeat("{", 1<<16))
+			Expect(*diags).To(HaveExactElements(HaveField("Range", protocol.Range{
+				Start: protocol.Position{Line: 1, Character: 100},
+				End:   protocol.Position{Line: 1, Character: 101},
+			})))
+		})
+
+		DescribeTable("Should refuse a deep nest with stray closers", func(
+			unit string,
+		) {
+			source := "Rows const Row = " + strings.Repeat(unit, 1_000)
+			Expect(parser.Parse(source)).Error().To(MatchError(
+				ContainSubstring("nesting is deeper than the limit of 100"),
+			))
+		},
+			Entry("an array and an angle bracket", "[>"),
+			Entry("an array and a brace", "[}"),
+			Entry("a struct and a bracket", "{a = ]"),
+		)
+
+		It("Should stop when error recovery nests maps that closed", func() {
+			Expect(parser.Parse("Rows " + strings.Repeat("map<>", 1_000))).Error().
+				To(MatchError(
+					ContainSubstring("nesting is deeper than the limit of 100"),
+				))
+		})
+
+		It("Should not count brackets that closed", func() {
+			MustSucceed(parser.Parse(strings.Repeat("A struct {}\n", 200)))
+		})
+
+		It("Should parse source of 1 MiB and refuse one byte more", func() {
+			MustSucceed(parser.Parse(strings.Repeat(" ", 1<<20)))
+			Expect(parser.Parse(strings.Repeat(" ", 1<<20+1))).Error().
+				To(MatchError(ContainSubstring("more than the limit of 1048576")))
 		})
 	})
 })

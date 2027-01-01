@@ -31,6 +31,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
@@ -39,7 +40,14 @@ import { findDownloadDialog, listedTimes } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  findIconButton,
+  getIconButton,
+  getIconButtons,
+  getInputItem,
+  getLabeledInput,
+} from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -77,6 +85,28 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(
       documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.toolbar.activeTab,
     ).toBe("data");
+  });
+
+  it("keeps the width of the axis fields while a bound shows its error", async () => {
+    await renderToolbar();
+    fireEvent.click(await screen.findByText("Axes"));
+    await screen.findByText("Lower bound");
+    const widths = (): number[] =>
+      ["Lower bound", "Upper bound", "Tick spacing"].map(
+        (label) => getInputItem(label).getBoundingClientRect().width,
+      );
+    const commit = (label: string, value: string): void => {
+      const input = getLabeledInput(label);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    commit("Lower bound", "100");
+    await findIconButton(getInputItem("Lower bound"), "auto");
+    const before = widths();
+    expect(Math.min(...before)).toBeGreaterThan(0);
+    commit("Upper bound", "0");
+    await screen.findByText("Upper bound must be above the lower bound");
+    expect(widths()).toEqual(before);
   });
 
   it("shows the lines empty state when no lines are plotted", async () => {
@@ -345,13 +375,13 @@ describe("lineplot/toolbar/Toolbar", () => {
     );
   });
 
-  it("renames the plot from the properties tab", async () => {
+  it("renames the plot from the properties tab, without the spaces at the ends", async () => {
     const { key, name } = await renderToolbar();
     fireEvent.click(await screen.findByText("Properties"));
     await screen.findByText("Show title");
     const newName = uniqueName("renamed");
     const input = await waitFor(() => screen.getByDisplayValue(name));
-    fireEvent.change(input, { target: { value: newName } });
+    fireEvent.change(input, { target: { value: ` ${newName} ` } });
     // The title commits on blur, so a keystroke alone must not reach the server.
     await act(async () => {});
     expect((await client.linePlots.retrieve(key)).name).toBe(name);
@@ -375,6 +405,36 @@ describe("lineplot/toolbar/Toolbar", () => {
       expect(plot.title.visible).toBe(true);
     });
     expect(titleSwitch.checked).toBe(true);
+  });
+
+  it("converts the bounds and the rules of an axis to a picked unit", async () => {
+    const { key: bar } = await createChannelIn("bar");
+    const { key } = await renderToolbar({ channels: { y1: [bar] } });
+    await client.linePlots.dispatch(key, [
+      lineplot.setAxisBounds({
+        key: "y1",
+        bounds: { lower: 0, upper: 8 },
+        manualBounds: { lower: true, upper: true },
+      }),
+      lineplot.setRule({
+        rule: lineplot.ruleZ.parse({
+          key: "a",
+          label: "Limit",
+          axis: "y1",
+          position: 6,
+        }),
+      }),
+    ]);
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByText("Y1"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Unit / }));
+    fireEvent.click(await screen.findByRole("option", { name: /^kPa/ }));
+    await expect
+      .poll(async () => {
+        const { axes, rules } = await client.linePlots.retrieve(key);
+        return [axes.y1.units, axes.y1.bounds, rules[0].position];
+      })
+      .toEqual(["kPa", { lower: 0, upper: 800 }, 600]);
   });
 
   it("toggles legend visibility from the properties tab", async () => {

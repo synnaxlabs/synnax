@@ -64,7 +64,8 @@ func (s *Service) CreateInvite(
 		if held {
 			return CreateInviteResponse{}, errors.Wrapf(
 				validate.ErrValidation,
-				"%s already has a password, and the Core accepts no other login",
+				"subject %s already has a password, and the Core accepts no other "+
+					"login",
 				subject,
 			)
 		}
@@ -227,7 +228,7 @@ func (s *Service) RedeemInviteWithPassword(
 			return err
 		}
 		if exists {
-			return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+			return errors.Wrapf(auth.ErrPasswordExists, "subject %s", subject)
 		}
 		if s.rootUsername != "" &&
 			password.SameUsername(req.Credentials.Username, s.rootUsername) {

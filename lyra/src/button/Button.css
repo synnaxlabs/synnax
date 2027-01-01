@@ -202,12 +202,13 @@
     &.lyra--square {
         padding: 0;
 
-        & .lyra-icon {
+        /* A disclosure caret keeps its one size. */
+        & .lyra-icon:where(:not(.lyra-caret-disclosure)) {
             width: round(1.1em, 1px);
             height: round(1.1em, 1px);
         }
 
-        &.lyra--height-large .lyra-icon {
+        &.lyra--height-large .lyra-icon:where(:not(.lyra-caret-disclosure)) {
             width: round(1.2em, 1px);
             height: round(1.2em, 1px);
         }

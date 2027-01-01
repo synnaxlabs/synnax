@@ -149,7 +149,7 @@ func recordOf(
 		}
 		return resource.ID{Type: format.Type, Key: key}, true, nil
 	}
-	folder := opts.Directory
+	folder := opts.Folder
 	if opts.Group != nil {
 		folder = group.ResourceID(*opts.Group)
 	}

@@ -16,14 +16,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -154,6 +151,35 @@ var _ = Describe("Metadata", Ordered, func() {
 			To(Equal([]metadata.Pair{{Range: r.Key, Key: "key", Value: "a"}}))
 	})
 
+	It("Should name the position and the key of a pair that exists", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		w := metadataSvc.NewWriter(tx)
+		Expect(w.Create(ctx, metadata.Pair{Range: r.Key, Key: "owner", Value: "a"})).
+			To(Succeed())
+		err := w.Create(
+			ctx,
+			metadata.Pair{Range: r.Key, Key: "shift", Value: "b"},
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "c"},
+		)
+		Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
+		Expect(err).To(MatchError("1.key: owner already exists"))
+	})
+
+	It("Should name the second position of a key that a request repeats", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		Expect(metadataSvc.NewWriter(tx).Create(
+			ctx,
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "a"},
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "b"},
+		)).To(MatchError("1.key: owner already exists"))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := metadataSvc.NewWriter(tx).Create(ctx, []metadata.Pair{
@@ -214,7 +240,6 @@ var _ = Describe("Metadata", Ordered, func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	type frame = actions.Scoped[string, metadata.Action]
 	var (
 		db          *gorp.DB
 		metadataSvc *metadata.Service
@@ -288,84 +313,4 @@ var _ = Describe("Dispatch", func() {
 		Expect(apply(ctx, other.GorpKey(), set("value", "after"))).
 			To(MatchError(query.ErrNotFound))
 	})
-
-	It("Should broadcast a create for each created pair", func(ctx SpecContext) {
-		rec := &Recorder[string, metadata.Action]{}
-		DeferCleanup(metadataSvc.Actions().OnChange(rec.Record))
-		created := []metadata.Pair{
-			{Range: r.Key, Key: "a", Value: "1"},
-			{Range: r.Key, Key: "b", Value: "2"},
-		}
-		Expect(write(ctx, func(w metadata.Writer) error {
-			return w.Create(ctx, created...)
-		})).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(2))
-		for i, p := range created {
-			Expect(frames[i]).To(Equal(frame{
-				Key:         p.GorpKey(),
-				DispatchKey: "dk",
-				Seq:         frames[i].Seq,
-				ID:          frames[i].ID,
-				Actions: []metadata.Action{
-					metadata.NewCreateAction(metadata.CreatePayload{Pair: p}),
-				},
-			}))
-		}
-	})
-
-	It("Should broadcast a set and an applied batch", func(ctx SpecContext) {
-		rec := &Recorder[string, metadata.Action]{}
-		DeferCleanup(metadataSvc.Actions().OnChange(rec.Record))
-		created := []metadata.Pair{
-			{Range: r.Key, Key: "a", Value: "1"},
-			{Range: r.Key, Key: "b", Value: "2"},
-		}
-		Expect(write(ctx, func(w metadata.Writer) error {
-			return w.Create(ctx, created...)
-		})).To(Succeed())
-		Expect(apply(ctx, pair.GorpKey(), set("value", "after"))).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         created[0].GorpKey(),
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions: []metadata.Action{
-					metadata.NewCreateAction(metadata.CreatePayload{Pair: created[0]}),
-				},
-			},
-			{
-				Key:         created[1].GorpKey(),
-				DispatchKey: "dk",
-				Seq:         frames[1].Seq,
-				ID:          frames[1].ID,
-				Actions: []metadata.Action{
-					metadata.NewCreateAction(metadata.CreatePayload{Pair: created[1]}),
-				},
-			},
-			{
-				Key:         pair.GorpKey(),
-				DispatchKey: "dk",
-				Seq:         frames[2].Seq,
-				ID:          frames[2].ID,
-				Actions:     []metadata.Action{set("value", "after")},
-			},
-		}))
-	})
-})
-
-var _ = Describe("RangeOf", func() {
-	DescribeTable("Should return the resource ID of the range that owns the pair",
-		func(key string) {
-			pair := metadata.Pair{Range: uuid.New(), Key: key, Value: "value"}
-			Expect(metadata.RangeOf(pair.GorpKey())).To(Equal(resource.ID{
-				Type: resource.TypeRange,
-				Key:  pair.Range.String(),
-			}))
-		},
-		Entry("a plain key", "key"),
-		Entry("a key that holds the separator", "a<--->b"),
-	)
 })

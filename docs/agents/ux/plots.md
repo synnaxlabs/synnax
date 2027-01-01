@@ -157,6 +157,13 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
 - The toolbar's axes sit in a `Properties.Rail` on the left, the same rail as the
   schematic element config. Each tab shows `LinePlot.axisIcon`: a faint plot frame with
   the axis side drawn solid. An inset band was rejected for the first style.
+- A person who can edit the plot clicks the unit on an axis to change it. It looks like
+  text until the pointer is on it, and it stays text for everyone else. Units of a
+  schematic and a table: `symbols.md`.
+- An axis takes the unit of its first channel that has one. A line that does not convert
+  draws its own numbers, and the axis names the unit of that line too.
+- A pick converts the limits and the rules of the axis in the same edit and the same
+  undo. A typed limit or a rule saves the unit of the axis, so the axis offers no Auto.
 
 ## Plot data tab
 
@@ -219,6 +226,11 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
   5min".
 - A range's T0 badge sits at the right edge, before its eye, so the badges of all ranges
   line up.
+- A right click on a channel opens the channel menu, and on a saved range the range
+  menu. The items of the plot, such as Isolate, come first. Undo and Redo are only in
+  the menu of the plot itself. In relative time, a deleted channel or a time window
+  keeps only the items of the plot. An entry that would have no items has the menu of
+  the plot: a live window, or a deleted channel in absolute time.
 - Show all is a plot menu item, shown when an item is hidden. Rejected: a "Show all (N
   hidden)" button at the end of the legend, which took a line for an action the menu
   already has.

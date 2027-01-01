@@ -177,6 +177,7 @@ interface NumberSourceProps {
 
 const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
   const [binding, onChange] = NodeForm.useBinding(state.key);
+  const units = NodeForm.useUnits(binding);
   const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
@@ -192,6 +193,7 @@ const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
       {rated && (
         <NodeForm.NominalField
           value={binding.bounds?.upper ?? state.bounds.upper}
+          units={units}
           onChange={(bounds) => onChange({ bounds })}
         />
       )}

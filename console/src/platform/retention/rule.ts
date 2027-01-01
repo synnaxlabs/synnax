@@ -116,11 +116,12 @@ export const split = (
     Math.min(Math.max(at - spanOf(keep), stored.start), stored.end);
   const limit = limitOf(draft.keep);
   const pieces: SavedData.Piece[] = [];
-  const add = (kind: Fate, views: SavedData.View[]): void =>
-    views.forEach((view) => pieces.push({ ...view, kind }));
+  const add = (kind: Fate, views: SavedData.View[]): void => {
+    for (const view of views) pieces.push({ ...view, kind });
+  };
   if (stored.end > limit) add("newer", [{ start: limit, end: stored.end }]);
   let taken: SavedData.View[] = [];
-  longerIn(draft).forEach((exception) => {
+  for (const exception of longerIn(draft)) {
     const window = { start: limitOf(exception.keep), end: limit };
     const held = ranges
       .filter((range) => matches(exception, range))
@@ -128,7 +129,7 @@ export const split = (
       .filter(({ start, end }) => end > start);
     add(exception.id, SavedData.without(held, taken));
     taken = SavedData.union([...taken, ...held]);
-  });
+  }
   add("goes", SavedData.without([{ start: stored.start, end: limit }], taken));
   return pieces.sort(BY_START);
 };

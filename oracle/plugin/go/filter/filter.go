@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@
 package filter
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 	"text/template"
@@ -270,11 +269,7 @@ func generateFile(
 	}
 
 	addImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // failf returns an error about the filter where.
@@ -567,11 +562,12 @@ func generateRequestFile(
 	}
 	data.Orders = orders
 	addRequestImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := requestTemplate.Execute(&buf, data); err != nil {
-		return nil, err
+	if conflicts := data.Conflicts(); len(conflicts) > 0 {
+		return nil, errors.Newf(
+			"filter %s: import alias conflicts: %v", where.QualifiedName, conflicts,
+		)
 	}
-	return buf.Bytes(), nil
+	return plugin.Render(requestTemplate, data)
 }
 
 // requestOrders returns the sorts that a request for the target of where can select.

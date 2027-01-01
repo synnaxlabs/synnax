@@ -25,6 +25,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -363,13 +364,15 @@ var _ = Describe("Files of an older version", func() {
 			"nodes.0.config.channel: a file of type schematic has no such field"),
 		Entry("a newer version", "logs/events.json",
 			`{"version":99,"type":"log","name":"Events"}`,
-			"version: log version 99 is newer than this Core supports"),
+			`version: this Core supports "log" up to version 6, `+
+				"and the file has version 99"),
 		Entry("a field of another type", "logs/events.json",
 			`{"version":6,"type":"log","name":"Events","channels":"pressure"}`,
 			`decode envelope body: failed to decode v6.Log: field "channels"`),
 		Entry("a newer project file", "project.json",
 			`{"version":99,"type":"project","name":"Stand 3"}`,
-			"version: project version 99 is newer than this Core supports"),
+			`version: this Core supports "project" up to version 4, `+
+				"and the file has version 99"),
 	)
 
 	// The files of a release from before trees, as that release exported them.
@@ -435,6 +438,41 @@ var _ = Describe("Files of an older version", func() {
 				standFolder+"/schematics/readouts.json",
 				"schematic/testdata/released/v0.62.0/readouts.json"),
 		)
+
+		It("Should update an Arc of any kind with a file that names no kind", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			const file = "arc/interlock.json"
+			text := func(raw string) string {
+				return `{"version":4,"type":"arc","name":"Interlock",` +
+					`"source":{"mode":"text","text":{"raw":"` + raw + `"}}}`
+			}
+			unit := unitOf(p, map[string]string{file: text("x := 1")})
+			apply(ctx, unit)
+			next := unitOf(p, map[string]string{file: text("x := 2")})
+			next.Base, next.BaseFiles = new(firstCommit), unit.Files
+			Expect(apply(ctx, next).Lines).To(ConsistOf(SatisfyAll(
+				HaveField("Path", file),
+				HaveField("Change", impact.UnitChangeUpdate),
+			)))
+			var arcs []arc.Arc
+			Expect(c.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, c.db)).To(Succeed())
+			Expect(arcs).To(HaveLen(1))
+			source, ok := arcs[0].Base().Source.Variant.(arc.TextSource)
+			Expect(ok).To(BeTrue())
+			Expect(source.Text.Materialize().Raw).To(ContainSubstring("x := 2"))
+		})
+
+		It("Should apply the file of a project with an older version", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := unitOf(p, nil)
+			unit.Files[standFolder+"/project.json"] = `{"version":3,` +
+				`"type":"project","name":"Stand 3"}`
+			Expect(apply(ctx, unit).Lines).To(BeEmpty())
+		})
 
 		It("Should name each file with no name after its own path", func(
 			ctx SpecContext,

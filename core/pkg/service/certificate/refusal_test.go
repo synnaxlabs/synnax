@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	certfile "github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -106,7 +107,12 @@ var _ = Describe("Refused", func() {
 		ctx SpecContext,
 	) {
 		src := MustSucceed(
-			certfile.NewSource(xfs.Default, rsa1024CertPath, rsa1024KeyPath),
+			certfile.NewSource(
+				alamos.Instrumentation{},
+				xfs.Default,
+				rsa1024CertPath,
+				rsa1024KeyPath,
+			),
 		)
 		e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
 			Listeners: []certificate.Listener{{Address: "localhost:9090", Source: src}},

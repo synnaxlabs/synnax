@@ -240,10 +240,10 @@ var _ = Describe("ParseDetails", func() {
 				Subject: "CN=PLC_01",
 				Issuer:  "CN=PLC_01",
 				NotBefore: telem.NewTimeStamp(
-					time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
 				),
 				NotAfter: telem.NewTimeStamp(
-					time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
 				),
 				Sha1:   "695568fb733a0c23fbf960ef3586ee0b22c6ca9e",
 				Sha256: "0cc6fe78113bed6954c52429c00afa0af0b34705c9b699dc29742d04e0b2d6d3",
@@ -302,6 +302,18 @@ var _ = Describe("ParseDetails", func() {
 		Expect(certificate.ParseDetails(data)).Error().
 			To(MatchError("x509: malformed certificate"))
 	})
+
+	DescribeTable("Should fail for a chain that holds a cut certificate",
+		func(chain func(cut string) string) {
+			cut := newCertificate(newKey(), "Cut", time.Hour)
+			Expect(certificate.ParseDetails(
+				[]byte(chain(cut[:len(cut)-60] + "\n")),
+			)).Error().To(MatchError(ContainSubstring("is damaged or incomplete")))
+		},
+		Entry("first", func(cut string) string { return cut + leaf + ca }),
+		Entry("in the middle", func(cut string) string { return leaf + cut + ca }),
+		Entry("last", func(cut string) string { return leaf + ca + cut }),
+	)
 
 	It("Should fail for data that holds no certificate", func() {
 		Expect(certificate.ParseDetails([]byte("no certificate"))).Error().

@@ -13,6 +13,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Channel } from "@/channel";
 import { Synnax } from "@/synnax";
 import type { ConfirmLosses } from "@/table/change";
+import { useSingleDispatch } from "@/table/dispatch";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
 import { useNameWidth } from "@/table/drop/useNameWidth";
 import { Merge } from "@/table/merge";
@@ -38,7 +39,7 @@ export const useChannels = ({
 ) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead();
-  const dispatch = Merge.useDispatch();
+  const dispatch = useSingleDispatch();
   const widthOf = useNameWidth();
   const handleError = Status.useErrorHandler();
   return (keys, options) =>

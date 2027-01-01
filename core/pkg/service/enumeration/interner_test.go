@@ -63,6 +63,17 @@ var _ = Describe("Interner", func() {
 		Expect(interned.Entries).To(Equal(entries))
 	})
 
+	DescribeTable("Should clean a name that breaks the rule of names",
+		func(ctx SpecContext, name, expected string) {
+			interned := MustSucceed(in.Intern(ctx, name, []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			}))
+			Expect(interned.Name).To(Equal(expected))
+		},
+		Entry("whitespace at the ends", " Vent: mode\t", "Vent: mode"),
+		Entry("only whitespace", "  ", "Enumeration"),
+	)
+
 	It("Should share one enumeration between lists in another order with other keys",
 		func(ctx SpecContext) {
 			first := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
@@ -165,13 +176,25 @@ var _ = Describe("Interner", func() {
 		)
 
 		It("Should refuse an enumeration that is not valid", func(ctx SpecContext) {
-			Expect(in.Intern(ctx, "", []enumeration.Entry{
+			Expect(in.Intern(ctx, "Vent", []enumeration.Entry{
 				{Key: "off", Value: 0, Name: "Off"},
+				{Key: "off", Value: 1, Name: "On"},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("name: required"),
+				MatchError(ContainSubstring(`another entry has the key "off"`)),
 			))
 			Expect(in.Pending()).To(BeEmpty())
 		})
 	})
 })
+
+var _ = DescribeTable("CleanName", func(name, expected string) {
+	Expect(enumeration.CleanName(name)).To(Equal(expected))
+},
+	Entry("Should keep a clean name", "Vent  mode", "Vent  mode"),
+	Entry("Should remove a space at the start", " Vent", "Vent"),
+	Entry("Should remove a tab at the end", "Vent\t", "Vent"),
+	Entry("Should remove a non-breaking space", "\u00A0Vent", "Vent"),
+	Entry("Should replace an empty name", "", "Enumeration"),
+	Entry("Should replace a name of only spaces", "  ", "Enumeration"),
+)

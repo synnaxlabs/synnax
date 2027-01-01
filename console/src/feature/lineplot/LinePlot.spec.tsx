@@ -9,7 +9,6 @@
 
 import { DataType, lineplot } from "@synnaxlabs/client";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
@@ -23,6 +22,7 @@ import {
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
+import { createTestRange } from "@/platform/range/testutil";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
@@ -66,10 +66,7 @@ describe("LinePlot tab content", () => {
     const [data] = await client.channels.create([
       { name: uniqueName("lp_views_data"), dataType: DataType.FLOAT64 },
     ]);
-    const range = await client.ranges.create({
-      name: uniqueName("lp_views_range"),
-      timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5)),
-    });
+    const range = await createTestRange(client);
     const { key } = await renderLinePlot(TwoViews, {
       linePlot: {
         channels: { y1: [data.key] },

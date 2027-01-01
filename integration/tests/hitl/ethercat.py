@@ -97,7 +97,7 @@ def prepare_bus(case: TestCase) -> dict[int, sy.ethercat.slave.Slave]:
         case.skip(FAULT)
     client = case.client
     slaves = wait_for_slaves(
-        client, client.racks.retrieve_embedded_rack().key, dict(enumerate(SLAVES, 1))
+        client, client.racks.retrieve_embedded().key, dict(enumerate(SLAVES, 1))
     )
     for pos in STGS:
         client.ethercat.slaves.dispatch(

@@ -69,7 +69,12 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 describe("group tree item", () => {
   it("should accept groups and the member types of its scope, and haul its own id", () => {
     const source: Haul.Item = { key: "tree", type: PTree.HAUL_TYPE };
-    const res = groupResource({ key: uuid.create(), name: "g", scope: "channel" });
+    const res = groupResource({
+      key: uuid.create(),
+      handle: "g",
+      name: "g",
+      scope: "channel",
+    });
     const root = channel.TYPE_RESOURCE_ID;
     const canDrop = (key: string): boolean =>
       Item.canDrop({

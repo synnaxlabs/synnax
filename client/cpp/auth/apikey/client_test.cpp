@@ -78,6 +78,32 @@ TEST(TestAPIKeyClient, RetrieveReadsExpiry) {
     ASSERT_EQ(keys[1].expires, x::telem::TIMESTAMP_MAX);
 }
 
+/// @brief it should read when a key was rotated and last used, and who created it.
+TEST(TestAPIKeyClient, RetrieveReadsUse) {
+    grpc::auth::APIKeyRetrieveResponse res;
+    auto *used = res.add_keys();
+    used->set_key(x::uuid::create().to_string());
+    used->set_rotated(7);
+    used->set_last_used(9);
+    used->mutable_created_by()->set_type("user");
+    used->mutable_created_by()->set_key("creator");
+    res.add_keys()->set_key(x::uuid::create().to_string());
+    const auto client = client_with(
+        nullptr,
+        std::make_unique<freighter::testutil::UnaryClient<
+            grpc::auth::APIKeyRetrieveRequest,
+            grpc::auth::APIKeyRetrieveResponse>>(res, x::errors::NIL)
+    );
+    const auto keys = ASSERT_NIL_P(client.retrieve());
+    ASSERT_EQ(keys.size(), 2);
+    ASSERT_EQ(keys[0].rotated, x::telem::Timestamp(7));
+    ASSERT_EQ(keys[0].last_used, x::telem::Timestamp(9));
+    ASSERT_TRUE(keys[0].created_by.has_value());
+    ASSERT_EQ(keys[0].created_by.value_or(resource::ID{}).key, "creator");
+    ASSERT_FALSE(keys[1].last_used.has_value());
+    ASSERT_FALSE(keys[1].created_by.has_value());
+}
+
 namespace {
 using CreateMock = freighter::testutil::
     UnaryClient<grpc::auth::APIKeyCreateRequest, grpc::auth::APIKeyCreateResponse>;

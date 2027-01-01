@@ -11,7 +11,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The WebSocket integration reads and writes the messages of a server on a WebSocket
@@ -43,24 +43,26 @@ authentication, and headers. The Synnax Driver connects to it as a client. The
    <Icon.Add /> (**Connect device**), then select **WebSocket server**. You can also run
    the "Connect WebSocket server" command.
 2. Enter a name for the server.
-3. In **Host**, enter the address without `ws://` or `wss://`, such as
-   `feed.example.com`. Enter the port in **Port**. An empty port is 443 for TLS and 80
-   for plain text.
-4. In **Path**, enter the path of the URL, such as `/stream`. An empty path is `/`.
-5. To add query parameters to the URL, such as `topic=temps`, click **Add parameter**
-   under **Query parameters**.
-6. In **Transport**, select **Plain text** if the URL starts with `ws://`. Most devices
-   on a local network use plain text. For a URL that starts with `wss://`, keep **TLS**
-   and set the [server trust](#tls).
-7. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has WebSocket enabled, the Console selects it for you.
-8. In the **Authentication** and **Advanced** sections, set the
-   [authentication](#authentication), the [headers](#headers), and the
+4. In **Host**, paste the URL of the server. The Console fills **Host**, **Port**,
+   **Path**, and **Encryption**. You can also enter the address, such as
+   `feed.example.com`, and the **Port**. An empty port is 443 for a `wss://` URL and 80
+   for a `ws://` URL.
+5. In **Path**, enter the path of the URL, such as `/stream`. An empty path is `/`.
+6. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
+   **None** if the URL starts with `ws://`, as on most local networks. For a URL that
+   starts with `wss://`, keep **TLS** and set the [trust](#tls).
+7. To add query parameters to the URL, such as `topic=temps`, open **Headers and query
+   parameters** and click **Add parameter**. The [headers](#headers) are there too.
+8. If the server sends large messages, open **Messages** and set the
    [maximum message size](#maximum-message-size).
 9. Click **Connect**.
 
-The Console saves the server, but it does not connect to it. The Driver connects when a
-task on the server starts, and closes the connection when the last task stops.
+Before it saves, the Console has the Driver connect to the server once. If the test
+fails, the dialog shows the reason and keeps your entries. To save a server that is off,
+click **Save anyway**. After that, the Driver connects when a task on the server starts,
+and closes the connection when the last task stops.
 
   </Fragment>
   <Fragment slot="python">
@@ -69,7 +71,7 @@ task on the server starts, and closes the connection when the last task stops.
 from synnax import tls, websocket
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("websocket")
+rack = client.racks.retrieve_embedded("websocket")
 server = client.websocket.servers.create(
     websocket.server.Server(
         name="Telemetry feed",
@@ -87,7 +89,7 @@ The client does not test the connection.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("websocket");
 const server = await client.websocket.servers.create({
   name: "Telemetry feed",
   rack: rack.key,
@@ -107,16 +109,16 @@ The client does not test the connection.
 
 ## Connection options
 
-| Field              | Default            | Notes                                                                                                |
-| ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| `address`          |                    | **Host** and **Port** in the Console. No scheme. An empty port is 443 for TLS and 80 for plain text. |
-| `path`             | `""`               | The path of the URL, such as `/stream`. An empty path is `/`.                                        |
-| `query`            | `[]`               | The names and values that the URL holds after `?`.                                                   |
-| `transport`        | `{"type": "tls"}`  | `wss://` over TLS, `ws://` in plain text. See [TLS](#tls).                                           |
-| `rack`             |                    | **Connect from** in the Console. The key of the rack that runs the Driver.                           |
-| `auth`             | `{"type": "none"}` | See [authentication](#authentication).                                                               |
-| `headers`          | `[]`               | In the **Advanced** section. See [headers](#headers).                                                |
-| `max_message_size` | 16 MiB             | In the **Advanced** section. See [maximum message size](#maximum-message-size).                      |
+| Field              | Default            | Notes                                                                                                  |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------ |
+| `address`          |                    | **Host** and **Port** in the Console. No scheme. An empty port is 443 for `wss://` and 80 for `ws://`. |
+| `path`             | `""`               | The path of the URL, such as `/stream`. An empty path is `/`.                                          |
+| `query`            | `[]`               | The names and values that the URL holds after `?`.                                                     |
+| `transport`        | `{"type": "tls"}`  | `wss://` with TLS, `ws://` without it. See [TLS](#tls).                                                |
+| `rack`             |                    | **Connect from** in the Console. The key of the rack that runs the Driver.                             |
+| `auth`             | `{"type": "none"}` | See [authentication](#authentication).                                                                 |
+| `headers`          | `[]`               | In the **Headers and query parameters** section. See [headers](#headers).                              |
+| `max_message_size` | 16 MiB             | **Max size** in the **Messages** section. See [maximum message size](#maximum-message-size).           |
 
 In Python, `query` holds `x.http.QueryParam` values and `headers` holds `x.http.Header`
 values.
@@ -130,22 +132,22 @@ such as for a wrong password, the Driver waits up to 10 seconds between tries.
 
 ## TLS
 
-With **Transport** set to **TLS**, the Driver connects to a `wss://` URL. Set **Server
-trust**:
+With **Encryption** set to **TLS**, the Driver connects to a `wss://` URL. Set
+**Trust**:
 
 - **System roots** -> the default. The Driver checks the certificate of the server
   against the system roots.
 - **Certificate authority** -> for a server with a certificate from a private
   certificate authority. Select the certificate of the authority, or create one.
-- **No validation** -> the Driver accepts any certificate, such as a self-signed one.
-  Use this only to troubleshoot.
+- **Any server** -> the Driver accepts any certificate, such as a self-signed one. Use
+  this only to troubleshoot.
 
-Unless you select **No validation**, the certificate of the server must list the host
-name or IP address of its URL as a subject alternative name. The Driver ignores the
-Common Name of the certificate.
+Unless you select **Any server**, the certificate of the server must list the host name
+or IP address of its URL as a subject alternative name. The Driver ignores the Common
+Name of the certificate.
 
-When the server requires a client certificate, turn on **Client certificate** and select
-a certificate that has a private key.
+When the server requires a client certificate, select one that has a private key in
+**Client certificate**.
 
 In code, `transport` is `tls.TLSTransport()`, which trusts the system roots. To trust
 one authority, pass
@@ -156,15 +158,15 @@ certificate that Synnax keeps.
 
 ## Authentication
 
-The Driver sends the credentials on the request that opens the connection. In the
-**Authentication** section, select the **Type**.
+The Driver sends the credentials on the request that opens the connection. Under
+**Security**, select how it logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| None           | No credentials.                                                                                         |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                            |
-| API key        | The **Key** in the **Header** or the query **Parameter** that you name. Select one in **Key location**. |
-| Basic          | The **Username**, and the **Password** if you set one, in the `Authorization` header.                   |
+| Console option | Sends                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| None           | No credentials.                                                                                      |
+| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                         |
+| API key        | The **API key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
+| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.                |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no
@@ -176,7 +178,7 @@ password, the Driver sends the username with an empty password.
 | Bearer token       | `http.auth.BearerAuth`           | `token`                |
 | API key, header    | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
 | API key, parameter | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
-| Basic              | `http.auth.BasicAuth`            | `username`, `password` |
+| Username           | `http.auth.BasicAuth`            | `username`, `password` |
 
 ```python
 from synnax import http
@@ -224,9 +226,9 @@ await client.websocket.servers.create({
 
 ## Maximum message size
 
-**Max message size** is the largest message, in bytes, that the Driver reads. The
-default is 16 MiB, and the largest value is 256 MiB. In the Console, you can also enter
-a size with a unit, such as `512 KiB`.
+**Max size** is the largest message, in bytes, that the Driver reads. The default is 16
+MiB, and the largest value is 256 MiB. In the Console, you can also enter a size with a
+unit, such as `512 KiB`.
 
 - **A larger message** -> the Driver drops it, and the connection stays open. The read
   task shows a warning.
@@ -290,8 +292,8 @@ does not trust, or a server that refused the request to open the connection.
 2. Right-click the server and select **Edit connection**.
 3. Make sure that **Host** has no `ws://` or `wss://`, and that **Path** matches the URL
    of the server.
-4. Match **Transport** to the URL. A `ws://` URL needs **Plain text**.
-5. For a server with a certificate from a private authority, set **Server trust** to
+4. Match **Encryption** to the URL. A `ws://` URL needs **None**.
+5. For a server with a certificate from a private authority, set **Trust** to
    **Certificate authority**. See [TLS](#tls).
 6. If the server refuses the request with HTTP 401 or 403, check the
    [authentication](#authentication) settings.

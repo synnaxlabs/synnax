@@ -21,7 +21,7 @@ const SEEDS = [
   7, 25, 61, 99, 122, 147, 225, 315, 483, 777, 1024, 2718, 3141, 4222, 5077, 6502, 7919,
   8674, 9253,
 ];
-const SEED = SEEDS[Math.floor(Math.random() * SEEDS.length)];
+const SEED = SEEDS.at(Math.floor(Math.random() * SEEDS.length))!;
 
 /** Dot grid spacing in px. */
 const PITCH = 5.5;
@@ -118,7 +118,7 @@ const stamp = (
       if (edge <= 0) continue;
       const a = alpha * Math.min(1, edge);
       const i = py * width + px;
-      coverage[i] = a + coverage[i] * (1 - a);
+      coverage[i] = a + (coverage[i] ?? 0) * (1 - a);
     }
   }
 };
@@ -168,11 +168,12 @@ const draw = (canvas: HTMLCanvasElement, seed: number): void => {
   const image = ctx.createImageData(width, height);
   const [red, green, blue] = color.construct(ink.color);
   for (let i = 0; i < coverage.length; i++) {
-    if (coverage[i] === 0) continue;
+    const alpha = coverage[i] ?? 0;
+    if (alpha === 0) continue;
     image.data[i * 4] = red;
     image.data[i * 4 + 1] = green;
     image.data[i * 4 + 2] = blue;
-    image.data[i * 4 + 3] = Math.round(coverage[i] * 255);
+    image.data[i * 4 + 3] = Math.round(alpha * 255);
   }
   ctx.putImageData(image, 0, 0);
 };

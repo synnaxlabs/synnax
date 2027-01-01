@@ -9,23 +9,30 @@
  * included in the file licenses/APL.txt.
  */
 
+/* The inset and the item size of the lists on the other Settings pages. */
 .console-keyboard__list {
-    padding: 0.5rem;
+    /* Where the title of a heading starts, after its caret. */
+    --title: calc(3rem + round(2.666rem, 1px));
+
+    padding: 1rem;
 }
 
+/* As far from its first command as from the group above. A closed group has no
+   commands. */
+.console-keyboard__heading:not(:last-child) {
+    margin-bottom: 0.5rem;
+}
+
+/* The button of the keys is 4rem tall, so its fill has 0.75rem above, below, and after
+   it. */
 .console-keyboard__row {
-    min-height: var(--pluto-height-medium);
-    padding: 0 0.5rem 0 2rem;
+    min-height: 5.5rem;
+    padding: 0 0.75rem 0 var(--title);
     border-radius: var(--pluto-border-radius-small);
 
     &:hover {
         background: var(--pluto-gray-l2);
     }
-}
-
-.console-keyboard__keys {
-    min-width: 8rem;
-    justify-content: flex-end;
 }
 
 .console-keyboard__keys--recording {
@@ -37,9 +44,10 @@
     text-decoration: line-through;
 }
 
+/* Ends where the keys end, 1.5rem inside their button. */
 .console-keyboard__note,
 .console-keyboard__conflict {
-    padding: 0.25rem 0.5rem 0.5rem 2rem;
+    padding: 0.25rem 2.25rem 1rem var(--title);
 }
 
 .console-keyboard__empty {

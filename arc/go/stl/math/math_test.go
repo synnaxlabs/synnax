@@ -1089,6 +1089,16 @@ var _ = Describe("Avg", func() {
 		expectOutput(s.state, 150.0)
 	})
 
+	It("Should keep one window for a duration at the maximum", func(ctx SpecContext) {
+		s, w := openMathWithVar(ctx, "avg", "duration", types.TimeSpan())
+		*w.Output(0) = telem.NewSeriesV(int64(telem.TimeSpanMax))
+		*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 20.0)
+		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+		s.inputNode.MarkFresh(0)
+		nextChanged(ctx, s.n)
+		expectOutput(s.state, 15.0)
+	})
+
 	It("Should reset on signal", func(ctx SpecContext) {
 		s := openMathWithReset(ctx, "avg", types.F64(), nil)
 		resetNode := s.state.Node("reset_signal")
@@ -1977,7 +1987,9 @@ var _ = Describe("Construction validation", func() {
 				Value: "a",
 			}
 			Expect(createWith(ctx, nodeType, input)).Error().
-				To(MatchError(nodeType + " does not support data type string"))
+				To(MatchError(
+					"the function " + nodeType + " does not support data type string",
+				))
 		},
 		Entry("avg", "avg"),
 		Entry("min", "min"),

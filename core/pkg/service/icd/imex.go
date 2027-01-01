@@ -73,7 +73,8 @@ type carried struct {
 
 // Export retrieves the ICD identified by id from snap and serializes it with each
 // enumeration that its fields link, stamping versions.Latest. The file leaves out the
-// project of each record. Export returns query.ErrNotFound if no ICD has id.Key.
+// project and the handle of each record. Export returns query.ErrNotFound if no ICD has
+// id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -97,7 +98,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	for i := range f.Enumerations {
-		f.Enumerations[i].Project = nil
+		f.Enumerations[i].Project, f.Enumerations[i].Handle = nil, ""
 	}
 	return s.envelopeOf(f)
 }
@@ -239,7 +240,7 @@ func (s *Service) noteImport(name string) func(path, change string) {
 }
 
 // decodeEnumerations returns the enumerations that env carries, lifted to the current
-// shape. It returns nil when env has no list of enumerations.
+// shape, with clean names. It returns nil when env has no list of enumerations.
 func decodeEnumerations(
 	ctx context.Context,
 	env imex.Envelope,
@@ -252,9 +253,10 @@ func decodeEnumerations(
 	if len(c.Enumerations) > 0 && c.EnumerationVersion > latest {
 		return nil, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
-			"enumeration version %d is newer than this Core supports (latest: %d)",
-			c.EnumerationVersion,
+			"this Core supports enumerations up to version %d, and the file has "+
+				"version %d",
 			latest,
+			c.EnumerationVersion,
 		), "enumeration_version")
 	}
 	out := make([]enumeration.Enumeration, len(c.Enumerations))
@@ -264,6 +266,7 @@ func decodeEnumerations(
 		); err != nil {
 			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
 		}
+		out[i].Name = enumeration.CleanName(out[i].Name)
 	}
 	return out, nil
 }

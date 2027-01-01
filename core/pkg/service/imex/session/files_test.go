@@ -742,7 +742,7 @@ var _ = Describe("Tree", func() {
 			// The file of a channel holds its calculation, a directory is a folder of
 			// the Arc files, and Git holds the commits.
 			resource.TypeCalculation,
-			resource.TypeArcDirectory,
+			resource.TypeArcFolder,
 			resource.TypeCommit,
 			// No file holds a device yet.
 			resource.TypeCANBus,
