@@ -318,13 +318,16 @@ func segments(fs fs.FS, key cesium.ChannelKey) []string {
 // directory has none.
 func segmentNames(fs fs.FS, key cesium.ChannelKey) ([]string, error) {
 	infos, err := listDir(fs, channelKeyToPath(key))
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, info := range infos {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			names = append(names, info.Name())
 		}
 	}
-	return names, err
+	return names, nil
 }
 
 // segmentSync matches a sync of a segment file.
