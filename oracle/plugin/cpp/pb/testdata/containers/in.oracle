@@ -1,0 +1,41 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/telem"
+
+@cpp output "x/cpp/containers"
+@go output  "x/go/containers"
+@pb
+
+Circle struct {
+    radius float64
+}
+
+Shape union on type {
+    circle Circle
+}
+
+Box struct<T> {
+    items    T[]
+    optional T[]?
+    named    map<string, T>
+    by_id    map<uuid, T>?
+}
+
+Filled struct<T = uint8> {
+    items T[]
+    named map<string, T>
+}
+
+Holder struct {
+    spans          map<string, telem.TimeSpan>
+    spans_by_id    map<uuid, telem.TimeSpan>
+    optional_spans map<uint8, telem.TimeSpan>?
+    shapes         map<string, Shape>
+}
