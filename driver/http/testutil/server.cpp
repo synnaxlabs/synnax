@@ -182,6 +182,7 @@ struct Server::Impl {
     std::string cert_path;
     std::string key_path;
     std::string client_ca_path;
+    x::telem::TimeSpan handshake_delay;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
@@ -222,13 +223,36 @@ struct Server::Impl {
         });
     }
 
+    /// @brief waits for delay, or until the server stops, so tests never wait out a
+    /// long delay.
+    void wait(const x::telem::TimeSpan delay) {
+        std::unique_lock lock(this->stop_mu);
+        this->stop_cv.wait_for(lock, delay.chrono(), [this] {
+            return !this->running.load();
+        });
+    }
+
+    /// @brief OpenSSL callback on the first message of each TLS handshake.
+    static int client_hello_callback(SSL *, int *, void *data) {
+        auto *server = static_cast<Impl *>(data);
+        server->wait(server->handshake_delay);
+        return SSL_CLIENT_HELLO_SUCCESS;
+    }
+
     void create_server() {
         if (this->secure) {
-            this->svr = std::make_unique<httplib::SSLServer>(
+            auto ssl = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
                 this->key_path.c_str(),
                 this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
+            if (ssl->is_valid() && this->handshake_delay > x::telem::TimeSpan::ZERO())
+                SSL_CTX_set_client_hello_cb(
+                    static_cast<SSL_CTX *>(ssl->tls_context()),
+                    client_hello_callback,
+                    this
+                );
+            this->svr = std::move(ssl);
         } else {
             this->svr = std::make_unique<httplib::Server>();
         }
@@ -253,13 +277,7 @@ struct Server::Impl {
                                   this->digest->accept(req, res);
             log_request(req, accepted);
             if (!accepted) return;
-            if (route.delay > x::telem::TimeSpan::ZERO()) {
-                // Wakes on stop so tests never wait out a long route.
-                std::unique_lock lock(this->stop_mu);
-                this->stop_cv.wait_for(lock, route.delay.chrono(), [this] {
-                    return !this->running.load();
-                });
-            }
+            if (route.delay > x::telem::TimeSpan::ZERO()) this->wait(route.delay);
             if (!route.redirect_to.empty()) {
                 res.status = route.status_code;
                 res.set_redirect(route.redirect_to, route.status_code);
@@ -270,10 +288,7 @@ struct Server::Impl {
                 res.set_chunked_content_provider(
                     route.content_type,
                     [this, route](size_t, httplib::DataSink &sink) {
-                        std::unique_lock lock(this->stop_mu);
-                        this->stop_cv.wait_for(lock, route.body_delay.chrono(), [this] {
-                            return !this->running.load();
-                        });
+                        this->wait(route.body_delay);
                         sink.write(
                             route.response_body.data(),
                             route.response_body.size()
@@ -327,6 +342,7 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
     this->impl->client_ca_path = config.client_ca_path;
+    this->impl->handshake_delay = config.handshake_delay;
     this->impl->routes = config.routes;
     if (config.digest.has_value())
         this->impl->digest = std::make_unique<DigestGuard>(*config.digest);
@@ -436,6 +452,7 @@ sockaddr_in loopback(const int port) {
 
 struct HangupServer::Impl {
     Hangup hangup = Hangup::CLOSE;
+    std::vector<RawResponse> responses;
     socket_t listener = INVALID_SOCKET;
     int port = 0;
     std::atomic<bool> running = false;
@@ -450,7 +467,14 @@ struct HangupServer::Impl {
                 httplib::detail::close_socket(conn);
                 break;
             }
-            if (read_request(conn)) ++this->requests;
+            if (read_request(conn)) {
+                const std::size_t i = this->requests++;
+                if (i < this->responses.size()) {
+                    const auto &[bytes, delay] = this->responses[i];
+                    std::this_thread::sleep_for(delay.chrono());
+                    ::send(conn, bytes.data(), static_cast<int>(bytes.size()), 0);
+                }
+            }
             if (this->hangup == Hangup::RESET) {
                 linger l{};
                 l.l_onoff = 1;
@@ -468,8 +492,10 @@ struct HangupServer::Impl {
     }
 };
 
-HangupServer::HangupServer(const Hangup hangup): impl(std::make_unique<Impl>()) {
+HangupServer::HangupServer(const Hangup hangup, std::vector<RawResponse> responses):
+    impl(std::make_unique<Impl>()) {
     this->impl->hangup = hangup;
+    this->impl->responses = std::move(responses);
 }
 
 HangupServer::~HangupServer() {

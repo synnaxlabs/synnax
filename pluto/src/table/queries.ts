@@ -9,12 +9,13 @@
 
 import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
+import { deep, id, map, primitive, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
 
@@ -75,7 +76,6 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
 export interface CopyParams extends KeyParams {
-  editable: boolean;
   selected: string[];
 }
 
@@ -97,7 +97,7 @@ export interface CopySources {
 
 const copySourcesIn = (
   { rows }: table.Table,
-  { editable, selected }: Omit<CopyParams, "key">,
+  { selected }: Omit<CopyParams, "key">,
 ): CopySources => {
   if (selected.length === 0) return { drawn: [], reads: [] };
   const keys = new Set(selected);
@@ -107,11 +107,7 @@ const copySourcesIn = (
   for (const { cells } of rows)
     for (const { key: cell, config } of cells) {
       if (!keys.has(cell) || Cell.textOf(config) != null) continue;
-      if (
-        isAllDrawn ||
-        config.variant !== "readout" ||
-        Cell.staysMounted(config, editable)
-      ) {
+      if (isAllDrawn || config.variant !== "readout" || Cell.staysMounted(config)) {
         drawn.push(cell);
         continue;
       }
@@ -140,23 +136,51 @@ export const useCopySources = Scope.bindHook(
   createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
 );
 
-export interface KeptParams extends KeyParams {
-  editable: boolean;
-}
+// The columns of the cells of a row that stay on the page.
+const keptOf = readRows(({ cells }) =>
+  cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [x] : [])),
+);
 
-const keptIn = (
-  { rows }: table.Table,
-  { editable }: Omit<KeptParams, "key">,
-): xy.XY[] =>
-  rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ config }, x) =>
-      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
-    ),
-  );
+const keptIn = (t: table.Table): xy.XY[] =>
+  keptOf(t).flatMap((columns, y) => columns.map((x) => ({ x, y })));
 
 /** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(
-  createSelector<xy.XY[], KeptParams>(keptIn, deep.equal),
+  createSelector<xy.XY[], KeyParams>(keptIn, deep.equal),
+);
+
+/** Readouts that lose their data the same way. */
+export interface ReadoutGroup extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "stalenessTimeout" | "enumeration"
+> {
+  key: string;
+  cells: string[];
+}
+
+const rowGroupsOf = readRows(({ cells }) => {
+  const groups = new Map<string, ReadoutGroup>();
+  for (const { key: cell, config } of cells) {
+    if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
+    const { channel, stalenessTimeout, enumeration } = config;
+    const key = [channel, stalenessTimeout, enumeration].join(" ");
+    const group = groups.get(key);
+    if (group != null) group.cells.push(cell);
+    else
+      groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
+  }
+  return [...groups.values()];
+});
+
+const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
+  [...Map.groupBy(rowGroupsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
+    ...parts[0],
+    cells: parts.flatMap(({ cells }) => cells),
+  }));
+
+/** @returns the readouts of the table that have a channel, in groups. */
+export const useReadoutGroups = Scope.bindHook(
+  createSelector<ReadoutGroup[], KeyParams>(readoutGroupsIn, deep.equal),
 );
 
 export const useGridlines = Scope.bindHook(

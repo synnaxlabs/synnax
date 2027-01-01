@@ -16,7 +16,6 @@ import type { ContextMenuProps } from "@/platform/tree/types";
 
 export interface CreateUseDeleteParams<K extends record.Key> {
   type: string;
-  plural?: string;
   /** The icon of the prompt, or its registry name, such as "Logo.NI". */
   icon: Icon.ReactElement | string;
   description?: string;
@@ -30,7 +29,6 @@ export interface CreateUseDeleteParams<K extends record.Key> {
 
 export const createUseDelete = <K extends record.Key>({
   type,
-  plural,
   icon,
   description,
   useUpdate,
@@ -43,7 +41,7 @@ export const createUseDelete = <K extends record.Key>({
       selection: { ids },
       state: { getResource },
     } = props;
-    const confirm = Modals.useConfirmDelete({ type, plural, description, icon });
+    const confirm = Modals.useConfirmDelete({ type, description, icon });
     const { update } = useUpdate({
       beforeUpdate: async (query: Flux.BeforeUpdateParams<K | K[]>) => {
         const res = await confirm(getResource(ids));
