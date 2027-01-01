@@ -216,14 +216,14 @@ var named = map[resource.Type]func(name string) validated{
 	},
 }
 
+// createFunc creates a record with a name through its writer.
+type createFunc = func(
+	ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
+) error
+
 // written creates, for each resource type whose writer holds the name rule, a record
 // with a name.
-var written = map[resource.Type]func(
-	ctx context.Context,
-	l *service.Layer,
-	tx gorp.Tx,
-	name string,
-) error{
+var written = map[resource.Type]createFunc{
 	resource.TypeChannel: func(
 		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
 	) error {
@@ -254,7 +254,8 @@ var unruled = map[resource.Type]string{
 	resource.TypeStatus:        "programs name it, and a refusal would lose the status",
 }
 
-// resourceTypes returns every constant of resource.Type. The spec reads the source,
+// resourceTypes returns every constant of resource.Type once. The spec reads the
+// source,
 // because no code of the Core needs the list.
 func resourceTypes() []resource.Type {
 	GinkgoHelper()
@@ -281,7 +282,7 @@ func resourceTypes() []resource.Type {
 			return true
 		})
 	}
-	return types
+	return lo.Uniq(types)
 }
 
 // entriesOf returns one table entry for each resource type of records.
@@ -297,15 +298,18 @@ func entriesOf[T any](records map[resource.Type]T) []TableEntry {
 // resource_name.
 var atName = MatchRegexp(`\bname: `)
 
-// expectRefusals checks that create refuses each name that breaks the rule.
-func expectRefusals(create func(name string) error) {
-	GinkgoHelper()
-	for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
-		Expect(create(name)).To(
-			SatisfyAll(MatchError(validate.ErrValidation), MatchError(atName)),
-			"%q", name,
-		)
+// refusalsOf returns one table entry for each resource type of records and each name
+// that breaks the rule.
+func refusalsOf[T any](records map[resource.Type]T) []TableEntry {
+	var entries []TableEntry
+	for _, t := range slices.Sorted(maps.Keys(records)) {
+		for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
+			entries = append(
+				entries, Entry(fmt.Sprintf("%s %q", t, name), records[t], name),
+			)
+		}
 	}
+	return entries
 }
 
 var _ = Describe("Name rule", func() {
@@ -322,24 +326,40 @@ var _ = Describe("Name rule", func() {
 		)), "add a new type to one map of this file")
 	})
 
-	DescribeTable("Should hold in the schema of the type",
+	DescribeTable("Should refuse a bad name in the schema of the type",
+		func(record func(name string) validated, name string) {
+			Expect(record(name).Validate()).To(
+				SatisfyAll(MatchError(validate.ErrValidation), MatchError(atName)),
+			)
+		},
+		refusalsOf(named),
+	)
+
+	DescribeTable("Should take a good name in the schema of the type",
 		func(record func(name string) validated) {
-			expectRefusals(func(name string) error { return record(name).Validate() })
 			// Other required fields are empty, so the record itself can be invalid.
 			Expect(fmt.Sprint(record("Tank  1").Validate())).ToNot(atName)
 		},
 		entriesOf(named),
 	)
 
-	DescribeTable("Should hold in the writer of the type",
-		func(ctx SpecContext, create func(
-			ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
-		) error,
-		) {
+	DescribeTable("Should refuse a bad name in the writer of the type",
+		func(ctx SpecContext, create createFunc, name string) {
 			n := testutil.NewNode(ctx)
 			l := MustOpenContext(layer.Open(ctx, n))
 			tx := DeferClose(n.DB.OpenTx())
-			expectRefusals(func(name string) error { return create(ctx, l, tx, name) })
+			Expect(create(ctx, l, tx, name)).To(
+				SatisfyAll(MatchError(validate.ErrValidation), MatchError(atName)),
+			)
+		},
+		refusalsOf(written),
+	)
+
+	DescribeTable("Should take a good name in the writer of the type",
+		func(ctx SpecContext, create createFunc) {
+			n := testutil.NewNode(ctx)
+			l := MustOpenContext(layer.Open(ctx, n))
+			tx := DeferClose(n.DB.OpenTx())
 			Expect(create(ctx, l, tx, "Tank  1")).To(Succeed())
 		},
 		entriesOf(written),
