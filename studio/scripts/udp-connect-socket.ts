@@ -15,6 +15,6 @@ export const integrations = INTEGRATIONS;
 /**
  * Docs `reference/hardware/udp/connect-socket` (Connect a UDP device): connect the flow
  * controller on local port 5006 with the remote address 192.168.1.30:5005 from the
- * devices toolbar. The Console saves the device without opening the port.
+ * devices toolbar.
  */
 export default connectScript(FLOW_CONTROLLER);
