@@ -13,6 +13,7 @@
 package codegen
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,7 +21,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/format"
@@ -292,7 +292,7 @@ func formatBufOutputs(
 	}
 
 	for i, f := range formatted {
-		if string(batch[i].Content) == string(f.Content) {
+		if bytes.Equal(batch[i].Content, f.Content) {
 			continue
 		}
 		if err := os.WriteFile(files[i], f.Content, 0o644); err != nil {
@@ -305,7 +305,7 @@ func formatBufOutputs(
 // hashFiles sorts files and returns one "path:sha256" entry for each, with the path
 // relative to repoRoot.
 func hashFiles(ctx context.Context, repoRoot string, files []string) ([]string, error) {
-	sort.Strings(files)
+	slices.Sort(files)
 	hashes := make([]string, len(files))
 	eg, gctx := errgroup.WithContext(ctx)
 	eg.SetLimit(8)

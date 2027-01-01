@@ -52,6 +52,7 @@ import {
   pickOption,
   queryIconButton,
   renderSuspended,
+  uniqueToken,
 } from "@/testutil";
 
 const RenderItem = ({ itemKey }: List.ItemProps<ranger.Key>): ReactElement => (
@@ -199,9 +200,7 @@ describe("View", () => {
     await renderHarness();
     const input =
       await screen.findByPlaceholderText<HTMLInputElement>("Search ranges...");
-    // Core search fuzzy-matches per token: dictionary-ish words ("no", "range") hit
-    // real ranges, so the term must be pure gibberish.
-    fireEvent.change(input, { target: { value: uniqueName("zzqjxvwq") } });
+    fireEvent.change(input, { target: { value: uniqueToken() } });
     await waitFor(() => expect(screen.getByText("No ranges found")).toBeTruthy());
   });
 

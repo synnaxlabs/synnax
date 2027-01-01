@@ -184,7 +184,12 @@ describe("the rights of a view", { timeout: 30_000 }, () => {
     act(() => result.current.context.release());
     await expect
       .poll(() => result.current.statuses)
-      .toMatchObject([{ message: "Command not sent" }]);
+      .toMatchObject([
+        {
+          message: "Failed to command channel",
+          description: expect.stringContaining("Control was released"),
+        },
+      ]);
     await expect.poll(() => controller.state.status).toEqual("released");
     hold.release();
     await expect.poll(() => controller.state.rights?.granted).toEqual([ch.key]);

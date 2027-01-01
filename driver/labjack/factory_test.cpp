@@ -96,8 +96,8 @@ TEST_F(FactoryTest, ConfigureFailsUntilLJMLoads) {
     );
     EXPECT_TRUE(failed_handled);
     EXPECT_EQ(failed, nullptr);
-    ASSERT_EQ(this->ctx->statuses.size(), 1);
-    const auto &status = this->ctx->statuses[0];
+    ASSERT_EQ(this->ctx->snapshot().size(), 1);
+    const auto status = this->ctx->snapshot()[0];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(status.description, LJM_MISSING);
@@ -125,8 +125,8 @@ TEST_F(FactoryTest, AutoStartReportsMissingLJMAtBoot) {
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    ASSERT_EQ(this->ctx->statuses.size(), 1);
-    const auto &status = this->ctx->statuses[0];
+    ASSERT_EQ(this->ctx->snapshot().size(), 1);
+    const auto status = this->ctx->snapshot()[0];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(status.description, LJM_MISSING);

@@ -34,6 +34,54 @@
 #include "driver/common/common.h"
 
 namespace driver::common {
+/// @brief limits the lines that a task logs in one second, and counts the lines it
+/// skips. Not thread-safe.
+class LineLimit {
+    /// @brief the start of the current window.
+    x::telem::Timestamp window_start{0};
+    /// @brief the lines logged in the current window.
+    std::size_t in_window = 0;
+    /// @brief the lines skipped since the last logged line.
+    std::size_t skipped = 0;
+
+public:
+    /// @brief the most lines in one second.
+    static constexpr std::size_t MAX_LINES_PER_SECOND = 10;
+
+    /// @brief takes a line at the time now.
+    /// @returns the number of lines skipped since the last line, or nullopt when the
+    /// limit skips this line.
+    std::optional<std::size_t> take(const x::telem::Timestamp now) {
+        // A wall clock that steps back starts a new window.
+        if (now < this->window_start || now - this->window_start >= x::telem::SECOND) {
+            this->window_start = now;
+            this->in_window = 0;
+        }
+        if (this->in_window >= MAX_LINES_PER_SECOND) {
+            this->skipped++;
+            return std::nullopt;
+        }
+        this->in_window++;
+        return std::exchange(this->skipped, 0);
+    }
+
+    /// @brief takes back the count of the last skipped line, before the caller takes
+    /// the same line again.
+    void retry() {
+        if (this->skipped > 0) this->skipped--;
+    }
+
+    /// @brief counts lines that the caller took but did not log.
+    void add_skipped(const std::size_t lines) { this->skipped += lines; }
+
+    /// @returns the end of a line that says how many lines were skipped before it, or
+    /// nothing when none were.
+    [[nodiscard]] static std::string note(const std::size_t skipped) {
+        if (skipped == 0) return "";
+        return " (" + std::to_string(skipped) + " lines skipped)";
+    }
+};
+
 /// @brief logs one line for each command that a write task sends, and for the answer
 /// of the device. A rate limit keeps a fast writer from flooding the log, and a thread
 /// of its own writes the lines, so a slow log never blocks a write. Thread-safe.
@@ -44,12 +92,7 @@ class CommandLog {
     std::unordered_map<synnax::channel::Key, std::string> names;
     x::telem::NowFunc now;
     std::mutex mu;
-    /// @brief the start of the current rate limit window.
-    x::telem::Timestamp window_start{0};
-    /// @brief the lines logged in the current window.
-    std::size_t in_window = 0;
-    /// @brief the lines skipped since the last logged line.
-    std::size_t skipped = 0;
+    LineLimit limit;
     /// @brief a line that waits for the thread of the log, with the time of its log
     /// call, which the log shows in place of the time of the write.
     struct Line {
@@ -99,7 +142,7 @@ class CommandLog {
 
 public:
     /// @brief the most lines that one task logs in one second.
-    static constexpr std::size_t MAX_LINES_PER_SECOND = 10;
+    static constexpr std::size_t MAX_LINES_PER_SECOND = LineLimit::MAX_LINES_PER_SECOND;
     /// @brief the most commands of one channel that a line shows.
     static constexpr std::size_t MAX_VALUES = 8;
     /// @brief the most lines that wait for the thread of the log. A line past it is
@@ -140,17 +183,7 @@ public:
     std::optional<std::size_t> take() {
         const auto t = this->now();
         std::lock_guard lock(this->mu);
-        // A wall clock that steps back starts a new window.
-        if (t < this->window_start || t - this->window_start >= x::telem::SECOND) {
-            this->window_start = t;
-            this->in_window = 0;
-        }
-        if (this->in_window >= MAX_LINES_PER_SECOND) {
-            this->skipped++;
-            return std::nullopt;
-        }
-        this->in_window++;
-        return std::exchange(this->skipped, 0);
+        return this->limit.take(t);
     }
 
     /// @returns the commands in frame, each after the name of its channel.
@@ -194,8 +227,7 @@ public:
     /// dies without closing the log is lost.
     void log(const std::string &line, const std::size_t skipped) {
         const auto time = absl::Now();
-        auto text = this->task + ": " + line;
-        if (skipped > 0) text += " (" + std::to_string(skipped) + " lines skipped)";
+        auto text = this->task + ": " + line + LineLimit::note(skipped);
         {
             std::lock_guard lock(this->pending_mu);
             if (this->pending.size() < MAX_PENDING) {
@@ -205,7 +237,7 @@ public:
             }
         }
         std::lock_guard lock(this->mu);
-        this->skipped += skipped + 1;
+        this->limit.add_skipped(skipped + 1);
     }
 
     /// @brief logs line when the rate limit allows it.

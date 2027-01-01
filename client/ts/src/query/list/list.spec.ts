@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ValidationError } from "@/index";
@@ -702,7 +702,7 @@ describe("Lists", () => {
       const { table, list, fetch, core } = await searching([rec("1", "ab")]);
       table.set("2", rec("2", "ac"));
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
-      await fetch.mock.results[1].value;
+      await mustAt(fetch.mock.results, 1).value;
       expect(names(list.getCached())).toEqual(["ab"]);
       core.records.push(rec("2", "ac"));
       table.set("2", rec("2", "ac"));
@@ -935,7 +935,7 @@ describe("Lists", () => {
       await list.retrieve();
       release();
       statuses.set("1", { key: "1", variant: "error" });
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
     });
 
     it("should fetch a search again when a watched change can change its matches", async () => {
@@ -1000,7 +1000,7 @@ describe("Lists", () => {
       list.onChange(vi.fn());
       await list.retrieve();
       statuses.set("1", { key: "1", variant: "error" });
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
       await list.retrieve();
       expect(fetch).toHaveBeenCalledTimes(1);
     });
@@ -1015,7 +1015,7 @@ describe("Lists", () => {
       const before = fetch.mock.calls.length;
       const again = list.onChange(() => {});
       await expect.poll(() => fetch.mock.calls.length).toBe(before + 1);
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
       again();
     });
   });

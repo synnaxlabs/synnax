@@ -553,20 +553,20 @@ var _ = Describe("Task", func() {
 
 				sequence bb() {
 					stage start {
-						set_authority(value=220, channel=%s),
-						set_authority(value=220, channel=%s),
-						interval(period=50ms) -> high_bang(),
-						interval(period=50ms) -> low_bang(),
+						set_authority(value=220, channel=%s)
+						set_authority(value=220, channel=%s)
+						interval(period=50ms) -> high_bang()
+						interval(period=50ms) -> low_bang()
 						%s => stop
 					}
 					stage stop {
-						0 -> %s,
-						0 -> %s,
+						0 -> %s
+						0 -> %s
 						wait(duration=100ms) => yield
 					}
 					stage yield {
-						set_authority(value=0, channel=%s),
-						set_authority(value=0, channel=%s),
+						set_authority(value=0, channel=%s)
+						set_authority(value=0, channel=%s)
 						%s => start
 					}
 				}
@@ -2649,10 +2649,10 @@ var _ = Describe("Task", func() {
 				import status
 
 				sequence main() {
-				    status.set(key_or_name="%[1]s_a", message="m", variant="info"),
-				    status.set(key_or_name="%[1]s_b", message="m", variant="error"),
-				    status.set(key_or_name="%[1]s_c", message="m", variant="warning"),
-				    status.set(key_or_name="%[1]s_d", message="m", variant="loading"),
+				    status.set(key_or_name="%[1]s_a", message="m", variant="info")
+				    status.set(key_or_name="%[1]s_b", message="m", variant="error")
+				    status.set(key_or_name="%[1]s_c", message="m", variant="warning")
+				    status.set(key_or_name="%[1]s_d", message="m", variant="loading")
 				}
 
 				%[2]s => main()
@@ -6054,7 +6054,7 @@ var _ = Describe("Task", func() {
 
 							sequence seq() {
 								stage escalated {
-									1 -> set_authority(value=210, channel=%s),
+									1 -> set_authority(value=210, channel=%s)
 									%s => released
 								}
 								stage released {
