@@ -452,7 +452,9 @@ export class WriteAdapter {
     });
     units.forEach((unit, ch) => {
       if (ch.key in this.units || ch.unit === "" || ch.unit === unit) return;
-      const fix = JSON.stringify(this.keys.length === 1 ? unit : { [ch.name]: unit });
+      // The name of a channel in a folder does not find it.
+      const [label] = [...this.byLookup].find(([, c]) => c.key === ch.key) ?? [ch.key];
+      const fix = JSON.stringify(this.keys.length === 1 ? unit : { [label]: unit });
       throw new ValidationError(
         `the samples are in ${unit} and channel ${ch.name} is in ${ch.unit}: pass unit: ${fix}`,
       );
@@ -462,7 +464,7 @@ export class WriteAdapter {
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
    * its channels.
-   * @throws {ValidationError} if a column is no channel, or in no unit, of the writer.
+   * @throws {ValidationError} if a column is not in the writer or is in another unit.
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {

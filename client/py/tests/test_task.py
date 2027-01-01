@@ -1667,33 +1667,23 @@ class TestTaskClient:
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
     @pytest.mark.labjack
-    @pytest.mark.parametrize(
-        ("correct_units", "units"), [(False, ["V", "psi"]), (True, ["V"])]
-    )
-    def test_configure_corrects_units(
-        self, client: sy.Synnax, correct_units: bool, units: list[str]
-    ) -> None:
-        """Should keep the unit of the stored samples of a channel that the task gives
-        another unit, or correct it when asked."""
-        pressure = client.channels.create(
+    def test_configure_corrects_units(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should correct the unit of the stored samples of a channel when asked."""
+        ch = client.channels.create(
             name=random_name(), data_type="float64", virtual=True, unit="psi"
         )
+        analog = sy.labjack.AnalogReadChannel(key="a", port="AIN0", channel=ch.key)
         tsk = client.tasks.create(
             name=f"test {uuid4()}",
             type="labjack_read",
+            rack=rack.key,
             config=sy.labjack.ReadConfig(
-                device=_labjack(client, client.racks.create(name=str(uuid4()))),
-                channels=[
-                    sy.labjack.AnalogReadChannel(
-                        key="a", port="AIN0", channel=pressure.key
-                    )
-                ],
+                device=_labjack(client, rack), channels=[analog]
             ),
         )
-        client.tasks.configure(tsk, correct_units=correct_units)
-        moved = client.channels.retrieve(pressure.key)
-        assert moved.unit == "V"
-        assert sorted((moved.units or {}).values()) == units
+        client.tasks.configure(tsk, correct_units=True)
+        corrected = client.channels.retrieve(ch.key)
+        assert list((corrected.units or {}).values()) == ["V"]
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""

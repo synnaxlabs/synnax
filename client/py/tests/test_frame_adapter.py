@@ -716,66 +716,56 @@ _P1 = _virtual(1, "p1", unit="psi")
 _BARE = _virtual(2, "bare")
 _V1 = _virtual(3, "v1", unit="V")
 _KPA = _series_in("kPa")
+_MIXED = [_series_in("V"), _series_in("psi")]
+_IN_KPA = 'the samples are in kPa and channel p1 is in psi: pass unit="kPa"'
+_IN_TWO = "one channel of a write cannot hold samples in several units: V, psi"
 
 
 class TestUnitOfWrite:
     @pytest.mark.parametrize(
-        ("data", "series"),
+        ("ch", "unit", "data", "error"),
         [
-            ("p1", _KPA),
-            (["p1"], [_KPA]),
-            ({"p1": _KPA}, None),
-            ({"p1": sy.MultiSeries([_KPA, _KPA])}, None),
-            (sy.Frame([1], [_KPA]), None),
-            (sy.Frame(["p1"], [_KPA]), None),
+            (_P1, None, {1: _KPA}, _IN_KPA),
+            (_P1, None, {1: sy.MultiSeries([_KPA, _KPA])}, _IN_KPA),
+            (_P1, None, sy.Frame([1], [_KPA]), _IN_KPA),
+            (_P1, None, {1: sy.MultiSeries(_MIXED)}, _IN_TWO),
+            (_P1, None, sy.Frame([1, 1], _MIXED), _IN_TWO),
+            (_P1, "V", {1: sy.MultiSeries(_MIXED)}, _IN_TWO),
+            (_BARE, None, {2: sy.MultiSeries(_MIXED)}, _IN_TWO),
         ],
     )
-    def test_another_unit(self, data: Any, series: Any) -> None:
-        """Should refuse samples in another unit than their channel, and take them when
-        the writer names the unit."""
-        with pytest.raises(
-            sy.ValidationError,
-            match=r"^the samples are in kPa and channel p1 is in psi: "
-            r'pass unit="kPa"$',
-        ):
-            _writer([1], [_P1]).adapt(data, series)
-        frame = _writer([1], [_P1], unit="kPa").adapt(data, series)
-        assert next(iter(frame.series[0])) == 2.5
-
-    def test_another_unit_beside_other_channels(self) -> None:
-        """Should name the channel to give a unit when the writer holds several."""
-        data: Any = {"p1": _KPA, "v1": _series_in("V")}
-        with pytest.raises(sy.ValidationError, match=r'pass unit=\{"p1": "kPa"\}$'):
-            _writer(["p1", "v1"], [_P1, _V1]).adapt(data)
-
-    @pytest.mark.parametrize(("ch", "unit"), [(_P1, None), (_BARE, None), (_P1, "V")])
-    def test_two_units(self, ch: Payload, unit: str | None) -> None:
-        """Should refuse samples of one channel in two units, also when the channel has
-        no unit or the writer names one."""
-        adapter = _writer([ch.key], [ch], unit=unit)
-        mixed = [_series_in("V"), _series_in("psi")]
-        written: list[Any] = [
-            {ch.key: sy.MultiSeries(mixed)},
-            sy.Frame([ch.key, ch.key], mixed),
-        ]
-        for data in written:
-            with pytest.raises(sy.ValidationError, match=r"in several units: V, psi$"):
-                adapter.adapt(data)
+    def test_refuse(self, ch: Payload, unit: str | None, data: Any, error: str) -> None:
+        """Should refuse samples in another unit than their channel, and samples of one
+        channel in two units."""
+        with pytest.raises(sy.ValidationError) as e:
+            _writer([ch.key], [ch], unit=unit).adapt(data)
+        assert str(e.value) == error
 
     @pytest.mark.parametrize(
-        ("ch", "data"),
+        ("lookups", "label"), [(["p1", "v1"], "p1"), ([1, 3], "1")]
+    )
+    def test_name_the_channel(self, lookups: list[int | str], label: str) -> None:
+        """Should name the channel in the fix as the open of the writer did, when the
+        writer holds several."""
+        data: Any = {1: _KPA, 3: _series_in("V")}
+        with pytest.raises(sy.ValidationError, match=rf'unit=\{{"{label}": "kPa"\}}$'):
+            _writer(lookups, [_P1, _V1]).adapt(data)
+
+    @pytest.mark.parametrize(
+        ("ch", "unit", "data"),
         [
-            (_P1, _series_in("psi")),
-            (_P1, [2.5]),
-            (_BARE, _KPA),
+            (_P1, None, _series_in("psi")),
+            (_P1, None, [2.5]),
+            (_P1, "kPa", sy.MultiSeries([_KPA, _KPA])),
+            (_BARE, None, _KPA),
             # A read asked for psi, and the samples did not convert.
-            (_V1, sy.MultiSeries([_series_in("V", "psi"), _series_in("V", "psi")])),
+            (_V1, None, sy.MultiSeries([_series_in("V", "psi")] * 2)),
         ],
     )
-    def test_write(self, ch: Payload, data: Any) -> None:
-        """Should write samples in the unit of their channel, and samples when they or
-        their channel have no unit."""
-        frame = _writer([ch.key], [ch]).adapt(ch.key, data)
+    def test_write(self, ch: Payload, unit: str | None, data: Any) -> None:
+        """Should write samples in the unit of their channel or in the one that the
+        writer names, and samples when they or their channel have no unit."""
+        frame = _writer([ch.key], [ch], unit=unit).adapt(ch.key, data)
         assert next(iter(frame.series[0])) == 2.5
 
 

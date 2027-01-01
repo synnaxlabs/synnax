@@ -612,7 +612,9 @@ class WriteFrameAdapter:
             ch = self._channels[key]
             if key in self.units or ch.unit in ("", unit):
                 continue
-            fix = unit if len(self._keys) == 1 else {ch.name: unit}
+            # The name of a channel in a folder does not find it.
+            label = next((ref for ref, k in self._adapter.items() if k == key), key)
+            fix = unit if len(self._keys) == 1 else {label: unit}
             raise ValidationError(
                 f"the samples are in {unit} and channel {ch.name} is in {ch.unit}: "
                 f"pass unit={json.dumps(fix, ensure_ascii=False)}"

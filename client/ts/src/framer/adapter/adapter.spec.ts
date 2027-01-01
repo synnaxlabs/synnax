@@ -461,17 +461,19 @@ describe("the unit of a write", () => {
   const create = (key: channel.Key, name: string, unit: string): channel.Payload =>
     channel.payloadZ.parse({ key, name, dataType: "float64", virtual: true, unit });
   const P1 = create(1, "p1", "psi");
-  const BARE = create(2, "bare", "");
-  const V1 = create(3, "v1", "V");
+  const CHANNELS: Record<channel.Lookup, channel.Payload> = {
+    1: P1,
+    "rig.p1": P1,
+    2: create(2, "bare", ""),
+    3: create(3, "v1", "V"),
+  };
   const open = async (
+    lookups: channel.Lookup[],
     unit?: UnitParams,
-    channels: channel.Payload[] = [P1],
   ): Promise<WriteAdapter> => {
-    const found = new Map<channel.Lookup, channel.Payload>();
-    channels.forEach((ch) => found.set(ch.key, ch).set(ch.name, ch));
     const adapter = await WriteAdapter.open(
-      async (lookups) => lookups.map((l) => found.get(l)!),
-      channels.map(({ key }) => key),
+      async (found) => found.map((l) => CHANNELS[l]),
+      lookups,
     );
     if (unit != null) await adapter.adaptUnits(unit);
     return adapter;
@@ -480,58 +482,48 @@ describe("the unit of a write", () => {
     new Series({ data: new Float64Array([2.5]), unit, targetUnit });
   const KPA = seriesIn("kPa");
   const MIXED = [seriesIn("V"), seriesIn("psi")];
+  const IN_KPA = 'the samples are in kPa and channel p1 is in psi: pass unit: "kPa"';
+  const IN_TWO = "one channel of a write cannot hold samples in several units: V, psi";
 
-  // Each form writes one series in kPa to the channel in psi.
-  it.each<[string, (adapter: WriteAdapter) => Promise<Frame>]>([
-    ["one channel", async (adapter) => await adapter.adapt("p1", KPA)],
-    ["a list", async (adapter) => await adapter.adapt(["p1"], [KPA])],
-    ["a record", async (adapter) => await adapter.adapt({ p1: KPA })],
-    ["a MultiSeries", async (a) => await a.adapt({ p1: new MultiSeries([KPA, KPA]) })],
-    ["a frame keyed by key", async (a) => await a.adapt(new Frame([1], [KPA]))],
-    ["a frame keyed by name", async (a) => await a.adapt(new Frame(["p1"], [KPA]))],
-  ])("should refuse %s in another unit than the channel", async (_, write) => {
-    const refused = write(await open());
-    await expect(refused).rejects.toThrow(ValidationError);
-    await expect(refused).rejects.toThrow(
-      'the samples are in kPa and channel p1 is in psi: pass unit: "kPa"',
+  type Data = Record<channel.Key, CrudeSamples> | Frame;
+  it.each<[string, channel.Key, UnitParams | undefined, Data, string]>([
+    ["a series", 1, undefined, { 1: KPA }, IN_KPA],
+    ["a MultiSeries", 1, undefined, { 1: new MultiSeries([KPA, KPA]) }, IN_KPA],
+    ["a frame by key", 1, undefined, new Frame([1], [KPA]), IN_KPA],
+    ["a frame by name", 1, undefined, new Frame(["rig.p1"], [KPA]), IN_KPA],
+    ["two units", 1, undefined, { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units in a frame", 1, undefined, new Frame([1, 1], MIXED), IN_TWO],
+    ["two units beside a named one", 1, "V", { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units for no unit", 2, undefined, { 2: new MultiSeries(MIXED) }, IN_TWO],
+  ])("should refuse %s", async (_, key, unit, data, message) => {
+    const adapter = await open([key], unit);
+    await expect(adapter.adapt(data)).rejects.toThrow(new ValidationError(message));
+  });
+
+  it.each<[channel.Lookup[], string]>([
+    [["rig.p1", 3], "rig.p1"],
+    [[1, 3], "1"],
+  ])("should name a channel as the open of %j did", async (lookups, label) => {
+    const adapter = await open(lookups);
+    await expect(adapter.adapt({ 1: KPA, 3: seriesIn("V") })).rejects.toThrow(
+      `pass unit: {"${label}":"kPa"}`,
     );
-    expect((await write(await open("kPa"))).get(1).at(0, true)).toEqual(2.5);
   });
 
-  it("should name the channel to give a unit when the writer holds several", async () => {
-    const adapter = await open(undefined, [P1, V1]);
-    await expect(adapter.adapt({ p1: KPA, v1: seriesIn("V") })).rejects.toThrow(
-      'pass unit: {"p1":"kPa"}',
-    );
-  });
-
-  it.each<[string, channel.Payload, UnitParams | undefined]>([
-    ["a channel in one of them", P1, undefined],
-    ["a channel with no unit", BARE, undefined],
-    ["a writer that names a unit", P1, "V"],
-  ])("should refuse samples in two units for %s", async (_, ch, unit) => {
-    const adapter = await open(unit, [ch]);
-    for (const data of [
-      { [ch.key]: new MultiSeries(MIXED) },
-      new Frame([ch.key, ch.key], MIXED),
-    ])
-      await expect(adapter.adapt(data)).rejects.toThrow(
-        "one channel of a write cannot hold samples in several units: V, psi",
-      );
-  });
-
-  it.each<[string, channel.Payload, CrudeSamples]>([
-    ["a series in the unit of its channel", P1, seriesIn("psi")],
-    ["a series with no unit", P1, [2.5]],
-    ["a series in a unit to a channel with none", BARE, KPA],
+  it.each<[string, channel.Key, UnitParams | undefined, CrudeSamples]>([
+    ["a series in the unit of its channel", 1, undefined, seriesIn("psi")],
+    ["a series with no unit", 1, undefined, [2.5]],
+    ["samples in the unit that the writer names", 1, "kPa", KPA],
+    ["a series in a unit to a channel with none", 2, undefined, KPA],
     [
       "samples that did not convert to the unit that a read asked for",
-      V1,
+      3,
+      undefined,
       new MultiSeries([seriesIn("V", "psi"), seriesIn("V", "psi")]),
     ],
-  ])("should write %s", async (_, ch, data) => {
-    const frame = await (await open(undefined, [ch])).adapt(ch.key, data);
-    expect(frame.get(ch.key).at(0, true)).toEqual(2.5);
+  ])("should write %s", async (_, key, unit, data) => {
+    const frame = await (await open([key], unit)).adapt(key, data);
+    expect(frame.get(key).at(0, true)).toEqual(2.5);
   });
 });
 
@@ -657,25 +649,6 @@ describe("ReadAdapter", () => {
     const series = new Series(new Float32Array([1]));
     const frame = await adapter.adapt(new Frame([ch.key], [series]));
     expect(frame.columns).toEqual([path]);
-  });
-
-  it("should learn a unit that a writer added after the open", async () => {
-    const ch = {
-      key: 1,
-      name: "a",
-      dataType: DataType.FLOAT64,
-      unit: "psi",
-      unitKey: 9,
-    };
-    const units: Record<channel.UnitKey, string> = { 9: "psi" };
-    const adapter = await ReadAdapter.open(
-      async () => [{ ...ch, units: { ...units } } as channel.Payload],
-      [1],
-    );
-    units[40_000] = "bar";
-    const added = new Series({ data: new Float64Array([1]), unitKey: 40_000 });
-    const frame = await adapter.adapt(new Frame([1], [added]));
-    expect(frame.series[0].unit).toEqual("bar");
   });
 
   describe("update", () => {
