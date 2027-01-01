@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -313,8 +313,8 @@ export const use = ({
   >(null);
   // The bound of the select drag in progress, or null when none is.
   const dragBoundRef = useRef<DragBound | null>(null);
-  // Counts the cancels and the view changes from outside a drag, so a select drag that
-  // waits for its bound drops when one comes after its release.
+  // Counts the cancels, the clicks, and the view changes, so a select drag that waits
+  // for its bound drops when one comes after its release.
   const generationRef = useRef(0);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
@@ -365,6 +365,7 @@ export const use = ({
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
     if (isClick_ && !isContext && !panned) {
+      generationRef.current++;
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
@@ -372,6 +373,7 @@ export const use = ({
       if (panned || mode === "pan") {
         const next = handlePan(box_, prev, canvas);
         if (!panned && box.equals(next, prev)) return prev;
+        generationRef.current++;
         onChange?.({ box: next, mode: "pan", stage, cursor });
         return next;
       }
@@ -386,6 +388,7 @@ export const use = ({
       onChange?.({ box: next, mode, stage, cursor });
 
       if (mode === "zoom") {
+        generationRef.current++;
         setMaskBox(box.ZERO);
         return next;
       }

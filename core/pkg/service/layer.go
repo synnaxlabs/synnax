@@ -2184,6 +2184,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.WebSocket.Servers,
 				l.RTSP.Cameras,
 				l.Logix.Controllers,
+				l.Arc,
 			),
 			newArcListMigration(l.Arc),
 		),
