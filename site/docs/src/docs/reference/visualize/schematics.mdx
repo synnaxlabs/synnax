@@ -235,6 +235,30 @@ an end of the bar.
 
 <Divider.Divider x />
 
+## Show the level of a tank
+
+A tank fills to the level of its channel. It can also show the level as a number and on
+a scale beside its wall.
+
+1. Select the tank. On the **Telemetry** tab, select the **Channel** and set the
+   **Range**: the values of an empty and a full tank.
+2. On the **Style** tab, under **Display**, turn on **Value** for the number, **Scale**
+   for the scale, or both.
+
+The number starts in the center of the tank, or above a tank that is less than 100 px
+wide. Drag it to a side to move it. With a scale on that side, it can also sit over or
+under the scale.
+
+The scale stands on the right. **Scale side** moves it to the left. On a crowded
+schematic, turn off **Scale numbers** to make it narrow. A scale leaves out a number
+that a pipe crosses.
+
+The bar of the scale shows the bands of the **Redline** tab. With only the number on,
+the bands show in a strip under it. To mark the level that you asked for, select a
+channel under **Target**: a blue triangle points at it on the scale.
+
+<Divider.Divider x />
+
 ## Show a value in another unit
 
 A symbol shows the [unit](/reference/channels/reference) of its channel. To show another
@@ -359,8 +383,8 @@ setting that a selected item has:
   color of a valve or the stroke of a line. **Stroke** and **Fill** show for items where
   they are a second color, such as the fill of a tank. The **Selection** swatches list
   each color in use. Change a swatch to recolor every item that uses it. **Text** sets
-  the text style of each item, and the text color of a readout, a scale, or a tank.
-  **Valve**, **Symbol size**, **Pipe ends**, and **Line style** are also on this tab.
+  the text style of each item, and the text color of a readout. **Valve**, **Symbol
+  size**, **Pipe ends**, and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
 - **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
 - **Control** -> the control icon.
@@ -598,7 +622,7 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Telemetry, Style, Label, Redline | Readout, gauge, scale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Telemetry, Style, Label          | Lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                                                                 |
 | Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Style, Label, Telemetry, Redline | Tanks. **Redline** shows while the tank shows its number or its scale                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
 | Arrange, Style, Label            | Groups                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -611,8 +635,11 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Appearance | **Stroke** and **Scale**. A readout has **Stroke**, **Fill**, and **Width**. |
 
 **Style** is a text style of the Library, or your own size and weight. The box of a
-readout grows with the size of its text. The numbers of the scale of a tank have a
-**Text style** and a **Text color** on its **Fill** tab.
+readout grows with the size of its text.
+
+A tank has **Fill**, **Value**, **Scale**, **Scale side**, and **Scale numbers** under
+**Display**. See [the level of a tank](#show-the-level-of-a-tank). **Level** under
+**Appearance** is the color of the fill.
 
 A gauge and a scale have these fields:
 
@@ -679,8 +706,8 @@ drawn line, a text box, and a container have **Name** beside their other fields.
 | --------- | ---------------- | ------------------------------------------------------------------------------------- |
 | Source    | Channel          | The channel to show.                                                                  |
 | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100. The stored data does not change. |
-| Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
-| Target    | Channel          | On a gauge or a scale, the channel of the value that you asked for.                   |
+| Range     | Range            | On a gauge, a scale, or a tank, the values at its start and its end.                  |
+| Target    | Channel          | On a gauge, a scale, or a tank with a scale, the value that you asked for.            |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
 | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
 | Format    | Units            | The [unit](#show-a-value-in-another-unit) of the value, such as `psi`.                |
@@ -794,8 +821,8 @@ A readout of a number can show its limits in a strip under the box. A pointer sh
 where the value is, and the whole strip takes the color of a limit that the value
 passes. The number and the box keep their own colors. A readout that shows text or names
 has no redline. A gauge and a scale show their limits
-[on the ring or the bar](#show-a-value-on-a-gauge). See
-[redlines](/reference/alarms/redlines).
+[on the ring or the bar](#show-a-value-on-a-gauge), and a tank shows them
+[on its scale](#show-the-level-of-a-tank). See [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings
 

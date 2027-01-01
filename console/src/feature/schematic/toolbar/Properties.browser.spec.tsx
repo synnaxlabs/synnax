@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -622,6 +622,64 @@ describe("Schematic toolbar Properties", () => {
         await expect.poll(shown).toEqual(["Name", "Readout", "Control"]);
         await client.channels.delete(gone);
         await expect.poll(shown).toEqual(["Name", "Readout"]);
+      });
+    });
+
+    describe("a tank with its own scale", () => {
+      const createScaledTank =
+        (scaleSide: "left" | "right", places?: unknown) =>
+        (): Record<string, unknown> => ({
+          ...createTankConfig(),
+          channel: command,
+          valueVisible: true,
+          scaleVisible: true,
+          scaleSide,
+          ...(places == null ? {} : { places: schematic.placesZ.parse(places) }),
+        });
+      const scaleBox = (): box.Box => {
+        const el = document.querySelector(".console-schematic-places__scale");
+        if (el == null) throw new Error("the picture shows no scale");
+        return box.construct(el);
+      };
+      const bodyBox = (): box.Box => {
+        const el = document.querySelector(".console-schematic-places__body");
+        if (el == null) throw new Error("the picture shows no body");
+        return box.construct(el);
+      };
+
+      it.each(["left", "right"] as const)(
+        "shows the scale on the %s and puts the number past it",
+        async (side) => {
+          const items = [{ item: "readout", side }];
+          await openPlaces({ createConfig: createScaledTank(side, { items }) });
+          const scale = scaleBox();
+          const readout = box.construct(
+            screen.getByRole("button", { name: "Readout" }),
+          );
+          if (side === "left") {
+            expect(box.right(scale)).toBeLessThan(box.left(bodyBox()));
+            expect(box.right(readout)).toBeLessThan(box.left(scale));
+          } else {
+            expect(box.left(scale)).toBeGreaterThan(box.right(bodyBox()));
+            expect(box.left(readout)).toBeGreaterThan(box.right(scale));
+          }
+        },
+      );
+
+      it("starts the number in the center, where a drag can put the name too", async () => {
+        const key = await openPlaces({ createConfig: createScaledTank("right") });
+        const readout = box.construct(screen.getByRole("button", { name: "Readout" }));
+        const middle = box.center(bodyBox());
+        expect(xy.distance(box.center(readout), middle)).toBeLessThan(2);
+        await dragToReadout();
+        await expect
+          .poll(async () => {
+            const config = schematic.tankNodeConfigZ.parse(
+              await retrieveConfig(key, "n1"),
+            );
+            return config.places.items.find(({ item }) => item === "label")?.side;
+          })
+          .toBe("center");
       });
     });
 

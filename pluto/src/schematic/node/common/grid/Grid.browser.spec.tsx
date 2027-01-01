@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
@@ -159,17 +160,19 @@ describe("Grid slot layout", () => {
     expect(slot(container, "left")?.querySelector('[data-testid="l"]')).not.toBeNull();
   });
 
-  it("should not render the center slot by default", () => {
+  it("should keep an item on its start side when the body cannot hold it", () => {
+    const places = schematic.placesZ.parse({
+      items: [{ item: "label", side: "center" }],
+    });
     const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="c" location="center">
+      <GridHost editable nodeKey={NODE_KEY} places={places}>
+        <Grid.Item itemKey="label" location="top">
           <div data-testid="c">C</div>
         </Grid.Item>
       </GridHost>,
     );
     expect(slot(container, "center")).toBeNull();
-    // and the item destined for center is not rendered anywhere
-    expect(container.querySelector('[data-testid="c"]')).toBeNull();
+    expect(slot(container, "top")?.querySelector('[data-testid="c"]')).not.toBeNull();
   });
 
   it("should render an item in the center that the body can hold", () => {
@@ -184,6 +187,30 @@ describe("Grid slot layout", () => {
       slot(container, "center")?.querySelector('[data-testid="c"]'),
     ).not.toBeNull();
   });
+
+  it.each([
+    { editable: false, drags: "the symbol" },
+    { editable: true, drags: "the item" },
+  ])(
+    "should let a press on an item in the center move $drags when editable is $editable",
+    ({ editable }) => {
+      const { container } = render(
+        <GridHost
+          editable={editable}
+          nodeKey={NODE_KEY}
+          inside={["label"]}
+          onPlacesChange={vi.fn()}
+        >
+          <Grid.Item itemKey="label" location="center">
+            <div data-testid="c">C</div>
+          </Grid.Item>
+        </GridHost>,
+      );
+      const item = container.querySelector('[data-testid="c"]');
+      expect(item?.classList.contains("pluto-drag-handle")).toBe(!editable);
+      expect(item?.classList.contains("nodrag")).toBe(editable);
+    },
+  );
 
   it("should render body content inside the drag-handle wrapper", () => {
     const { container } = render(

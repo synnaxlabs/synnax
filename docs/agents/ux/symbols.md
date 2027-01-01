@@ -254,7 +254,8 @@
   picture shows the one with the most items, and each change goes to them all. A drag
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
-- Items grow away from the body, so a long name or a live number never covers it.
+- Items grow away from the body, so a long name or a live number never covers it. Only a
+  name, and the number of a tank, can sit inside the body.
 - The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
   away from the symbol: before the name, or after it when the name is on the right of
   the symbol. When another item is there, they take the free end of the name. They
@@ -639,17 +640,37 @@
   limits on one track, a gray good zone, an empty gray track for a clear color, a clock
   icon of its own for old data, and the name in the gap of the ring.
 
+## The level of a tank
+
+- A tank can show its level on a scale, as a number, or both. Each has its own switch,
+  both are off on a new tank, and one never moves the other. The tank keeps its look.
+- The scale belongs to the tank: it moves and resizes with it. A 3 px bar stands 5 px
+  outside the wall, as tall as the liquid, with its ticks and numbers away from the
+  tank. It is on the right, or on the left when a person picks that.
+- The bar shows the limits in their own colors. The target sits on the ends of the
+  ticks, on the side of the numbers, and its arrow points at the bar. It takes no added
+  room, and with no ticks it sits right beside the bar.
+- The scale leaves out a number that a pipe crosses. A person can turn all its numbers
+  off on a crowded schematic, which takes the scale from about 40 px to 12 px.
+- The number is an item of the tank in the box of a readout. It starts in the center,
+  with the scale on or off, or above a tank that is less than 100 px wide. It snaps as
+  the readout of a symbol does, and also over and under the scale. With the scale off,
+  the limits show in a strip under it.
+- A jacket shows no scale and no number.
+- The scale symbol stays, for a value that belongs to no tank.
+- Rejected: an arrow that rides the level, and a plain number with no box.
+
 ## Lenses
 
 - The lens picker is three buttons, All, Active, and Controls, first in the controls at
   the top right. It hides while the schematic is edited, and no lens applies then.
 - Active keeps open and running symbols, moving lines, and readings that are off
   nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
-  a sensor whose readout hides included, and each symbol, button, and input that can
-  send a command and is not disabled.
-- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
-  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
-  part stays solid, so no line shows through it.
+  a sensor whose readout hides and a tank that shows its number or its scale included,
+  and each symbol, button, and input that can send a command and is not disabled.
+- Everything else fades, other tanks included: to 25% over the canvas at a saturation of
+  0.45, over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A
+  faded part stays solid, so no line shows through it.
 - Stale, missing, and deleted data never fades, except while a person points at a line
   in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.
