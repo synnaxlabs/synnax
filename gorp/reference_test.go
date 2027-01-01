@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
@@ -2961,6 +2962,7 @@ var _ = Describe("Reference migrations", func() {
 var _ = Describe("DropDangling", func() {
 	var (
 		db   *gorp.DB
+		gets int
 		refs = func(
 			rack func(d *refDevice) []gorp.Target,
 			rackDetach func(d *refDevice, t gorp.Target),
@@ -3015,7 +3017,11 @@ var _ = Describe("DropDangling", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		store := memkv.NewHooked(pebblekv.Config{OnGet: func([]byte) error {
+			gets++
+			return nil
+		}})
+		db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 			DB:   db,
@@ -3049,6 +3055,77 @@ var _ = Describe("DropDangling", func() {
 			Expect(devices.DropDangling(ctx, db, d)).To(BeFalse())
 			Expect(d).To(Equal(&refDevice{Key: "d", Rack: 1, Labels: []string{"a"}}))
 		})
+
+		DescribeTable(
+			"Should look up each different target once",
+			func(ctx SpecContext, d, expected *refDevice, dropped bool, lookups int) {
+				devices := open(ctx, refs(rackTarget, clearRack))
+				tx := DeferClose(db.OpenTx())
+				gets = 0
+				Expect(devices.DropDangling(ctx, tx, d)).To(Equal(dropped))
+				Expect(gets).To(Equal(lookups))
+				Expect(d).To(Equal(expected))
+			},
+			Entry("held many times",
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				false, 1,
+			),
+			Entry("missing and held many times",
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"b", "a"}, 50)},
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				true, 2,
+			),
+			Entry("with the key of a target in another table",
+				&refDevice{Key: "d", Rack: 1, Labels: []string{"1", "1"}},
+				&refDevice{Key: "d", Rack: 1, Labels: []string{}},
+				true, 2,
+			),
+			Entry("with no target",
+				&refDevice{Key: "d", Labels: []string{}},
+				&refDevice{Key: "d", Labels: []string{}},
+				false, 0,
+			),
+		)
+
+		It(
+			"Should keep a deleted target of a weak reference and drop it from another",
+			func(ctx SpecContext) {
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refIssuer]{
+					DB:     db,
+					Name:   "issuer",
+					Issued: func(k uint32) bool { return k == 1 },
+				}))
+				issuer := func(*refDevice) []gorp.Target {
+					return []gorp.Target{gorp.NewTarget("issuer", uint32(1))}
+				}
+				devices := open(ctx, []gorp.Reference[string, *refDevice]{
+					gorp.NewTargetReference(
+						gorp.TargetReferenceConfig[string, *refDevice]{
+							Name:     "rack",
+							Tables:   []string{"issuer"},
+							OnDelete: gorp.Weak,
+							Kind:     gorp.Use,
+							Targets:  issuer,
+							Detach:   clearRack,
+						},
+					),
+					gorp.NewTargetReference(
+						gorp.TargetReferenceConfig[string, *refDevice]{
+							Name:     "parent",
+							Tables:   []string{"issuer"},
+							OnDelete: gorp.Detach,
+							Kind:     gorp.Use,
+							Targets:  issuer,
+							Detach:   func(d *refDevice, _ gorp.Target) { d.Parent = "" },
+						},
+					),
+				})
+				d := &refDevice{Key: "d", Rack: 1, Parent: "1"}
+				Expect(devices.DropDangling(ctx, db, d)).To(BeTrue())
+				Expect(d).To(Equal(&refDevice{Key: "d", Rack: 1}))
+			},
+		)
 
 		It("Should drop a target whose key is not in text form", func(ctx SpecContext) {
 			nonCanonical := func(*refDevice) []gorp.Target {

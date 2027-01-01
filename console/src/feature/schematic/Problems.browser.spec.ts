@@ -76,7 +76,7 @@ const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
 };
 
 /** Renders PT-1, which a failed task feeds, and PT-2, which nothing feeds. */
-const renderProblems = async (editable = false) => {
+const renderProblems = async () => {
   const [fed, unfed] = await Promise.all([createSensor(), createSensor()]);
   const writer = await createFailedTask(fed);
   const rendered = await renderSchematic(Content, {
@@ -84,11 +84,16 @@ const renderProblems = async (editable = false) => {
       nodes: [createReadout("PT-1", fed, 0), createReadout("PT-2", unfed, 200)],
     },
     additionalRegistry: STUB_REGISTRY,
-    sessionState: { editable },
+    sessionState: { editable: false },
     visible: true,
     connectionStatus: CONNECTED,
   });
-  return { ...rendered, writer };
+  const { store, key } = rendered;
+  const setEditable = (editable: boolean): void =>
+    act(() => {
+      store.dispatch(Session.Schematic.setEditable({ key, editable }));
+    });
+  return { ...rendered, writer, setEditable };
 };
 
 const findCount = async (): Promise<HTMLElement> =>
@@ -182,11 +187,7 @@ describe("Problems", () => {
   });
 
   it("should not open its list by itself when the problems come back", async () => {
-    const { store, key } = await renderProblems();
-    const setEditable = (editable: boolean): void =>
-      act(() => {
-        store.dispatch(Session.Schematic.setEditable({ key, editable }));
-      });
+    const { setEditable } = await renderProblems();
     await userEvent.click(await findCount());
     await waitFor(() => expect(queryDialog()).not.toBeNull());
     setEditable(true);
@@ -292,8 +293,11 @@ describe("Problems", () => {
   });
 
   it("should show no count while a person edits the schematic", async () => {
-    await renderProblems(true);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const { setEditable } = await renderProblems();
+    // The view knows its problems now, so only the edit can hide the count.
+    const count = await findCount();
+    setEditable(true);
+    await waitFor(() => expect(count).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /data problem/ })).toBeNull();
   });
 });
