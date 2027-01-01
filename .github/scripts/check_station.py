@@ -151,8 +151,7 @@ _WINDOWS = {
     "task": "$t = New-Object -ComObject Schedule.Service; $t.Connect();"
     " try { [string]$t.GetFolder('\\').GetTask({name}).Enabled }"
     " catch [System.IO.FileNotFoundException] { return }",
-    # The free space of a drive, in GB.
-    "free-space": "[math]::Floor((Get-PSDrive {name}).Free / 1GB)",
+    "free-space": "'{0} GB' -f [math]::Floor((Get-PSDrive {name}).Free / 1GB)",
     # A processor setting of the active power plan on AC power, in percent.
     "power": "$o = powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name};"
     ' if ($LASTEXITCODE) { throw "powercfg failed with $LASTEXITCODE" };'

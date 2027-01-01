@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -160,6 +160,8 @@ class TestDifference:
             ("2.338.2", "2.339.1", True),
             ("26200.10248", "26200.9999", False),
             ("1:9.6p1-3ubuntu13.20", "1:9.6p1-3ubuntu13.21", True),
+            ("100 GB", "97 GB", False),
+            ("100 GB", "1204 GB", True),
         ],
     )
     def test_minimum(self, minimum: str, found: str, same: bool) -> None:

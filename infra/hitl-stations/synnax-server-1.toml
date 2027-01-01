@@ -83,12 +83,12 @@ read = "task"
 name = "Stop stuck sshd-session"
 value = "True"
 
-# A full disk stops the Core and the hardware tests. The disk of WSL is on this drive, and
-# `wsl --manage Ubuntu-24.04 --resize 300GB` limits it.
+# A full disk stops the Core and the hardware tests. The disk of WSL is on this drive,
+# and `wsl --manage Ubuntu-24.04 --resize 300GB` limits it.
 [items.free-disk-space]
 read = "free-space"
 name = "C"
-minimum = "100"
+minimum = "100 GB"
 
 # It starts `.github/scripts/clean_caches.py`. Cron starts the same file in WSL.
 # The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
