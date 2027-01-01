@@ -15,6 +15,7 @@ export {
   keysOf,
   leavesOf,
   nameChoices,
+  type Sizes,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
