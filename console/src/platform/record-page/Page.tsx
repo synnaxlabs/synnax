@@ -11,12 +11,19 @@ import "@/platform/record-page/Page.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import {
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useRef,
+} from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -38,29 +45,49 @@ const keysOf = (
     ? keys
     : [pageKey];
 
+const [NameContext, useNameContext] = context.create<
+  RefObject<HTMLInputElement | null>
+>({ displayName: "RecordPage.NameContext", providerName: "RecordPage.Page" });
+
+/** @returns the ref for the input in the header that holds the name of the record. */
+export const useNameRef = (): RefObject<HTMLInputElement | null> =>
+  useNameContext("RecordPage.useNameRef");
+
+/** @returns a function that scrolls to the name of the record and selects it. */
+export const useFocusName = (): (() => void) => {
+  const ref = useNameContext("RecordPage.useFocusName");
+  return () => {
+    ref.current?.focus();
+    ref.current?.select();
+  };
+};
+
 /** The page of one record: a header, then its sections, in one scrolling column. */
 export const Page = ({ itemKey, menu, children }: PageProps): ReactElement => {
   const menuProps = Menu.useContextMenu();
+  const nameRef = useRef<HTMLInputElement>(null);
   const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
     // React bubbles a right click in a dialog that the page opened up to the page.
     if (e.target instanceof Node && e.currentTarget.contains(e.target))
       menuProps.open(e);
   };
   return (
-    <Menu.ContextMenu
-      menu={(props) => menu({ ...props, keys: keysOf(props, itemKey) })}
-      {...menuProps}
-    >
-      <div
-        className={CSS.cls(CSS.BE("record-page", "scroll"), Menu.CONTEXT_TARGET)}
-        data-menu-key={itemKey}
-        onContextMenu={handleContextMenu}
+    <NameContext value={nameRef}>
+      <Menu.ContextMenu
+        menu={(props) => menu({ ...props, keys: keysOf(props, itemKey) })}
+        {...menuProps}
       >
-        <Flex.Box y empty className={CSS.B("record-page")}>
-          {children}
-        </Flex.Box>
-      </div>
-    </Menu.ContextMenu>
+        <div
+          className={CSS.cls(CSS.BE("record-page", "scroll"), Menu.CONTEXT_TARGET)}
+          data-menu-key={itemKey}
+          onContextMenu={handleContextMenu}
+        >
+          <Flex.Box y empty className={CSS.B("record-page")}>
+            {children}
+          </Flex.Box>
+        </div>
+      </Menu.ContextMenu>
+    </NameContext>
   );
 };
 

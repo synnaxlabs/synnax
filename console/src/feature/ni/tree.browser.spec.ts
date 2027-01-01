@@ -9,18 +9,16 @@
 
 import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createHardware, createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { Device } from "@/platform/device";
 import { setTestDeviceStatus } from "@/platform/device/testutil";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -31,13 +29,12 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { CaptureStatuses } from "@/testutil";
 
 const client = createTestClient();
 
 describe("NI device tree item", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const renderRackTree = async (extra?: ReactNode): Promise<void> => {
+  const renderRackTree = async (): Promise<void> => {
     await renderLiveTree({
       client,
       root: HOST_ID,
@@ -51,7 +48,6 @@ describe("NI device tree item", async () => {
         ]),
         ...NI.TREE_ITEMS,
       },
-      extra,
     });
   };
 
@@ -276,7 +272,7 @@ describe("NI device tree item", async () => {
     await openTreeRowContextMenu(name);
     fireEvent.click(await screen.findByText("Delete"));
     await screen.findByText(`Are you sure you want to delete ${name}?`);
-    fireEvent.click(findLastButton("Delete"));
+    fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () =>
       expect(
         await client.ni.devices.retrieve({ where: { name: { eq: name } } }),
@@ -284,7 +280,7 @@ describe("NI device tree item", async () => {
     );
   });
 
-  it("should report a delete that a task config refuses", async () => {
+  it("should name the tasks that use the device in place of a delete", async () => {
     const dev = await createTypedNIDevice(client, rack.key);
     const tsk = await rack.createTask(
       {
@@ -296,23 +292,12 @@ describe("NI device tree item", async () => {
       },
       NI.Task.ANALOG_READ_SCHEMAS,
     );
-    let statuses: Status.NotificationSpec[] = [];
-    await renderRackTree(
-      createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
-    );
+    await renderRackTree();
     await openTreeRowContextMenu(dev.name);
     fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${dev.name}?`);
-    fireEvent.click(findLastButton("Delete"));
-    await waitFor(() =>
-      expect(statuses).toContainEqual(
-        expect.objectContaining({
-          message: "Failed to delete NI device",
-          description: `Cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
-        }),
-      ),
-    );
-    expect((await client.ni.devices.retrieve(dev.key)).key).toBe(dev.key);
+    await screen.findByText(`${dev.name} is in use`);
+    await screen.findByText(tsk.name);
+    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("should preview a dragged device with its type name", () => {
