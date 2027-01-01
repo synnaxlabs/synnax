@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { color, xy } from "@synnaxlabs/x";
 import { assert, describe, expect, it } from "vitest";
 
 import { Group } from "@/schematic/group";
@@ -16,9 +17,12 @@ import type { Diagram } from "@/vis/diagram";
 
 const box = schematic.nodeConfigZ.parse({ variant: "box" });
 
-const groupConfig = (): Node.GroupBox.Config => ({
-  variant: Node.GroupBox.VARIANT,
-});
+// The config that the upgrade gives a group of 0.62.
+const groupConfig = (): Node.GroupBox.Config =>
+  Node.GroupBox.createConfig({
+    label: schematic.labelConfigZ.parse({ hidden: true }),
+    padding: { top: 40, right: 20, bottom: 20, left: 20 },
+  });
 
 const node = (
   key: string,
@@ -188,7 +192,7 @@ describe("group", () => {
         type: "set_node",
         setNode: {
           node: {
-            position: { x: -60, y: -65 },
+            position: { x: -40, y: -25 },
             zIndex: -1,
             config: { variant: "group_box" },
           },
@@ -210,7 +214,7 @@ describe("group", () => {
         nodes: forestNodes,
       });
       expect(result?.actions[0]).toMatchObject({
-        setNode: { node: { position: { x: -20, y: -40 } } },
+        setNode: { node: { position: xy.ZERO } },
       });
       expect(
         result?.actions.slice(1).map((a) => (a.type === "set" ? a.set.path[1] : null)),
@@ -1068,6 +1072,64 @@ describe("group", () => {
       ]);
     });
 
+    describe("a change of the config", () => {
+      const row = schematic.groupLayoutZ.parse({ type: "row" });
+      const nodes = [
+        group("outer", -2 * PADDING, -2 * TOP_PADDING),
+        group("g", -PADDING, -TOP_PADDING, "outer"),
+        node("a", 0, 0, "g"),
+      ];
+      const set = (field: string, value: unknown): schematic.Action =>
+        schematic.set({ path: ["nodes", "g", "config", field], value });
+
+      it("should refit to a new padding, and the box around it", () => {
+        const input = [set("padding", Node.GroupBox.evenly(5))];
+        expect(refitPositions(Group.refitBoxes(doc(nodes), input))).toEqual([
+          { key: "g", position: { x: -5, y: -5 } },
+          { key: "outer", position: { x: -5 - PADDING, y: -5 - TOP_PADDING } },
+        ]);
+      });
+
+      it("should not refit when the padding stays", () => {
+        const input = [set("borderRadius", 4)];
+        expect(Group.refitBoxes(doc(nodes), input)).toBe(input);
+      });
+
+      it("should refit to the padding that a fill brings", () => {
+        const plain = [
+          node("g", 0, 0, undefined, Node.GroupBox.createConfig()),
+          node("a", 0, 0, "g"),
+        ];
+        const fill = { type: "fixed", value: color.construct("#ff0000") };
+        expect(
+          refitPositions(Group.refitBoxes(doc(plain), [set("fillColor", fill)])),
+        ).toEqual([{ key: "g", position: { x: -16, y: -16 } }]);
+      });
+
+      it("should not refit a group with a layout, and refit the box around it", () => {
+        const laidOut = [
+          group("outer", -2 * PADDING, -2 * TOP_PADDING),
+          node(
+            "g",
+            0,
+            -18,
+            "outer",
+            Node.GroupBox.createConfig({
+              layout: row,
+              padding: Node.GroupBox.evenly(0),
+            }),
+          ),
+          node("a", 0, 0, "g"),
+        ];
+        const input = [
+          schematic.setNodePosition({ key: "a", position: { x: 0, y: 4 } }),
+        ];
+        expect(refitPositions(Group.refitBoxes(doc(laidOut), input)).slice(1)).toEqual([
+          { key: "outer", position: { x: -PADDING, y: -18 - TOP_PADDING } },
+        ]);
+      });
+    });
+
     it("should not refit a box that the batch adds", () => {
       const result = Group.createActions({
         selected: ["l1", "l2"],
@@ -1209,8 +1271,7 @@ describe("group", () => {
       y = 0,
       parent?: string,
       wall: schematic.Wall = WALL,
-    ): schematic.Node =>
-      node(key, x, y, parent, { variant: Node.GroupBox.VARIANT, wall });
+    ): schematic.Node => node(key, x, y, parent, Node.GroupBox.createConfig({ wall }));
     // A part 20 by 20 pixels, so its center sits 10 past its position.
     const centerOf =
       (nodes: readonly schematic.Node[]) =>
@@ -1478,10 +1539,7 @@ describe("group", () => {
         expect(Group.refitBoxes(doc(nodes), input).at(-1)).toEqual(
           schematic.setNodePosition({
             key: "c",
-            position: {
-              x: 30 - Node.GroupBox.PADDING,
-              y: 60 - Node.GroupBox.TOP_PADDING,
-            },
+            position: { x: 30, y: 60 },
           }),
         );
       });

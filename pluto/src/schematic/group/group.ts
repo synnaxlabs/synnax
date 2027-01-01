@@ -8,19 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type dimensions, map, patch, unique, uuid, xy } from "@synnaxlabs/x";
+import { deep, type dimensions, map, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
 const {
-  PADDING,
-  TOP_PADDING,
   ancestorsOf,
+  cornerOf,
+  createConfig,
   depthOf,
   isAssembly,
   isConfig,
   isContainer,
+  isLaidOut,
+  paddingOf,
 } = Node.GroupBox;
 
 /** buildParentOf maps the key of each grouped node to the key of its group. */
@@ -118,11 +120,10 @@ export const createActions = ({
   }
   const key = uuid.create();
   const members = memberNodes.map((n) => n.key);
-  // Not Node.createConfig: it reads every symbol, and this file loads at startup.
-  const config = { variant: Node.GroupBox.VARIANT };
+  const config = createConfig();
   const node = {
     key,
-    position: { x: minX - PADDING, y: minY - TOP_PADDING },
+    position: cornerOf(config, { x: minX, y: minY }),
     zIndex: -1,
     config,
   };
@@ -544,39 +545,33 @@ const reparentedOf = (action: schematic.Action): string | null => {
     : null;
 };
 
-// The keys of the nodes that are containers once the batch applies: those that the
-// document holds, with the walls that the batch sets or removes, and the nodes it sets.
-const containersAfter = (
+// Whether the action can change the config of a node that the document holds.
+const reconfigures = (a: schematic.Action): boolean => {
+  if (a.type === "set_node") return true;
+  if (a.type !== "set" && a.type !== "remove") return false;
+  const [root, , field] = patch.pathOf(a);
+  return root === "nodes" && field === "config";
+};
+
+// The configs of the nodes once the batch applies. The frame of a drag changes none.
+const configsAfter = (
   current: schematic.Schematic,
   actions: schematic.Action[],
-): Set<string> => {
-  const out = new Set(
-    current.nodes.filter((n) => isContainer(n.config)).map((n) => n.key),
-  );
-  for (const a of actions) {
-    if (a.type === "set_node") {
-      const { key, config } = a.setNode.node;
-      if (isContainer(config)) out.add(key);
-      else out.delete(key);
-      continue;
-    }
-    if (a.type !== "set" && a.type !== "remove") continue;
-    const path = patch.pathOf(a);
-    if (path.length !== 4 || path[0] !== "nodes" || path[2] !== "config") continue;
-    if (path[3] !== "wall") continue;
-    if (a.type === "set" && a.set.value != null) out.add(path[1]);
-    else out.delete(path[1]);
-  }
-  return out;
+): Map<string, schematic.NodeConfig> => {
+  const { nodes } = actions.some(reconfigures)
+    ? schematic.reduceAll(current, actions).next
+    : current;
+  return new Map(nodes.map((n) => [n.key, n.config]));
 };
 
 /**
  * refitBoxes moves each group box to the top left of its members after the batch moves
- * a member without its box, or moves a node into or out of the group. The box sizes
- * itself from its members, so it then fits them on all four sides. The boxes above it
- * refit in turn, the innermost first. Every move of a member refits its box, so each
- * frame of a drag targets the same keys. A box that the batch adds or removes does not
- * refit, and a container never refits, since its wall sets its size.
+ * a member without its box, moves a node into or out of the group, or changes the
+ * padding of the group. The box sizes itself from its members, so it then fits them on
+ * all four sides. The boxes above it refit in turn, the innermost first. Every move of
+ * a member refits its box, so each frame of a drag targets the same keys. A box that
+ * the batch adds or removes does not refit. Neither does a container, since its wall
+ * sets its size, nor a group with a layout, which {@link layOut} places.
  */
 export const refitBoxes = (
   current: schematic.Schematic,
@@ -613,8 +608,17 @@ export const refitBoxes = (
         );
     }
   }
-  if (moved.size === 0 && reparented.size === 0) return actions;
-  const containers = containersAfter(current, actions);
+  const configs = configsAfter(current, actions);
+  const refitted = current.nodes.flatMap(({ key, config: prev }) => {
+    const next = configs.get(key);
+    if (next === prev || !isConfig(prev) || !isConfig(next)) return [];
+    const same =
+      isLaidOut(prev) === isLaidOut(next) &&
+      deep.equal(paddingOf(prev), paddingOf(next));
+    return same ? [] : [key];
+  });
+  if (moved.size === 0 && reparented.size === 0 && refitted.length === 0)
+    return actions;
   const parentOf = buildParentOf(current.nodes);
   const nextParentOf = new Map(parentOf);
   for (const [key, parent] of reparented)
@@ -629,10 +633,11 @@ export const refitBoxes = (
   const climb = (start: string | undefined): void => {
     if (start == null) return;
     for (const g of [start, ...ancestorsOf(start, nextParentOf)]) {
-      if (moved.has(g) || !existing.has(g) || containers.has(g)) return;
-      if (!removed.has(g)) boxes.add(g);
+      if (moved.has(g) || !existing.has(g) || isContainer(configs.get(g))) return;
+      if (!removed.has(g) && !isLaidOut(configs.get(g))) boxes.add(g);
     }
   };
+  for (const key of refitted) climb(key);
   for (const key of moved.keys()) climb(nextParentOf.get(key));
   for (const key of reparented.keys()) {
     climb(parentOf.get(key));
@@ -654,8 +659,9 @@ export const refitBoxes = (
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y);
     }
-    if (!Number.isFinite(minX)) continue;
-    const position = { x: minX - PADDING, y: minY - TOP_PADDING };
+    const config = configs.get(g);
+    if (!Number.isFinite(minX) || !isConfig(config)) continue;
+    const position = cornerOf(config, { x: minX, y: minY });
     at.set(g, position);
     out.push(schematic.setNodePosition({ key: g, position }));
   }
@@ -786,7 +792,7 @@ export const convertActions = ({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, wall },
+        config: createConfig({ wall }),
       },
     });
   else return null;

@@ -4595,6 +4595,73 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("onEdit", () => {
+    const setA = (value: number): Action => ({ type: "set", key: "a", value });
+
+    it("should give the actions of a dispatch, once the doc holds them", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const seen: unknown[] = [];
+      controller.onEdit((actions) => seen.push([actions, docs.get("k")]), "k");
+      await controller.dispatch("k", [setA(1)]);
+      expect(seen).toEqual([[[setA(1)], { values: { a: 1 } }]]);
+    });
+
+    it("should give each add to a transaction, and not its commit", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const tx = controller.transaction("k");
+      tx.add(setA(1));
+      tx.add(setA(2));
+      await tx.commit();
+      expect(cb.mock.calls).toEqual([[[setA(1)]], [[setA(2)]]]);
+    });
+
+    it("should not fire for an undo, a redo, or an unrecorded dispatch", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [setA(1)]);
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      await controller.undo("k");
+      await controller.redo("k");
+      await controller.dispatch("k", [setA(3)], { unrecorded: true });
+      expect(docs.get("k")).toEqual({ values: { a: 3 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for a change from another writer", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        {
+          key: "k",
+          dispatchKey: "remote-1",
+          seq: 1,
+          actions: [{ type: "set", key: "a", value: 4 }],
+        },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 4 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for another doc, or after the destructor", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "other", { a: 0 });
+      const cb = vi.fn();
+      const off = controller.onEdit(cb, "k");
+      await controller.dispatch("other", [setA(1)]);
+      off();
+      await controller.dispatch("k", [setA(1)]);
+      expect(cb).not.toHaveBeenCalled();
+    });
+  });
+
   describe("listener", () => {
     it("applies broadcast frames from the channel to the controller", () => {
       const { docs, controller } = setupStore();

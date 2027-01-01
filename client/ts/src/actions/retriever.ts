@@ -84,6 +84,16 @@ export abstract class Retriever<
   }
 
   /**
+   * Subscribes to the edits that this client makes to the record, with the actions of
+   * each: a dispatch, or an add to a transaction. The cached record already holds the
+   * edit. An undo, a redo, an unrecorded dispatch, and a change from another writer are
+   * not edits. Returns a destructor that unsubscribes.
+   */
+  onEdit(callback: (actions: A[]) => void, key: K): destructor.Destructor {
+    return this.dispatcher.onEdit(callback, key);
+  }
+
+  /**
    * Stages actions committed atomically as one undoable entry.
    * @throws {NotCachedError} if the record is not cached.
    */

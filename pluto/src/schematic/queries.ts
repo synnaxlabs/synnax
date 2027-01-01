@@ -15,8 +15,9 @@ import { Assembly } from "@/schematic/assembly";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
+import { drawnOf } from "@/schematic/measure";
 import { Node } from "@/schematic/node";
-import { preprocess } from "@/schematic/preprocess";
+import { createPreprocess } from "@/schematic/preprocess";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
 
@@ -221,6 +222,8 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
     }),
 });
 
+const preprocess = createPreprocess({ drawnOf });
+
 export const {
   useDispatch,
   useUndo: useUndoBase,
@@ -232,6 +235,21 @@ export const {
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
+
+const { useSingleDispatch: useHeldDispatchBase } = Flux.createDispatch<
+  schematic.Key,
+  schematic.Schematic,
+  schematic.Action
+>({
+  domain: (client) => client.schematics,
+  preprocess: createPreprocess({ drawnOf, held: true }),
+});
+
+/**
+ * useHeldDispatch returns a dispatch for the moves of a drag. In a group with a layout,
+ * the nodes that it moves stay where the pointer holds them, and the others make room.
+ */
+export const useHeldDispatch = Scope.bindHook(useHeldDispatchBase);
 
 /**
  * useRead returns a function that reads the cached schematic when it is called, or
