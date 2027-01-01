@@ -516,8 +516,8 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        // The hover before a click can open the submenu first. The click would then move
-        // the focus back to the item, so only the hover opens it.
+        // The hover before a click can open the submenu first. The click would then
+        // move the focus back to the item, so only the hover opens it.
         await userEvent.hover(getByText(name), { force: true });
         await expect.element(page.getByRole("dialog", { name })).toBeVisible();
         return { target, onChoose, onCreate, getByText };
