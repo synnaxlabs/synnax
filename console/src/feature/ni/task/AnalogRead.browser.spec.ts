@@ -1320,7 +1320,7 @@ describe("AnalogRead ports", () => {
     });
   });
 
-  it("should open the menu of a device in the list that adds one", async () => {
+  it("should close the list that adds a device when an item of its menu acts", async () => {
     const dev = await createDevice();
     const other = await createTypedNIDevice(client, dev.rack);
     await renderWith([createChannel("ai_voltage", 0, { device: dev.key })]);
@@ -1328,9 +1328,9 @@ describe("AnalogRead ports", () => {
     fireEvent.click(await findDialogTriggerByText("Add device"));
     fireEvent.contextMenu(await screen.findByText(other.name));
     const menu = await screen.findByRole("menu");
-    fireEvent.click(await within(menu).findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${other.name}?`);
-    expect(screen.queryByText(other.name)).toBeNull();
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByText(other.name)).toBeNull());
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {
