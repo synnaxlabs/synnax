@@ -161,6 +161,17 @@ describe("Scale.Section", () => {
     expect(s.curve).toMatchObject({ type: "map", raw: { lower: -5, upper: 5 } });
   });
 
+  it("should name a new scale without the space at each end of the channel name", async () => {
+    const as = createTestClient();
+    const tsk = await createTask({});
+    const name = uniqueName("inlet");
+    planChannelNames(as, [[channels.input0.channel, ` ${name} `]], { key: tsk.key });
+    await renderSection(tsk, { as });
+    await awaitEditableForm();
+    await clickNewScale();
+    expect((await awaitScaleOf(client, tsk.key)).name).toBe(name);
+  });
+
   it("should save the raw unit that the user gives when nobody knows it", async () => {
     const tsk = await createTask({});
     await renderSection(tsk);

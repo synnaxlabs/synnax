@@ -190,66 +190,95 @@ var _ = Describe("Files of a tree", func() {
 		})
 
 		Context("with units", func() {
-			const ignored = channel.UnitKey(telem.UnknownUnit)
+			const (
+				ignored = channel.UnitKey(telem.UnknownUnit)
+				raw     = "tree_a -> tree_b\n"
+			)
+			// a went from psi to bar, and b has psi.
 			var a, b channel.Key
 			BeforeEach(func(ctx SpecContext) {
-				chs := []channel.Channel{{Name: "tree_a"}, {Name: "tree_b"}}
+				chs := []channel.Channel{
+					{
+						Name:  "tree_a",
+						Unit:  1,
+						Units: map[channel.UnitKey]string{0: "psi", 1: "bar"},
+					},
+					{Name: "tree_b", Units: map[channel.UnitKey]string{0: "psi"}},
+				}
 				for i := range chs {
 					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
+					Expect(channelSvc.NewWriter(tx).Create(ctx, &chs[i])).To(Succeed())
 				}
-				createChannels(ctx, chs)
 				a, b = chs[0].Key(), chs[1].Key()
 			})
-			// content returns a file that ignores the unit of each channel of keys.
-			content := func(keys ...channel.Key) string {
+			// content returns a file that reads a in the unit with the text unit.
+			content := func(unit string) string {
 				GinkgoHelper()
-				var units string
-				for i, k := range keys {
-					if i > 0 {
-						units += ","
-					}
-					units += fmt.Sprintf(`{"channel":%d,"unit":""}`, k)
-				}
-				return file("arc-automation", "a := 1\n", `,"units":[`+units+`]`)
+				return file("arc-automation", raw, fmt.Sprintf(
+					`,"units":[{"channel":%d,"unit":%q},{"channel":%d,"unit":"psi"}]`,
+					a, unit, b,
+				))
 			}
 
-			It("Should ignore the unit of each channel that the file lists", func(
+			DescribeTable("Should take the unit that the file names",
+				func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
+					units := lo.Map(
+						expected,
+						func(key channel.UnitKey, _ int) channel.UnitUse {
+							return channel.UnitUse{Channel: a, Unit: key}
+						},
+					)
+					id := MustSucceed(write(ctx, content(unit), inProject()))
+					Expect(retrieve(ctx, id).Units).To(ConsistOf(units))
+					By("Changing an Arc that has other units")
+					purge := func(unit string) string {
+						return strings.Replace(content(unit), "interlock", "purge", 1)
+					}
+					id = MustSucceed(write(ctx, purge("kPa"), inProject()))
+					Expect(write(ctx, purge(unit), update(id))).To(Equal(id))
+					Expect(retrieve(ctx, id).Units).To(ConsistOf(units))
+				},
+				Entry("when the channel has it now", "bar"),
+				Entry("when the channel had it", "psi", channel.UnitKey(0)),
+				Entry("when the Arc is older than the unit", "", ignored),
+			)
+
+			It("Should read a channel in its first unit when the file names none",
+				func(ctx SpecContext) {
+					id := MustSucceed(write(
+						ctx, file("arc-automation", raw, ""), inProject(),
+					))
+					Expect(retrieve(ctx, id).Units).
+						To(Equal([]channel.UnitUse{{Channel: a, Unit: 0}}))
+				})
+
+			It("Should keep the units of the Arc when the file has no list", func(
 				ctx SpecContext,
 			) {
-				id := MustSucceed(write(ctx, content(a), inProject()))
-				Expect(retrieve(ctx, id).Units).
-					To(Equal([]channel.UnitUse{{Channel: a, Unit: ignored}}))
-				Expect(write(ctx, content(b, a), update(id))).To(Equal(id))
-				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
-					{Channel: b, Unit: ignored}, {Channel: a, Unit: ignored},
-				}))
-				Expect(write(
-					ctx, file("arc-automation", "a := 1\n", ""), update(id),
-				)).To(Equal(id))
-				Expect(retrieve(ctx, id).Units).To(BeEmpty())
-			})
-
-			It("Should keep a unit that no file shows", func(ctx SpecContext) {
 				entry := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name:    "interlock",
 					Project: &proj.Key,
 					Source: arc.Source{Variant: arc.TextSource{
-						Text: text.Text{Raw: "a := 1\n"},
+						Text: text.Text{Raw: raw},
 					}},
-					Units: []channel.UnitUse{
-						{Channel: a, Unit: 1}, {Channel: b, Unit: 1},
-					},
+					Units: []channel.UnitUse{{Channel: a, Unit: ignored}},
 				}}}
 				Expect(svc.NewWriter(tx).Create(ctx, &entry)).To(Succeed())
 				id := entry.ResourceID()
 				Expect(write(
-					ctx, file("arc-automation", "a := 1\n", ""), update(id),
+					ctx, file("arc-automation", raw+"// End\n", ""), update(id),
 				)).To(Equal(id))
 				Expect(retrieve(ctx, id).Units).To(Equal(entry.Base().Units))
-				Expect(write(ctx, content(a), update(id))).To(Equal(id))
-				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
-					{Channel: b, Unit: 1}, {Channel: a, Unit: ignored},
-				}))
+			})
+
+			It("Should keep the units of an Arc that no compile read", func(
+				ctx SpecContext,
+			) {
+				id := MustSucceed(write(ctx, content("bar"), inProject()))
+				Expect(write(
+					ctx, file("arc-automation", raw+"// End\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
 			})
 		})
 

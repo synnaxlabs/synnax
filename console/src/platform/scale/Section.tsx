@@ -232,7 +232,8 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const name = term.trim() || main?.name || planned || "Untitled";
+    const source = term || main?.name || planned || "";
+    const name = strings.trimSpace(source) || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
   const isMismatched = current != null && !Scale.fits(current, unit);

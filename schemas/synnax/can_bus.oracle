@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -141,16 +142,14 @@ Bus struct {
         @ref on_delete     restrict
         @validate required
     }
-    name        string        {
-        @doc value         "is a human-readable name for the bus."
+    name        resource.Name {
+        @doc value     "is a human-readable name for the bus."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     adapter     Adapter       {
         @doc value "is the CAN adapter that the Driver opens to reach the bus."

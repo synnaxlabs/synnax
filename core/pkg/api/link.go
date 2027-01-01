@@ -11,12 +11,14 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -120,9 +122,9 @@ type linkDescriber struct {
 	holders  *taskconfig.Holders
 }
 
-// describe rewrites the gorp.RestrictError or gorp.OwnerError in err, alone or under a
-// validate.PathError, to name the records involved. It returns nil when err holds
-// neither.
+// describe rewrites the gorp.RestrictError, gorp.OwnerError, or service.UnitTasksError
+// in err, alone or under a validate.PathError, to name the records involved. It returns
+// nil when err holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
 		described := d.describe(ctx, pathErr.Err)
@@ -138,7 +140,29 @@ func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if owner, ok := errors.AsType[gorp.OwnerError](err); ok {
 		return d.describeOwner(ctx, owner)
 	}
+	if tasks, ok := errors.AsType[service.UnitTasksError](err); ok {
+		return d.describeUnitTasks(ctx, tasks)
+	}
 	return nil
+}
+
+func (d linkDescriber) describeUnitTasks(
+	ctx context.Context,
+	err service.UnitTasksError,
+) error {
+	names, nameErr := d.names(ctx, slices.Concat(err.Running, err.Outputs)...)
+	if nameErr != nil {
+		return nameErr
+	}
+	return errors.Wrap(
+		validate.ErrValidation,
+		err.Describe(func(id resource.ID) string {
+			if names.hidden.Contains(id) {
+				return "a task that is not visible to you"
+			}
+			return names.names[id]
+		}),
+	)
 }
 
 func (d linkDescriber) describeRestrict(

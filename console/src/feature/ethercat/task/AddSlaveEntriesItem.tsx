@@ -23,7 +23,7 @@ import {
   type PDOType,
   usableEntries,
 } from "@/feature/ethercat/task/types";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 
 export interface AddSlaveEntriesItemProps<
   C extends Channel,
@@ -51,7 +51,7 @@ export const AddSlaveEntriesItem = <C extends Channel>({
   const device = keys.length === 1 ? channels[0]?.device : undefined;
   const { data: slave } = useRetrieve(device == null ? null : { key: device });
   const all = Form.useFieldValue(path);
-  const { push } = Form.useFieldListUtils(path);
+  const addChannels = Task.useAddChannels(path);
   if (slave == null) return null;
   const used = new Set(
     all.flatMap((ch) => (ch.device === device && hasEntry(ch) ? [addressKey(ch)] : [])),
@@ -60,7 +60,11 @@ export const AddSlaveEntriesItem = <C extends Channel>({
     (entry) => !used.has(addressKey(entry)),
   );
   if (unused.length === 0) return null;
-  const handleClick = () => push(unused.map((entry) => createChannel(slave, entry)));
+  const handleClick = () =>
+    addChannels(
+      unused.map((entry) => createChannel(slave, entry)),
+      keys[0],
+    );
   return (
     <>
       <Menu.Item itemKey="addSlaveEntries" onClick={handleClick}>

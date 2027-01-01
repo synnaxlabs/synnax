@@ -75,8 +75,7 @@ func (w Writer) create(ctx context.Context, s *Scale) error {
 
 // replace gives s the key and the handle of the stored scale id and writes s in its
 // place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
-// when
-// there is none.
+// when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Scale) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err

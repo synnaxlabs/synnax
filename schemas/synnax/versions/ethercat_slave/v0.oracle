@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/ethercat_master/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
@@ -457,9 +458,9 @@ Slave struct {
     rack               rack.Key            {
         @doc value "is the key of the rack the slave is connected to."
     }
-    name               string              {
-        @doc value         "is a human-readable name for the slave."
-        @validate required
+    name               resource.Name       {
+        @doc value           "is a human-readable name for the slave."
+        @validate min_length 1
     }
     serial             uint64 = 0 {
         @doc value    """

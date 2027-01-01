@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -642,6 +642,52 @@ var _ = Describe("Copier", func() {
 				Type: resource.TypeSchematic,
 				Name: "Detail",
 			}}))
+		})
+
+		It("Should list a link once for a schematic that also opens another", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			detail := schematic.Schematic{Name: "Detail", Project: &p.Key}
+			site := schematic.Schematic{Name: "Site"}
+			overview := schematic.Schematic{Name: "Overview", Project: &p.Key}
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Schematic.NewWriter(tx)
+				for _, s := range []*schematic.Schematic{&detail, &site} {
+					if err := w.Create(ctx, s); err != nil {
+						return err
+					}
+					ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+					ref.Page = schematic.Page{
+						Type: schematic.PageTypeSchematic, Key: s.Key.String(),
+					}
+					overview.Nodes = append(overview.Nodes, schematic.Node{
+						Key: s.Name, Config: schematic.NodeConfig{Variant: ref},
+					})
+				}
+				if err := w.Create(ctx, &overview); err != nil {
+					return err
+				}
+				_, err := w.Apply(ctx, overview.Key, schematic.NewRemoveAction(
+					schematic.RemovePayload{Key: "project"},
+				))
+				return err
+			})
+			createPanel(ctx, p.Key, overview.ResourceID())
+			next := openCore(ctx)
+			made := MustSucceed(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			Expect(made.Unmatched).To(Equal([]session.Unmatched{{
+				File: "schematics/overview.json",
+				Path: []string{"nodes", "0", "config", "page"},
+				Type: resource.TypeSchematic,
+				Name: "Detail",
+			}}))
+			Expect(export(ctx, next, made.Project.Key)).To(HaveKeyWithValue(
+				"projects/stand 3/schematics/overview.json",
+				ContainSubstring(`"key":"Site"`),
+			))
 		})
 
 		It("Should give a folder and a record a free name when a global one holds it, "+

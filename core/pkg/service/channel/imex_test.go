@@ -412,19 +412,17 @@ var _ = Describe("ImEx", func() {
 			Expect(update(ctx, inPsi, in(stand3))).To(Equal(got))
 		})
 
-		DescribeTable("Should refuse to change the unit", func(
-			ctx SpecContext, unit string,
-		) {
-			update(ctx, inPsi, in(stand3))
-			opts := in(stand3)
-			opts.Record = &id
-			env := read(strings.Replace(inPsi, "psi", unit, 1))
-			Expect(importOne(ctx, env, opts)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				WithTransform(pathOf, Equal([]string{"unit"})),
-			))
-			Expect(retrieve(ctx, id).UnitText()).To(Equal("psi"))
-		},
+		DescribeTable(
+			"Should change the unit and keep the one of the old samples",
+			func(
+				ctx SpecContext, unit string,
+			) {
+				before := update(ctx, inPsi, in(stand3))
+				got := update(ctx, strings.Replace(inPsi, "psi", unit, 1), in(stand3))
+				Expect(got.UnitText()).To(Equal(unit))
+				Expect(got.Units).To(HaveLen(2))
+				Expect(got.Units).To(HaveKeyWithValue(before.Unit, "psi"))
+			},
 			Entry("to another one", "bar"),
 			Entry("to none", ""),
 		)

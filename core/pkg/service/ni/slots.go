@@ -72,8 +72,8 @@ type entry struct {
 }
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
-// name, or when name is empty, the identifier of the device, the port, and suffix. The
-// slot is unnamed when the device then has no identifier.
+// name, or else the identifier of the device, the port, and suffix. The slot has no
+// default name when the device has no identifier.
 func (d slotDevices) slot(
 	ctx context.Context,
 	e entry,
@@ -94,9 +94,6 @@ func (d slotDevices) slot(
 		return config.Slot{}, err
 	}
 	s.Entry = e.address + " of " + dev.Name
-	if name != "" {
-		return s, nil
-	}
 	if dev.Identifier == nil {
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "configure device %q first", dev.Name),
@@ -104,7 +101,7 @@ func (d slotDevices) slot(
 		)
 		return s, nil
 	}
-	s.Name = *dev.Identifier + "_" + e.port + suffix
+	s.Default = *dev.Identifier + "_" + e.port + suffix
 	return s, nil
 }
 

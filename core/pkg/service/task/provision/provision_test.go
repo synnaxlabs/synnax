@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -114,6 +115,16 @@ func createFolder(ctx SpecContext, p *project.Key) *group.Key {
 		return groups.NewWriter(tx).Create(ctx, &g)
 	})).To(Succeed())
 	return &g.Key
+}
+
+func retrieveFolder(ctx SpecContext, key *group.Key) (g group.Group) {
+	GinkgoHelper()
+	Expect(key).ToNot(BeNil())
+	Expect(groups.NewRetrieve().
+		Where(group.MatchKeys(*key)).
+		Entry(&g).
+		Exec(ctx, db)).To(Succeed())
+	return g
 }
 
 func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
@@ -233,6 +244,30 @@ func setAt(value any, path ...string) task.Action {
 	return task.NewSetAction(task.SetPayload{
 		Path: append([]string{"config"}, path...), Value: value,
 	})
+}
+
+// setDataType sets the data type of the channel with the given key.
+func setDataType(ctx SpecContext, key channel.Key, dt telem.DataType) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := channels.NewWriter(tx).Apply(
+			ctx,
+			key,
+			channel.NewSetAction(channel.SetPayload{
+				Path: []string{"data_type"}, Value: string(dt),
+			}),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// hashOf returns the stored config hash of the task with the given key.
+func hashOf(ctx SpecContext, key task.Key) string {
+	GinkgoHelper()
+	var t task.Task
+	Expect(tasks.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).
+		Exec(ctx, db)).To(Succeed())
+	return t.ConfigHash
 }
 
 // keyAt returns the channel key at path of the config of t, with entries by key.
@@ -359,7 +394,7 @@ var _ = Describe("Service", func() {
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0"),
-				analog("b", "AIN2", entry{"name": "tank.level"}),
+				analog("b", "AIN2", entry{"name": "tank\tlevel"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -373,7 +408,7 @@ var _ = Describe("Service", func() {
 		It("Should put a refused output name on its field", func(ctx SpecContext) {
 			t := writeTask(
 				createDevice(ctx, newIdentifier()),
-				digital("a", "DIO4", entry{"state_channel_name": "tank.level"}),
+				digital("a", "DIO4", entry{"state_channel_name": "tank\tlevel"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -548,6 +583,7 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(key))
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Float32T))
+			Expect(after.ConfigHash).To(Equal(hashOf(ctx, t.Key)))
 		})
 
 		It("Should keep the data type of the channel of a digital input", func(
@@ -656,6 +692,51 @@ var _ = Describe("Service", func() {
 				Expect(retrieveChannel(ctx, key).Name).
 					To(Equal(id + "_" + strconv.Itoa(i)))
 			}
+		})
+
+		Describe("A channel that changes after the deploy", func() {
+			DescribeTable(
+				"Should give the task another config hash for another data type",
+				func(ctx SpecContext, makeTask func(SpecContext, channel.Key) task.Task) {
+					ch := createChannel(ctx, channel.Channel{})
+					t := makeTask(ctx, ch.Key())
+					Expect(create(ctx, &t)).To(Succeed())
+					deployed := t.ConfigHash
+					Expect(deployed).To(Equal(hashOf(ctx, t.Key)))
+					setDataType(ctx, ch.Key(), telem.Float64T)
+					Expect(hashOf(ctx, t.Key)).ToNot(Equal(deployed))
+					setDataType(ctx, ch.Key(), telem.Float32T)
+					Expect(hashOf(ctx, t.Key)).To(Equal(deployed))
+				},
+				Entry("of an input", func(ctx SpecContext, key channel.Key) task.Task {
+					return readTask(
+						createDevice(ctx, newIdentifier()),
+						analog("a", "AIN0", entry{"channel": key}),
+					)
+				}),
+				Entry("of an output", func(ctx SpecContext, key channel.Key) task.Task {
+					return writeTask(
+						createDevice(ctx, newIdentifier()),
+						analog("a", "DAC0", entry{"cmd_channel": key}),
+					)
+				}),
+			)
+
+			It("Should keep the config hash when only the name changes", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					createDevice(ctx, newIdentifier()),
+					analog("a", "AIN0", entry{"channel": ch.Key()}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						Rename(ctx, ch.Key(), ch.Name+"_new", false)
+				})).To(Succeed())
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+			})
 		})
 
 		Describe("One channel in two entries", func() {
@@ -1377,6 +1458,352 @@ var _ = Describe("Service", func() {
 				after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
 				Expect(keyAt(after, "a", "channel")).To(Equal(ch.Key()))
 			})
+		})
+	})
+
+	Describe("The folder in a name", func() {
+		var (
+			id   string
+			dev  device.Key
+			unit *project.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			id = newIdentifier()
+			dev, unit = createDevice(ctx, id), createProject(ctx)
+		})
+		inProject := func(t task.Task) task.Task {
+			t.Project = unit
+			return t
+		}
+		path := func(ctx SpecContext, key channel.Key) string {
+			GinkgoHelper()
+			return channel.PathTexts(MustSucceed(channel.Paths(
+				ctx, db, []channel.Channel{retrieveChannel(ctx, key)},
+			)))[0]
+		}
+
+		It("Should put a new channel in a folder that exists", func(ctx SpecContext) {
+			folder := createFolder(ctx, unit)
+			at := retrieveFolder(ctx, folder).Name
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": at + ".level"}),
+				analog("b", "AIN2", entry{"name": at + "."}),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
+			Expect([]string{a.Name, b.Name}).To(Equal([]string{"level", id + "_AIN2"}))
+			Expect([]*group.Key{a.Group, b.Group}).
+				To(Equal([]*group.Key{folder, folder}))
+			Expect(a.Project).To(Equal(unit))
+		})
+
+		It("Should make each folder that is missing once, in the project", func(
+			ctx SpecContext,
+		) {
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": "engine.fuel.level"}),
+				analog("b", "AIN2", entry{"name": "engine.fuel.level"}),
+				analog("c", "AIN4", entry{"name": "engine.ox.level"}),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
+			c := retrieveChannel(ctx, keyAt(t, "c", "channel"))
+			Expect([]string{a.Name, b.Name, c.Name}).
+				To(Equal([]string{"level", "level_2", "level"}))
+			Expect(a.Group).To(Equal(b.Group))
+			fuel, ox := retrieveFolder(ctx, a.Group), retrieveFolder(ctx, c.Group)
+			Expect([]string{fuel.Name, ox.Name}).To(Equal([]string{"fuel", "ox"}))
+			Expect(fuel.Parent).To(Equal(ox.Parent))
+			engine := retrieveFolder(
+				ctx,
+				new(MustSucceed(group.KeyFromResourceID(*fuel.Parent))),
+			)
+			Expect(engine.Name).To(Equal("engine"))
+			Expect(engine.Parent).To(Equal(new(project.ResourceID(*unit))))
+		})
+
+		It("Should make a missing folder in a folder that exists", func(
+			ctx SpecContext,
+		) {
+			folder := createFolder(ctx, unit)
+			t := inProject(readTask(dev, analog("a", "AIN0", entry{
+				"name": retrieveFolder(ctx, folder).Name + ".fuel.level",
+			})))
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveFolder(
+				ctx, retrieveChannel(ctx, keyAt(t, "a", "channel")).Group,
+			)
+			Expect(made.Name).To(Equal("fuel"))
+			Expect(made.Parent).To(Equal(new(group.ResourceID(*folder))))
+		})
+
+		It("Should use a Core-wide folder for a task in a project", func(
+			ctx SpecContext,
+		) {
+			folder := createFolder(ctx, nil)
+			t := inProject(readTask(dev, analog("a", "AIN0", entry{
+				"name": retrieveFolder(ctx, folder).Name + ".level",
+			})))
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(made.Group).To(Equal(folder))
+			Expect(made.Project).To(BeNil())
+		})
+
+		It("Should put the folder of a task with no project at the top", func(
+			ctx SpecContext,
+		) {
+			top := "f" + uuid.New().String()[:8]
+			t := readTask(dev, analog("a", "AIN0", entry{"name": top + ".level"}))
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(made.Project).To(BeNil())
+			folder := retrieveFolder(ctx, made.Group)
+			Expect(folder.Name).To(Equal(top))
+			Expect(folder.Parent).To(BeNil())
+		})
+
+		It("Should make a folder in each of two projects", func(ctx SpecContext) {
+			made := func(p *project.Key) channel.Channel {
+				GinkgoHelper()
+				t := readTask(dev, analog("a", "AIN0", entry{"name": "engine.level"}))
+				t.Project = p
+				Expect(create(ctx, &t)).To(Succeed())
+				return retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			}
+			other := createProject(ctx)
+			a, b := made(unit), made(other)
+			Expect([]string{a.Name, b.Name}).To(Equal([]string{"level", "level"}))
+			Expect([]*project.Key{a.Project, b.Project}).
+				To(Equal([]*project.Key{unit, other}))
+			Expect(a.Group).ToNot(Equal(b.Group))
+		})
+
+		It("Should refuse a Core-wide folder with the name of one in a project", func(
+			ctx SpecContext,
+		) {
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"name": retrieveFolder(ctx, createFolder(ctx, unit)).Name + ".level",
+			}))
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.name")),
+			))
+		})
+
+		It("Should use the channel folder of the task only for a name with no folder",
+			func(ctx SpecContext) {
+				t := inProject(readTask(
+					dev,
+					analog("a", "AIN0", entry{"name": "engine.level"}),
+					analog("b", "AIN2", entry{"name": "level"}),
+				))
+				t.ChannelGroup = createFolder(ctx, unit)
+				Expect(create(ctx, &t)).To(Succeed())
+				a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+				Expect(path(ctx, a.Key())).To(Equal("engine.level"))
+				Expect(a.Project).To(Equal(unit))
+				Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Group).
+					To(Equal(t.ChannelGroup))
+			},
+		)
+
+		It("Should number a name past each path to one folder", func(ctx SpecContext) {
+			t := inProject(readTask(dev))
+			t.ChannelGroup = createFolder(ctx, unit)
+			at := retrieveFolder(ctx, t.ChannelGroup).Name
+			held := createChannel(ctx, channel.Channel{
+				Name: "level", Group: t.ChannelGroup,
+			})
+			t.Config["channels"] = []entry{
+				analog("a", "AIN0", entry{"name": at + ".temp"}),
+				analog("b", "AIN2", entry{"name": "temp"}),
+				analog("c", "AIN4", entry{"name": at + ".level_raw"}),
+				analog("d", "AIN6", entry{
+					"channel": held.Key(), "raw": entry{"channel": 0},
+				}),
+			}
+			Expect(create(ctx, &t)).To(Succeed())
+			made := lo.Map([]channel.Key{
+				keyAt(t, "a", "channel"),
+				keyAt(t, "b", "channel"),
+				keyAt(t, "c", "channel"),
+				keyAt(t, "d", "raw", "channel"),
+			}, func(k channel.Key, _ int) string { return path(ctx, k) })
+			Expect(made).To(Equal([]string{
+				at + ".temp", at + ".temp_2", at + ".level_raw", at + ".level_raw_2",
+			}))
+		})
+
+		It("Should put raw readings and both channels of an output there", func(
+			ctx SpecContext,
+		) {
+			read := inProject(readTask(dev, analog("a", "AIN0", entry{
+				"name": "engine.level", "raw": entry{"channel": 0},
+			})))
+			Expect(create(ctx, &read)).To(Succeed())
+			level := retrieveChannel(ctx, keyAt(read, "a", "channel"))
+			raw := retrieveChannel(ctx, keyAt(read, "a", "raw", "channel"))
+			Expect(raw.Name).To(Equal("level_raw"))
+			Expect(raw.Group).To(Equal(level.Group))
+			write := inProject(writeTask(dev, digital("a", "DIO4", entry{
+				"cmd_channel_name":   "engine.vent_cmd",
+				"state_channel_name": "vent.open",
+			})))
+			Expect(create(ctx, &write)).To(Succeed())
+			cmd := retrieveChannel(ctx, keyAt(write, "a", "cmd_channel"))
+			state := retrieveChannel(ctx, keyAt(write, "a", "state_channel"))
+			Expect(cmd.Group).To(Equal(level.Group))
+			Expect(retrieveFolder(ctx, state.Group).Name).To(Equal("vent"))
+		})
+
+		It("Should make no folder for a disabled entry or a held channel", func(
+			ctx SpecContext,
+		) {
+			held := createChannel(ctx, channel.Channel{})
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": "engine.level", "disabled": true}),
+				analog("b", "AIN2", entry{
+					"name": "engine.level", "channel": held.Key(),
+				}),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "b", "channel")).To(Equal(held.Key()))
+			Expect(retrieveChannel(ctx, held.Key()).Group).To(BeNil())
+			Expect(groups.NewRetrieve().
+				Where(group.MatchParents(project.ResourceID(*unit))).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		DescribeTable("Should make nothing for a path that no folder can have",
+			func(ctx SpecContext, second, field, message string) {
+				t := inProject(readTask(
+					dev,
+					analog("a", "AIN0", entry{"name": "engine.level"}),
+					analog("b", "AIN2", entry{"name": second}),
+				))
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(field)),
+					MatchError(ContainSubstring(message)),
+				))
+				Expect(groups.NewRetrieve().
+					Where(group.MatchParents(project.ResourceID(*unit))).
+					Exists(ctx, db)).To(BeFalse())
+			},
+			Entry("an empty folder", "engine..level",
+				"config.channels.1.name", "a folder in 'engine..' has no name"),
+			Entry("no folder before the '.'", ".level",
+				"config.channels.1.name", "a folder in '.' has no name"),
+			Entry("a folder of tabs", "engine.\t.level",
+				"config.channels.1.name", "visible character"),
+			Entry("the path of a new channel", "engine.level.top",
+				"config.channels.0.name", "a group named level already exists"),
+		)
+
+		It("Should refuse a folder with the path of a channel", func(ctx SpecContext) {
+			taken := createChannel(ctx, channel.Channel{Project: unit})
+			t := inProject(readTask(
+				dev, analog("a", "AIN0", entry{"name": taken.Name + ".level"}),
+			))
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.name")),
+			))
+		})
+
+		It("Should plan the path that the next deploy makes, and write nothing", func(
+			ctx SpecContext,
+		) {
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{
+					"name": "engine.fuel.", "raw": entry{"channel": 0},
+				}),
+				analog("b", "AIN2", entry{"name": "engine.fuel." + id + "_AIN0"}),
+				analog("c", "AIN4", entry{"name": id + "_AIN0"}),
+			))
+			store(ctx, &t)
+			names := lo.Map(
+				MustSucceed(plan(ctx, t)),
+				func(s task.ChannelSlot, _ int) string { return s.Name },
+			)
+			Expect(names).To(Equal([]string{
+				"engine.fuel." + id + "_AIN0",
+				"engine.fuel." + id + "_AIN0_raw",
+				"engine.fuel." + id + "_AIN0_2",
+				id + "_AIN0",
+			}))
+			Expect(groups.NewRetrieve().
+				Where(group.MatchParents(project.ResourceID(*unit))).
+				Exists(ctx, db)).To(BeFalse())
+			after := MustSucceed(apply(ctx, t.Key))
+			Expect([]string{
+				path(ctx, keyAt(after, "a", "channel")),
+				path(ctx, keyAt(after, "a", "raw", "channel")),
+				path(ctx, keyAt(after, "b", "channel")),
+				path(ctx, keyAt(after, "c", "channel")),
+			}).To(Equal(names))
+		})
+	})
+
+	Describe("Changes", func() {
+		changes := func(
+			ctx SpecContext, keys ...task.Key,
+		) (changes channel.Changes, err error) {
+			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				changes, err = svc.Changes(ctx, snap, keys)
+				return err
+			})
+			return changes, err
+		}
+		whole := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			return createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+		}
+		// input stores a task that reads decimals into ch.
+		input := func(ctx SpecContext, ch channel.Channel, more ...entry) task.Task {
+			GinkgoHelper()
+			t := readTask(createDevice(ctx, newIdentifier()), append(
+				[]entry{analog("a", "AIN0", entry{"channel": ch.Key()})}, more...,
+			)...)
+			store(ctx, &t)
+			return t
+		}
+
+		It("Should give the channels of each task whose type changes", func(
+			ctx SpecContext,
+		) {
+			first, second := whole(ctx), whole(ctx)
+			kept := createChannel(ctx, channel.Channel{})
+			got := MustSucceed(changes(ctx,
+				input(ctx, first, analog("b", "AIN1", entry{"channel": kept.Key()}),
+					analog("c", "AIN2")).Key,
+				input(ctx, second).Key,
+			))
+			Expect(got.Keys()).To(ConsistOf(first.Key(), second.Key()))
+			for _, c := range got {
+				Expect(c.Prev.DataType).To(Equal(telem.Int16T))
+				Expect(c.Next.DataType).To(Equal(telem.Float32T))
+			}
+			Expect(retrieveChannel(ctx, first.Key())).To(Equal(first))
+		})
+
+		It("Should give none for a task that a deploy refuses", func(ctx SpecContext) {
+			ch := whole(ctx)
+			t := input(ctx, ch, analog("b", "AIN1", entry{"channel": ch.Key()}))
+			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
+			Expect(changes(ctx, t.Key)).To(BeEmpty())
+		})
+
+		It("Should fail for a task that does not exist", func(ctx SpecContext) {
+			Expect(changes(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

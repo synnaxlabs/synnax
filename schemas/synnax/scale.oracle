@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,7 +39,7 @@ Scale struct {
         @patch
         @search
     }
-    name          string           {
+    name          resource.Name    {
         @doc value     "is the name of the scale."
         @index sibling project
         @index sorted

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,8 +11,9 @@
 package imports
 
 import (
+	"cmp"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -95,7 +96,7 @@ func (m *Manager) Conflicts() map[string][]string {
 	out := make(map[string][]string, len(m.conflicts))
 	for alias, paths := range m.conflicts {
 		s := paths.Slice()
-		sort.Strings(s)
+		slices.Sort(s)
 		out[alias] = s
 	}
 	return out
@@ -130,14 +131,14 @@ func (m *Manager) StdImports() []string {
 			result = append(result, imp)
 		}
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
 }
 
 // NonStdImports returns every non-standard-library import — plain external paths and
-// aliased internal ones alike — sorted by path. An external import whose package name
-// is claimed by an internal alias is dropped: the internal package shadows it, and
-// selectors resolve through the alias instead.
+// aliased internal ones alike — sorted by path, then by alias. An external import whose
+// package name is claimed by an internal alias is dropped: the internal package shadows
+// it, and selectors resolve through the alias instead.
 func (m *Manager) NonStdImports() []InternalImportData {
 	result := make([]InternalImportData, 0, len(m.external)+len(m.internal))
 	for imp := range m.external {
@@ -155,7 +156,9 @@ func (m *Manager) NonStdImports() []InternalImportData {
 		}
 		result = append(result, InternalImportData{Path: imp.Path, Alias: imp.Alias})
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	slices.SortFunc(result, func(a, b InternalImportData) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Alias, b.Alias))
+	})
 	return result
 }
 

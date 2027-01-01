@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,17 +48,13 @@ func DecodeImExEnvelope(
 	env imex.Envelope,
 ) (Arc, error) {
 	var (
-		a     Arc
-		units []channel.UnitUse
-		err   error
+		a   Arc
+		err error
 	)
 	if env.Version > legacy.LastVersion {
 		var typed imex.Envelope
 		if typed, err = withVariantType(env); err == nil {
 			a, err = autoDecodeEnvelope(ctx, typed)
-		}
-		if err == nil {
-			units, err = decodeUnits(env)
 		}
 	} else {
 		var doc legacy.Document
@@ -72,6 +68,10 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before Arc reserved the word struct can use it as a name.
+	if env.Version < v5.Version {
+		a = v5.HoldStructs(a)
+	}
 	b := RewriteText(a).Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
@@ -80,7 +80,6 @@ func DecodeImExEnvelope(
 	// fallback the imex service applies. Console-era decodes drop it, so it is stamped
 	// here for every path.
 	b.Name = env.Name
-	b.Units = units
 	a.SetBase(b)
 	return a, nil
 }
@@ -96,18 +95,18 @@ func RewriteText(a Arc) Arc {
 	return v5.HoistArc(a)
 }
 
-// decodeUnits returns the units in the file env. It leaves out one whose channel has no
-// match here.
-func decodeUnits(env imex.Envelope) ([]channel.UnitUse, error) {
-	file, err := env.Decode[v5.FileUnits]()
-	if err != nil {
-		return nil, err
+// DecodeUnits returns the units that the file env names. A file from an older version
+// names none.
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
+	if env.Version <= legacy.LastVersion {
+		return nil, nil
 	}
-	return channel.UsesOf(file.Units)
+	file, err := env.Decode[v5.FileUnits]()
+	return file.Units, err
 }
 
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none, and removes the units, which decodeUnits reads.
+// with automation when it names none, and removes the units, which DecodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {

@@ -278,11 +278,27 @@ describe("reduce.Reducer", () => {
       expect(r[0].y.alignmentMultiple).toBe(1n);
     });
 
-    it("should keep a NaN only when it starts a group", () => {
-      const y = new Series(new Float32Array([NaN, 1, 2, 3, 4, NaN, 6, 7]));
-      const r = reduceOne(op(ramp(8), y), "min_max", 4);
-      expect(values(r, "y")).toEqual([NaN, NaN, 4, 7]);
-      expect(values(r, "x")).toEqual([0, 0, 4, 7]);
+    it.each([
+      { name: "NaN at the start", y: [NaN, 5, 1, 3], points: [5, 1], at: [1, 2] },
+      { name: "NaN in the middle", y: [2, NaN, NaN, 4], points: [2, 4], at: [0, 3] },
+      { name: "NaN at the end", y: [5, 1, 3, NaN], points: [5, 1], at: [0, 1] },
+      {
+        name: "one sample among NaN",
+        y: [NaN, NaN, 7, NaN],
+        points: [7, 7],
+        at: [2, 2],
+      },
+      { name: "only NaN", y: [NaN, NaN, NaN, NaN], points: [NaN, NaN], at: [0, 0] },
+      { name: "one sample", y: [7], points: [7, 7], at: [0, 0] },
+      { name: "one sample, a NaN", y: [NaN], points: [NaN, NaN], at: [0, 0] },
+    ])("should keep the extremes of a group with $name", ({ y, points, at }) => {
+      const r = reduceOne(
+        op(ramp(y.length), new Series(new Float32Array(y))),
+        "min_max",
+        4,
+      );
+      expect(values(r, "y")).toEqual(points);
+      expect(values(r, "x")).toEqual(at);
     });
 
     it("should take x through the offset of the op", () => {
@@ -541,6 +557,21 @@ describe("reduce.Reducer", () => {
         expect(parts.map((o) => o.y.alignment)).toEqual([0n, 16n]);
       },
     );
+
+    it("should keep the extremes of a group whose first op holds only NaN", () => {
+      const empty = op(ramp(2), new Series(new Float32Array([NaN, NaN])));
+      const samples = op(
+        new Series({ data: new Float32Array([2, 3]), alignment: 2n }),
+        new Series({ data: new Float32Array([5, 1]), alignment: 2n }),
+      );
+      const r = new reduce.Reducer(new render.GLData()).reduce(
+        [empty, samples],
+        "min_max",
+        4,
+      );
+      expect(values(r, "y")).toEqual([5, 1]);
+      expect(values(r, "x")).toEqual([2, 3]);
+    });
 
     it.each<Aggregation>(["min_max", "average", "decimate"])(
       "should reduce %s ops in two units apart, each with its conversion",

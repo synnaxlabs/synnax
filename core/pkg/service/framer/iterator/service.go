@@ -11,7 +11,6 @@ package iterator
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -321,10 +320,6 @@ func (s *Service) openCalculated(
 	) (channel.Key, bool) {
 		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
 	})
-	inputUnits, err := s.newInputUnits(ctx, modules)
-	if err != nil {
-		return nil, nil, groupSizes{}, err
-	}
 	outputUnits, err := s.cfg.Framer.NewUnitReader(ctx, cfg.Units, keep.Slice())
 	if err != nil {
 		return nil, nil, groupSizes{}, err
@@ -336,7 +331,6 @@ func (s *Service) openCalculated(
 		keep:        keep,
 		untimed:     set.New(cfg.UntimedKeys...),
 		storedTimes: storedTimes,
-		inputUnits:  inputUnits,
 		outputUnits: outputUnits,
 		bounds:      cfg.Bounds,
 		chunkSize:   cfg.ChunkSize,
@@ -351,49 +345,6 @@ func (s *Service) openCalculated(
 		}
 	}
 	return pc, sizer, sizes, nil
-}
-
-// newInputUnits returns the reader of the inputs of each of modules, in the units that
-// the module takes them in. Modules that agree on the unit of each channel share one
-// reader.
-func (s *Service) newInputUnits(
-	ctx context.Context,
-	modules []compiler.Module,
-) ([]*framer.UnitReader, error) {
-	var (
-		groups  []map[channel.Key]uint16
-		groupOf = make([]int, len(modules))
-	)
-	for i, m := range modules {
-		units, reads := m.Dependencies.Units, m.Dependencies.Reads
-		groupOf[i] = slices.IndexFunc(groups, func(g map[channel.Key]uint16) bool {
-			for key := range reads {
-				if unit, ok := g[key]; ok && unit != units[key] {
-					return false
-				}
-			}
-			return true
-		})
-		if groupOf[i] < 0 {
-			groupOf[i] = len(groups)
-			groups = append(groups, make(map[channel.Key]uint16, len(reads)))
-		}
-		for key := range reads {
-			groups[groupOf[i]][key] = units[key]
-		}
-	}
-	readers := make([]*framer.UnitReader, len(groups))
-	for i, g := range groups {
-		var err error
-		if readers[i], err = s.cfg.Framer.NewUnitReader(
-			ctx,
-			framer.UnitSelection{Keys: g},
-			slices.Collect(maps.Keys(g)),
-		); err != nil {
-			return nil, err
-		}
-	}
-	return lo.Map(groupOf, func(g, _ int) *framer.UnitReader { return readers[g] }), nil
 }
 
 // retrieveBases returns the stored channels at the end of the chains of calcGraph. It

@@ -118,3 +118,25 @@ func decodeWriteConfig(
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("websocket.WriteConfig", version, Latest)
 }
+
+// ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
+// migrates them to the current shape.
+var ScanConfigLadder = imex.Ladder[ScanConfig]{
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "websocket.ScanConfig",
+	Decode:     decodeScanConfig,
+}
+
+func decodeScanConfig(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	opts ...json.Options,
+) (ScanConfig, error) {
+	switch version {
+	case v0.Version:
+		return imex.DecodeBlob[ScanConfig](data, "websocket.ScanConfig", version, opts...)
+	}
+	return ScanConfig{}, imex.NewErrUnsupportedVersion("websocket.ScanConfig", version, Latest)
+}

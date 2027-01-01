@@ -41,10 +41,10 @@ stand must not reach the others.
 ## 2 Vocabulary
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
-  devices, tasks, Arc programs, views, shared panels, enumerations, named colors, custom
-  symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
-  statuses, recorded data, users, API keys, secret values, or hardware facts that the
-  Driver finds.
+  devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
+  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
+  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
+  that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -148,6 +148,10 @@ projects/stand_3/panels/operations.json
   (`schemas/synnax/pagerduty.oracle:23`) is not marked: a file holds its key until the
   handle work settles how a file names a status. Wiring is never marked. The mark is
   NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the wire.
+- **Units of channels**: The file of an Arc or a calculation lists the unit of each
+  channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
+  channel that the file does not name keeps the unit of the stored record. In a new
+  record, it gets its first unit.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
@@ -220,10 +224,11 @@ reading.
 | Every other record and folder | Lowercase letters, digits, `_`. No digit first       | 63      |
 
 A record that text in a stable release names keeps its case: a channel, an Arc module,
-and an Arc folder. Every other handle is lowercase, so no two of them differ only in
-case, and no two files clash on a disk that ignores case. Channels share one file for
-each folder. A create refuses an Arc handle that differs only in case from another in
-its folder. An upgrade can leave two such Arcs, and an export then fails and names both.
+and an Arc folder. An Arc automation follows its modules. Every other handle is
+lowercase, so no two of them differ only in case, and no two files clash on a disk that
+ignores case. Channels share one file for each folder. A create refuses an Arc handle
+that differs only in case from another in its folder. An upgrade can leave two such
+Arcs, and an export then fails and names both.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
@@ -234,10 +239,10 @@ and an export fails and names it.
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
 characters into one `_`, trims, puts `_` before a first digit, and takes the first free
-suffix (`_2`, `_3`). For a channel or an Arc module it keeps the case. A name with no
-letter or digit gives the word for the type. A create that gives a taken handle fails,
-and the error names the holder. An import that makes a copy takes the first free suffix
-instead. A change to the name never changes the handle.
+suffix (`_2`, `_3`). For a channel, an Arc, or an Arc folder it keeps the case. A name
+with no letter or digit gives the word for the type. A create that gives a taken handle
+fails, and the error names the holder. An import that makes a copy takes the first free
+suffix instead. A change to the name never changes the handle.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
@@ -347,7 +352,7 @@ A name is unique nowhere. A migration at Core start gives each stored record a h
 3. When two records want one handle, a built-in takes it first, then a global record,
    then the lowest key. Between channels, the highest key takes it, since v0.62 read
    that one (RFC 0119 §4.9). A channel chooses before a folder beside it, and an Arc
-   module or directory before a program. A handle made for an Arc also avoids one that
+   module or folder before a program. A handle made for an Arc also avoids one that
    differs only in case, and the name of a standard module.
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
@@ -416,9 +421,9 @@ resets the trust.
 - **Missing channels**: An apply refuses a path that no channel file and no record
   defines, and the error names the path (stored-data principle 11.3). A task entry can
   leave its channel out, so a person can wire new hardware in one file. The next deploy
-  then makes the channel, in the folder that the task has for new channels, or at the
-  top level when it has none (RFC 0120 §4.9 item 3). The next export writes each one
-  into its folder file and into the file of the task.
+  then makes the channel at the path that the name of the entry gives (RFC 0120 §4.9
+  item 3). The next export writes each one into its folder file and into the file of the
+  task.
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -731,8 +736,8 @@ stable release, and single files that v0.62 exported.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
-   Views and panels have the field today.
+   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
+   device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

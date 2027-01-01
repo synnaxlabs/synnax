@@ -311,7 +311,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord)
+		env, err := w.open(c.target.fileRecord, w.opts.leave)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {
@@ -340,8 +340,8 @@ func checkText(now *Tree, c *match) error {
 	if err != nil {
 		return err
 	}
-	content, err := contentOf(*file, beside)
-	if err != nil || sameContent(content, c.target.content) {
+	stored, err := contentOf(c.core.typ, *file, beside)
+	if err != nil || stored.same(c.target.content) {
 		return err
 	}
 	return errors.Wrap(

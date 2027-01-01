@@ -21,7 +21,7 @@ import (
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Calculation with no
-// key, output, or reads. An unknown version is a path-scoped validation error.
+// key, output, reads, or units. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, error) {
 	body, err := env.Decode[msgpack.EncodedJSON]()
 	if err != nil {
@@ -32,18 +32,8 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, er
 	); err != nil {
 		return Calculation{}, err
 	}
-	file, err := env.Decode[struct {
-		Units []channel.FileUnit `json:"units"`
-	}]()
-	if err != nil {
-		return Calculation{}, err
-	}
-	units, err := channel.UsesOf(file.Units)
-	if err != nil {
-		return Calculation{}, err
-	}
 	// A stored calculation holds the key of each unit, and the file its text.
-	if env, err = env.WithoutFields("units"); err != nil {
+	if env, err = env.WithoutFields(channel.UnitsField); err != nil {
 		return Calculation{}, err
 	}
 	c, err := autoDecodeEnvelope(ctx, env)
@@ -51,6 +41,14 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, er
 		return Calculation{}, err
 	}
 	c.Key, c.Output, c.Reads, c.Status = uuid.Nil(), 0, nil, nil
-	c.Units = units
 	return c, nil
+}
+
+// DecodeUnits returns the units that the file env names, or nil when it has no list of
+// units.
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
+	file, err := env.Decode[struct {
+		Units []channel.FileUnit `json:"units"`
+	}]()
+	return file.Units, err
 }

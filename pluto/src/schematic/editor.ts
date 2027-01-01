@@ -18,7 +18,7 @@ import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 import { Placement } from "@/schematic/placement";
-import { useEdit, useSingleDispatch } from "@/schematic/queries";
+import { useEdit, useInsert } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Straighten } from "@/schematic/straighten";
 import { Synnax } from "@/synnax";
@@ -53,7 +53,7 @@ const defaultName = (
 export const useAddNode = () => {
   const key = Scope.use();
   const client = Synnax.use();
-  const dispatch = useSingleDispatch();
+  const insert = useInsert();
   const placement = Placement.useRegistry();
 
   return <V extends Node.Variant>({
@@ -72,7 +72,7 @@ export const useAddNode = () => {
     };
     const land = position == null ? placement?.get(key) : undefined;
     if (land != null) return land(node);
-    dispatch(Assembly.placement({ ...node, position: position ?? xy.ZERO }));
+    insert(Assembly.placement({ ...node, position: position ?? xy.ZERO }));
   };
 };
 

@@ -42,6 +42,7 @@ import {
   formPath,
   type SaveRule,
 } from "@/platform/task/types";
+import { useConfirmDeploy } from "@/platform/task/useConfirmDeploy";
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -114,6 +115,7 @@ export interface DeployParams {
 export interface TaskForm extends FC<FormTabProps> {
   /**
    * Deploys and starts the stored task as Start in the form does, with no form open.
+   * It does not ask about the programs that the deploy affects.
    * @returns false when the signal aborted before the start command went out.
    * @throws {ConfigFieldError} if the config fails a check of the form.
    */
@@ -133,12 +135,12 @@ const keepInstances = (original: unknown, copy: unknown): void => {
     else keepInstances(v, next);
   };
   if (Array.isArray(original) && Array.isArray(copy))
-    original.forEach((v, i) => keep(v, (c) => (copy[i] = c), copy[i]));
+    for (const [i, v] of original.entries()) keep(v, (c) => (copy[i] = c), copy[i]);
   else if (narrow.isPlainObject(original) && narrow.isPlainObject(copy))
-    Object.entries(original).forEach(([k, v]) => {
-      if (k === "__proto__" || k === "constructor" || k === "prototype") return;
+    for (const [k, v] of Object.entries(original)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       keep(v, (c) => (copy[k] = c), copy[k]);
-    });
+    }
 };
 
 const copyConfig = <T,>(config: T): T => {
@@ -250,22 +252,22 @@ const useFieldErrors = <Z extends z.ZodType>(
     shown.current.push({ target, message });
   };
   const clear = () => {
-    shown.current.forEach(({ target, message }) => {
+    for (const { target, message } of shown.current) {
       const state = form.get(target, { optional: true });
       if (state == null || state.status.message === message) form.clearStatus(target);
-    });
+    }
     shown.current = [];
   };
   useEffect(() => {
     clear();
     const data = status?.details.data;
     if (!narrow.isObject(data) || !("errors" in data)) return;
-    fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
+    for (const { path, message } of fieldErrorsZ.parse(data).errors) {
       const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
         schema: configZ,
       });
       show(converted.path.join(deep.SEPARATOR), message);
-    });
+    }
   }, [status, form, configZ, clear, show]);
   return { clear, show };
 };
@@ -340,6 +342,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const deployChecked = useRef(false);
     const deploys = useDeploys();
     const runDeploy = useDeploy();
+    const confirmDeploy = useConfirmDeploy();
 
     const failure = deploys.failureOf(taskKey);
     useEffect(() => {
@@ -386,6 +389,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           if (!(await flush())) return;
           await client.tasks.settled(taskKey);
         }
+        if (!(await confirmDeploy(client, [taskKey])) || signal.aborted) return;
         await provision(client, taskKey, schemas.config);
       }
       if (signal.aborted) return;

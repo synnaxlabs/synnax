@@ -27,6 +27,9 @@ const (
 	Body Marker = "body"
 	// Hand marks a type whose export is hand-written.
 	Hand Marker = "hand"
+	// Prepare marks a type whose service changes the record before the generated export
+	// encodes it.
+	Prepare Marker = "prepare"
 	// Schema marks a type whose service writes all the code of its file by hand. Only
 	// the JSON Schema of the file is generated.
 	Schema Marker = "schema"

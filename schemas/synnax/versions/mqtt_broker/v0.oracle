@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
@@ -104,8 +105,9 @@ Broker struct {
     rack       rack.Key       {
         @doc value "is the key of the rack that connects to the broker."
     }
-    name       string         {
-        @doc value "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value           "is a human-readable name for the broker."
+        @validate min_length 1
     }
     address    net.Address    {
         @doc value """

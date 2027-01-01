@@ -135,9 +135,8 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   // One pick writes the main color of each element, as one edit.
   const handleMainColor = (value?: color.Ref): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    mainColors.forEach(({ field, of }) =>
-      of((u) => updates.push(...u)).setColor(field, value),
-    );
+    for (const { field, of } of mainColors)
+      of((u) => updates.push(...u)).setColor(field, value);
     handleChange(updates);
   };
   // Kinds differ in their Auto color, so elements all on Auto share one fallback and

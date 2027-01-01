@@ -83,25 +83,7 @@ func validateOmitRefs(
 		case resolution.DistinctForm:
 			check(form.Base, "its base type")
 		case resolution.StructForm:
-			// A struct with a parent absent from lang declares its inherited fields
-			// itself, so only those fields must exist there.
-			fields := form.Fields
-			if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
-				parent, ok := ref.Resolve(table)
-				return ok && omit.IsAbsent(parent, lang)
-			}) {
-				fields = resolution.UnifiedFields(t, table)
-			} else {
-				for _, ext := range form.Extends {
-					check(ext, "its extends clause")
-				}
-			}
-			for _, f := range fields {
-				if fieldEscapesLang(f, lang) {
-					continue
-				}
-				check(f.Type, "field "+f.Name)
-			}
+			checkStructRefs(table, lang, t, form, check)
 		}
 	}
 	for _, k := range table.Constants {
@@ -110,6 +92,36 @@ func validateOmitRefs(
 				table, lang, diag, k.Namespace, k.QualifiedName, k.Type, "its type",
 			)
 		}
+	}
+}
+
+// checkStructRefs calls check with each type that t, a struct of form, references in
+// lang and with where it does.
+func checkStructRefs(
+	table *resolution.Table,
+	lang string,
+	t resolution.Type,
+	form resolution.StructForm,
+	check func(ref resolution.TypeRef, context string),
+) {
+	// A struct with a parent absent from lang declares its inherited fields itself, so
+	// only those fields must exist there.
+	fields := form.Fields
+	if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
+		parent, ok := ref.Resolve(table)
+		return ok && omit.IsAbsent(parent, lang)
+	}) {
+		fields = resolution.UnifiedFields(t, table)
+	} else {
+		for _, ext := range form.Extends {
+			check(ext, "its extends clause")
+		}
+	}
+	for _, f := range fields {
+		if fieldEscapesLang(f, lang) {
+			continue
+		}
+		check(f.Type, "field "+f.Name)
 	}
 }
 
@@ -202,8 +214,8 @@ func validateNoVersionTag(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateImex errors on malformed @go imex declarations: the marker is per-type and
-// takes no argument, `body`, `hand`, or `schema`. The Go imex plugin rejects a marked
-// type whose version chain leaves it unversioned.
+// takes no argument, `body`, `hand`, `prepare`, or `schema`. The Go imex plugin rejects
+// a marked type whose version chain leaves it unversioned.
 func validateImex(c *analysisCtx, types []resolution.Type) {
 	if dom, ok := c.fileDomains["go"]; ok {
 		if _, has := dom.Expressions.Find("imex"); has {
@@ -226,14 +238,16 @@ func validateImex(c *analysisCtx, types []resolution.Type) {
 		}
 		c.report(diagnostics.Errorf(nil,
 			"%s has a malformed @go imex; the marker takes no argument, body, hand, "+
-				"or schema",
+				"prepare, or schema",
 			t.QualifiedName,
 		))
 	}
 }
 
 // imexMarkers returns the arguments that `@go imex` takes on a type.
-func imexMarkers() []string { return []string{"body", "hand", "schema"} }
+func imexMarkers() []string {
+	return []string{"body", "hand", "prepare", "schema"}
+}
 
 // validateMigrate errors on a malformed @go migrate: the marker takes no argument or
 // decodes.

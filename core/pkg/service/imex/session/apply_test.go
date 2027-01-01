@@ -1507,6 +1507,53 @@ var _ = Describe("Applier", func() {
 			))
 		})
 
+		Describe("Units of a calculation", func() {
+			list := regexp.MustCompile(`(?s),\s*"units":\s*\[.*?\]`)
+			var unit session.Unit
+			BeforeEach(func(ctx SpecContext) {
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Channel.NewWriter(tx).
+						AddUnits(ctx, map[channel.Key]string{pt.Key(): "psi"})
+				})
+				unit = applied(ctx, p)
+				Expect(list.FindString(unit.Files[file])).To(SatisfyAll(
+					ContainSubstring("feed.pt_1"), ContainSubstring(`"psi"`),
+				))
+			})
+
+			It("Should have no line for a file with no list", func(ctx SpecContext) {
+				unit.Files[file] = list.ReplaceAllString(unit.Files[file], "")
+				Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+					To(BeEmpty())
+			})
+
+			It("Should show and write another unit", func(ctx SpecContext) {
+				unit.Files[file] = list.ReplaceAllStringFunc(
+					unit.Files[file],
+					func(l string) string {
+						return strings.Replace(l, `"psi"`, `"bar"`, 1)
+					},
+				)
+				Expect(linePaths(MustSucceed(
+					apply(ctx, unit, session.UnitOptions{}),
+				))).To(Equal([]string{entry + "pt_1_double"}))
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+			})
+
+			It("Should refuse units that are no list, with their path", func(
+				ctx SpecContext,
+			) {
+				unit.Files[file] = list.ReplaceAllString(
+					unit.Files[file], `, "units": "psi"`,
+				)
+				Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channels.1.calculation: ")),
+					MatchError(ContainSubstring(`field "units" expects`)),
+				))
+			})
+		})
+
 		It("Should write a calculation after the ones that it reads", func(
 			ctx SpecContext,
 		) {

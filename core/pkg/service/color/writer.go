@@ -69,8 +69,7 @@ func (w Writer) Create(ctx context.Context, n *Named) error {
 // replace gives n the key and the handle of the stored color id and writes n in its
 // place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
 // there is none, and one wrapping validate.ErrValidation when a built-in would leave
-// the
-// "Series" palette or move into a project.
+// the "Series" palette or move into a project.
 func (w Writer) replace(ctx context.Context, id resource.ID, n *Named) (err error) {
 	if n.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err

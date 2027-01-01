@@ -25,18 +25,18 @@ const results = await Promise.allSettled(
   urls.map(async (url) => await inferRemoteSize(url)),
 );
 const failed: string[] = [];
-results.forEach((result, i) => {
+for (const [i, result] of results.entries()) {
   const url = urls[i];
   if (result.status === "rejected") {
     failed.push(url);
-    return;
+    continue;
   }
   const { width, height } = result.value;
   const old = recorded[url];
   if (old?.width !== width || old?.height !== height)
     console.log(`${url}: ${width}x${height}`);
   recorded[url] = { width, height };
-});
+}
 // Code point order, as Studio's upload writes it.
 const sorted = Object.fromEntries(
   Object.entries(recorded).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),

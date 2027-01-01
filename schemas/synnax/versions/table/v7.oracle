@@ -12,6 +12,7 @@ import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/text/v0"
 import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/color/v3"
@@ -230,7 +231,10 @@ Table struct extends v6.Table {
             names the table in files, links, and scripts. It is unique in its folder.
         """
     }
-    name
+    name          resource.Name {
+        @doc value           "is a human-readable name for the table."
+        @validate min_length 1
+    }
     gridlines     Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."
     }
@@ -249,4 +253,6 @@ Table struct extends v6.Table {
         """
         @validate min_length 1
     }
+
+    @go imex prepare
 }

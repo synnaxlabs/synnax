@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -136,20 +135,11 @@ func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) err
 	if p != nil {
 		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
 	}
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Log](keys...),
-			gorp.Match(func(_ gorp.Context, e *Log) (bool, error) {
-				return lo.FromPtr(e.Project) != lo.FromPtr(p), nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Log) *Log {
-			moved = append(moved, e.Key)
-			e.Project = p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Log) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {

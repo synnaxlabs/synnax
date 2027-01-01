@@ -1162,6 +1162,36 @@ class TestTaskClient:
         assert sent[filled]["args"] == {"a": 1}
         assert sent[kept]["config_hash"] == "old"
 
+    def test_execute_command_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should send the command of a caller that cannot read the status of the
+        rack."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        assert tsk.rack is not None
+        owner = sy.rack.resource_id(tsk.rack)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            key = sent.execute_command("test")
+            assert _sent_command(s, key)["task"] == str(tsk.key)
+
+    @pytest.mark.parametrize("config_hash", [None, "hash"])
+    def test_execute_commands_without_read_access(
+        self, client: sy.Synnax, config_hash: str | None
+    ) -> None:
+        """Should send the commands when the caller cannot retrieve the tasks, with
+        the config hash of the command or none."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
+        cmd = sy.task.NewCommand(task=tsk.key, type="test", config_hash=config_hash)
+        with client.open_streamer("sy_task_cmd") as s:
+            [key] = user_client.tasks.execute_commands([cmd])
+            assert _sent_command(s, key)["config_hash"] == (config_hash or "")
+
     def test_execute_command_without_args_sends_empty_object(
         self, client: sy.Synnax
     ) -> None:

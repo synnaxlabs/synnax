@@ -12,6 +12,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -255,12 +256,11 @@ LinePlot struct {
         @index sibling group project
         @search
     }
-    name     string        {
-        @doc value         "is a human-readable name for the line plot."
-        @index sibling     group project
+    name     resource.Name {
+        @doc value     "is a human-readable name for the line plot."
+        @index sibling group project
         @index sorted
         @search
-        @validate required
     }
     title    Title = {} {
         @doc value "is the plot title configuration."
@@ -644,7 +644,7 @@ LinePlot struct {
         zoom and pan capabilities.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "lineplot"

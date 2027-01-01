@@ -1,6 +1,7 @@
 absl
 acdt
 acontext
+acreateserial
 acst
 actiongraph
 actool
@@ -35,6 +36,7 @@ arcstatus
 arctask
 argjson
 armhf
+asasalint
 asname
 assetsv
 asyncua
@@ -51,6 +53,7 @@ backplane
 backslashreplace
 backticked
 badc
+badsetup
 basex
 bazelbuild
 bazelignore
@@ -64,6 +67,7 @@ bento
 bitrates
 blackbox
 bluenviron
+bodyclose
 bonilla
 bootout
 bootstrapper
@@ -120,6 +124,9 @@ confdef
 configdc
 configmarker
 confold
+containedctx
+contextcheck
+copyloopvar
 copyrightignore
 coredumpctl
 coverprofile
@@ -139,6 +146,7 @@ cschkpt
 csptrlog
 curlu
 curlupart
+cyclop
 dacl
 daqmx
 dataless
@@ -181,6 +189,8 @@ dprinter
 drawout
 dsamples
 dsymutil
+dupl
+dupword
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -191,6 +201,7 @@ eest
 einride
 elistt
 embbadcrc
+embeddedstructfieldcheck
 emilbon
 emiliano
 emptiable
@@ -199,6 +210,7 @@ endable
 endgroup
 enumerationv
 enumerationversions
+errchkjson
 errgroup
 errmatch
 errort
@@ -207,9 +219,12 @@ ethcat
 ethercat
 etimes
 excit
+exhaustruct
+extfile
 failf
 fanout
 fasthttp
+fatcontext
 favorited
 favoriting
 fctx
@@ -219,6 +234,7 @@ femtokelvins
 ffdxq
 fflate
 fgrpc
+fieldalignment
 fieldtest
 findstr
 fipsinstall
@@ -238,6 +254,7 @@ fromdate
 fset
 fspath
 FTDI
+funcorder
 funlen
 furb
 fuzztime
@@ -254,6 +271,7 @@ getrandom
 gfni
 ghcup
 ginkgohelper
+ginkgolinter
 ginkgosuite
 gitdir
 githubcli
@@ -265,9 +283,15 @@ glog
 glpat
 goacme
 goback
+gochecknoglobals
+gochecknoinits
+gochecksumtype
 gocognit
+goconst
 goconstants
 gocoverdir
+gocritic
+gocyclo
 gofips
 gofmt
 gofumpt
@@ -275,13 +299,17 @@ goldens
 golines
 gomega
 gomod
+gomoddirectives
+gomodguard
 gopls
 goproxy
 gopsutil
 gorace
 goroutineleak
 gortsplib
+gosmopolitan
 gotmp
+govet
 govulncheck
 gpgconf
 gpgga
@@ -295,6 +323,8 @@ handlepos
 hascomponent
 hasdc
 hashers
+hcertchainengine
+hcertstore
 headerless
 historizing
 historyless
@@ -328,16 +358,19 @@ imexdomain
 impls
 importmap
 indexeddb
+ineffassign
 infof
 ingesters
 ingestionconfigsv
 ingestv
 insertmacro
+interfacebloat
 interleavings
 interner
 ioav
 iovs
 irdt
+ireturn
 irkt
 irst
 itemless
@@ -374,6 +407,7 @@ libmodbus
 libopenblas
 libplctag
 librsvg
+libtoolize
 libwebkit
 lifecycles
 lineplot
@@ -424,6 +458,7 @@ millihertz
 millikelvins
 minh
 minisign
+missingperspec
 mjson
 mldsa
 mlkem
@@ -431,6 +466,7 @@ mmcss
 mmin
 mntonname
 mochi
+mockdriver
 modbus
 modeless
 modicon
@@ -443,6 +479,7 @@ multiedit
 multiplexor
 multiplexors
 musllinux
+musttag
 muxed
 muxes
 namedcolor
@@ -453,6 +490,7 @@ ncmd
 ndeath
 needrestart
 neondatabase
+nestedperspec
 nestif
 nethttp
 netsh
@@ -464,26 +502,33 @@ nico
 nidaqmx
 nilable
 nilinuxrt
+nilnil
 nisyscfg
 nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
+nlreturn
 nmake
 nmcli
 nmea
 noautostart
 nobrowse
+noctx
 nodesource
 nodesselection
 nodiscard
 nodistro
 nodrag
 nohup
+noinlineerr
 nolint
 nolintnextline
 nologo
+nonamedreturns
+nonoptional
 nonroot
 noownercopy
+nopan
 norecursedirs
 norestart
 noservice
@@ -498,6 +543,7 @@ nrconf
 nrse
 nsis
 ntdll
+nvme
 nzdt
 nzst
 objcopy
@@ -526,6 +572,7 @@ overrange
 owrite
 packfile
 paho
+paralleltest
 parsererror
 partitioner
 passwordpassword
@@ -564,6 +611,7 @@ pressurant
 procthrottlemin
 projectv
 prosys
+protogetter
 prrt
 prüfstand
 psapi
@@ -590,6 +638,7 @@ recenters
 recompiles
 reconfig
 reconnectable
+recvcheck
 redecode
 redecoded
 redoable
@@ -597,6 +646,7 @@ redpanda
 refetched
 refetches
 rehasher
+relayout
 relinks
 relock
 relocks
@@ -624,6 +674,7 @@ rockwellautomation
 rockyou
 rodata
 rotameter
+rposition
 rsaoaep
 rsapss
 rsasha
@@ -651,6 +702,7 @@ sddl
 sdset
 sdshow
 seccomp
+secp
 secrettestutil
 SECUREBITS
 sedosaur
@@ -666,6 +718,7 @@ shapekind
 shiki
 shownormal
 siftstack
+signkey
 siifind
 siigetbyte
 siistring
@@ -676,6 +729,7 @@ skia
 sntp
 socketcan
 soem
+spancheck
 sparkline
 sparklines
 sparseimage
@@ -764,6 +818,7 @@ tlsoverlay
 tobytes
 tokenless
 tombstoned
+tonot
 totp
 trackpad
 trimpath
@@ -809,6 +864,7 @@ unhold
 unhover
 unindexed
 unkeyed
+unlambda
 unlayered
 unlist
 unmarshals
@@ -837,16 +893,19 @@ untaken
 unthemed
 untimed
 unuse
+unusedresult
 unvalidated
 upserts
 uptrace
 usbmodem
 usbserial
 userns
+usetesting
 usint
 uuidjson
 uuidt
 valtype
+varnamelen
 vcan
 vcruntime
 vdisk
@@ -873,6 +932,7 @@ withcount
 withresolvers
 wordlists
 wordmark
+wrapcheck
 wrapf
 wrapverb
 writeback
@@ -896,3 +956,4 @@ yakt
 zeroable
 zidx
 zitadel
+zram

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "schemas/synnax/group"
 import "schemas/synnax/ni_chassis"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/handle"
@@ -45,15 +46,14 @@ Device struct {
         @ref kind      place
         @ref on_delete restrict
     }
-    name          string          {
-        @doc value         "is a human-readable name for the device."
+    name          resource.Name   {
+        @doc value     "is a human-readable name for the device."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     serial        string?         {
         @doc value    """

@@ -91,7 +91,7 @@ const cursorZSchema = z.object({
   /** key is the key of the panel at the position. */
   key: keyZ,
   /** name is the name of the panel at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -234,7 +234,7 @@ const panelZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the panel. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** root is the root of the panel tree. */
   root: nodeZ.prefault({ variant: "leaf", tabs: [] }),
   /**

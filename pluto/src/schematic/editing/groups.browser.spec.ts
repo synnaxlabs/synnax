@@ -649,8 +649,18 @@ describe("Schematic editing", () => {
 
   describe("groups", () => {
     const { PADDING } = Schematic.Node.GroupBox;
+    // The group as the upgrade leaves one of 0.62.
+    const GROUP: NewNode = {
+      key: "g",
+      position: { x: 80, y: 60 },
+      config: {
+        variant: "group_box",
+        label: { hidden: true },
+        padding: { top: 40, right: PADDING, bottom: PADDING, left: PADDING },
+      },
+    };
     const NODES: NewNode[] = [
-      { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+      GROUP,
       { ...valve("a", { x: 100, y: 100 }), parent: "g" },
       { ...valve("b", { x: 300, y: 100 }), parent: "g" },
     ];
@@ -768,7 +778,7 @@ describe("Schematic editing", () => {
     it("should take only the junction on a press of its tee", async () => {
       await renderSchematic(
         [
-          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          GROUP,
           { ...valve("a", { x: 100, y: 100 }), parent: "g" },
           { ...junction("j", { x: 300, y: 118 }), parent: "g" },
           { ...valve("b", { x: 500, y: 100 }), parent: "g" },
@@ -782,7 +792,7 @@ describe("Schematic editing", () => {
     it("should move only the junction on a drag of its tee", async () => {
       const s = await renderSchematic(
         [
-          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          GROUP,
           { ...valve("a", { x: 100, y: 100 }), parent: "g" },
           { ...junction("j", { x: 300, y: 118 }), parent: "g" },
           { ...valve("b", { x: 500, y: 100 }), parent: "g" },

@@ -337,6 +337,18 @@ var _ = Describe("Units", func() {
 			),
 		)
 
+		It("Should say that a series has no unit after its channel lost it", func(
+			ctx SpecContext,
+		) {
+			ch := channelWith(1, map[uint16]string{0: "bar", 1: "psi"})
+			r := newRecords(ch)
+			reader := open(ctx, r, units.Selection{}, pt1)
+			ch.Unit, ch.Units = 2, map[uint16]string{0: "bar", 1: "psi", 2: ""}
+			r.channels[pt1] = ch
+			Expect(reader.Convert(ctx, frame.NewUnary(pt1, seriesIn(2, 2.5)))).
+				To(Equal(frame.NewUnary(pt1, seriesIn(telem.UnknownUnit, 2.5))))
+		})
+
 		It("Should leave a series of a channel that it does not have", func(
 			ctx SpecContext,
 		) {

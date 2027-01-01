@@ -25,6 +25,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { text } from "@/text/aether";
+import { command } from "@/vis/command/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
@@ -46,6 +47,13 @@ const MAX_TEXT_INSET = 5;
 
 // The least space between a number and the footer under it, in pixels.
 const FOOTER_GAP = 2;
+
+// askedZ is what a field asked a device for last.
+const askedZ = z.object({
+  value: z.number(),
+  // sends is how many values the field has sent. A rise marks a new request.
+  sends: z.number(),
+});
 
 const missingZ = z.enum(["samples", "numbers"]);
 
@@ -100,6 +108,9 @@ const valueState = live.stateZ.extend({
       optional: z.boolean().default(false),
     })
     .optional(),
+  // asked draws a check after the value while the device reports what it was asked for.
+  // It is absent while a person types another value.
+  asked: askedZ.optional(),
   // sparkline draws the recent samples of the value beside it or behind it.
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
@@ -129,6 +140,8 @@ interface Group {
   groupWidth: number;
   /** The part of the host left of the units. */
   width: number;
+  /** Where the number and its units end. */
+  end: number;
 }
 
 const PASSES = [render.UPPER_2D];
@@ -157,6 +170,25 @@ export const widestOf = (
   const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
   return notation.stringifyNumber(whole, precision, n);
 };
+
+/**
+ * @returns a value with all its decimals, or an empty string for NaN. Other programs
+ * read it as a number, so an exponent has a plain E.
+ */
+export const textOf = (
+  value: number,
+  precision?: number,
+  n?: notation.Notation,
+): string =>
+  Number.isNaN(value)
+    ? ""
+    : notation
+        .stringifyNumber(
+          value,
+          precision ?? valueState.shape.precision.parse(undefined),
+          n ?? valueState.shape.notation.parse(undefined),
+        )
+        .replace("ᴇ", "E");
 
 /** What sets the room that {@link groupEdge} returns, in px. */
 export interface GroupEdgeOptions {
@@ -243,6 +275,8 @@ interface Layout extends render.BoxedLayout {
   fontHeight: number;
   color: color.Color;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
+  /** Where the check draws. Null while the value is not what was asked for. */
+  check: box.Box | null;
   sparkline: sparkline.Layout | null;
   /** The width that the value asks main for after this frame. */
   width: number;
@@ -288,6 +322,9 @@ interface InternalState {
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
+  // The last request, and the value that the device reported when it went out.
+  asked?: z.infer<typeof askedZ>;
+  from?: number;
   sparkline?: sparkline.Sparkline;
   // Lays the group out again when a held width expires, as data may have stopped.
   release?: ReturnType<typeof setTimeout>;
@@ -324,6 +361,7 @@ export class Value
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
+    this.followAsked();
     if (this.state.sparkline == null) {
       i.sparkline?.cleanup();
       i.sparkline = undefined;
@@ -340,17 +378,34 @@ export class Value
     i.live.cleanup();
   }
 
+  // followAsked keeps the value that the device reported when a request went out.
+  private followAsked(): void {
+    const { internal: i } = this;
+    const { asked } = this.state;
+    if (asked == null) return;
+    if (asked.value === i.asked?.value && asked.sends === i.asked.sends) return;
+    // The first request that the field knows of can be old, unless the field sent it.
+    const isNew = i.asked != null || asked.sends > 0;
+    const { data } = i.live.source.value();
+    i.from = isNew && !Number.isNaN(data) ? data : undefined;
+    i.asked = asked;
+  }
+
+  private agrees({ data, mismatched }: telem.Result<number>): boolean {
+    const { asked, stale, precision } = this.state;
+    if (asked == null || stale || mismatched === true) return false;
+    return command.agree(asked.value, data, { from: this.internal.from, precision });
+  }
+
   get box(): box.Box {
     return this.state.box;
   }
 
-  /**
-   * The last value with all its decimals, or an empty string before one arrives. Other
-   * programs read it as a number, so an exponent has a plain E.
-   */
-  get text(): string {
-    const value = this.internal.live.source.value().data;
-    return Number.isNaN(value) ? "" : this.format(value).replace("ᴇ", "E");
+  /** The last value as {@link textOf} gives it, or null while it loads. */
+  get text(): string | null {
+    const { data: value, status } = this.internal.live.source.value();
+    if (Number.isNaN(value) && status.variant === "loading") return null;
+    return textOf(value, this.state.precision, this.state.notation);
   }
 
   private get missing(): Missing | undefined {
@@ -479,7 +534,10 @@ export class Value
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
-      const most = total - edges - unitsWidth;
+      // The number keeps the room of a check, so one that shows moves nothing.
+      const check =
+        this.internal.asked == null ? 0 : command.CHECK_GAP + this.fontHeight;
+      const most = total - edges - unitsWidth - check;
       for (let p = this.state.precision - 1; p >= 0 && slot.width > most; p--) {
         text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
@@ -497,6 +555,7 @@ export class Value
       room,
       groupWidth,
       width: unitsWidth > 0 ? Math.ceil(start + slot.width) : groupWidth,
+      end: start + content,
     };
   }
 
@@ -511,7 +570,8 @@ export class Value
     const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
-    const { data: value, unit: units, converted, mismatched } = source.value();
+    const result = source.value();
+    const { data: value, unit: units, converted, mismatched } = result;
     const unitsRequired = converted === true || mismatched === true;
     const grouped = groupState != null && (!groupState.optional || unitsRequired);
     if (grouped) this.changeUnits(units ?? groupState.units);
@@ -548,6 +608,10 @@ export class Value
     });
     offset.y = middle + dims.height / 2;
     const position = xy.translate(topLeft, offset);
+    const end = { x: group?.end ?? offset.x + dims.width, y: middle };
+    const check = this.agrees(result)
+      ? command.checkBox(xy.translate(topLeft, end), fontHeight)
+      : null;
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
@@ -561,7 +625,9 @@ export class Value
     });
     return {
       box: viewportScale.box(
-        plot != null ? b : this.drawnBox(text, negative, position, fontHeight, clip),
+        plot != null
+          ? b
+          : this.drawnBox({ text, negative, position, fontHeight, clip, check }),
       ),
       transform: viewportScale,
       text,
@@ -570,6 +636,7 @@ export class Value
       fontHeight,
       color: empty ? this.placeholderColor : this.textColor,
       clip,
+      check,
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
@@ -582,13 +649,17 @@ export class Value
 
   // drawnBox returns a box that holds every pixel that draw paints, in the units of the
   // value's box.
-  private drawnBox(
-    text: string,
-    negative: boolean,
-    position: xy.XY,
-    fontHeight: number,
-    clip: Layout["clip"],
-  ): box.Box {
+  private drawnBox({
+    text,
+    negative,
+    position,
+    fontHeight,
+    clip,
+    check,
+  }: Pick<
+    Layout,
+    "text" | "negative" | "position" | "fontHeight" | "clip" | "check"
+  >): box.Box {
     const { live, fontString } = this.internal;
     const textBox = (value: string, at: xy.XY): box.Box =>
       live.renderCtx.text.box(value, fontString, at, FILL_TEXT_OPTIONS);
@@ -597,6 +668,7 @@ export class Value
       parts.push(
         textBox("-", xy.translateX(position, -fontHeight * NEGATIVE_SIGN_OFFSET)),
       );
+    if (check != null) parts.push(check);
     const drawn = box.bound(parts);
     return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
@@ -639,6 +711,12 @@ export class Value
         FILL_TEXT_OPTIONS,
       );
     canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);
+    if (layout.check != null)
+      command.drawCheck(
+        canvas,
+        layout.check,
+        fade.ink(command.checkColor(live.theme, this.state.fill), this.state.faded),
+      );
   }
 
   afterDraw(layout: Layout | null): void {

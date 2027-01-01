@@ -129,6 +129,135 @@ var _ = Describe("Units of a program", func() {
 			}, channel.UnitKey(0), telem.TimestampT),
 	)
 
+	Describe("Samples in a new unit", func() {
+		const later = channel.UnitKey(40_000)
+		// in returns a channel of whole numbers that was in psi, and is now in the unit
+		// that text names.
+		in := func(text string) channel.Channel {
+			ch := channel.Channel{
+				RawKey:   a,
+				DataType: telem.Int16T,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}
+			if text != "psi" {
+				ch.Unit, ch.Units[later] = later, text
+			}
+			return ch
+		}
+		psi, follows := []channel.UnitUse{{Channel: a}}, []channel.UnitUse(nil)
+
+		DescribeTable("TypeOf",
+			func(text string, uses []channel.UnitUse, want telem.DataType) {
+				Expect(channel.TypeOf(in(text), uses)).To(Equal(want))
+			},
+			Entry("a program that follows the unit", "bar", follows, telem.Int16T),
+			Entry("a program in another unit", "bar", psi, telem.Float64T),
+			Entry("a program in the same unit", "psi", psi, telem.Int16T),
+		)
+
+		DescribeTable("SampleChanges with another unit",
+			func(prev, next string, uses []channel.UnitUse, want string) {
+				var changes []channel.ProgramChange
+				if want != "" {
+					changes = []channel.ProgramChange{{Message: want}}
+				}
+				Expect(channel.Change{Prev: in(prev), Next: in(next)}.
+					SampleChanges(uses)).To(Equal(changes))
+			},
+			Entry("a unit that does not convert", "psi", "V", follows,
+				"skips each new sample, since V does not convert to psi"),
+			Entry("a unit that converts", "psi", "bar", follows, ""),
+			Entry("no unit", "psi", "", follows, ""),
+			Entry("a program that names the unit", "psi", "V", psi,
+				"skips each new sample, since V does not convert to psi"),
+			Entry("a program that skipped the samples before", "A", "V", psi, ""),
+			Entry("a program from before the unit", "psi", "V",
+				[]channel.UnitUse{{Channel: a, Unit: ignored}},
+				"skips each new sample, since V does not convert to psi"),
+		)
+
+		DescribeTable("WriteChanges",
+			func(prev, next string, uses []channel.UnitUse, want string) {
+				var changes []channel.ProgramChange
+				if want != "" {
+					changes = []channel.ProgramChange{{Message: want}}
+				}
+				Expect(channel.Change{Prev: in(prev), Next: in(next)}.
+					WriteChanges(uses)).To(Equal(changes))
+			},
+			Entry("a unit that does not convert", "psi", "V", follows,
+				"writes each sample in psi, which does not convert to V"),
+			Entry("a unit that converts", "psi", "bar", follows, ""),
+			Entry("no unit", "psi", "", follows, ""),
+			Entry("a program that names the unit", "psi", "V", psi,
+				"writes each sample in psi, which does not convert to V"),
+			Entry("a program that did not convert before", "A", "V", psi, ""),
+		)
+
+		DescribeTable("SampleChanges with a corrected unit",
+			func(has, corrected [2]string, uses []channel.UnitUse, want string) {
+				// The channel had the first text, and has the second one now.
+				in := func(texts [2]string) channel.Channel {
+					return channel.Channel{
+						RawKey: a,
+						Unit:   later,
+						Units: map[channel.UnitKey]string{
+							0:     texts[0],
+							later: texts[1],
+						},
+					}
+				}
+				var changes []channel.ProgramChange
+				if want != "" {
+					changes = []channel.ProgramChange{{Message: want}}
+				}
+				Expect(channel.Change{Prev: in(has), Next: in(corrected)}.
+					SampleChanges(uses)).To(Equal(changes))
+			},
+			Entry("another unit of the program", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"}, psi,
+				"converts each new sample from bar to kPa"),
+			Entry("another unit of the channel", [2]string{"psi", "bar"},
+				[2]string{"psi", "kPa"}, psi,
+				"converts each new sample from kPa to psi"),
+			Entry("a conversion that goes away", [2]string{"psi", "bar"},
+				[2]string{"bar", "bar"}, psi,
+				"converts each new sample from bar to psi until this change"),
+			Entry("a unit that does not convert", [2]string{"psi", "bar"},
+				[2]string{"V", "bar"}, psi,
+				"skips each new sample, since bar does not convert to V"),
+			Entry("samples that convert again", [2]string{"V", "bar"},
+				[2]string{"psi", "bar"}, psi,
+				"converts each new sample from bar to psi"),
+			Entry("samples that need no conversion again", [2]string{"V", "bar"},
+				[2]string{"bar", "bar"}, psi,
+				"skips each new sample until this change"),
+			Entry("samples that still do not convert", [2]string{"V", "bar"},
+				[2]string{"A", "bar"}, psi, ""),
+			Entry("another name of one size", [2]string{"mbar", "bar"},
+				[2]string{"hPa", "bar"}, psi, ""),
+			Entry("a program that follows the unit", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"}, follows, ""),
+			Entry("a program from before the unit", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"},
+				[]channel.UnitUse{{Channel: a, Unit: ignored}},
+				"converts each new sample from bar to kPa"),
+		)
+
+		It("Should give a program with no unit every sample", func() {
+			none := in("")
+			volts := none
+			volts.Unit = later + 1
+			volts.Units = map[channel.UnitKey]string{
+				0:          "psi",
+				later:      "",
+				volts.Unit: "V",
+			}
+			Expect(channel.Change{Prev: none, Next: volts}.
+				SampleChanges([]channel.UnitUse{{Channel: a, Unit: later}})).To(BeNil())
+		})
+	})
+
 	Describe("FirstUnits", func() {
 		It("Should return the labels with a new unit and no old one", func() {
 			labels := map[channel.Key]channel.UnitLabel{
@@ -166,38 +295,33 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
-	Describe("WithFileUnits", func() {
-		It("Should keep the units when the file ignores the same channels", func() {
-			uses := []channel.UnitUse{
-				{Channel: a, Unit: ignored}, {Channel: b, Unit: 1},
-			}
-			Expect(channel.WithFileUnits(
-				uses, []channel.UnitUse{{Channel: a, Unit: ignored}},
-			)).To(Equal(uses))
+	Describe("PinUnit", func() {
+		It("Should add an entry for the channel", func() {
+			uses := []channel.UnitUse{{Channel: a, Unit: 1}}
+			Expect(channel.PinUnit(uses, b, 2)).To(Equal([]channel.UnitUse{
+				{Channel: a, Unit: 1}, {Channel: b, Unit: 2},
+			}))
+			Expect(uses).To(HaveLen(1))
 		})
 
-		It("Should ignore only the channels of the file", func() {
-			uses := []channel.UnitUse{
-				{
-					Channel: a,
-					Unit:    ignored,
-				},
-				{Channel: b, Unit: 1},
-				{Channel: 3, Unit: 2},
-			}
-			Expect(channel.WithFileUnits(
-				uses, []channel.UnitUse{{Channel: b, Unit: ignored}},
-			)).To(Equal([]channel.UnitUse{
-				{Channel: 3, Unit: 2}, {Channel: b, Unit: ignored},
-			}))
-			Expect(uses).To(HaveLen(3))
+		It("Should keep the entry that the channel has", func() {
+			uses := []channel.UnitUse{{Channel: a, Unit: ignored}}
+			Expect(channel.PinUnit(uses, a, 2)).To(Equal(uses))
 		})
 	})
 
-	Describe("KeepUnits", func() {
+	Describe("DropUnit", func() {
+		It("Should drop the unit of the channel", func() {
+			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}
+			Expect(channel.DropUnit(uses, a)).To(Equal([]channel.UnitUse{{Channel: b}}))
+			Expect(uses).To(Equal([]channel.UnitUse{{Channel: a}, {Channel: b}}))
+		})
+	})
+
+	Describe("UsedUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}
-			Expect(channel.KeepUnits(uses, []channel.Key{b})).
+			Expect(channel.UsedUnits(uses, []channel.Key{b})).
 				To(Equal([]channel.UnitUse{{Channel: b}}))
 			Expect(uses).To(Equal([]channel.UnitUse{{Channel: a}, {Channel: b}}))
 		})

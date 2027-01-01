@@ -59,7 +59,9 @@ var _ = Describe("Server", func() {
 	}
 	get := func(ctx context.Context, url string) int {
 		GinkgoHelper()
-		req := MustSucceed(http.NewRequestWithContext(ctx, http.MethodGet, url, nil))
+		req := MustSucceed(
+			http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody),
+		)
 		tr := &http.Transport{DisableKeepAlives: true}
 		return MustSucceed(httptestutil.Send(tr.RoundTrip, req)).StatusCode
 	}

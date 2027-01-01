@@ -686,24 +686,30 @@ describe("Input.DateTime", () => {
     });
 
     it("should drop the readings of a phrase that fail", () => {
-      const onChange = vi.fn();
-      const start = TimeStamp.now();
-      const { container } = render(
-        <Input.DateTime
-          value={VALUE}
-          onChange={onChange}
-          bound="end"
-          check={(to) => (to.before(start) ? "Too early" : null)}
-        />,
-      );
-      const field = open(container);
-      type(field, "yesterday");
-      fireEvent.keyDown(field, { key: "Enter" });
-      expect(screen.getByText("Too early")).toBeTruthy();
-      expect(onChange).not.toHaveBeenCalled();
-      type(field, "tomorrow");
-      fireEvent.keyDown(field, { key: "Enter" });
-      expect(onChange).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 9, 4, 14, 5));
+        const onChange = vi.fn();
+        const start = TimeStamp.now();
+        const { container } = render(
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            bound="end"
+            check={(to) => (to.before(start) ? "Too early" : null)}
+          />,
+        );
+        const field = open(container);
+        type(field, "yesterday");
+        fireEvent.keyDown(field, { key: "Enter" });
+        expect(screen.getByText("Too early")).toBeTruthy();
+        expect(onChange).not.toHaveBeenCalled();
+        type(field, "tomorrow");
+        fireEvent.keyDown(field, { key: "Enter" });
+        expect(onChange).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("should disable only the actions that fail, and say why", async () => {

@@ -54,7 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use.
+	// Channel creates the channels that tasks use, and gives the data types that the
+	// config hash of a task covers. With none, the hash covers no data types.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
@@ -208,8 +209,10 @@ func OpenService(
 				if gorp.IsMigrating(tx) {
 					return nil
 				}
-				_, err := s.NewWriter(tx).targetSet(ctx, key)
-				return err
+				return gorp.Derive(tx, func() error {
+					_, err := s.NewWriter(tx).targetSet(ctx, key)
+					return err
+				})
 			},
 		})
 	}
@@ -384,6 +387,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
 		rackOf:     s.cfg.RackOf,
+		channels:   s.cfg.Channel,
 	}
 }
 

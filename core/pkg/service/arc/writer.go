@@ -83,9 +83,10 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 // Create creates the given Arc in the root folder. If the Arc does not have a key, a
-// new key will be generated. Create returns an error wrapping validate.ErrValidation
-// when an Arc with the key exists. It keeps the units of a, so the numbers of a
-// restored or copied Arc mean what they meant.
+// new key will be generated. If it has no handle, Create makes one from its name. It
+// keeps the units of a, so the numbers of a restored or copied Arc mean what they
+// meant. Create returns an error wrapping validate.ErrValidation when an Arc with the
+// key exists, or when another entry of the root folder has the name or the handle.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
 	return w.create(ctx, a, w.root)
 }
@@ -120,16 +121,13 @@ func (w Writer) create(ctx context.Context, a *Arc, in folder.Key) error {
 		return err
 	}
 	module := a.Type() == TypeModule
-	at, err := w.placeEntry(
-		ctx,
-		placement{},
-		placement{folder: in, project: b.Project},
-		true,
-		a.ResourceID(),
-		b.Name,
-		module,
+	at, err := w.place(
+		ctx, placement{}, placement{folder: in, project: b.Project},
 	)
 	if err != nil {
+		return err
+	}
+	if b.Handle, err = w.createEntry(ctx, at, arcEntry(*a)); err != nil {
 		return err
 	}
 	b.Folder, b.Project = &at.folder, at.project
@@ -482,7 +480,7 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 // the channels that it then no longer holds.
 func (w Writer) withKeys(b Base, reads, writes []channel.Key) Base {
 	b.Reads, b.Writes = reads, writes
-	b.Units = channel.KeepUnits(b.Units, w.held.all(b))
+	b.Units = channel.UsedUnits(b.Units, w.held.all(b))
 	return b
 }
 

@@ -287,15 +287,62 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.List>
 
-<Problem.Item message={"channel <name> already has the unit <unit>"}>
+<Problem.Item
+  message={
+    "Stop each running task that writes the channel, change the unit, and start it again: <tasks>."
+  }
+>
   <Problem.Cause>
-    A `set_unit` action gives a first unit to the new samples of a channel. This channel
-    has a unit.
+    A running task sends its samples in the unit that the channel had when the task
+    started.
   </Problem.Cause>
   <Problem.Fix>
-    If the unit is wrong, [correct
-    it](/reference/channels#can-i-change-the-unit-of-a-channel). To write samples in
-    another unit, name it in the [writer](/reference/client/write-data#writer-options).
+    Stop each task in the message, change the unit, and start the tasks again. A
+    [correction](/reference/channels#can-i-change-the-unit-of-a-channel) of a wrong unit
+    works while a task runs.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Remove the channel from each task that sends it out, since the task would send the numbers of the new unit: <tasks>."
+  }
+>
+  <Problem.Cause>
+    A write task sends the numbers of the channel to a device. After the change, the
+    device would get bar where it takes psi.
+  </Problem.Cause>
+  <Problem.Fix>
+    Remove the channel from each task in the message, or create a channel in the new
+    unit for the other uses.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives its results in <unit>, which does not convert to <unit>'
+  }
+>
+  <Problem.Cause>
+    You gave a calculated channel a unit of another kind than its results have, such as
+    V for a pressure.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the calculation first, or correct the unit with **It was always**.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives whole numbers in <unit>, and in <unit> they have a fraction'
+  }
+>
+  <Problem.Cause>
+    The channel holds whole numbers, and a converted result such as 3.45 bar is not one.
+  </Problem.Cause>
+  <Problem.Fix>
+    Make the expression give an `f64`, such as `return f64(p_psi)`, then change the
+    unit.
   </Problem.Fix>
 </Problem.Item>
 

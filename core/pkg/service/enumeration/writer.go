@@ -63,8 +63,7 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 // replace gives e the key and the handle of the stored enumeration id and writes e in
 // its place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
 // when there is none, and one wrapping validate.ErrValidation when a built-in would
-// move
-// into a project.
+// move into a project.
 func (w Writer) replace(
 	ctx context.Context,
 	id resource.ID,

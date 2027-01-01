@@ -204,9 +204,8 @@ export const useNotifications = ({
       if (!prev.has(key)) next.add(key);
       if (existing != null) {
         const id = identity(existing);
-        statusesRef.current
-          .filter((status) => identity(status) === id)
-          .forEach((status) => next.add(status.key));
+        for (const status of statusesRef.current)
+          if (identity(status) === id) next.add(status.key);
       }
       if (next.size == 0) return prev;
       return new Set([...next, ...prev]);
@@ -216,7 +215,7 @@ export const useNotifications = ({
   const silenceAll = () => {
     setSilencedKeys((prev) => {
       const next = new Set(prev);
-      statusesRef.current.forEach(({ key }) => next.add(key));
+      for (const { key } of statusesRef.current) next.add(key);
       return next;
     });
   };

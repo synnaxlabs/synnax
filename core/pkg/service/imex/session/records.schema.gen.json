@@ -112,8 +112,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -170,8 +169,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -857,9 +855,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "can_bus.FD": {
@@ -945,8 +940,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -972,8 +966,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -1568,7 +1561,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1620,7 +1613,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1816,7 +1809,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1857,7 +1850,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1893,7 +1886,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1927,7 +1920,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1988,9 +1981,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "ethercat_slave.OpModeChoice": {
@@ -2062,9 +2052,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "ethercat_slave.StartupParameter": {
@@ -3312,9 +3299,6 @@
           "description": "transport is how the Driver connects to the server: in plain text or over TLS."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "icd.BinaryField": {
@@ -5341,6 +5325,11 @@
           "type": "string",
           "format": "uuid"
         },
+        "name": {
+          "description": "name is the path of the channel that a deploy creates for the field, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
+        },
         "raw": {
           "$ref": "#/$defs/scale.RawReadings",
           "description": "raw says where the task saves the readings, if it does."
@@ -5909,6 +5898,11 @@
           "description": "field is the key of the message field to fill.",
           "type": "string",
           "format": "uuid"
+        },
+        "name": {
+          "description": "name is the path of the command channel that a deploy creates for the field, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
         },
         "type": {
           "const": "channel"
@@ -6730,7 +6724,6 @@
         }
       },
       "required": [
-        "name",
         "brokers"
       ],
       "additionalProperties": false
@@ -6916,7 +6909,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6975,7 +6968,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7029,7 +7022,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7219,7 +7212,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7249,7 +7242,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7274,7 +7267,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7300,7 +7293,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7363,9 +7356,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "lineplot.Aggregation": {
@@ -7575,9 +7565,6 @@
           "description": "title is the plot title configuration."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "lineplot.ManualBounds": {
@@ -7949,9 +7936,6 @@
           "default": false
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "log.TimestampConfig": {
@@ -8011,7 +7995,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8122,7 +8106,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8177,9 +8161,6 @@
           "pattern": "^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$"
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "modbus.ReadChannel": {
@@ -8353,7 +8334,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8394,7 +8375,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8444,7 +8425,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8504,7 +8485,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8555,7 +8536,7 @@
           "maximum": 250
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8605,7 +8586,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8665,7 +8646,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8716,7 +8697,7 @@
           "maximum": 250
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8881,7 +8862,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8931,7 +8912,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8983,7 +8964,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9289,9 +9270,6 @@
           "description": "request_policy limits and paces the requests that the Driver sends."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "modbus_server.StopBits": {
@@ -9398,7 +9376,7 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "name is the name of the command channel to create.",
+          "description": "name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives the channel its default name.",
           "type": "string",
           "minLength": 1
         },
@@ -9827,7 +9805,7 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "name is the name of the command channel to create.",
+          "description": "name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives the channel its default name.",
           "type": "string",
           "minLength": 1
         },
@@ -10144,9 +10122,6 @@
           "description": "transport is the transport that the Core connects to the broker over."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "mqtt_broker.Sparkplug": {
@@ -10697,7 +10672,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10774,7 +10749,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10866,7 +10841,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10948,7 +10923,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11025,7 +11000,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11097,7 +11072,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11169,7 +11144,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11246,7 +11221,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11328,7 +11303,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11410,7 +11385,7 @@
           "default": 0
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11478,7 +11453,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11550,7 +11525,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11642,7 +11617,7 @@
           "default": 0
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11724,7 +11699,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11800,7 +11775,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11882,7 +11857,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11968,7 +11943,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12045,7 +12020,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12122,7 +12097,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12184,7 +12159,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12251,7 +12226,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12378,7 +12353,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12418,7 +12393,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12496,7 +12471,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12536,7 +12511,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12899,7 +12874,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12978,7 +12953,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13063,7 +13038,7 @@
           "maximum": 9007199254740991
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13152,7 +13127,7 @@
           "maximum": 9007199254740991
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13234,7 +13209,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13344,7 +13319,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13432,7 +13407,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13504,7 +13479,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13581,7 +13556,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13658,7 +13633,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -13747,7 +13722,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -14056,7 +14031,7 @@
           "maximum": 31
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -14082,7 +14057,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -14121,7 +14096,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         }
@@ -14370,9 +14345,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "ni_device.Device": {
@@ -14389,9 +14361,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "ni_device.TerminalConfig": {
@@ -14444,7 +14413,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -14670,7 +14639,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -15029,9 +14998,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "pagerduty.Alert": {
@@ -15221,9 +15187,6 @@
           "description": "root is the root of the panel tree."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "panel.Tab": {
@@ -15372,9 +15335,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rack_task.StatusConfig": {
@@ -15477,9 +15437,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rtsp.ReadConfig": {
@@ -15497,6 +15454,11 @@
             "string",
             "integer"
           ]
+        },
+        "channel_name": {
+          "description": "channel_name is the path of the channel that a deploy creates, such as pad.camera_1: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
         },
         "data_saving_disabled": {
           "description": "data_saving_disabled is true when task telemetry is not persisted to disk.",
@@ -15640,9 +15602,6 @@
           "description": "transport is the transport that the Core connects to the camera over."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "scale.RawReadings": {
@@ -16705,6 +16664,160 @@
         "stretch"
       ]
     },
+    "schematic.GaugeShape": {
+      "description": "GaugeShape is how much of a circle the ring of a gauge covers.",
+      "type": "string",
+      "enum": [
+        "two_thirds",
+        "three_quarters",
+        "half"
+      ]
+    },
+    "schematic.GroupLayout": {
+      "description": "GroupLayout is how a group lines its members up.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "row",
+            "column",
+            "grid"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "row"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.row"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "column"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.column"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "grid"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.grid"
+          }
+        }
+      ]
+    },
+    "schematic.GroupLayout.column": {
+      "description": "column puts the members one below the other.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "column"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.grid": {
+      "description": "grid fills lines of a fixed number of members, from the top.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "columns": {
+          "description": "columns is the number of members side by side.",
+          "type": "integer",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 255
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "grid"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.row": {
+      "description": "row puts the members side by side.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "row"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "schematic.Handle": {
       "description": "Handle is a reference to a specific connection point on a specific node. For schematics, param is the symbol handle key (e.g. inlet, outlet).",
       "type": "object",
@@ -17163,6 +17276,10 @@
           "$ref": "#/$defs/schematic.ControlStateConfig",
           "description": "control is the control state display configuration."
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -17199,6 +17316,23 @@
           "$ref": "#/$defs/schematic.ComponentSize",
           "description": "size is the rendered size preset of the button.",
           "default": "medium"
+        },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "variant": {
           "const": "button"
@@ -17308,16 +17442,19 @@
       "description": "gauge is the configuration for gauge symbols.",
       "type": "object",
       "properties": {
+        "bar_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "bar_color is the color of the bar that fills to the value, a named color or a fixed color. Absent draws gray, and a transparent color draws no bar."
+        },
         "bar_width": {
-          "description": "bar_width is the thickness of the gauge arc in pixels.",
+          "description": "bar_width is the thickness of the bar in pixels. Absent takes it from the size.",
           "type": "integer",
-          "default": 10,
           "minimum": 1,
           "maximum": 65535
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the numeric range displayed by the gauge."
+          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -17330,10 +17467,11 @@
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the displayed value.",
-          "default": "h5"
+        "limits_width": {
+          "description": "limits_width is the thickness of the limits in pixels when they draw beside the bar. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
@@ -17355,12 +17493,31 @@
           "minimum": 0,
           "maximum": 17
         },
+        "redline": {
+          "$ref": "#/$defs/color.Scale",
+          "description": "redline holds the limits as threshold bands."
+        },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
           "type": "integer",
           "default": 1,
           "minimum": 1,
           "maximum": 65535
+        },
+        "scale_visible": {
+          "description": "scale_visible shows numbers and ticks around the ring.",
+          "type": "boolean",
+          "default": false
+        },
+        "shape": {
+          "$ref": "#/$defs/schematic.GaugeShape",
+          "description": "shape is how much of a circle the ring covers.",
+          "default": "two_thirds"
+        },
+        "size": {
+          "$ref": "#/$defs/schematic.ComponentSize",
+          "description": "size is the rendered size preset of the gauge.",
+          "default": "medium"
         },
         "staleness_timeout": {
           "description": "staleness_timeout is the span after which the value is considered stale.",
@@ -17372,12 +17529,15 @@
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
-        "stroke_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "stroke_color is the color of the gauge arc, a named color or a fixed color."
+        "target_channel": {
+          "description": "target_channel is the channel whose value the target marks, or 0 when there is no target.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "units": {
-          "description": "units is the unit suffix displayed after the value.",
+          "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
         },
@@ -17397,6 +17557,32 @@
         "assembly": {
           "description": "assembly is true for a tank grouped with its accessories.",
           "type": "boolean"
+        },
+        "border_radius": {
+          "description": "border_radius is the radius of the corners of the box in pixels. Absent draws 9.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "fill_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "fill_color is the fill color of the box, a named color or a fixed color. Absent draws no fill."
+        },
+        "label": {
+          "$ref": "#/$defs/schematic.LabelConfig",
+          "description": "label is the label that the box draws above its members."
+        },
+        "layout": {
+          "$ref": "#/$defs/schematic.GroupLayout",
+          "description": "layout is how the box lines its members up. Absent, each member stays where it was put."
+        },
+        "padding": {
+          "$ref": "#/$defs/schematic.Padding",
+          "description": "padding is the space between the edges of the box and its members. Absent is 16 pixels on each side of a box with a fill or a border, and none on another box."
+        },
+        "stroke_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "stroke_color is the border color of the box, a named color or a fixed color. Absent draws no border."
         },
         "variant": {
           "const": "group_box"
@@ -17440,7 +17626,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 150,
           "minimum": 1,
@@ -17737,23 +17923,19 @@
       "description": "scale is the configuration for standalone scale symbols.",
       "type": "object",
       "properties": {
-        "axis_color": {
+        "bar_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "axis_color is the color of the axis and its ticks, a named color or a fixed color."
+          "description": "bar_color is the color of the bar that fills to the value, a named color or a fixed color. Absent draws gray, and a transparent color draws no bar."
+        },
+        "bar_width": {
+          "description": "bar_width is the thickness of the bar in pixels. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the numeric range the indicator maps onto its extent."
-        },
-        "caret_hidden": {
-          "description": "caret_hidden hides the caret marking the current value.",
-          "type": "boolean",
-          "default": false
-        },
-        "caret_side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "caret_side is the edge the value readout sits on.",
-          "default": "right"
+          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -17762,22 +17944,22 @@
             "integer"
           ]
         },
-        "dimensions": {
-          "$ref": "#/$defs/spatial.Dimensions",
-          "description": "dimensions is the size of the bar alone in pixels. The tick gutter beside it adds to the rendered size."
-        },
         "label": {
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "level_color is the color of the filled portion, the caret, and the value readout border, a named color or a fixed color."
+        "length": {
+          "description": "length is the length of the bar in pixels.",
+          "type": "integer",
+          "default": 160,
+          "minimum": 1,
+          "maximum": 65535
         },
-        "level_hidden": {
-          "description": "level_hidden hides the filled portion.",
-          "type": "boolean",
-          "default": false
+        "limits_width": {
+          "description": "limits_width is the thickness of the limits in pixels when they draw beside the bar. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
@@ -17799,6 +17981,10 @@
           "minimum": 0,
           "maximum": 17
         },
+        "redline": {
+          "$ref": "#/$defs/color.Scale",
+          "description": "redline holds the limits as threshold bands."
+        },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
           "type": "integer",
@@ -17807,14 +17993,14 @@
           "maximum": 65535
         },
         "scale_hidden": {
-          "description": "scale_hidden hides the axis and its tick labels.",
+          "description": "scale_hidden hides the numbers and the ticks along the bar.",
           "type": "boolean",
           "default": false
         },
-        "side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "side is the edge the axis is drawn along.",
-          "default": "right"
+        "size": {
+          "$ref": "#/$defs/schematic.ComponentSize",
+          "description": "size is the rendered size preset of the text and the bar.",
+          "default": "medium"
         },
         "staleness_timeout": {
           "description": "staleness_timeout is the span after which the value is considered stale.",
@@ -17826,18 +18012,22 @@
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
-        "text_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the color of the tick labels, a named color or a fixed color."
-        },
-        "text_style": {
-          "$ref": "#/$defs/text.Ref",
-          "description": "text_style is the size and weight of the tick labels."
+        "target_channel": {
+          "description": "target_channel is the channel whose value the target marks, or 0 when there is no target.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "units": {
-          "description": "units is the unit suffix displayed after each tick label.",
+          "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
+        },
+        "value_hidden": {
+          "description": "value_hidden hides the number.",
+          "type": "boolean",
+          "default": false
         },
         "variant": {
           "const": "scale"
@@ -17877,7 +18067,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -17966,7 +18156,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -18016,6 +18206,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
@@ -18444,6 +18639,41 @@
       },
       "additionalProperties": false
     },
+    "schematic.Padding": {
+      "description": "Padding is the space in pixels inside each edge of a box.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "description": "bottom is the space at the bottom.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "left": {
+          "description": "left is the space at the left.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "right": {
+          "description": "right is the space at the right.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "top": {
+          "description": "top is the space at the top.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "additionalProperties": false
+    },
     "schematic.Page": {
       "description": "Page identifies a page an off-page reference links to.",
       "type": "object",
@@ -18556,9 +18786,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "schematic.Segment": {
@@ -18864,8 +19091,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -18883,8 +19109,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -19020,9 +19245,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "serial_port.StopBits": {
@@ -19113,9 +19335,6 @@
           "description": "transport is the transport that the Core connects to the Sift API over."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "sift_environment.Transport": {
@@ -20796,6 +21015,10 @@
             "integer"
           ]
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -20819,6 +21042,23 @@
           "default": 0,
           "minimum": 0,
           "maximum": 2147483647000000
+        },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "variant": {
           "const": "button"
@@ -21003,6 +21243,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
@@ -21277,9 +21522,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "tcp.ReadConfig": {
@@ -21308,6 +21550,12 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "tcp.ScanConfig": {
+      "description": "ScanConfig configures the TCP scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "tcp.WriteConfig": {
@@ -21347,9 +21595,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "telem.TimeZone": {
@@ -21939,6 +22184,12 @@
       },
       "additionalProperties": false
     },
+    "udp.ScanConfig": {
+      "description": "ScanConfig configures the UDP scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
     "udp.WriteConfig": {
       "description": "WriteConfig configures a UDP write task, which sends ICD messages as UDP datagrams from the commands of channels.",
       "type": "object",
@@ -21980,9 +22231,6 @@
           "description": "remote is where the socket sends datagrams, and the only host it receives from. Absent when the socket only receives."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "video.Video": {
@@ -22002,9 +22250,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "vis.ButtonMode": {
@@ -22042,6 +22287,12 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "websocket.ScanConfig": {
+      "description": "ScanConfig configures the WebSocket scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "websocket.WriteConfig": {
@@ -22117,9 +22368,6 @@
           "description": "transport is how the Driver connects to the server: over TLS with wss://, or in plain text with ws://."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     }
   }

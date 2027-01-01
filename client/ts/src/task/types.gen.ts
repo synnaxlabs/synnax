@@ -97,9 +97,10 @@ const channelSlotZSchema = z.object({
     .array()
     .default(() => []),
   /**
-   * name is the name of the channel that a deploy creates for the slot. A slot that the
-   * task skips has the name that it gets once it is enabled. Empty when the slot holds
-   * a channel, or when the name is not known yet.
+   * name is the path of the channel that a deploy creates for the slot: the folders
+   * that its entry names, then its name. A slot that the task skips has the path that
+   * it gets once it is enabled. Empty when the slot holds a channel, or when the name
+   * is not known yet.
    */
   name: z.string().default(""),
   /**
