@@ -5,6 +5,32 @@ on:
 permissions:
   contents: read
 jobs:
+  shell:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: false
+          rust-src-dir: manager/src-tauri
+      - shell: bash
+        run: mkdir -p manager/dist && touch manager/dist/index.html
+      - if: runner.os == 'macOS'
+        working-directory: manager/src-tauri
+        run: cargo fmt --check
+      - if: always()
+        working-directory: manager/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - if: always()
+        working-directory: manager/src-tauri
+        run: cargo test --locked
   pictures:
     runs-on: macos-26
     timeout-minutes: 40

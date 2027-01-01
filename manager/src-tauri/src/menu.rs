@@ -34,7 +34,7 @@ const PICK: &str = "pick";
 
 /// The width of a line that only informs. The system makes the menu wider for an action
 /// that needs it, and the lines then grow.
-const WIDTH: f64 = 280.0;
+const WIDTH: f64 = 288.0;
 /// The space at both sides of a line, which the system gives its own items.
 const SIDE: f64 = 16.0;
 /// The same space for a label, which draws its text 2 points inside its frame.
