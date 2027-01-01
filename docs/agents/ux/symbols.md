@@ -422,8 +422,9 @@
 - It shows only for a press by the person at this Console. A command of an automation or
   of another person shows only the real state. It ends when another command follows on
   the channel or when another takes control, because the device then answers another
-  command. A press is not kept: a schematic that a person opens again shows no light for
-  it.
+  command. It also ends when a person picks another channel for the control, because the
+  command never went there. A press is not kept: a schematic that a person opens again
+  shows no light for it.
 - The device has responded when the state agrees with what was sent ("What a control
   shows"). The state of a button agrees when it is on. A release of a momentary button
   ends the wait. A control with no state channel shows no light.
@@ -435,10 +436,11 @@
   the list of lost data, because the data is there.
 - The light follows the line of the body: every arm of a valve, the track of a switch,
   the button without its strip, the whole field of a setpoint, a select, or an input,
-  and the box of any other symbol. It is the color of the part, or the primary color for
-  a control with no color. On a filled button it contrasts with the fill. The lines of a
-  colored part turn gray under it, so the light stands out. Nothing moves and nothing
-  changes size.
+  and the box of any other symbol. It is the color of the part. With no color, a symbol
+  that is a drawing, such as a valve, has a light in the color of its lines, and any
+  other control has one in the primary color. On a filled button it contrasts with the
+  fill. The outline of a valve or a switch and the lines of a colored field turn gray
+  under it, so the light stands out. Nothing moves and nothing changes size.
 - Only `stroke-dashoffset` moves. WebKit gives an element that animates its opacity or
   its transform a drawing layer of its own, which blurs a schematic above 100% zoom.
   With reduced motion, the light is a still line round the whole outline.
