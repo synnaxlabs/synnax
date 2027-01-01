@@ -13,11 +13,11 @@ package arc
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	arclang "github.com/synnaxlabs/arc"
 	arctransport "github.com/synnaxlabs/arc/lsp/transport"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
@@ -550,24 +550,25 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 	if !ok {
 		return nil
 	}
-	prog, err := s.program(ctx, automation)
+	compiled, err := s.compiled(ctx, automation)
 	if err != nil {
 		return err
 	}
-	automation.Program = &prog
+	automation.Program = compiled.Program
+	automation.ProgramUnits = compiled.ProgramUnits
 	a.Variant = automation
 	return nil
 }
 
-// program compiles the program of automation by the one rule that every caller takes. A
-// rack's fetch is its Driver taking the program to run, which records the program's
-// channels for the task that the rack holds. A failure that holds diagnostics returns
-// as a CompileError with its whole text: the diagnostics of each module that fails,
-// named by its path, then those of the automation.
-func (s *Service) program(
+// compiled returns automation with its program, by the one rule that every caller
+// takes. A rack's fetch is its Driver taking the program to run, which records the
+// program's channels for the task that the rack holds. A failure that holds diagnostics
+// returns as a CompileError with its whole text: the diagnostics of each module that
+// fails, named by its path, then those of the automation.
+func (s *Service) compiled(
 	ctx context.Context,
 	automation arc.AutomationArc,
-) (arclang.Program, error) {
+) (arc.AutomationArc, error) {
 	var (
 		compiled arc.AutomationArc
 		err      error
@@ -576,19 +577,19 @@ func (s *Service) program(
 	if caller := subject.ID(); caller.Type == resource.TypeRack && subject.Is(caller) {
 		var driver rack.Key
 		if driver, err = rack.KeyFromResourceID(caller); err != nil {
-			return arclang.Program{}, err
+			return arc.AutomationArc{}, err
 		}
 		compiled, err = s.internal.DeployProgram(ctx, automation.Key, driver)
 	} else {
 		compiled, err = s.internal.CompileProgram(ctx, automation.Key)
 	}
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-		return arclang.Program{}, CompileError{Diagnostics: err.Error()}
+		return arc.AutomationArc{}, CompileError{Diagnostics: err.Error()}
 	}
 	if err != nil {
-		return arclang.Program{}, err
+		return arc.AutomationArc{}, err
 	}
-	return *compiled.Program, nil
+	return compiled, nil
 }
 
 // CalculationsRequest selects the calculated channels that a program reads.
@@ -750,13 +751,27 @@ func (s *Service) compileCalculations(
 	}
 	for _, m := range g.CalculateFlat() {
 		res.Calculations = append(res.Calculations, arc.Calculation{
-			Channel:    m.Channel.Key(),
-			Primary:    m.Primary,
-			Cumulative: cumulative.Contains(m.Channel.Key()),
-			Program:    m.Program,
+			Channel:      m.Channel.Key(),
+			Primary:      m.Primary,
+			Cumulative:   cumulative.Contains(m.Channel.Key()),
+			Program:      m.Program,
+			ProgramUnits: unitUses(m.Dependencies.Units),
 		})
 	}
 	slices.Sort(res.Channels)
 	slices.Sort(res.Omitted)
 	return res, nil
+}
+
+// unitUses returns units, the key of a unit by channel, as a list in the order of its
+// channels.
+func unitUses(units map[channel.Key]uint16) []channel.UnitUse {
+	uses := make([]channel.UnitUse, 0, len(units))
+	for _, key := range slices.Sorted(maps.Keys(units)) {
+		uses = append(uses, channel.UnitUse{
+			Channel: key,
+			Unit:    channel.UnitKey(units[key]),
+		})
+	}
+	return uses
 }

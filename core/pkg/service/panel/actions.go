@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 )
@@ -47,18 +48,22 @@ func (p MovePayload) Handle(state Panel) (Panel, error) {
 
 // document is the part of a panel that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the panel's document. An action outside the
 // document is rejected.
 func edit(state Panel, a patch.Action) (Panel, error) {
-	d, err := patch.Edit(document{Name: state.Name, Project: state.Project}, a)
+	d, err := patch.Edit(
+		document{Handle: state.Handle, Name: state.Name, Project: state.Project},
+		a,
+	)
 	if err != nil {
 		return Panel{}, err
 	}
-	state.Name, state.Project = d.Name, d.Project
+	state.Handle, state.Name, state.Project = d.Handle, d.Name, d.Project
 	return state, nil
 }
 

@@ -75,6 +75,11 @@ const calculationZSchema = z.object({
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
   /**
+   * programUnits is the unit that program reads and writes each of its channels in, as
+   * program_units of an automation.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
+  /**
    * cumulative is true when a value of the channel depends on every sample since the
    * calculation started, so a read of stored samples cannot give a live value.
    */
@@ -163,7 +168,7 @@ const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -174,7 +179,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
   /** folder is the key of the folder that holds the Arc. */
@@ -229,6 +234,12 @@ const automationArcZSchema = baseZ.extend({
   type: z.literal("automation"),
   /** program is the compiled module output including IR and WebAssembly bytecode. */
   program: program.programZ.optional(),
+  /**
+   * programUnits is the unit that program reads and writes each of its channels in, and
+   * is empty without program. A stream or a writer of the program names these units, so
+   * a later unit of a channel does not change the numbers of a running program.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
 });

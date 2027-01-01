@@ -207,13 +207,13 @@ describe("Wall crossings", () => {
       const base = await boxesOf(1);
       const zoomed = await boxesOf(zoom);
       expect(zoomed).toHaveLength(base.length);
-      zoomed.forEach((r, i) => {
+      for (const [i, r] of zoomed.entries()) {
         const b = base[i];
         expect(r.x).toBeCloseTo(b.x * zoom, 0);
         expect(r.y).toBeCloseTo(b.y * zoom, 0);
         expect(r.width).toBeCloseTo(b.width * zoom, 0);
         expect(r.height).toBeCloseTo(b.height * zoom, 0);
-      });
+      }
     },
   );
 
@@ -232,7 +232,7 @@ describe("Wall crossings", () => {
       try {
         const paths = Array.from(host.querySelectorAll<SVGPathElement>("path"));
         // A point in a gap of a scope's dashes still lies on its limit.
-        paths.forEach((p) => p.removeAttribute("stroke-dasharray"));
+        for (const p of paths) p.removeAttribute("stroke-dasharray");
         // The ground that a cabinet fills holds every point inside it, so it does not
         // count as wall.
         const filled = paths.filter((p) => {

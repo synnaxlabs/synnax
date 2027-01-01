@@ -3970,9 +3970,9 @@ var _ = Describe("Driver", func() {
 			}, 200*time.Millisecond, 50*time.Millisecond).Should(BeEmpty())
 		})
 
-		It(
+		DescribeTable(
 			"should not crash the process when a task's Exec panics",
-			func(ctx SpecContext) {
+			func(ctx SpecContext, reason any, description string) {
 				var (
 					panicExecCalled   atomic.Bool
 					healthyExecCalled atomic.Bool
@@ -3992,7 +3992,7 @@ var _ = Describe("Driver", func() {
 								}
 								if cmd.Type == "panic" {
 									panicExecCalled.Store(true)
-									panic("boom during exec")
+									panic(reason)
 								}
 								healthyExecCalled.Store(true)
 								return nil
@@ -4034,7 +4034,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-panic"))
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to execute command"))
-					g.Expect(stat.Description).To(Equal("boom during exec"))
+					g.Expect(stat.Description).To(Equal(description))
 				}).Should(Succeed())
 
 				healthyExecCalled.Store(false)
@@ -4047,6 +4047,12 @@ var _ = Describe("Driver", func() {
 					time.Second*2,
 				).Should(BeTrue())
 			},
+			Entry("with a string", "boom during exec", "boom during exec"),
+			Entry(
+				"with an error",
+				errors.New("boom during exec"),
+				"task panicked: boom during exec",
+			),
 		)
 
 		It(

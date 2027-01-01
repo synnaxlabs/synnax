@@ -88,7 +88,7 @@ func CheckConverted(
 	reason string,
 ) error {
 	expected, actual = cs.ApplySubstitutions(expected), cs.ApplySubstitutions(actual)
-	expected.Unit, actual.Unit = nil, nil
+	expected, actual = types.WithUnit(expected, nil), types.WithUnit(actual, nil)
 	if expected.Kind == types.KindVariable && actual.Kind == types.KindVariable {
 		if constrainedTo(expected, types.KindIntegerConstant) !=
 			constrainedTo(actual, types.KindIntegerConstant) {

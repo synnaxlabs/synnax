@@ -397,7 +397,9 @@ const Loaded = ({
   const set = (keys: channel.Key[], on: boolean): void => {
     if (preview) return;
     const next = new Set(selected);
-    keys.forEach((key) => (on ? next.add(key) : next.delete(key)));
+    for (const key of keys)
+      if (on) next.add(key);
+      else next.delete(key);
     onChange([...next]);
   };
 

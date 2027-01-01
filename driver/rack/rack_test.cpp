@@ -574,10 +574,14 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     std::atomic compatible = true;
     std::atomic shut_down = false;
     std::atomic<size_t> checks = 0;
-    Rack r(FAST_RETRY, [&](const std::string &) {
-        ++checks;
-        return compatible.load();
-    });
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            ++checks;
+            return compatible.load();
+        },
+        x::telem::MILLISECOND
+    );
     r.start(args, [&] { shut_down = true; });
     const auto scanner_running = [&] {
         const auto t = http_scanner(rack);
@@ -610,6 +614,46 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     );
     ASSERT_TRUE(scanner_running());
     ASSERT_FALSE(shut_down);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief it should wait at most 1 s between its tries to reach the Core, however long
+/// the outage lasts, and 5 s between its checks of a Core on another minor.
+TEST(RackRetryTest, WaitsAtMostASecondForTheCore) {
+    for (const size_t failures: {1, 2, 10, 40, 100'000})
+        EXPECT_LE(DEFAULT_RETRY.interval(failures), x::telem::SECOND) << failures;
+    EXPECT_EQ(UPDATE_CHECK_INTERVAL, 5 * x::telem::SECOND);
+}
+
+/// @brief it should check a Core on another minor at the update check interval, not at
+/// the shorter interval of its tries to reach the Core.
+TEST_F(RackTest, ChecksForAnUpdateAtItsOwnInterval) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("update interval rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    std::atomic<size_t> refusals = 0;
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            if (!compatible) ++refusals;
+            return compatible.load();
+        },
+        x::telem::HOUR
+    );
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_EQ(refusals.load(), 1);
     ASSERT_NIL(r.stop());
 }
 

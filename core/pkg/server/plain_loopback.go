@@ -16,8 +16,7 @@ import (
 
 	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	xnet "github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/signal"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -42,18 +41,18 @@ func (l Listener) PlainLoopbackHost() (host string, ok bool) {
 
 // servePlainLoopback takes from root each HTTP connection without TLS whose peer has a
 // loopback address, and serves the Branches on them.
-func (s *Server) servePlainLoopback(sCtx signal.Context, l Listener, root cmux.CMux) {
+func (s *Server) servePlainLoopback(
+	ctx context.Context,
+	g *errgroup.Group,
+	l Listener,
+	root cmux.CMux,
+) {
 	mux := newMux(root.MatchWithWriters(
 		fromLoopback(cmux.HTTP1Fast()),
 		fromLoopback(cmux.HTTP2()),
 	))
-	s.startBranches(sCtx, s.Branches, l, mux, connKindNoHandshake)
-	sCtx.Go(func(context.Context) error {
-		return filterCloserError(mux.Serve())
-	},
-		signal.WithKey("plain_loopback_mux_"+xnet.HostPort(l.Address, 0)),
-		signal.RecoverWithErrOnPanic(),
-	)
+	s.startBranches(ctx, g, s.Branches, l, mux, connKindNoHandshake)
+	serveMux(g, mux)
 }
 
 // fromLoopback limits m to connections whose peer has a loopback address. It reads the

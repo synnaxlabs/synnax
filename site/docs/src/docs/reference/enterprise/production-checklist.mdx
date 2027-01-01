@@ -9,6 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 Before you use a Synnax Core for real tests, check each item below. Each item links to
@@ -89,8 +90,8 @@ with `sudo`.
 
 ### Copy the data folder
 
-For a Core that runs in a terminal, press **Ctrl+C**, copy the data folder, then start
-the Core again with the same flags. For a service:
+For a Core that runs in a terminal, press <Keys keys="Control+C" />, copy the data
+folder, then start the Core again with the same flags. For a service:
 
 <Platform.Tabs>
 <Fragment slot="Linux">

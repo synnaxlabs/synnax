@@ -199,10 +199,10 @@ export const select = ({
   ): schematic.Action[] => {
     const next = layouts.map((l) => l.clone());
     move([...next]);
-    layouts.forEach(({ key, box: b }, i) => {
+    for (const [i, { key, box: b }] of layouts.entries()) {
       const lift = (nodes.get(key)?.position.y ?? 0) - box.top(b);
       next[i].box = box.translate(next[i].box, "y", lift);
-    });
+    }
     return place(next);
   };
 

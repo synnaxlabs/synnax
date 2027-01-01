@@ -134,8 +134,8 @@ func (c keyedCreate[RQ, RS, K]) exec(ctx context.Context, req RQ) (RS, error) {
 	}
 	defer c.s.finish(running)
 	var sources []resource.ID
-	if cp, ok := any(req).(Copy); ok {
-		sources = cp.Sources()
+	if r, ok := any(req).(Reads); ok {
+		sources = r.Sources()
 	}
 	if err = c.s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		if n, ok := any(req).(Named); ok {

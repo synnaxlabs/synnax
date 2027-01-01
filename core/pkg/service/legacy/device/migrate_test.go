@@ -111,6 +111,35 @@ var _ = Describe("Migrations", func() {
 		))
 	})
 
+	DescribeTable("Should name a device that v0.62 stored", func(
+		ctx SpecContext, name, expected string,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		markReleased(ctx, db)
+		StartRun(db.Run)
+		stored := device.Device{Key: "01A2B3C4D", Name: name, Make: "NI", Model: "6363"}
+		Expect(gorp.NewCreate[device.Key, *device.Device]().
+			Entry(&stored).Exec(ctx, db)).To(Succeed())
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		svc := openDevices(ctx, db, stat)
+		var got device.Device
+		Expect(gorp.BindValue(
+			svc.NewRetrieve().
+				Where(gorp.MatchKeys[device.Key, *device.Device](stored.Key)),
+			&got,
+		).Exec(ctx, db)).To(Succeed())
+		Expect(got.Name).To(Equal(expected))
+	},
+		Entry("with an empty name", "", "Device 01A2B3C4"),
+		Entry("with only spaces", "  ", "Device 01A2B3C4"),
+		Entry("with a space at the start", " Rig", "Rig"),
+		Entry("with a space at the end", "Rig ", "Rig"),
+		Entry("with a tab", "Rig\t", "Rig"),
+		Entry("with a non-breaking space", "\u00A0Rig", "Rig"),
+		Entry("with spaces inside", "Rig  1", "Rig  1"),
+	)
+
 	It("Should give the default status of a device the disabled variant", func(
 		ctx SpecContext,
 	) {

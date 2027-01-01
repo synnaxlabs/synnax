@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	folderv0 "github.com/synnaxlabs/synnax/pkg/service/arc/folder/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -43,10 +45,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -97,8 +101,13 @@ func storeV062(
 		channelversions.NewMigrations(1),
 		"v63_channel_name_rule",
 	)
-	// The chain of the group table holds no step of the upgrade.
-	markChainApplied(ctx, n.DB, "Group", groupversions.Migrations)
+	markAppliedBefore(
+		ctx,
+		n.DB,
+		"Group",
+		groupversions.Migrations,
+		groupv2.Migration.Key(),
+	)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
@@ -144,8 +153,11 @@ func storeArcs(
 	texts, bodies []string,
 ) []svcarc.Key {
 	GinkgoHelper()
-	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
-		To(Succeed())
+	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
+	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{
+		DB: n.DB, Status: statuses,
+	})).Close()).To(Succeed())
+	Expect(statuses.Close()).To(Succeed())
 	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
@@ -207,7 +219,7 @@ func storeNamedArcV062(
 		ctx,
 		n.DB,
 		"Arc",
-		arcversions.NewMigrations(uuid.Nil()),
+		arcversions.NewMigrations(uuid.Nil(), nil),
 		"v61_arcs_root_directory",
 	)
 	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
@@ -217,6 +229,53 @@ func storeNamedArcV062(
 	}}}
 	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
+}
+
+// foldersV062 is the prefix of each row of the Arc folder table of a v0.62 Core, which
+// named a folder a directory.
+const foldersV062 = "gorp.Directory"
+
+// storeFoldersV062 stores folders under the table name that a v0.62 Core gave them.
+func storeFoldersV062(
+	ctx context.Context,
+	n testutil.Node,
+	folders ...folderv0.Directory,
+) {
+	GinkgoHelper()
+	Expect(gorp.WrapWriter[folderv0.Key, *folderv0.Directory](n.DB).
+		Set(ctx, lo.ToSlicePtr(folders)...)).To(Succeed())
+	const from = "gorp.Folder"
+	stored := rowsOf(ctx, n.DB, from)
+	Expect(stored).To(HaveLen(len(folders)))
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		for k, v := range stored {
+			if err := tx.Delete(ctx, []byte(from+k)); err != nil {
+				return err
+			}
+			if err := tx.Set(ctx, []byte(foldersV062+k), v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
+}
+
+// rowsOf returns the value of each row of db whose key starts with prefix, by the rest
+// of its key.
+func rowsOf(ctx context.Context, db *gorp.DB, prefix string) map[string][]byte {
+	GinkgoHelper()
+	rows := make(map[string][]byte)
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		itr, err := tx.OpenIterator(kv.IterPrefix([]byte(prefix)))
+		if err != nil {
+			return err
+		}
+		for itr.First(); itr.Valid(); itr.Next() {
+			rows[string(itr.Key()[len(prefix):])] = bytes.Clone(itr.Value())
+		}
+		return itr.Close()
+	})).To(Succeed())
+	return rows
 }
 
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
@@ -506,7 +565,12 @@ var _ = Describe("Name upgrade", func() {
 			func(cs []channelv1.Channel) { cs[1].Expression = "return Metrics * 2" },
 			metrics,
 		)
-		arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, []string{"{ Metrics }"})
+		arcs := storeArcs(
+			ctx,
+			n,
+			[]string{"x := Metrics * 2"},
+			[]string{"{ x := Metrics }"},
+		)
 		check := func() {
 			GinkgoHelper()
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
@@ -514,7 +578,7 @@ var _ = Describe("Name upgrade", func() {
 			Expect(expressionOf(ctx, n, stored[1].Key())).
 				To(Equal("return Metrics_2 * 2"))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
-			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ Metrics_2 }"))
+			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ x := Metrics_2 }"))
 			statuses := renameStatuses(ctx, n)
 			Expect(statuses).To(HaveLen(1))
 			Expect(statuses["Metrics_2"].Description).To(Equal(

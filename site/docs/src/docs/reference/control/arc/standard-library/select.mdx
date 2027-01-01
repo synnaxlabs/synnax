@@ -27,7 +27,7 @@ Sends each trigger value to its `true` output or its `false` output.
 [output routing table](/reference/control/arc/reference/flow). Each entry is optional.
 In this example, `vlv_open` is a `boolean` channel:
 
-```arc channels="vlv_open, open_cmd, close_cmd"
+```arc channels="vlv_open, open_cmd, close_cmd" types="vlv_open bool"
 vlv_open -> select() -> {
     true: open_cmd,
     false: close_cmd

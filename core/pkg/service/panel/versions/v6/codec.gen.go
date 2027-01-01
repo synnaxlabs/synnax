@@ -111,6 +111,7 @@ func (nv *Node) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Panel) EncodeOrc(w *orc.Writer) error {
 	w.Write(p.Key[:])
+	w.String(p.Handle)
 	w.String(p.Name)
 	if err := p.Root.EncodeOrc(w); err != nil {
 		return err
@@ -148,6 +149,9 @@ func (p Panel) EncodeOrc(w *orc.Writer) error {
 func (p *Panel) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(p.Key[:]); err != nil {
+		return err
+	}
+	if p.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if p.Name, err = r.String(); err != nil {

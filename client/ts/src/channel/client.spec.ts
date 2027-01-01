@@ -639,7 +639,7 @@ describe("channel.Client", () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(reads).toHaveLength(3);
         await cache.reset();
-        later.forEach((c) => c.abort());
+        for (const c of later) c.abort();
         expect(await Promise.all(results)).toEqual(later.map((c) => c.signal.reason));
         if (first === "failed") {
           const error = new Error("first read failed");
@@ -649,7 +649,7 @@ describe("channel.Client", () => {
           controller.abort();
           expect(await oldest).toBe(controller.signal.reason);
         }
-        reads.forEach((read) => read.resolve([]));
+        for (const read of reads) read.resolve([]);
         await vi.advanceTimersByTimeAsync(200);
         if (first === "waiting") {
           expect(reads).toHaveLength(4);
@@ -1520,6 +1520,29 @@ describe("channel.Client", () => {
         }),
       );
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
+    });
+
+    it("should keep a fetched channel when its create echoes late", async () => {
+      const fetched: channel.Payload = {
+        ...RENAMED,
+        key: CREATED_KEY,
+        name: CREATED.name,
+        virtual: CREATED.virtual,
+      };
+      const { stream, channels } = await createStreamedClient({ stored: [fetched] });
+      await channels.retrieve(CREATED_KEY);
+      const before = channels.store.get(CREATED_KEY);
+      expect(before).toBeDefined();
+      stream.push(createdFrame(1));
+      stream.push(
+        new framer.Frame({
+          [channel.DELETE_CHANNEL_NAME]: new Series({
+            data: new Uint32Array([SENTINEL.key]),
+          }),
+        }),
+      );
+      await expect.poll(() => channels.store.has(SENTINEL.key)).toBe(false);
+      expect(channels.store.get(CREATED_KEY) === before).toBe(true);
     });
 
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {

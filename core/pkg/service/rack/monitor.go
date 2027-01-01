@@ -133,53 +133,51 @@ func (m *monitor) writeOutages(ctx context.Context) error {
 	if len(stale) == 0 {
 		return nil
 	}
-	racks := make([]Rack, 0, len(stale))
-	if err := m.svc.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return m.svc.NewRetrieve().
+	var (
+		now         = m.svc.Now()
+		statuses    []Status
+		owners      []Key
+		lastUpdated = make(map[Key]telem.TimeStamp, len(stale))
+		replacedAt  = make(map[Key]telem.TimeStamp, len(stale))
+		statusTimes = make(map[Key]telem.TimeStamp, len(stale))
+	)
+	// One status of a rack that is gone fails the whole write, so the transaction that
+	// writes the outages also reads the racks.
+	err := m.svc.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		racks := make([]Rack, 0, len(stale))
+		if err := m.svc.NewRetrieve().
 			Where(MatchKeys(stale...)).
 			Entries(&racks).
-			Exec(ctx, snap)
-	}); errors.Skip(err, query.ErrNotFound) != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	// A rack that is gone needs no health check.
-	for _, k := range stale {
-		if !slices.ContainsFunc(racks, func(r Rack) bool { return r.Key == k }) {
-			delete(m.mu.racks, k)
+			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
+			return err
 		}
-	}
-	now := m.svc.Now()
-	var (
-		statuses    []Status
-		lastUpdated = make(map[Key]telem.TimeStamp, len(racks))
-		replacedAt  = make(map[Key]telem.TimeStamp, len(racks))
-		owners      = make([]Key, 0, len(racks))
-		statusTimes = make(map[Key]telem.TimeStamp, len(racks))
-	)
-	for _, r := range racks {
-		state := m.mu.racks[r.Key]
-		if !m.outageDue(state, now) {
-			continue
+		m.mu.Lock()
+		// A rack that is gone needs no health check.
+		for _, k := range stale {
+			if !slices.ContainsFunc(racks, func(r Rack) bool { return r.Key == k }) {
+				delete(m.mu.racks, k)
+			}
 		}
-		lastUpdated[r.Key] = state.lastUpdated
-		replacedAt[r.Key] = state.replacedAt
-		owners = append(owners, r.Key)
-		statusTimes[r.Key] = state.statusTime
-		// A rename can commit after the outage and notify first. Its older status time
-		// must already differ, so it counts as a report and the outage is written
-		// again.
-		state.statusTime = state.lastUpdated
-		m.mu.racks[r.Key] = state
-		statuses = append(statuses, m.outageStatus(r, state, now))
-	}
-	m.mu.Unlock()
-
-	if len(statuses) == 0 {
-		return nil
-	}
-	err := m.svc.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		for _, r := range racks {
+			state := m.mu.racks[r.Key]
+			if !m.outageDue(state, now) {
+				continue
+			}
+			lastUpdated[r.Key] = state.lastUpdated
+			replacedAt[r.Key] = state.replacedAt
+			owners = append(owners, r.Key)
+			statusTimes[r.Key] = state.statusTime
+			// A rename can commit after the outage and notify first. Its older status
+			// time must already differ, so it counts as a report and the outage is
+			// written again.
+			state.statusTime = state.lastUpdated
+			m.mu.racks[r.Key] = state
+			statuses = append(statuses, m.outageStatus(r, state, now))
+		}
+		m.mu.Unlock()
+		if len(statuses) == 0 {
+			return nil
+		}
 		return m.svc.Status.NewWriter(tx).SetMany(ctx, &statuses)
 	})
 	return m.commitOutages(

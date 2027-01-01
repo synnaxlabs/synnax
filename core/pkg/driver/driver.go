@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // trustAnchorFilename is the file in the Driver's working directory that holds the
@@ -172,8 +173,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	DisabledIntegrations []string `json:"disabled_integrations"`
-	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
-	// successfully before timing out and returning a failed startup error.
+	// StartTimeout is the longest time from the first launch of the Driver process to
+	// its successful start. The time before that launch does not count: the check of
+	// the API key, the write of the config, and the extraction of the binary.
 	//
 	// [OPTIONAL] - Defaults to 10s.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -199,11 +201,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1m.
 	RestartHealthyUptime time.Duration `json:"-"`
-	// PipeRestartInterval is how long the Core waits before it restarts a reader of the
-	// Driver's output that panicked. Core-side only, not forwarded to the Driver.
-	//
-	// [OPTIONAL] - Defaults to 1s.
-	PipeRestartInterval time.Duration `json:"-"`
 	// TaskOpTimeout sets the duration before reporting stuck task operations.
 	//
 	// [OPTIONAL] - Defaults to 60s.
@@ -337,7 +334,6 @@ func defaultConfig() Config {
 		RestartBaseInterval:  2 * time.Second,
 		RestartMaxRetries:    100,
 		RestartHealthyUptime: time.Minute,
-		PipeRestartInterval:  time.Second,
 		TaskOpTimeout:        time.Second * 60,
 		TaskPollInterval:     time.Second * 1,
 		TaskShutdownTimeout:  time.Second * 30,
@@ -386,9 +382,6 @@ func (c Config) Override(other Config) Config {
 	c.RestartHealthyUptime = override.Numeric(
 		c.RestartHealthyUptime, other.RestartHealthyUptime,
 	)
-	c.PipeRestartInterval = override.Numeric(
-		c.PipeRestartInterval, other.PipeRestartInterval,
-	)
 	return c
 }
 
@@ -414,7 +407,6 @@ func (c Config) Validate() error {
 	v.NotEmptyString("binary_dirname", c.BinaryDirname)
 	v.NotNil("binary_fs", c.BinaryFS)
 	v.InBounds("task_worker_count", c.TaskWorkerCount, 1, 64)
-	v.Positive("pipe_restart_interval", c.PipeRestartInterval)
 	v.Ternary(
 		"secrets_dir",
 		c.SecretsDir != "" && !filepath.IsAbs(c.SecretsDir),
@@ -435,9 +427,10 @@ const restartScale = 1.1
 // stderr through PipeToLogger, wait for it to exit, and stop it on a restart request.
 // All run under an isolated signal context. Open blocks until the subprocess prints
 // "started successfully" (when unlicensed, its first log line), the supervisor stops
-// retrying, or the StartTimeout expires. If startup fails, Open cleans up the process
-// and returns (nil, err). When the Core changes from unlicensed to licensed, the Driver
-// restarts at once, and the restart does not count toward the restart limit.
+// retrying, ctx is canceled, or the StartTimeout expires, which counts from the first
+// launch of the subprocess. If startup fails, Open cleans up the process and returns
+// (nil, err). When the Core changes from unlicensed to licensed, the Driver restarts at
+// once, and the restart does not count toward the restart limit.
 //
 // On shutdown, Close cancels the supervisor context. The subprocess is launched via
 // exec.CommandContext, so the cancellation asks it to stop gracefully (a STOP write via
@@ -468,6 +461,10 @@ type Driver struct {
 	// closeErr stores the result of the single close() invocation for subsequent Close
 	// calls to return.
 	closeErr error
+	// launched is closed once the first Driver process launches, or once the supervisor
+	// ends without a launch.
+	launched     chan struct{}
+	launchedOnce sync.Once
 	// running is closed once a Driver process prints its first log line, which shows
 	// that it loaded.
 	running     chan struct{}
@@ -492,11 +489,12 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 		return nil, err
 	}
 	d := &Driver{
-		cfg:     cfg,
-		started: make(chan struct{}),
-		running: make(chan struct{}),
-		failed:  make(chan error, 1),
-		restart: make(chan struct{}, 1),
+		cfg:      cfg,
+		started:  make(chan struct{}),
+		launched: make(chan struct{}),
+		running:  make(chan struct{}),
+		failed:   make(chan error, 1),
+		restart:  make(chan struct{}, 1),
 	}
 	if !d.enabled() {
 		if !*cfg.Enabled {
@@ -519,8 +517,6 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 			zap.String("platform", runtime.GOOS),
 		)
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
-	defer cancel()
 	if err := d.start(ctx); err != nil {
 		return nil, err
 	}
@@ -559,8 +555,12 @@ func (d *Driver) start(ctx context.Context) error {
 	sCtx.Go(func(ctx context.Context) error {
 		err := d.supervise(ctx, policy)
 		d.failed <- err
+		d.markLaunched()
 		return err
 	})
+	d.awaitLaunch(ctx)
+	ctx, stopTimer := context.WithTimeout(ctx, d.cfg.StartTimeout)
+	defer stopTimer()
 	// An unlicensed Driver cannot register its rack yet, so it never reports a start.
 	// Open waits only until it runs, which a Driver that cannot load never does.
 	ready := d.started
@@ -634,6 +634,19 @@ func (d *Driver) supervise(ctx context.Context, policy *restart.Policy) error {
 	}
 }
 
+// awaitLaunch blocks until launched closes or ctx is canceled. It has no limit, because
+// a slow disk or a virus scanner can make the extraction of the binary longer than the
+// whole start of the Driver. A limit could not end a step that hangs: Close waits for
+// the supervisor, and so for that step.
+func (d *Driver) awaitLaunch(ctx context.Context) {
+	select {
+	case <-d.launched:
+	case <-ctx.Done():
+	}
+}
+
+func (d *Driver) markLaunched() { d.launchedOnce.Do(func() { close(d.launched) }) }
+
 func (d *Driver) markRunning() { d.runningOnce.Do(func() { close(d.running) }) }
 
 func (d *Driver) loaded() bool {
@@ -694,31 +707,26 @@ func (d *Driver) runOnce(
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.markLaunched()
 	d.cfg.L.Info(
 		"started Driver process",
 		zap.Int("pid", cmd.Process.Pid),
 		zap.Duration("duration", startedAt.Sub(launchedAt)),
 	)
 
-	internalSCtx, cancel := signal.Isolated(
-		signal.WithInstrumentation(d.cfg.Instrumentation),
-	)
-	defer cancel()
-
+	var run errgroup.Group
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
+	out := d.pipeOutput(&run, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
-	restarted := d.watchRestart(internalSCtx, stopRun, exited)
-	internalSCtx.Go(func(context.Context) error {
+	restarted := d.watchRestart(&run, stopRun, exited)
+	run.Go(func() error {
 		defer close(exited)
 		out.reads.Wait()
 		return cmd.Wait()
-	},
-		signal.WithKey("wait"),
-		signal.RecoverWithErrOnPanic())
-	err = internalSCtx.Wait()
+	})
+	err = run.Wait()
 	return d.exitAction(ctx, policy, exit{
 		err:       err,
 		output:    cmp.Or(out.stderrErr, out.stdoutErr),
@@ -766,10 +774,10 @@ type output struct {
 	crashed atomic.Bool
 }
 
-// pipeOutput forwards stdout and stderr to the logger in goroutines of sCtx. The
+// pipeOutput forwards stdout and stderr to the logger in goroutines of run. The
 // fields of the returned output other than reads are valid once reads is done.
 func (d *Driver) pipeOutput(
-	sCtx signal.Context,
+	run *errgroup.Group,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
 	startedAt time.Time,
@@ -791,8 +799,8 @@ func (d *Driver) pipeOutput(
 			d.markRunning()
 		}
 	}
-	pipe := func(key string, r io.ReadCloser, lastErr *string) {
-		sCtx.Go(func(context.Context) error {
+	pipe := func(r io.ReadCloser, lastErr *string) {
+		run.Go(func() error {
 			*lastErr = log.PipeToLogger(
 				readNotifier{ReadCloser: r, onRead: onRead},
 				d.cfg.L,
@@ -802,16 +810,11 @@ func (d *Driver) pipeOutput(
 			)
 			out.reads.Done()
 			return nil
-		},
-			signal.WithKey(key),
-			signal.RecoverWithErrOnPanic(),
-			signal.WithRetryOnPanic(),
-			signal.WithBaseRetryInterval(d.cfg.PipeRestartInterval),
-		)
+		})
 	}
 	out.reads.Add(2)
-	pipe("stdout_pipe", stdout, &out.stdoutErr)
-	pipe("stderr_pipe", stderr, &out.stderrErr)
+	pipe(stdout, &out.stdoutErr)
+	pipe(stderr, &out.stderrErr)
 	return out
 }
 
@@ -830,15 +833,15 @@ func (r readNotifier) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
+// watchRestart calls stopRun in a goroutine of run when a restart request arrives
 // before exited closes. It returns a flag that is set when that happens.
 func (d *Driver) watchRestart(
-	sCtx signal.Context,
+	run *errgroup.Group,
 	stopRun context.CancelFunc,
 	exited <-chan struct{},
 ) *atomic.Bool {
 	var restarted atomic.Bool
-	sCtx.Go(func(context.Context) error {
+	run.Go(func() error {
 		select {
 		case <-d.restart:
 			restarted.Store(true)
@@ -846,7 +849,7 @@ func (d *Driver) watchRestart(
 		case <-exited:
 		}
 		return nil
-	}, signal.WithKey("restart"))
+	})
 	return &restarted
 }
 

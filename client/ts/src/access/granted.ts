@@ -170,7 +170,9 @@ export class Granted {
         };
         follow();
         stops.push(policies.onChange(emit));
-        return () => stops.forEach((stop) => stop());
+        return () => {
+          for (const stop of stops) stop();
+        };
       },
     };
   }

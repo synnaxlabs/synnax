@@ -171,6 +171,54 @@ var _ = Describe("Relay", func() {
 			return relay.Response{Frame: frame.NewUnary(freeKey, telem.NewSeriesV(v))}
 		}
 
+		// runStreamer runs a streamer of the free channel until its open ack. It
+		// returns the channel with the error of the run.
+		runStreamer := func(ctx context.Context, r *relay.Relay) (
+			confluence.Inlet[relay.Request],
+			confluence.Outlet[relay.Response],
+			<-chan error,
+		) {
+			GinkgoHelper()
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{freeKey},
+				SendOpenAck: new(true),
+			}))
+			runner, ok := s.(confluence.Runner)
+			Expect(ok).To(BeTrue())
+			requests, responses := confluencetestutil.Attach(s, 10)
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			Eventually(responses.Outlet()).Should(Receive())
+			return requests, responses, ended
+		}
+
+		It("Should run a streamer until its input closes", func(ctx SpecContext) {
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{Writes: writes})
+			StartRun(r.Run)
+			requests, responses, ended := runStreamer(ctx, r)
+			writes.Inlet() <- freeWrite(7)
+			var res relay.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(SeriesAt(res.Frame, 0)).To(MatchSeriesDataV[int64](7))
+			requests.Close()
+			Eventually(ended).Should(Receive(BeNil()))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
+
+		It("Should run a streamer until its context ends", func(ctx SpecContext) {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			StartRun(r.Run)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			_, responses, ended := runStreamer(canceled, r)
+			cancel()
+			Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
+
 		It("Should fail a second Run", func(ctx SpecContext) {
 			r := openRelay(relay.Config{
 				Writes: confluence.NewStream[relay.Response](1),

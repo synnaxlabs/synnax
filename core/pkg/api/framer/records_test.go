@@ -215,7 +215,8 @@ var _ = Describe("Change channels", func() {
 	pairs := func(ranges ...ranger.Range) []metadata.Pair {
 		out := make([]metadata.Pair, len(ranges))
 		for i, r := range ranges {
-			out[i] = metadata.Pair{Range: r.Key, Key: "change-channel", Value: "value"}
+			// The Gorp key of a pair joins the range and the key with "<--->".
+			out[i] = metadata.Pair{Range: r.Key, Key: "a<--->b", Value: "value"}
 		}
 		return out
 	}

@@ -11,7 +11,6 @@ import random
 
 import synnax as sy
 from console.channels import Spec
-from console.plot import Plot
 from tests.console.channel.shared_channels_case import SharedChannelsCase
 from x import random_name
 
@@ -26,10 +25,11 @@ class ChannelLifecycle(SharedChannelsCase):
         self.test_create_multiple_channels()
 
         # Resources Toolbar
+        self.test_open_channel_page()
         self.test_open_channel_plot()
 
         # Search and Command Palette
-        self.test_open_channel_plot_by_name()
+        self.test_open_channel_page_by_name()
         self.test_open_create_channel_modal()
         self.test_open_create_calculated_channel_modal()
 
@@ -86,11 +86,20 @@ class ChannelLifecycle(SharedChannelsCase):
         channels_to_delete = [ch["name"] for ch in reversed(channels)]
         console.channels.delete(channels_to_delete)
 
-    def test_open_channel_plot(self) -> None:
-        """Test opening a channel plot by double-clicking."""
-        self.log("Testing open channel plot by double-click")
+    def test_open_channel_page(self) -> None:
+        """Test opening the page of a channel by double-clicking."""
+        self.log("Testing open channel page by double-click")
 
-        plot = self.console.pages.open_plot_from_click(
+        console = self.console
+        console.channels.open(self.shared_data)
+        console.channels.wait_for_page(self.shared_data)
+        console.layout.close_tab(self.shared_data)
+
+    def test_open_channel_plot(self) -> None:
+        """Test opening a channel plot from the menu of the channel."""
+        self.log("Testing open channel plot from its menu")
+
+        plot = self.console.pages.open_plot_from_menu(
             self.shared_data, channels=self.console.channels
         )
         self._cleanup_pages.append(plot.page_name)
@@ -99,13 +108,14 @@ class ChannelLifecycle(SharedChannelsCase):
         line_plot.first.wait_for(state="visible", timeout=5000)
         plot.close()
 
-    def test_open_channel_plot_by_name(self) -> None:
-        """Test opening a channel plot by searching its name in the command palette."""
-        self.log("Testing open channel plot by name via command palette")
+    def test_open_channel_page_by_name(self) -> None:
+        """Test opening the page of a channel by searching its name in the palette."""
+        self.log("Testing open channel page by name via search palette")
 
-        plot = self.console.pages.open_from_search(Plot, self.shared_data)
-        self._cleanup_pages.append(plot.page_name)
-        plot.close()
+        console = self.console
+        console.layout.search_palette(self.shared_data)
+        console.channels.wait_for_page(self.shared_data)
+        console.layout.close_tab(self.shared_data)
 
     def test_open_create_channel_modal(self) -> None:
         """Test opening the Create Channel modal via command palette."""
