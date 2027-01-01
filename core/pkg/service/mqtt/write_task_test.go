@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"math"
+	"sync"
 	"time"
 	"uuid"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -777,6 +779,32 @@ var _ = Describe("Write task", func() {
 		Entry("for a dropped connection", func(context.Context) {
 			broker.dropClients()
 		}),
+	)
+
+	It(
+		"Should keep the connection until the client holds a publish of the stopped task",
+		func(ctx SpecContext) {
+			held := newHeldCall(publishLine, true)
+			factory = held.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			_, configured := start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/held", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			release := sync.OnceFunc(func() { close(held.release) })
+			DeferCleanup(release)
+			var client paho.Client
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(held.client).To(Receive(&client))
+			})
+			stopped := make(chan error, 1)
+			go func() { stopped <- configured.Stop(ctx) }()
+			Consistently(client.IsConnectionOpen).Should(BeTrue())
+			release()
+			// A client that closed under the publish would block it for
+			// heldCallTimeout.
+			Eventually(held.returned).Should(BeClosed())
+			Eventually(stopped).Should(Receive(BeNil()))
+		},
 	)
 
 	It("Should stop while the client blocks a publish", func(ctx SpecContext) {

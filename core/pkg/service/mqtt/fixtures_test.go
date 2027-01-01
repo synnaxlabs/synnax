@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -223,9 +223,9 @@ func (c *subscribeStallingClient) Subscribe(
 	return stalledToken{}
 }
 
-// heldCall holds the first subscribe or unsubscribe of its factory's clients until the
-// connection of that client closes. The client is a real one, so it fails or blocks the
-// call as it does when the connection closes under it.
+// heldCall holds the first call of one kind of its factory's clients until release
+// closes. The client is a real one, so it fails or blocks the call as it does when the
+// connection closes under it.
 type heldCall struct {
 	// line is the line that Paho logs in the held call after it checked the connection
 	// and before it queues the packet.
@@ -244,6 +244,7 @@ type heldCall struct {
 }
 
 const (
+	publishLine     = "sending publish message"
 	subscribeLine   = "subscribe packet"
 	unsubscribeLine = "sending unsubscribe message"
 )
@@ -300,6 +301,17 @@ func (h *heldCall) hold(c paho.Client) {
 type holdingClient struct {
 	paho.Client
 	held *heldCall
+}
+
+func (c *holdingClient) Publish(
+	topic string,
+	qos byte,
+	retained bool,
+	payload any,
+) paho.Token {
+	return c.call(publishLine, func() paho.Token {
+		return c.Client.Publish(topic, qos, retained, payload)
+	})
 }
 
 func (c *holdingClient) Subscribe(

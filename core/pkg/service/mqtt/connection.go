@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -901,6 +901,13 @@ type session struct {
 	end func()
 	// over is the token of a call that the session ended under.
 	over *delivery
+	// sending counts the messages that Publish took and the client does not hold yet.
+	sending sync.WaitGroup
+	mu      struct {
+		sync.Mutex
+		// drained is true once drain runs, after which sending cannot grow.
+		drained bool
+	}
 }
 
 func newSession(
@@ -928,7 +935,7 @@ func newSession(
 // Publish publishes a message like paho.Client. It returns once the client holds the
 // message, so messages leave in the order of their calls, or once ctx or the session
 // ends. The client can still send a message whose ctx ended. A token ends with
-// errNotConnected when the session ends before it completes.
+// errNotConnected when the session ends before it completes, or when drain ran first.
 func (s *session) Publish(
 	ctx context.Context,
 	topic string,
@@ -936,10 +943,8 @@ func (s *session) Publish(
 	retained bool,
 	payload any,
 ) paho.Token {
-	select {
-	case <-s.ended:
+	if !s.startSend() {
 		return s.over
-	default:
 	}
 	var (
 		d      = &delivery{done: make(chan struct{})}
@@ -950,6 +955,7 @@ func (s *session) Publish(
 		// A drop during this call can block it for the write timeout of the client, or
 		// leave its token incomplete for good.
 		token := s.Client.Publish(topic, qos, retained, payload)
+		s.sending.Done()
 		close(queued)
 		timer := time.NewTimer(s.timeout)
 		defer timer.Stop()
@@ -969,6 +975,41 @@ func (s *session) Publish(
 		return d
 	case <-s.ended:
 		return s.over
+	}
+}
+
+// startSend adds one message to sending. It returns false when the session ended or
+// drain ran.
+func (s *session) startSend() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.ended:
+		return false
+	default:
+	}
+	if s.mu.drained {
+		return false
+	}
+	s.sending.Add(1)
+	return true
+}
+
+// drain blocks until the client holds each message that Publish took, or until the
+// session ends. A client that disconnects while it takes a message drops the message,
+// and blocks that call for its write timeout.
+func (s *session) drain() {
+	s.mu.Lock()
+	s.mu.drained = true
+	s.mu.Unlock()
+	held := make(chan struct{})
+	go func() {
+		s.sending.Wait()
+		close(held)
+	}()
+	select {
+	case <-held:
+	case <-s.ended:
 	}
 }
 
@@ -1400,6 +1441,7 @@ func open(
 			// a client that leaves cleanly.
 			nc.close()
 		default:
+			client.drain()
 		}
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
