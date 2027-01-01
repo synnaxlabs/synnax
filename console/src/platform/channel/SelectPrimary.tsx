@@ -38,6 +38,9 @@ const AUTO_OPTION = (
   </Flex.Box>
 );
 
+export const PRIMARY_HELP =
+  "Gives a result at each sample of this channel. Auto is right for most calculations.";
+
 const NO_READS = "The expression reads no channels";
 
 // Marks the primary in the form for a save, which is no edit of the user.

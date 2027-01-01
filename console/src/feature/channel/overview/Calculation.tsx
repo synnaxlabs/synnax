@@ -130,6 +130,7 @@ const EditedLines = (): ReactElement => {
         <Form.Field
           path={path.primary}
           showLabel={false}
+          helpText={Channel.PRIMARY_HELP}
           padHelpText={false}
           className={VALUE_CLASS}
         >
