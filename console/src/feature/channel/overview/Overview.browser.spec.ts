@@ -690,9 +690,10 @@ describe("Channel.Overview", () => {
   });
 
   describe("unit", () => {
-    // The keys of psi and V as the first unit of a channel.
+    // The keys of psi, V, and widgets as the first unit of a channel.
     const PSI = 7483;
     const V = 13445;
+    const WIDGETS = 4944;
     // The keys of bar, V, widgets, and no unit after a first one.
     const LATER_BAR = 55294;
     const LATER_V = 55973;
@@ -751,11 +752,11 @@ describe("Channel.Overview", () => {
       [
         "a first unit for new samples only",
         { virtual: false },
-        "psi",
-        "New samples are in psi",
-        "psi: Pounds per square inch. The stored samples stay as they are.",
+        "widgets",
+        "New samples are in widgets",
+        "The stored samples stay as they are. Synnax does not know this unit, so it never converts it.",
         "Set unit",
-        { unit: "psi", units: { [PSI]: "psi" } },
+        { unit: "widgets", units: { [WIDGETS]: "widgets" } },
       ],
       [
         "another unit for new samples",
@@ -796,11 +797,11 @@ describe("Channel.Overview", () => {
       [
         "a correction",
         { unit: "psi", virtual: false },
-        "bar",
-        "It was always bar",
-        "This corrects a wrong unit. Samples in psi become bar, and their numbers stay the same.",
+        "widgets",
+        "It was always widgets",
+        "This corrects a wrong unit. Samples in psi become widgets, and their numbers stay the same. Synnax does not know this unit, so it never converts it.",
         "Correct unit",
-        { unit: "bar", units: { 0: "bar" } },
+        { unit: "widgets", units: { 0: "widgets" } },
       ],
       [
         "no unit in place of a wrong one",
@@ -1086,15 +1087,6 @@ describe("Channel.Overview", () => {
       await waitFor(async () =>
         expect((await read(ch.key)).units).toEqual({ 0: "psi", [V]: "bar" }),
       );
-    });
-
-    it("should take a unit that Synnax does not know, and say so", async () => {
-      const ch = await createWithUnit();
-      await renderOverview(ch.key);
-      await fill(await findUnit(), "widgets");
-      await screen.findByText(/Synnax does not know this unit/);
-      await choose("Set unit");
-      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("widgets"));
     });
 
     it("should hide the unit while the channel holds text, and keep it", async () => {

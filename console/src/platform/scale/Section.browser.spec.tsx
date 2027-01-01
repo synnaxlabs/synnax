@@ -604,7 +604,7 @@ describe("Scale.Section", () => {
     });
 
     it("should show a value that a redeploy gives only another unit", async () => {
-      const s = await createScale(client, { scaledUnit: "bar" });
+      const s = await createScale(client, { scaledUnit: "BAR" });
       const pair = await createPair(true);
       const [main, raw] = pair;
       const tsk = await createTask({
