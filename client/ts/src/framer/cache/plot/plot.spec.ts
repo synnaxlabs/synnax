@@ -1474,7 +1474,8 @@ describe("Plot", () => {
         h.store.invalidate(key, TimeRange.MAX);
         await expect.poll(() => h.latest.length, POLL).toBeGreaterThan(reads);
         await sleep.sleep(QUIET);
-        const from = core.now().sub(TimeSpan.minutes(1));
+        // The plot can draw the whole raw block that holds the start of its window.
+        const from = core.now().sub(TimeSpan.minutes(2));
         expect(points.value().series.bounds.lower).toBeGreaterThan(Number(from));
         release();
         await holdsAll(core, points, TimeSpan.seconds(30));
