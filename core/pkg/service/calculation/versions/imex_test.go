@@ -92,6 +92,6 @@ var _ = Describe("DecodeUnits", func() {
 
 	It("Should refuse a list that it cannot read", func() {
 		Expect(versions.DecodeUnits(read(`,"units":"psi"`))).Error().
-			To(MatchError(validate.ErrValidation))
+			To(MatchError(ContainSubstring(`field "units" expects`)))
 	})
 })

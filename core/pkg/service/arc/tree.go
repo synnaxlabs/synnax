@@ -148,7 +148,7 @@ func (s *Service) writeTree(
 	} else {
 		b.Folder = &in
 		a.SetBase(b)
-		if b.Units, err = s.unitsOfFile(ctx, tx, a, fields.units, Base{}); err != nil {
+		if b.Units, err = s.unitsOfFile(ctx, tx, a, fields.units, nil); err != nil {
 			return resource.ID{}, err
 		}
 		a.SetBase(b)
@@ -227,9 +227,10 @@ func (s *Service) replace(
 		return err
 	}
 	var (
-		prev  = a.Base()
-		acts  []Action
-		edits []arctext.Edit
+		stored = a
+		prev   = a.Base()
+		acts   []Action
+		edits  []arctext.Edit
 	)
 	if prev.Name != next.Name {
 		acts = append(acts, NewSetAction(SetPayload{
@@ -257,8 +258,9 @@ func (s *Service) replace(
 		}
 		acts = append(acts, changes...)
 	}
-	a.SetBase(next)
-	uses, err := s.unitsOfFile(ctx, w.tx, a, units, prev)
+	changed := a
+	changed.SetBase(next)
+	uses, err := s.unitsOfFile(ctx, w.tx, changed, units, &stored)
 	if err != nil {
 		return err
 	}
