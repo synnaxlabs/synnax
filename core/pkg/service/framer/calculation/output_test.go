@@ -329,6 +329,197 @@ var _ = Describe("Output", func() {
 		}
 	})
 
+	Describe("Units", func() {
+		// label gives ch the unit, and tells the calculations as the Core does.
+		label := func(ctx context.Context, ch channel.Channel, unit string) {
+			GinkgoHelper()
+			commit(ctx, func(tx gorp.Tx) error {
+				var stored channel.Channel
+				if err := svcs.Channel.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Entry(&stored).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				if _, err := svcs.Channel.NewWriter(tx).Apply(
+					ctx,
+					ch.Key(),
+					channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}),
+				); err != nil {
+					return err
+				}
+				return svcs.Calculation.AdoptUnits(
+					ctx,
+					tx,
+					map[channel.Key]channel.UnitLabel{
+						ch.Key(): {Old: stored.Units[0], New: unit},
+					},
+					nil,
+				)
+			})
+		}
+
+		// move gives ch another unit, and tells the calculations as the Core does.
+		move := func(ctx context.Context, ch channel.Channel, old, unit string) {
+			GinkgoHelper()
+			commit(ctx, func(tx gorp.Tx) error {
+				if _, err := svcs.Channel.NewWriter(tx).Apply(ctx, ch.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}),
+				); err != nil {
+					return err
+				}
+				return svcs.Calculation.KeepUnits(ctx, tx, ch.Key(),
+					channel.UnitMove{Old: old, New: unit}, nil)
+			})
+		}
+
+		// inPSI returns a channel in psi that a calculation of input writes.
+		inPSI := func(ctx context.Context, input channel.Channel) channel.Channel {
+			GinkgoHelper()
+			output := virtual(ctx, telem.Float32T)
+			label(ctx, output, "psi")
+			save(ctx, output, "return %s", input)
+			return output
+		}
+
+		It("Should give the result in the unit of the output", func(ctx SpecContext) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "kPa")
+			output := inPSI(ctx, input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(0, 689.4757))
+			out.expect(output, floats(0, 100))
+		})
+
+		It("Should keep the result when the output gets its first unit", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculate(ctx, "return %s * 6.895", input)
+			reader := calculate(ctx, "return %s + 1.0", output)
+			openRequest(ctx, live, output, reader)
+			w := openSource(ctx, []channel.Channel{input})
+			out, read := openStream(output), openStream(reader)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.5))
+			read.expect(reader, floats(690.5))
+			label(ctx, output, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.5))
+			read.expect(reader, floats(690.5))
+		})
+
+		It("Should follow a corrected unit of the output while it runs", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := inPSI(ctx, input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(100))
+			label(ctx, output, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.4757))
+		})
+
+		It("Should keep its state and result when its channels change units", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculateWith(ctx, calctestutil.Calculation{
+				Expression: expr("return %s + 100psi", input),
+				Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+			})
+			label(ctx, output, "psi")
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(200))
+
+			By("Moving the output, with the calculation as it is")
+			move(ctx, output, "psi", "bar")
+			settle(ctx)
+			inBar := openStream(output)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(200))
+			inBar.expect(output, floats(13.789515))
+
+			By("Moving the input, with samples in its new unit")
+			move(ctx, input, "psi", "bar")
+			settle(ctx)
+			w = openSource(ctx, []channel.Channel{input})
+			w.writeOnce(input, floats(10))
+			out.expect(output, floats(245.03773))
+			inBar.expect(output, floats(16.894757))
+		})
+
+		It(
+			"Should give the unit that it was written in when it starts after its output "+
+				"gets another",
+			func(ctx SpecContext) {
+				input := virtual(ctx, telem.Float32T)
+				label(ctx, input, "psi")
+				output := calculate(ctx, "return %s", input)
+				label(ctx, output, "psi")
+				move(ctx, output, "psi", "bar")
+				settle(ctx)
+				openRequest(ctx, live, output)
+				w := openSource(ctx, []channel.Channel{input})
+				out := openStream(output)
+				w.writeOnce(input, floats(100))
+				out.expect(output, floats(6.8947573))
+			},
+		)
+
+		It("Should run on when an input takes a type that it refuses", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Int16T)
+			output := calculate(ctx, "x i16 := %s\nreturn x", input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, telem.NewSeriesV[int16](3))
+			out.expect(output, telem.NewSeriesV[int16](3))
+			commit(ctx, func(tx gorp.Tx) error {
+				_, err := svcs.Channel.NewWriter(tx).Apply(ctx, input.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path: []string{"data_type"}, Value: telem.Float64T,
+					}))
+				return err
+			})
+			settle(ctx)
+			w = openSource(ctx, []channel.Channel{input})
+			w.writeOnce(input, telem.NewSeriesV[float64](7.5))
+			out.expect(output, telem.NewSeriesV[int16](7))
+		})
+
+		It("Should follow a label of an input while it runs", func(ctx SpecContext) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculate(ctx, "return %s + 100psi", input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(100))
+			label(ctx, input, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(689.4757))
+		})
+	})
+
 	It("Should take the clock and stamps of its stored primary", func(
 		ctx SpecContext,
 	) {
@@ -443,6 +634,90 @@ var _ = Describe("Output", func() {
 			return maximum(telem.Second)
 		}, 3.0),
 		Entry("its primary", "primary", func(b channel.Key) any { return b }, 7.0),
+	)
+
+	// label gives the unit of the new samples of ch the text unit.
+	label := func(ctx SpecContext, ch channel.Channel, unit string) {
+		GinkgoHelper()
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Channel.NewWriter(tx).Apply(ctx, ch.Key(),
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}))
+			return err
+		})
+		settle(ctx)
+	}
+
+	DescribeTable(
+		"Should follow the corrected unit of an input, while it is live,",
+		func(
+			ctx SpecContext,
+			read func(ctx SpecContext, base channel.Channel) channel.Channel,
+			corrected float64,
+		) {
+			base := virtual(ctx, telem.Float64T)
+			label(ctx, base, "psi")
+			input := read(ctx, base)
+			high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", input)
+			openRequest(ctx, live, high)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(high)
+			w.writeOnce(base, telem.NewSeriesV(100.0))
+			out.expect(high, telem.NewSeriesV(1.0))
+			label(ctx, input, "kPa")
+			w.writeOnce(base, telem.NewSeriesV(100.0))
+			out.expect(high, telem.NewSeriesV(corrected))
+		},
+		Entry("a channel that a device writes, whose numbers stay",
+			func(_ SpecContext, base channel.Channel) channel.Channel { return base },
+			0.0,
+		),
+		Entry("the output of another calculation, which converts to it",
+			func(ctx SpecContext, base channel.Channel) channel.Channel {
+				output := calculate(ctx, "return %s", base)
+				label(ctx, output, "psi")
+				return output
+			},
+			1.0,
+		),
+	)
+
+	It("Should follow the corrected unit of a stored input, while it is live", func(
+		ctx SpecContext,
+	) {
+		base := stored(ctx, telem.Float64T)
+		label(ctx, base, "psi")
+		high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", base)
+		openRequest(ctx, live, high)
+		out := openStream(high)
+		storeAt(ctx, base, 1, 100.0)
+		out.expect(high, telem.NewSeriesV(1.0))
+		label(ctx, base, "kPa")
+		storeAt(ctx, base, 2, 100.0)
+		out.expect(high, telem.NewSeriesV(0.0))
+	})
+
+	DescribeTable(
+		"Should keep the state of a calculation, while it is live, when a unit "+
+			"changes nothing in it",
+		func(ctx SpecContext, labels ...string) {
+			base := virtual(ctx, telem.Int64T)
+			peak := calculateWith(ctx, calctestutil.Calculation{
+				Expression: expr("return %s", base),
+				Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+			})
+			openRequest(ctx, live, peak)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(peak)
+			w.writeOnce(base, ints(10))
+			out.expect(peak, ints(10))
+			for _, unit := range labels {
+				label(ctx, base, unit)
+			}
+			w.writeOnce(base, ints(5))
+			out.expect(peak, ints(10))
+		},
+		Entry("as the first one of its input", "psi"),
+		Entry("as a corrected one of its input", "psi", "bar"),
 	)
 
 	It("Should follow an edit of its primary between inputs with no stamps", func(

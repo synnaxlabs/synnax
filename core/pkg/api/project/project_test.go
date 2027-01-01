@@ -83,7 +83,7 @@ var _ = Describe("Export", func() {
 			Expect(MustSucceed(export(
 				AuthedCtx(ctx, author),
 				apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
-			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("Metrics.json")))
+			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("metrics.json")))
 		},
 	)
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {
@@ -251,7 +251,7 @@ var _ = Describe("Import", func() {
 		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring("and the file has version")),
 		)))
 	})
 	It("Should not resolve a path to a channel the importer cannot retrieve", func(

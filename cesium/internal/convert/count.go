@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -178,17 +178,50 @@ func (s *splitter) before(
 	if err != nil || got == 0 {
 		return pointer{}, false, err
 	}
-	d.end, d.size, d.cut = t, size, false
+	d.end, d.size, d.cut = t, size, got < n
 	if got == n {
 		return d, true, nil
 	}
-	// The bytes end first, so d ends at the stamp of its last sample.
+	// The bytes end first, so d ends at the stamp of its last sample. Lost stamps after
+	// it, or good ones past a cut that repeat it, can take that stamp, so d can have
+	// fewer samples than stamps.
 	k, pos, _ = s.c.at(from.k, from.pos, got-1)
 	last, err := s.stampAt(k, pos)
 	if err != nil {
 		return pointer{}, false, err
 	}
-	d.end = max(last, d.start) + 1
+	if last != 0 {
+		d.end = max(last, d.start) + 1
+		if nk, npos, ok := s.c.at(from.k, from.pos, got); ok {
+			next, err := s.stampAt(nk, npos)
+			if err != nil {
+				return pointer{}, false, err
+			}
+			d.cut = next == 0 || next <= last && npos >= s.c.cut[nk]
+		}
+		return d, true, nil
+	}
+	// The stamp of the last sample is lost, so d ends at the next good stamp above its
+	// start, or at t.
+	d.end = t
+	if pos+1 < s.c.count(k) {
+		_, next, ok, err := s.h.firstGood(s.c, k, pos+1, s.c.count(k), d.start+1, t-1)
+		if err != nil {
+			return pointer{}, false, err
+		}
+		if ok {
+			d.end = next
+			return d, true, nil
+		}
+	}
+	for j := k + 1; j < len(s.c.ptrs) && s.c.ptrs[j].start < t; j++ {
+		if s.c.cut[j] < s.c.count(j) {
+			if next := s.c.first[j]; next > d.start && next < t {
+				d.end = next
+			}
+			break
+		}
+	}
 	return d, true, nil
 }
 
@@ -220,6 +253,10 @@ func (s *splitter) after(
 	k, pos, ok, err := s.below(d.end)
 	if err != nil || !ok {
 		return pointer{}, false, err
+	}
+	if p := s.c.ptrs[k]; p.end < d.end && (k+1 == len(s.c.ptrs) ||
+		s.c.ptrs[k+1].start >= d.end || !s.c.joined(k+1)) {
+		return pointer{}, false, nil
 	}
 	m, ok := s.c.distance(low.k, low.pos, k, pos)
 	if !ok {

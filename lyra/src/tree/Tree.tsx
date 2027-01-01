@@ -15,7 +15,14 @@ import {
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";
@@ -26,7 +33,8 @@ import { List } from "@/list";
 import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
-import { Context } from "@/tree/Context";
+import { Context, KeyedContext, useKeyedContext } from "@/tree/Context";
+import { RULED_CLASS } from "@/tree/Rules";
 
 export const HAUL_TYPE = "tree_item";
 
@@ -154,7 +162,7 @@ export const use = <K extends record.Key = string>({
   const handleContract = (...keys: K[]): void => {
     const current = expandedRef.current.filter((k) => !keys.includes(k));
     updateExpanded(current);
-    keys.forEach((key) => onExpand?.({ current, action: "contract", clicked: key }));
+    for (const key of keys) onExpand?.({ current, action: "contract", clicked: key });
   };
 
   const clearExpanded = () => updateExpanded([]);
@@ -186,7 +194,6 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
     Pick<List.ItemsProps<K>, "emptyContent">,
     UseReturn<K> {
   children: Component.RenderProp<ItemRenderProps<K>>;
-  showRules?: boolean;
   shape: Shape<K>;
   /** Renders after the items, inside the scroll area. */
   footer?: ReactNode;
@@ -194,35 +201,78 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
 
 const ITEM_HEIGHT = 27;
 
+const MOVE_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+]);
+
+// A key typed into an element inside an item, such as a name under edit, targets that
+// element, not the tree.
+const movesSelection = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  e.target === e.currentTarget &&
+  MOVE_KEYS.has(e.key) &&
+  !e.altKey &&
+  !e.ctrlKey &&
+  !e.metaKey &&
+  !e.shiftKey;
+
 // A consumer's handlers run first, so its preventDefault keeps a key from the tree.
 const Scroll = ({
   onKeyDown,
   onKeyUp,
   onBlur,
+  onPointerDown,
   ...rest
 }: List.ScrollProps): ReactElement => {
   const keyboard = Select.useKeyboard();
+  const [keyed, setKeyed] = useState(false);
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e);
     keyboard.onKeyDown(e);
+    if (movesSelection(e)) setKeyed(true);
   };
+  // A Tab that moves focus into the tree lifts its key here.
   const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyUp?.(e);
     keyboard.onKeyUp(e);
+    if (e.target === e.currentTarget && e.key === "Tab") setKeyed(true);
   };
   const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
     onBlur?.(e);
     keyboard.onBlur();
+    setKeyed(false);
+  };
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    setKeyed(false);
   };
   return (
-    <List.Scroll
-      tabIndex={0}
-      {...rest}
-      onKeyDown={handleKeyDown}
-      onKeyUp={handleKeyUp}
-      onBlur={handleBlur}
-    />
+    <KeyedContext value={keyed}>
+      <List.Scroll
+        tabIndex={0}
+        {...rest}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        onBlur={handleBlur}
+        onPointerDown={handlePointerDown}
+      />
+    </KeyedContext>
   );
+};
+
+/**
+ * Reports whether the keys of the tree rest on the item: it is the sole selected item,
+ * and the keys of the tree, not the pointer, put the selection there or moved focus to
+ * it.
+ */
+export const useKeyed = <K extends record.Key>(key: K): boolean => {
+  const { sole } = Select.useItemState(key);
+  const keyed = useKeyedContext();
+  return sole && keyed;
 };
 
 /**
@@ -246,7 +296,6 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   clearExpanded: _____,
   toggle,
   toggleOn,
-  showRules = false,
   virtual = true,
   itemHeight = ITEM_HEIGHT,
   overscan,
@@ -261,22 +310,26 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   const { keys, nodes } = shape;
   // Reads keys at click time, so an expand keeps unchanged items cached.
   const keysRef = useSyncedRef(keys);
-  const toggleAt = (index: number) => toggle(keysRef.current[index]);
+  const toggleAt = (index: number) => {
+    const key = keysRef.current[index];
+    if (key != null) toggle(key);
+  };
   const contextValue = { nodes, toggle: toggleOn === "caret" ? toggleAt : undefined };
   const moveX = (key: K, direction: location.X): K | undefined => {
     const at = keys.indexOf(key);
-    if (at === -1) return undefined;
-    const { depth, expanded, hasChildren } = nodes[at];
+    const node = nodes[at];
+    if (node == null) return undefined;
+    const { depth, expanded, hasChildren } = node;
     const opens = direction === "right";
     if (hasChildren && expanded !== opens) {
       toggle(key);
       return undefined;
     }
-    if (opens)
-      return at < keys.length - 1 && nodes[at + 1].depth > depth
-        ? keys[at + 1]
-        : undefined;
-    for (let i = at - 1; i >= 0; i--) if (nodes[i].depth < depth) return keys[i];
+    if (opens) return (nodes[at + 1]?.depth ?? 0) > depth ? keys[at + 1] : undefined;
+    for (let i = at - 1; i >= 0; i--) {
+      const above = nodes[i];
+      if (above != null && above.depth < depth) return keys[i];
+    }
     return undefined;
   };
   return (
@@ -302,11 +355,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
         <Scroll
           full="y"
           role="tree"
-          className={CSS.cls(
-            CSS.B("tree"),
-            className,
-            showRules && CSS.M("show-rules"),
-          )}
+          className={CSS.cls(CSS.B("tree"), RULED_CLASS, className)}
           {...rest}
         >
           <List.Items<K, E> emptyContent={emptyContent}>{children}</List.Items>

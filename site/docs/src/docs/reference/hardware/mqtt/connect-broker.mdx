@@ -10,10 +10,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
-import { Note } from "@/components/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The MQTT integration reads values from and sends commands to any MQTT 3.1.1 broker, such
@@ -45,17 +45,20 @@ and it runs MQTT tasks wherever the Core runs, Docker included.
    <Icon.Add /> (**Connect device**), then select **MQTT broker**. You can also run the
    "Connect an MQTT broker" command.
 2. Enter a name for the broker.
-3. In **Host**, enter the address of the broker, such as `broker.example.com`. Leave
+3. In **Connect from**, keep **Node 1**. The Console selects it for you.
+4. In **Host**, paste the URL of the broker. The Console fills **Host**, **Port**, and
+   **Encryption**. You can also enter the address, such as `broker.example.com`. Leave
    **Port** empty for the default.
-4. In **Connect from**, keep **Node 1**. The Console selects it for you.
-5. Under **Security**, set the [transport](#tls) and the
-   [authentication](#authentication) that the broker uses.
-6. Under **Sparkplug B**, keep **Passive** unless your edge nodes need a
-   [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).
+5. Under **Security**, set the [authentication](#authentication) and the
+   [encryption](#tls) that the broker uses.
+6. If your edge nodes need a
+   [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id), open
+   **Sparkplug B**, select **Primary host**, and enter it in **Host ID**.
 7. Click **Connect**.
 
-The Console saves the broker. The Core checks the connection within 5 seconds, and the
-status of the broker shows the result.
+Before it saves, the Console has the Core connect to the broker. If the test fails, the
+dialog shows the reason and keeps your entries. To save a broker that is off, click
+**Save anyway**.
 
 <Video
   id="hardware/mqtt/connect-broker"
@@ -70,7 +73,7 @@ import synnax as sy
 from synnax import mqtt
 from x import net
 
-rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION, one=True)
+rack = client.racks.retrieve_embedded(sy.mqtt.INTEGRATION)
 broker = client.mqtt.brokers.create(
     mqtt.broker.Broker(
         name="Plant broker",
@@ -87,7 +90,7 @@ status shows the result.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("mqtt");
 const broker = await client.mqtt.brokers.create({
   name: "Plant broker",
   rack: rack.key,
@@ -105,17 +108,17 @@ broker status shows the result.
 
 ## TLS
 
-Set **Transport** to **TLS** when the broker uses TLS. The default port then changes
-from 1883 to 8883. Then set **Server trust**:
+Set **Encryption** to **TLS** when the broker uses TLS. The default port then changes
+from 1883 to 8883. Then set **Trust**:
 
 - **System roots** -> the default. The Core checks the certificate of the broker against
   the system roots.
 - **Certificate authority** -> for a broker with a certificate from a private
   certificate authority. Select the certificate of the authority, or create one.
-- **No validation** -> the Core accepts any certificate.
+- **Any server** -> the Core accepts any certificate.
 
-When the broker requires a client certificate, turn on **Client certificate** and select
-a certificate that has a private key.
+When the broker requires a client certificate, select one that has a private key in
+**Client certificate**.
 
 In Python, `transport` is `sy.tls.TLSTransport()`, which trusts the system roots. To
 trust one authority, pass
@@ -124,9 +127,9 @@ a certificate that Synnax keeps. In TypeScript, `transport` is `{ type: "tls" }`
 its `serverTrust` is `{ type: "certificate_authority", certificate: ca.key }`.
 
 <Note.Note variant="warning">
-  Use **No validation** only for a broker with a self-signed certificate on a network
-  that you trust. A **Certificate authority** with the certificate of your own authority
-  is safer.
+  Use **Any server** only for a broker with a self-signed certificate on a network that
+  you trust. A **Certificate authority** with the certificate of your own authority is
+  safer.
 </Note.Note>
 
 <Divider.Divider x />
@@ -184,8 +187,8 @@ const broker = await client.mqtt.brokers.create({
 | `transport`        | `{"type": "plaintext"}` | See [TLS](#tls).                                                                          |
 | `auth`             | `{"type": "none"}`      | See [authentication](#authentication).                                                    |
 | `sparkplug.mode`   | `{"type": "passive"}`   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).        |
-| `client_id`        |                         | In the **Advanced** section. Unset uses an ID made from the key of the broker.            |
-| `keep_alive`       | 30 s                    | In the **Advanced** section. 1 to 65535 seconds.                                          |
+| `client_id`        |                         | In the **Session** section. Unset uses an ID made from the key of the broker.             |
+| `keep_alive`       | 30 s                    | In the **Session** section. 1 to 65535 seconds.                                           |
 | `sparkplug.groups` | `[]`                    | The Sparkplug B groups that the **Add data** dialog searches. Empty searches all.         |
 
 In code, `keep_alive` is a `TimeSpan`, such as `30 * sy.TimeSpan.SECOND` in Python or
@@ -228,7 +231,7 @@ The Core cannot connect to the broker. The description gives the reason.
 <Problem.Fix>
 
 1. Check **Host** and **Port**.
-2. Match **Transport** to the broker. A TLS broker often listens on port 8883.
+2. Match **Encryption** to the broker. A TLS broker often listens on port 8883.
 3. Check the **Username** and **Password**, and the access rules of the broker.
 
 </Problem.Fix>

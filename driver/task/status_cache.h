@@ -123,7 +123,8 @@ public:
     /// background, unless the task left this Driver. Never waits for the Core. A newer
     /// status of the task replaces one that still waits, except an answer to a command.
     /// After a write fails because the Core is out of reach, only the latest status of
-    /// each task is written, with no command key.
+    /// each task is written, with no command key. The description gets a capital at its
+    /// start.
     /// @param status a status whose owner is its task. Throws std::bad_optional_access
     /// when it has no owner.
     void set(synnax::task::Status status);
@@ -246,6 +247,7 @@ public:
     /// @brief keeps the status as the latest status of its device, for the next flush
     /// to write. A status of another variant or message that the flush did not write
     /// yet is written before it, up to MAX_EARLIER of them. Never waits for the Core.
+    /// The description gets a capital at its start.
     /// @param status a status whose owner is its device. Throws
     /// std::bad_optional_access when it has no owner, and std::invalid_argument when
     /// the cache has no lookup for the type of the owner or the details are not an

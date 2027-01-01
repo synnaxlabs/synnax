@@ -238,9 +238,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithInvalidArgs) {
 
     bool handled = scanner.exec(cmd, task, ctx);
     EXPECT_TRUE(handled);
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().message, "Failed to parse test command");
-    EXPECT_EQ(ctx->statuses.back().description, "interface: This field is required");
+    ASSERT_FALSE(ctx->snapshot().empty());
+    EXPECT_EQ(ctx->last_status().message, "Failed to parse test command");
+    EXPECT_EQ(ctx->last_status().description, "interface: This field is required");
 }
 
 /// @brief it should leave a command it does not know to another handler.
@@ -303,9 +303,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithMultipleSlaves) {
 
     bool handled = scanner.exec(cmd, task, this->ctx);
     EXPECT_TRUE(handled);
-    ASSERT_FALSE(this->ctx->statuses.empty());
-    EXPECT_EQ(this->ctx->statuses.back().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Found 3 modules on Ethernet 2");
+    ASSERT_FALSE(this->ctx->snapshot().empty());
+    EXPECT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(this->ctx->last_status().message, "Found 3 modules on Ethernet 2");
 }
 
 /// @brief it should return a permission error from a scan, so the error reaches the
@@ -341,10 +341,10 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandInitError) {
 
     bool handled = scanner.exec(cmd, task, this->ctx);
     EXPECT_TRUE(handled);
-    ASSERT_FALSE(this->ctx->statuses.empty());
-    EXPECT_EQ(this->ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Failed to probe interface");
-    EXPECT_EQ(this->ctx->statuses.back().description, "No interface.");
+    ASSERT_FALSE(this->ctx->snapshot().empty());
+    EXPECT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(this->ctx->last_status().message, "Failed to probe interface");
+    EXPECT_EQ(this->ctx->last_status().description, "No interface.");
 }
 
 /// @brief a scanner over a mock bus on eth0, for scan specs.
@@ -556,7 +556,7 @@ protected:
         cmd.type = DISABLE_DEWESOFT_FILTER_CMD_TYPE;
         cmd.key = "1";
         EXPECT_TRUE(this->scanner->exec(cmd, synnax::task::Task{}, this->ctx));
-        return this->ctx->statuses.back();
+        return this->ctx->last_status();
     }
 };
 
@@ -697,11 +697,11 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(configured, nullptr);
-    ASSERT_EQ(this->ctx->statuses.size(), 1);
-    EXPECT_EQ(this->ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Failed to configure task");
+    ASSERT_EQ(this->ctx->snapshot().size(), 1);
+    EXPECT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(this->ctx->last_status().message, "Failed to configure task");
     EXPECT_EQ(
-        this->ctx->statuses.back().description,
+        this->ctx->last_status().description,
         "Npcap (packet capture for EtherCAT) library is not installed. Download here: "
         "https://npcap.com/#download. Restart Driver after installation."
     );
@@ -1309,6 +1309,20 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
         status.description,
         "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
         "in the object dictionary. The Driver tries again while no task uses the port."
+    );
+}
+
+/// @brief it should not add a second period to a failed settings read whose error ends
+/// with one.
+TEST_F(EtherCATScanStatusTest, FailedSettingsReadKeepsOnePeriod) {
+    this->master->fail_settings_read(
+        1,
+        "0x8050:00 counts 0 options. The count must be from 1 to 255."
+    );
+    EXPECT_EQ(
+        this->scan_status().description,
+        "Failed to read the settings: 0x8050:00 counts 0 options. The count must be "
+        "from 1 to 255. The Driver tries again while no task uses the port."
     );
 }
 
@@ -1939,8 +1953,8 @@ protected:
         cmd.key = "1";
         auto task = this->scan_task();
         EXPECT_TRUE(this->scanner->exec(cmd, task, this->ctx));
-        EXPECT_FALSE(this->ctx->statuses.empty());
-        return this->ctx->statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 };
 
@@ -2475,12 +2489,9 @@ TEST_F(EtherCATScanModeTest, SetStandaloneReportsAMissingDevice) {
     cmd.args = x::json::json::object_t{};
     auto task = this->scan_task();
     EXPECT_TRUE(this->scanner->exec(cmd, task, this->ctx));
-    ASSERT_FALSE(this->ctx->statuses.empty());
-    EXPECT_EQ(this->ctx->statuses.back().message, "Failed to switch the device");
-    EXPECT_EQ(
-        this->ctx->statuses.back().description,
-        "Device: This field is required."
-    );
+    ASSERT_FALSE(this->ctx->snapshot().empty());
+    EXPECT_EQ(this->ctx->last_status().message, "Failed to switch the device");
+    EXPECT_EQ(this->ctx->last_status().description, "Device: This field is required.");
 }
 
 /// @brief it should refuse to switch a device that is not on its network, and call the
@@ -2494,7 +2505,8 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        this->stored().name + " is not on Ethernet 2. Check its power and cabling."
+        "Module " + this->stored().name +
+            " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

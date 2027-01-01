@@ -26,8 +26,10 @@
 
 #include "client/cpp/logix/controller/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 
@@ -52,12 +54,20 @@ inline x::json::json StatusDetails::to_json() const {
 inline Controller Controller::parse(x::json::Parser parser) {
     Controller result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .address = parser.field<::x::net::Address>("address"),
         .path = parser.field<std::string>("path", "1,0"),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     static const std::regex path_pattern(
         R"re(^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$)re"
     );
@@ -66,12 +76,17 @@ inline Controller Controller::parse(x::json::Parser parser) {
             "path",
             "Path must be pairs of a port and an address separated by commas, such as 1,0"
         );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
 inline x::json::json Controller::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["address"] = this->address.to_json();
@@ -86,6 +101,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
@@ -99,6 +115,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     return j;
@@ -107,7 +124,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

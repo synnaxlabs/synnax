@@ -253,6 +253,7 @@ describe("Secret.Secrets", () => {
     const s = await createSecret(client, createdSecrets);
     await renderSecrets();
     await openContextMenu(s.name);
+    expect(screen.getByText("Change handle")).toBeTruthy();
     await clickAndSettle("Rename");
     const editor = await awaitTextEditing(`${s.key}-name`);
     const renamed = uniqueName("renamed");
@@ -346,7 +347,7 @@ describe("Secret.Secrets", () => {
     });
     expect(failed.message).toBe("Failed to delete secret");
     expect(failed.description).toBe(
-      `cannot delete secret ${privateKey.name} because certificate ${c.name} ` +
+      `Cannot delete secret ${privateKey.name} because certificate ${c.name} ` +
         "uses it as its private_key",
     );
     expect(await client.secrets.retrieve(privateKey.key)).toEqual(privateKey);
@@ -450,6 +451,7 @@ describe("Secret.Secrets", () => {
     }
     await openContextMenu(b.name);
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
     await clickAndSettle("Delete");
     fireEvent.click(findButton("Delete"));
     await waitFor(async () => {
@@ -495,6 +497,7 @@ describe("Secret.Certificates", () => {
     const { certificate: c } = await createCertificate();
     await renderCertificates();
     await openContextMenu(c.name);
+    expect(screen.getByText("Change handle")).toBeTruthy();
     await clickAndSettle("Rename");
     const editor = await awaitTextEditing(`${c.key}-name`);
     const renamed = uniqueName("renamed");
@@ -534,6 +537,7 @@ describe("Secret.Certificates", () => {
     }
     await openContextMenu(b.name);
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
     await clickAndSettle("Delete");
     fireEvent.click(findButton("Delete"));
     await waitFor(async () => {

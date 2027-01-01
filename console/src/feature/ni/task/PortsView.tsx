@@ -9,7 +9,7 @@
 
 import "@/feature/ni/task/PortsView.css";
 
-import type { ni, rack } from "@synnaxlabs/client";
+import { ni, type rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -30,6 +30,7 @@ import {
 import type { DigitalChannel } from "@/feature/ni/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const DEVICE_MENU_KEY = "device";
@@ -194,23 +195,28 @@ interface AddDeviceProps {
   onAdd: (key: ni.device.Key) => void;
 }
 
-const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
-  <Device.SelectSingle
-    value={undefined}
-    onChange={onAdd}
-    rack={rack}
-    filter={(d) => d.identifier != null && !exclude.includes(d.key)}
-    emptyContent="No other NI devices on this Driver"
-    className={CSS.BE("ni-ports", "add")}
-    triggerProps={{
-      placeholder: "Add device",
-      variant: "text",
-      icon: <Icon.Add />,
-      hideCaret: true,
-      className: CSS.BE("ni-ports", "trigger"),
-    }}
-  />
-);
+const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => {
+  const menu = PlatformDevice.useSelectMenu(ni.device.resourceID);
+  return (
+    <Device.SelectSingle
+      value={undefined}
+      onChange={onAdd}
+      rack={rack}
+      filter={(d) => d.identifier != null && !exclude.includes(d.key)}
+      emptyContent="No other NI devices on this Driver"
+      className={CSS.BE("ni-ports", "add")}
+      menu={menu}
+      closeOnMenuItem
+      triggerProps={{
+        placeholder: "Add device",
+        variant: "text",
+        icon: <Icon.Add />,
+        hideCaret: true,
+        className: CSS.BE("ni-ports", "trigger"),
+      }}
+    />
+  );
+};
 
 export interface PortsViewProps<C extends Task.Channel> extends Task.Views
   .PortsProps<C> {
@@ -243,12 +249,13 @@ export const PortsView = <C extends Task.Channel>({
   onSelect,
 }: PortsViewProps<C>): ReactElement => {
   const { get } = Form.useContext();
-  const { push, remove } = Form.useFieldList(path);
+  const { remove } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const add = (device: ni.device.Key, port?: number) => {
     const channel = create(get(path).value, device, port);
-    push(channel);
+    addChannels([channel], selected[0]);
     onSelect([channel.key]);
   };
   const removeDevice = (device: ni.device.Key) => {
@@ -394,12 +401,12 @@ export const LinesView = <C extends DigitalChannel>({
   onSelect,
 }: LinesViewProps<C>): ReactElement => {
   const { get } = Form.useContext();
-  const { push } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const add = (device: ni.device.Key, placement: Channel.LinePlacement = {}) => {
     const channel = create(get(path).value, { ...placement, device });
-    push(channel);
+    addChannels([channel], selected[0]);
     onSelect([channel.key]);
   };
   const first = (key: ni.device.Key) => channels.findIndex((c) => c.device === key);

@@ -13,9 +13,13 @@ package arc
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -36,9 +40,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Arc, string]
-	project *gorp.KeyReference[Key, *Arc, project.Key]
-	search  *gorp.SearchIndex[Key, *Arc]
+	name         *gorp.SortedIndex[Key, *Arc, string]
+	handle       *gorp.SortedIndex[Key, *Arc, string]
+	unitsChannel *gorp.KeyReference[Key, *Arc, channel.Key]
+	project      *gorp.KeyReference[Key, *Arc, project.Key]
+	search       *gorp.SearchIndex[Key, *Arc]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -50,6 +56,93 @@ func newIndexes() indexes {
 			"name",
 			func(e *Arc) string { return compare.TextKey(string(e.Base().Name)) },
 		),
+		handle: gorp.NewSortedIndex[Key, *Arc, string](
+			"handle",
+			func(e *Arc) string { return compare.TextKey(string(e.Base().Handle)) },
+		),
+		unitsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
+			Name:     "units.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Targets: func(e *Arc) []channel.Key {
+				var targets []channel.Key
+				switch v1 := e.Variant.(type) {
+				case AutomationArc:
+					for _, v2 := range v1.Units {
+						targets = append(targets, v2.Channel)
+					}
+				case ModuleArc:
+					for _, v3 := range v1.Units {
+						targets = append(targets, v3.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Arc, t channel.Key) []string {
+				switch v11 := e.Variant.(type) {
+				case AutomationArc:
+					for i12, v13 := range v11.Units {
+						if v13.Channel == t {
+							return []string{"units", strconv.Itoa(i12), "channel"}
+						}
+					}
+				case ModuleArc:
+					for i14, v15 := range v11.Units {
+						if v15.Channel == t {
+							return []string{"units", strconv.Itoa(i14), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Arc, t channel.Key) {
+				switch v4 := e.Variant.(type) {
+				case AutomationArc:
+					v4.Units = slices.DeleteFunc(v4.Units, func(v5 channel.UnitUse) bool {
+						if v5.Channel == t {
+							return true
+						}
+						return false
+					})
+					e.Variant = v4
+				}
+				switch v6 := e.Variant.(type) {
+				case ModuleArc:
+					v6.Units = slices.DeleteFunc(v6.Units, func(v7 channel.UnitUse) bool {
+						if v7.Channel == t {
+							return true
+						}
+						return false
+					})
+					e.Variant = v6
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Arc,
+				to map[channel.Key]channel.Key,
+			) error {
+				switch v8 := e.Variant.(type) {
+				case AutomationArc:
+					for i9 := range v8.Units {
+						if t, ok := to[v8.Units[i9].Channel]; ok {
+							v8.Units[i9].Channel = t
+						}
+					}
+					e.Variant = v8
+				case ModuleArc:
+					for i10 := range v8.Units {
+						if t, ok := to[v8.Units[i10].Channel]; ok {
+							v8.Units[i10].Channel = t
+						}
+					}
+					e.Variant = v8
+				}
+				return nil
+			},
+		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, project.Key]{
 			Name:     "project",
 			Table:    "project",
@@ -112,7 +205,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
-				return []string{e.Base().Name}
+				return []string{string(e.Base().Name), e.Base().Handle}
 			},
 		),
 	}
@@ -123,6 +216,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Arc] {
 	return []gorp.Index[Key, *Arc]{
 		i.name,
+		i.handle,
 		i.search,
 	}
 }
@@ -131,6 +225,7 @@ func (i indexes) all() []gorp.Index[Key, *Arc] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Arc] {
 	return []gorp.Reference[Key, *Arc]{
+		i.unitsChannel,
 		i.project,
 	}
 }
@@ -163,11 +258,33 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
 		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
+		return r.indexes.handle.Ordered(dir)
+	}
+}
+
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
+// position of value and key.
+func OrderByHandleAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
+		return r.indexes.handle.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)
@@ -229,7 +346,7 @@ func MatchKeys(keys ...Key) Filter {
 // MatchNames returns a filter for
 // arcs whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Arc] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
@@ -240,6 +357,25 @@ func MatchNames(vals ...string) Filter {
 			r.indexes.name.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
 				return want.Contains(e.Base().Name), nil
+			}),
+		)
+	}
+}
+
+// MatchHandles returns a filter for
+// arcs whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.handle.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
+				return want.Contains(e.Base().Handle), nil
 			}),
 		)
 	}

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { runtime } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { type Locator, page, server, userEvent } from "vitest/browser";
@@ -235,7 +236,7 @@ describe("Menu", () => {
         el.getAttribute("role") !== "menuitem" && computed(el, "display") !== "none",
     );
     expect(shown).toHaveLength(1);
-    expect(shown[0].previousElementSibling?.textContent).toBe("Copy");
+    expect(mustAt(shown, 0).previousElementSibling?.textContent).toBe("Copy");
   });
 
   it("should stretch items to the width of the menu", async () => {
@@ -439,7 +440,7 @@ describe("Menu", () => {
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
-      return { target, found: onOpen.mock.calls[0][0], getByText };
+      return { target, found: mustAt(onOpen.mock.calls, 0)[0], getByText };
     };
 
     it("should focus the right-clicked target before an item acts", async () => {
@@ -515,7 +516,10 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        await clickItem(getByText(name));
+        // The hover before a click can open the submenu first. The click would then
+        // move the focus back to the item, so only the hover opens it.
+        await userEvent.hover(getByText(name), { force: true });
+        await expect.element(page.getByRole("dialog", { name })).toBeVisible();
         return { target, onChoose, onCreate, getByText };
       };
 

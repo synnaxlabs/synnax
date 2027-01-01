@@ -9,7 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Read the samples that a Core stores. A read loads all of its samples into memory. For a
@@ -258,6 +258,63 @@ A limit does not reduce string, JSON, UUID, or bytes channels.
 
 <Divider.Divider x />
 
+## Read in another unit
+
+A read gives the samples of each channel in the
+[unit of the channel](/reference/channels/reference), also the samples that were
+recorded in another unit of the same kind. To get another unit, name it:
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# Every sample in kPa.
+pressure = client.read(tr, "pressure", unit="kPa")
+
+# One channel in kPa, and the other in its own unit.
+frame = client.read(tr, ["pressure", "temperature"], unit={"pressure": "kPa"})
+
+# Each sample as it was recorded.
+recorded = client.read(tr, "pressure", unit="stored")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// Every sample in kPa.
+const pressure = await client.read(tr, "pressure", { unit: "kPa" });
+
+// One channel in kPa, and the other in its own unit.
+const frame = await client.read(tr, ["pressure", "temperature"], {
+  unit: { pressure: "kPa" },
+});
+
+// Each sample as it was recorded.
+const recorded = await client.read(tr, "pressure", { unit: "stored" });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Each series of the result has the `unit` of its samples. Integers that convert come as
+`float64`.
+
+Samples in volts do not convert to kPa. They come as they were recorded, and a read of
+the whole channel as one array fails and names both units. To get them, read each series
+on its own. The `target_unit` of such a series (`targetUnit` in TypeScript) is the unit
+that the read asked for, and it is empty on every other series. Samples with no unit
+also come as they were recorded.
+
+<Divider.Divider x />
+
 ## Export to CSV
 
 The Core writes the CSV file, so your code never holds the whole export in memory:
@@ -309,6 +366,9 @@ front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that 
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
 limit. A virtual channel stores no samples, so it makes the export fail.
+
+A file holds each channel in one unit: its own, or the `unit` that you name. An export
+of samples that do not convert to it fails and names both units.
 
 <Divider.Divider x />
 
@@ -521,6 +581,11 @@ Another task can close the iterator while a loop reads it. The loop then raises
   With no reduction, the iterator keeps all samples.
 </Field.Item>
 
+<Field.Item name="unit" id="python-unit" type="str | dict">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another unit](#read-in-another-unit).
+</Field.Item>
+
 <Field.Item
   name="project"
   id="python-project"
@@ -550,6 +615,11 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.Item name="reduction" id="typescript-reduction" type="Reduction">
   Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
   With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another unit](#read-in-another-unit).
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">

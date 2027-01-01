@@ -9,11 +9,25 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
+import { type ReactElement, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Primitive } from "@/schematic/node/general/select/primitive";
+import { Command } from "@/vis/command";
 
 const OPTIONS = [{ key: "a", name: "A", value: 7 }];
+
+interface StagedProps {
+  onSend: (value: number) => void;
+  onClickDelay?: number;
+}
+
+/** A select with a pick that waits for Set. */
+const Staged = (props: StagedProps): ReactElement => {
+  const draft = Command.useDraft<string>(null);
+  useEffect(() => draft.edit("a"), []);
+  return <Primitive.Select {...props} draft={draft} options={OPTIONS} />;
+};
 
 describe("select symbol", () => {
   describe("activation delay", () => {
@@ -26,14 +40,18 @@ describe("select symbol", () => {
     });
 
     const renderSelect = (onSend: (v: number) => void, delay?: number) =>
-      render(
+      render(<Staged onSend={onSend} onClickDelay={delay} />);
+
+    it("should show no Set button without an edit", () => {
+      const { queryByText } = render(
         <Primitive.Select
-          value="a"
+          draft={Command.previewDraft("a")}
           options={OPTIONS}
-          onSend={onSend}
-          onClickDelay={delay}
+          onSend={vi.fn()}
         />,
       );
+      expect(queryByText("Set")).toBeNull();
+    });
 
     it("should send on a plain click without a delay", () => {
       const onSend = vi.fn();

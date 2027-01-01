@@ -30,6 +30,7 @@ import {
   id,
   observe,
   sync,
+  unit,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -138,8 +139,18 @@ export class Controller
    * release can reach the control state later.
    */
   private subjectKey?: string;
+  /**
+   * The unit of each channel that the writer opened in. A corrected label changes the
+   * text of a unit, and never its key.
+   */
+  private unitKeys = new Map<channel.Key, channel.UnitKey>();
   /** Why the last writer ended with no release. Its status is already shown. */
   private lostErr?: Error;
+  /**
+   * Changes with each release, and is null while a release closes the writer. A
+   * command opens a writer only while it is the same, so it never undoes a release.
+   */
+  private tenure: symbol | null = Symbol("tenure");
   private acquirePromise?: Promise<void>;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
@@ -421,9 +432,28 @@ export class Controller
     }
   }
 
-  /** Writes values to a channel, and takes the channel back first if it is free. */
-  async command(key: channel.Key, values: CommandValue[]): Promise<void> {
-    const command = this.claim(key).then(async () => await this.set(key, values));
+  /**
+   * Writes values to a channel, and takes the channel back first if it is free.
+   * @param units - The unit of the values. Empty, or text that names no unit, writes
+   * them as they are.
+   * @throws ValidationError when the values do not convert to the unit of the writer,
+   * or when control is released before they are sent.
+   */
+  async command(
+    key: channel.Key,
+    values: CommandValue[],
+    units: string = "",
+  ): Promise<void> {
+    const { tenure } = this;
+    const command = this.claim(key, tenure).then(
+      async () =>
+        await this.withRetry(
+          async () =>
+            await this.writer?.write(key, await this.convert(key, values, units)),
+          undefined,
+          tenure,
+        ),
+    );
     this.commands.add(command);
     try {
       await command;
@@ -436,13 +466,37 @@ export class Controller
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
    */
-  private async claim(key: channel.Key): Promise<void> {
+  private async claim(key: channel.Key, tenure: symbol | null): Promise<void> {
     const { client } = this.internal;
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
+    this.checkTenure(tenure);
     this.wanted.set(key, this.state.authority);
     await this.setAuthority([key], this.state.authority);
+  }
+
+  /** Converts values to the unit that the writer writes the channel in. */
+  private async convert(
+    key: channel.Key,
+    values: CommandValue[],
+    units: string,
+  ): Promise<CommandValue[]> {
+    const { client } = this.internal;
+    if (client == null || units === "") return values;
+    const ch = await client.channels.retrieve(key);
+    if (!unit.measures(ch.dataType)) return values;
+    const written = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    if (unit.show(written, units).mismatched)
+      throw new ValidationError(
+        `${ch.name} takes ${written}, and ${units} does not convert to it.`,
+      );
+    const { conversion } = unit.show(units, written);
+    if (conversion == null) return values;
+    return values.map((value) => {
+      const converted = conversion.value(Number(value));
+      return ch.dataType.isInteger ? Math.round(converted) : converted;
+    });
   }
 
   /** Many symbols mount at once, so their channels are looked up once. */
@@ -513,17 +567,24 @@ export class Controller
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
-      const timeGroups = (await client.channels.retrieve(needsControlOf))
-        .filter((c) => !c.virtual)
-        .map((c) => [c.key]);
+      const channels = await client.channels.retrieve(needsControlOf);
+      const timeGroups = channels.filter((c) => !c.virtual).map((c) => [c.key]);
+      // A writer that names its unit keeps it when the unit of the channel changes.
+      const units = Object.fromEntries(
+        channels
+          .filter((c) => c.unit !== "" && unit.measures(c.dataType))
+          .map((c) => [c.key, c.unit]),
+      );
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
         controlSubject: { name: this.state.name, source: this.state.source },
         authorities: needsControlOf.map((key) => this.authorityOf(key)),
+        units,
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       this.writer = writer;
       this.subjectKey = writer.subjectKey;
+      this.unitKeys = new Map(channels.map((c) => [c.key, c.unitKey]));
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)
@@ -542,13 +603,7 @@ export class Controller
     this.writer = undefined;
     this.setState((p) => ({ ...p, status: "failed" }));
     // The Console already shows a lost connection and an ended session.
-    if (
-      Controller.isConnectionLost(err) ||
-      EOF.matches(err) ||
-      framer.WriterClosedError.matches(err) ||
-      SessionEndedError.matches(err)
-    )
-      return;
+    if (Controller.isWriterEnded(err) || SessionEndedError.matches(err)) return;
     this.lostErr = err;
     this.internal.addStatus(
       cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
@@ -557,12 +612,14 @@ export class Controller
 
   private async doRelease(message?: string): Promise<void> {
     await Promise.allSettled(this.commands);
-    // A writer still opening would otherwise outlive the release.
-    if (this.acquirePromise != null) await this.acquirePromise;
+    // A writer still opening would otherwise outlive the release. A command can start
+    // to open another one during the wait.
+    while (this.acquirePromise != null) await this.acquirePromise;
     await this.closeAndRelease(message);
   }
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
+    this.tenure = null;
     try {
       await this.writer?.close();
     } catch (err) {
@@ -575,6 +632,7 @@ export class Controller
       this.wantAll();
       this.setState((p) => ({ ...p, status: "released" }));
       this.writer = undefined;
+      this.tenure = Symbol("tenure");
     }
   }
 
@@ -582,32 +640,67 @@ export class Controller
     return StreamClosed.matches(e) || Unreachable.matches(e);
   }
 
-  private async closeWriter(): Promise<void> {
+  /** @returns true when the writer ended, and the Core did not refuse the request. */
+  private static isWriterEnded(e: unknown): boolean {
+    return (
+      Controller.isConnectionLost(e) ||
+      EOF.matches(e) ||
+      framer.WriterClosedError.matches(e)
+    );
+  }
+
+  private async closeWriter(writer: framer.Writer): Promise<void> {
     try {
-      await this.writer?.close();
+      await writer.close();
     } catch (e) {
-      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
+      if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
     } finally {
-      this.writer = undefined;
+      // Another command can have opened the next writer during the close.
+      if (this.writer === writer) this.writer = undefined;
     }
   }
 
-  private async withRetry(fn: () => Promise<void>, message?: string): Promise<void> {
+  /** @throws {ValidationError} if a release came since the tenure, or closes now. */
+  private checkTenure(tenure: symbol | null): void {
+    if (tenure != null && tenure === this.tenure) return;
+    throw new ValidationError(
+      "Control was released before the command was sent. To take control again, send the command again.",
+    );
+  }
+
+  private async ensureWriter(tenure: symbol | null, message?: string): Promise<void> {
+    this.checkTenure(tenure);
+    if (this.writer != null) return;
+    await this.doAcquire(message);
+    // A disabled controller drops the request without an error.
+    if (!this.state.disabled) this.checkTenure(tenure);
+  }
+
+  private async withRetry(
+    fn: () => Promise<void>,
+    message?: string,
+    tenure: symbol | null = this.tenure,
+  ): Promise<void> {
     if (this.state.disabled) return;
-    if (this.writer == null) await this.doAcquire(message);
+    await this.ensureWriter(tenure, message);
+    const { writer } = this;
     try {
       await fn();
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
       if (e === this.lostErr) return;
-      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
-      await this.closeWriter();
-      await this.doAcquire(message);
+      if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
+      // Another command can have opened the next writer already.
+      if (writer != null && this.writer === writer) await this.closeWriter(writer);
+      await this.ensureWriter(tenure, message);
       await fn();
     }
   }
 
-  /** Writes to the channels of the controller, as {@link framer.Writer.write} does. */
+  /**
+   * Writes to the channels of the controller, as {@link framer.Writer.write} does.
+   * @throws ValidationError when control is released before the write is sent.
+   */
   async set(
     channelsOrData:
       | channel.Params
@@ -621,6 +714,7 @@ export class Controller
   /**
    * Sets the authority of the controller on some channels.
    * @param message - What the status says when no writer opens for it.
+   * @throws ValidationError when control is released before the change is sent.
    */
   async setAuthority(
     channels: channel.Key[],
@@ -666,9 +760,11 @@ type CommandValue = number | string;
 
 export const setChannelValuePropsZ = z.object({
   channel: z.number(),
+  /** The unit of the values. Empty, or text that names no unit, never converts. */
+  units: z.string().default(""),
 });
 
-export type SetChannelValueProps = z.infer<typeof setChannelValuePropsZ>;
+export type SetChannelValueProps = z.input<typeof setChannelValuePropsZ>;
 
 export class SetChannelValue
   extends telem.AbstractSink<typeof setChannelValuePropsZ>
@@ -690,6 +786,14 @@ export class SetChannelValue
     return this.props.channel;
   }
 
+  /** Takes a new unit in place, so the controller keeps its writer. */
+  update(props: unknown): boolean {
+    const next = this.parseProps(props);
+    if (next.channel !== this.props.channel) return false;
+    this.setProps(next);
+    return true;
+  }
+
   override cleanup(): void {
     this.controller.deleteTelem(this);
   }
@@ -700,7 +804,7 @@ export class SetChannelValue
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.command(this.channel, values);
+      await this.controller.command(this.channel, values, this.props.units);
     }, "Failed to command channel");
   }
 }

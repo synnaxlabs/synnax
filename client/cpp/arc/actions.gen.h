@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "client/cpp/arc/json.gen.h"
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/types.gen.h"
 #include "x/cpp/crdt/json.gen.h"
 #include "x/cpp/crdt/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -154,12 +156,21 @@ struct ForgetCharsPayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief SetDirectoryPayload moves the Arc into the directory with the given key. The
-/// root Arcs directory holds the Arcs at the top level.
-struct SetDirectoryPayload {
-    x::uuid::UUID directory;
+/// @brief SetFolderPayload moves the Arc into the folder with the given key. The root
+/// Arcs folder holds the Arcs at the top level.
+struct SetFolderPayload {
+    x::uuid::UUID folder;
 
-    static SetDirectoryPayload parse(x::json::Parser parser);
+    static SetFolderPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief FollowUnitPayload takes the numbers of the Arc for the channel to be in the
+/// unit that the channel has, in place of the one that units names.
+struct FollowUnitPayload {
+    ::synnax::channel::Key channel = 0;
+
+    static FollowUnitPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -191,7 +202,8 @@ using Action = std::variant<
     InsertCharPayload,
     DeleteCharPayload,
     ForgetCharsPayload,
-    SetDirectoryPayload,
+    SetFolderPayload,
+    FollowUnitPayload,
     SetPayload,
     RemovePayload,
     InsertPayload,
@@ -258,7 +270,12 @@ inline Action forget_chars(ForgetCharsPayload payload) {
 }
 
 /// @brief returns an Action that carries the given payload.
-inline Action set_directory(SetDirectoryPayload payload) {
+inline Action set_folder(SetFolderPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action follow_unit(FollowUnitPayload payload) {
     return payload;
 }
 
@@ -431,15 +448,27 @@ inline x::json::json ForgetCharsPayload::to_json() const {
     return j;
 }
 
-inline SetDirectoryPayload SetDirectoryPayload::parse(x::json::Parser parser) {
-    return SetDirectoryPayload{
-        .directory = parser.field<x::uuid::UUID>("directory"),
+inline SetFolderPayload SetFolderPayload::parse(x::json::Parser parser) {
+    return SetFolderPayload{
+        .folder = parser.field<x::uuid::UUID>("folder"),
     };
 }
 
-inline x::json::json SetDirectoryPayload::to_json() const {
+inline x::json::json SetFolderPayload::to_json() const {
     x::json::json j = x::json::json::object();
-    j["directory"] = this->directory.to_json();
+    j["folder"] = this->folder.to_json();
+    return j;
+}
+
+inline FollowUnitPayload FollowUnitPayload::parse(x::json::Parser parser) {
+    return FollowUnitPayload{
+        .channel = parser.field<::synnax::channel::Key>("channel"),
+    };
+}
+
+inline x::json::json FollowUnitPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
     return j;
 }
 
@@ -464,8 +493,10 @@ inline Action parse_action(x::json::Parser parser) {
         return DeleteCharPayload::parse(parser.child("delete_char"));
     if (type == "forget_chars")
         return ForgetCharsPayload::parse(parser.child("forget_chars"));
-    if (type == "set_directory")
-        return SetDirectoryPayload::parse(parser.child("set_directory"));
+    if (type == "set_folder")
+        return SetFolderPayload::parse(parser.child("set_folder"));
+    if (type == "follow_unit")
+        return FollowUnitPayload::parse(parser.child("follow_unit"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -501,8 +532,10 @@ inline x::json::json to_json(const Action &value) {
                 type = "delete_char";
             else if constexpr (std::is_same_v<Payload, ForgetCharsPayload>)
                 type = "forget_chars";
-            else if constexpr (std::is_same_v<Payload, SetDirectoryPayload>)
-                type = "set_directory";
+            else if constexpr (std::is_same_v<Payload, SetFolderPayload>)
+                type = "set_folder";
+            else if constexpr (std::is_same_v<Payload, FollowUnitPayload>)
+                type = "follow_unit";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

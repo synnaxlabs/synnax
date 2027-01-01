@@ -179,7 +179,7 @@ describe("Stack", () => {
     };
     renderWithModals(<CrashOpener />);
     clickText("open-crash");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "Error" });
     const message = dialog.querySelector(".pluto-error-fallback__message");
     expect(message?.textContent).toBe("boom\nCore: none");
     errorSpy.mockRestore();
@@ -270,8 +270,8 @@ describe("Stack", () => {
       const target = document.activeElement ?? document.body;
       const ctrlKey = codes.includes("ControlLeft");
       const init = (code: string) => ({ code, key: KEYS[code], ctrlKey });
-      codes.forEach((code) => fireEvent.keyDown(target, init(code)));
-      [...codes].reverse().forEach((code) => fireEvent.keyUp(target, init(code)));
+      for (const code of codes) fireEvent.keyDown(target, init(code));
+      for (const code of [...codes].reverse()) fireEvent.keyUp(target, init(code));
     };
 
     /** Renders a page command inside the stack, as the window renders its page. */

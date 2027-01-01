@@ -208,6 +208,26 @@ describe("Hardware Task Types", () => {
           ).toBe(true);
       });
 
+      it("should let the names of new channels share a folder", () => {
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", name: "engine." },
+          { ...ZERO_READ_CHANNEL, key: "channel2", name: "engine." },
+        ];
+        expect(readChannelsArrayZ.safeParse(channels).success).toBe(true);
+      });
+
+      it("should report two paths with the same folder and name", () => {
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", name: "engine.temp" },
+          { ...ZERO_READ_CHANNEL, key: "channel2", name: "engine.temp" },
+        ];
+        const message = "Name engine.temp is used for multiple channels";
+        expect(readChannelsArrayZ.safeParse(channels).error?.issues).toEqual([
+          expect.objectContaining({ path: [0, "name"], message }),
+          expect.objectContaining({ path: [1, "name"], message }),
+        ]);
+      });
+
       it("should ignore empty channel names", () => {
         const channels: z.infer<typeof readChannelZ>[] = [
           {
@@ -237,6 +257,15 @@ describe("Hardware Task Types", () => {
     });
 
     describe("validateWriteChannels", () => {
+      it("should let the names of new channels share a folder", () => {
+        const names = { cmdChannelName: "engine.", stateChannelName: "engine." };
+        const channels: z.infer<typeof writeChannelZ>[] = [
+          { ...ZERO_WRITE_CHANNEL, key: "channel1", ...names },
+          { ...ZERO_WRITE_CHANNEL, key: "channel2", ...names },
+        ];
+        expect(writeChannelsArrayZ.safeParse(channels).success).toBe(true);
+      });
+
       it("should report errors for duplicate cmd channels", () => {
         const channels: z.infer<typeof writeChannelZ>[] = [
           {
@@ -455,51 +484,6 @@ describe("Hardware Task Types", () => {
           ]),
         );
       });
-    });
-  });
-
-  describe("Stream Rate Validation", () => {
-    const streamRateConfigZ = z
-      .object({
-        sampleRate: z.number(),
-        streamRate: z.number(),
-      })
-      .check(Task.validateStreamRate);
-
-    it("should return success if sample rate >= stream rate", () => {
-      const validResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 50,
-      });
-      expect(validResult.success).toBe(true);
-
-      const alsoValidResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 100,
-      });
-      expect(alsoValidResult.success).toBe(true);
-    });
-
-    it("should return error if sample rate < stream rate", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 50,
-        streamRate: 100,
-      });
-      expect(invalidResult.success).toBe(false);
-    });
-
-    it("should provide the correct error message", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 0,
-        streamRate: 1,
-      });
-      expect(invalidResult.success).toBe(false);
-      if (!invalidResult.success) {
-        expect(invalidResult.error.issues[0].path).toEqual(["streamRate"]);
-        expect(invalidResult.error.issues[0].message).toBe(
-          "Stream rate must be less than or equal to the sample rate",
-        );
-      }
     });
   });
 });

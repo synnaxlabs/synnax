@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,6 +81,22 @@ var _ = Describe("Runner", func() {
 		return openGuarded(fault.Guard{}, run)
 	}
 
+	// openFailing returns a running Runner whose open fails with err.
+	openFailing := func(err error) *driver.Runner {
+		GinkgoHelper()
+		r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+			Channel: channelSvc,
+			DB:      db,
+			Status:  statusSvc,
+			Task:    t,
+			Open: func(context.Context) (func(context.Context) error, error) {
+				return nil, err
+			},
+		}))
+		StartRun(r.Run)
+		return r
+	}
+
 	retrieve := func(ctx context.Context) task.Status {
 		GinkgoHelper()
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
@@ -156,6 +172,44 @@ var _ = Describe("Runner", func() {
 			Entry("on Windows", "windows"),
 			Entry("on Linux", "linux"),
 		)
+	})
+
+	Describe("RunRecovered", func() {
+		boom := errors.New("boom")
+		recovered := func(ctx context.Context, run func(context.Context) error) error {
+			return open(waitRun).RunRecovered(ctx, run)
+		}
+
+		It("Should return the error of the run", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { return boom })).
+				To(BeIdenticalTo(boom))
+		})
+
+		It("Should return no error for a run that succeeds", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { return nil })).
+				To(Succeed())
+		})
+
+		It("Should wrap the error that the run panics with", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { panic(boom) })).
+				To(And(MatchError(boom), MatchError("task panicked: boom")))
+		})
+
+		It("Should name any other value that the run panics with", func(
+			ctx SpecContext,
+		) {
+			Expect(recovered(ctx, func(context.Context) error { panic(42) })).
+				To(MatchError("task panicked: 42"))
+		})
+
+		It("Should check a panic with the fault guard", func(ctx SpecContext) {
+			exits := &ExitRecorder{}
+			r := openGuarded(exits.Guard("windows"), waitRun)
+			Expect(r.RunRecovered(ctx, func(context.Context) error {
+				panic(HardwareFault)
+			})).To(MatchError(HavePrefix("task panicked")))
+			Expect(exits.Codes()).To(Equal([]int{2}))
+		})
 	})
 
 	Describe("Run", func() {
@@ -391,16 +445,7 @@ var _ = Describe("Runner", func() {
 
 		It("Should answer the start with the error of a failed open",
 			func(ctx SpecContext) {
-				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					Channel: channelSvc,
-					DB:      db,
-					Status:  statusSvc,
-					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
-						return nil, errors.New("port is in use")
-					},
-				}))
-				StartRun(r.Run)
+				r := openFailing(errors.New("port is in use"))
 				Expect(r.Start(ctx, "cmd-1")).To(MatchError("port is in use"))
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
@@ -413,16 +458,7 @@ var _ = Describe("Runner", func() {
 
 		It("Should return no error from Exec for a start it answered",
 			func(ctx SpecContext) {
-				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					Channel: channelSvc,
-					DB:      db,
-					Status:  statusSvc,
-					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
-						return nil, errors.New("port is in use")
-					},
-				}))
-				StartRun(r.Run)
+				r := openFailing(errors.New("port is in use"))
 				Expect(r.Exec(ctx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				stat := retrieve(ctx)
@@ -439,16 +475,7 @@ var _ = Describe("Runner", func() {
 					cancel()
 					return err
 				})
-				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-					Channel: channelSvc,
-					DB:      db,
-					Status:  statusSvc,
-					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
-						return nil, errors.New("port is in use")
-					},
-				}))
-				StartRun(r.Run)
+				r := openFailing(errors.New("port is in use"))
 				Expect(r.Exec(cmdCtx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				Expect(cmdCtx.Err()).To(MatchError(context.Canceled))

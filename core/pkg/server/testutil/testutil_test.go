@@ -44,7 +44,7 @@ var _ = Describe("Branch", func() {
 				ctx,
 				http.MethodGet,
 				"http://"+xnet.HostPort(b.Addresses()[0], 0),
-				nil,
+				http.NoBody,
 			)),
 		))
 		Expect(res.StatusCode).To(Equal(http.StatusTeapot))

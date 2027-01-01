@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
@@ -49,8 +50,10 @@ const (
 	ActionTypeDeleteChar = "delete_char"
 	// ActionTypeForgetChars is the Type of an Action that carries ForgetCharsPayload.
 	ActionTypeForgetChars = "forget_chars"
-	// ActionTypeSetDirectory is the Type of an Action that carries SetDirectoryPayload.
-	ActionTypeSetDirectory = "set_directory"
+	// ActionTypeSetFolder is the Type of an Action that carries SetFolderPayload.
+	ActionTypeSetFolder = "set_folder"
+	// ActionTypeFollowUnit is the Type of an Action that carries FollowUnitPayload.
+	ActionTypeFollowUnit = "follow_unit"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -141,10 +144,16 @@ type ForgetCharsPayload struct {
 	IDs []crdt.ID `json:"ids" msgpack:"ids"`
 }
 
-// SetDirectoryPayload moves the Arc into the directory with the given key. The root
-// Arcs directory holds the Arcs at the top level.
-type SetDirectoryPayload struct {
-	Directory uuid.UUID `json:"directory" msgpack:"directory"`
+// SetFolderPayload moves the Arc into the folder with the given key. The root Arcs
+// folder holds the Arcs at the top level.
+type SetFolderPayload struct {
+	Folder uuid.UUID `json:"folder" msgpack:"folder"`
+}
+
+// FollowUnitPayload takes the numbers of the Arc for the channel to be in the unit that
+// the channel has, in place of the one that units names.
+type FollowUnitPayload struct {
+	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
 
 // SetPayload replaces the Arc's name, or the value at a path in the graph's node
@@ -176,7 +185,8 @@ type Action struct {
 	InsertChar      *InsertCharPayload      `json:"insert_char,omitzero" msgpack:"insert_char,omitempty"`
 	DeleteChar      *DeleteCharPayload      `json:"delete_char,omitzero" msgpack:"delete_char,omitempty"`
 	ForgetChars     *ForgetCharsPayload     `json:"forget_chars,omitzero" msgpack:"forget_chars,omitempty"`
-	SetDirectory    *SetDirectoryPayload    `json:"set_directory,omitzero" msgpack:"set_directory,omitempty"`
+	SetFolder       *SetFolderPayload       `json:"set_folder,omitzero" msgpack:"set_folder,omitempty"`
+	FollowUnit      *FollowUnitPayload      `json:"follow_unit,omitzero" msgpack:"follow_unit,omitempty"`
 	Set             *SetPayload             `json:"set,omitzero" msgpack:"set,omitempty"`
 	Remove          *RemovePayload          `json:"remove,omitzero" msgpack:"remove,omitempty"`
 	Insert          *InsertPayload          `json:"insert,omitzero" msgpack:"insert,omitempty"`
@@ -246,11 +256,16 @@ func Reduce(state Arc, actions ...Action) (Arc, error) {
 				return Arc{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.ForgetChars.Handle(state)
-		case ActionTypeSetDirectory:
-			if a.SetDirectory == nil {
+		case ActionTypeSetFolder:
+			if a.SetFolder == nil {
 				return Arc{}, union.MissingPayload(a.Type)
 			}
-			state, err = a.SetDirectory.Handle(state)
+			state, err = a.SetFolder.Handle(state)
+		case ActionTypeFollowUnit:
+			if a.FollowUnit == nil {
+				return Arc{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.FollowUnit.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Arc{}, union.MissingPayload(a.Type)
@@ -336,9 +351,14 @@ func NewForgetCharsAction(p ForgetCharsPayload) Action {
 	return Action{Type: ActionTypeForgetChars, ForgetChars: &p}
 }
 
-// NewSetDirectoryAction wraps a SetDirectoryPayload in an Action envelope.
-func NewSetDirectoryAction(p SetDirectoryPayload) Action {
-	return Action{Type: ActionTypeSetDirectory, SetDirectory: &p}
+// NewSetFolderAction wraps a SetFolderPayload in an Action envelope.
+func NewSetFolderAction(p SetFolderPayload) Action {
+	return Action{Type: ActionTypeSetFolder, SetFolder: &p}
+}
+
+// NewFollowUnitAction wraps a FollowUnitPayload in an Action envelope.
+func NewFollowUnitAction(p FollowUnitPayload) Action {
+	return Action{Type: ActionTypeFollowUnit, FollowUnit: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

@@ -134,6 +134,26 @@ describe("trimPrefix", () => {
     expect(strings.trimPrefix("123abc", "123")).toBe("abc"));
 });
 
+describe("trimSpace", () => {
+  it.each([
+    ["  Hot fire ", "Hot fire"],
+    ["\tHot fire\r\n", "Hot fire"],
+    ["\u00A0Hot fire\u2003", "Hot fire"],
+    ["Hot fire\u0085", "Hot fire"],
+    ["\uFEFFHot fire", "\uFEFFHot fire"],
+    ["Hot  fire", "Hot  fire"],
+    [" \t\u00A0\u0085", ""],
+    ["", ""],
+  ])("should trim %j to %j", (value, expected) =>
+    expect(strings.trimSpace(value)).toBe(expected),
+  );
+
+  it("should keep a long run of tabs before the last letter", () => {
+    const value = `a${"\t".repeat(100_000)}b`;
+    expect(strings.trimSpace(` ${value} `)).toBe(value);
+  });
+});
+
 describe("escapeHTML", () => {
   it("should escape ampersands", () =>
     expect(strings.escapeHTML("a&b")).toBe("a&amp;b"));
@@ -207,9 +227,18 @@ describe("startSentence", () => {
     ["the service did not stop", "The service did not stop"],
     [" open /etc/synnax: no such file\n", "Open /etc/synnax: no such file"],
     ["timeout", "Timeout"],
+    ["timeout.", "Timeout."],
+    ["can't reach the Core", "Can't reach the Core"],
+    ["name: required", "Name: required"],
+    ['"pump" is taken', '"pump" is taken'],
+    ["https://core:9090 did not answer", "https://core:9090 did not answer"],
+    ["requests.0: refused", "requests.0: refused"],
+    ["iOS is not supported", "iOS is not supported"],
+    ["5 is out of range", "5 is out of range"],
     ["nginx.exe is another program", "nginx.exe is another program"],
     ["/etc/synnax is not a folder", "/etc/synnax is not a folder"],
     ["Access is denied.", "Access is denied."],
+    ['"tank" is taken', '"tank" is taken'],
     ["", ""],
   ])("should start %j as %j", (message, expected) => {
     expect(strings.startSentence(message)).toBe(expected);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -61,14 +62,14 @@ var _ = Describe("Quoted channel names", func() {
 
 	It("Should read and write quoted channels in a flow", func(ctx SpecContext) {
 		inter, diagnostics := analyze(ctx, `'pt-01' -> 'valve-cmd'`)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
 
 	It("Should read a quoted path", func(ctx SpecContext) {
 		inter, diagnostics := analyze(ctx, `'Stand A.pt' -> 'valve-cmd'`)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 60)).To(BeTrue())
 	})
 
@@ -79,13 +80,13 @@ func f() {
 }
 trig -> f()
 `)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 60)).To(BeTrue())
 	})
 
 	It("Should read a quoted channel in a flow expression", func(ctx SpecContext) {
 		inter, diagnostics := analyze(ctx, `'pt-01' * 2.0 -> 'valve-cmd'`)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
@@ -97,7 +98,7 @@ func f() {
 }
 'trig' -> f()
 `)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
@@ -112,7 +113,7 @@ func f() {
 }
 'trig' -> f()
 `)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(writes(inter, 40)).To(BeTrue())
 	})
 
@@ -123,7 +124,7 @@ func f() {
 			GinkgoHelper()
 			inter, diagnostics := analyze(ctx, "func f() {\n\t"+local+
 				" := 1.0\n\t'x' = "+local+" + 'x'\n}\n'trig' -> f()")
-			Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(reads(inter, 40)).To(BeTrue())
 			Expect(writes(inter, 40)).To(BeTrue())
 			return MustSucceed(compiler.Compile(ctx, inter)).WASM
@@ -136,13 +137,13 @@ func f() {
 			ctx,
 			"authority ('valve-cmd' 200)\n'pt-01' -> 'valve-cmd'",
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{20: 200}))
 	})
 
 	It("Should match a channel name in NFC", func(ctx SpecContext) {
 		inter, diagnostics := analyze(ctx, "'é' -> 'valve-cmd'")
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 50)).To(BeTrue())
 	})
 
@@ -158,7 +159,7 @@ func f() {
 x := 1.0
 'x' + x -> 'valve-cmd'
 `)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(reads(inter, 40)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
 	})
@@ -174,7 +175,7 @@ x := 1.0
 		Entry("the target of a transition to a stage",
 			"sequence main {\n\tstage a {\n\t\t'trig' => 'b'\n\t}\n"+
 				"\tstage b {}\n}",
-			"b does not exist"),
+			"channel b does not exist"),
 		Entry("the parameter of a routing table",
 			"func g(v f64) f64 {\n\treturn v\n}\n{x: 'v'} -> g()",
 			"must be a parameter name (identifier)"),
@@ -187,6 +188,6 @@ func f() {
 }
 'trig' -> 'f'
 `)
-		Expect(diagnostics.String()).To(ContainSubstring("f does not exist"))
+		Expect(diagnostics.String()).To(ContainSubstring("channel f does not exist"))
 	})
 })

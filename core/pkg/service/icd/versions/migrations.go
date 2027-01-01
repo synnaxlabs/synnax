@@ -21,5 +21,5 @@ type MigrationsConfig = v1.MigrationConfig
 
 // NewMigrations returns the ordered migration chain for stored ICDs.
 func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
-	return []gorp.Migration{v1.NewMigration(cfg)}
+	return []gorp.Migration{v1.NewMigration(cfg), v1.NameMigration}
 }

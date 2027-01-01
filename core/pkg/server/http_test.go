@@ -41,7 +41,6 @@ var _ = Describe("HTTP", func() {
 	// serve serves the router and fallback on a new insecure server.
 	serve := func(
 		fallback http.Handler,
-		debug bool,
 		configure ...func(*server.SecureHTTPBranch),
 	) (stop func(ctx context.Context)) {
 		GinkgoHelper()
@@ -58,7 +57,6 @@ var _ = Describe("HTTP", func() {
 		srv, stop := start(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Debug:     new(debug),
 			Branches:  []server.Branch{branch},
 		})
 		base = "http://" + xnet.HostPort(srv.Addresses()[0], 0)
@@ -83,7 +81,7 @@ var _ = Describe("HTTP", func() {
 	}
 
 	It("Should serve the router under /api/", func(ctx context.Context) {
-		serve(nil, false)
+		serve(nil)
 		res := do(ctx, http.MethodPost, "/api/basic", jsonHeader())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		var got int
@@ -96,7 +94,7 @@ var _ = Describe("HTTP", func() {
 		func(ctx context.Context) {
 			serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusTeapot)
-			}), false)
+			}))
 			Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
 				To(Equal(http.StatusTeapot))
 			Expect(do(ctx, http.MethodGet, "/api/missing", nil).StatusCode).
@@ -105,7 +103,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should answer 404 outside /api/ without a fallback", func(ctx context.Context) {
-		serve(nil, false)
+		serve(nil)
 		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
 			To(Equal(http.StatusNotFound))
 	})
@@ -116,7 +114,7 @@ var _ = Describe("HTTP", func() {
 			serve(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
-			}), false, func(b *server.SecureHTTPBranch) {
+			}), func(b *server.SecureHTTPBranch) {
 				b.ReadTimeout = 50 * time.Millisecond
 			})
 			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
@@ -147,7 +145,6 @@ var _ = Describe("HTTP", func() {
 						}
 						w.WriteHeader(http.StatusOK)
 					}),
-					false,
 					func(b *server.SecureHTTPBranch) {
 						b.ReadTimeout = 50 * time.Millisecond
 					},
@@ -180,7 +177,6 @@ var _ = Describe("HTTP", func() {
 						close(started)
 						<-release
 					}),
-					false,
 					func(b *server.SecureHTTPBranch) {
 						b.ShutdownTimeout = shutdownTimeout
 					},
@@ -192,7 +188,7 @@ var _ = Describe("HTTP", func() {
 				sent := make(chan error, 1)
 				go func() {
 					req, err := http.NewRequestWithContext(
-						ctx, http.MethodGet, base+"/stuck", nil,
+						ctx, http.MethodGet, base+"/stuck", http.NoBody,
 					)
 					if err == nil {
 						_, err = httptestutil.Send(http.DefaultClient.Do, req)
@@ -214,7 +210,7 @@ var _ = Describe("HTTP", func() {
 		It(
 			"Should let a page on any origin read a response",
 			func(ctx context.Context) {
-				serve(nil, false)
+				serve(nil)
 				header := jsonHeader()
 				header.Set("Origin", "https://example.com")
 				res := do(ctx, http.MethodPost, "/api/basic", header)
@@ -224,7 +220,7 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should answer a preflight request", func(ctx context.Context) {
-			serve(nil, false)
+			serve(nil)
 			res := do(ctx, http.MethodOptions, "/api/basic", http.Header{
 				"Origin":                         {"https://example.com"},
 				"Access-Control-Request-Method":  {"POST"},
@@ -239,20 +235,10 @@ var _ = Describe("HTTP", func() {
 		})
 	})
 
-	DescribeTable("Should serve pprof only in debug mode",
-		func(ctx context.Context, debug bool, status int) {
-			serve(nil, debug)
-			Expect(do(ctx, http.MethodGet, "/debug/pprof/", nil).StatusCode).
-				To(Equal(status))
-		},
-		Entry("in debug mode", true, http.StatusOK),
-		Entry("outside debug mode", false, http.StatusNotFound),
-	)
-
 	It("Should interrupt a request in flight when the run ends", func(
 		ctx context.Context,
 	) {
-		stop := serve(nil, false)
+		stop := serve(nil)
 		entered := make(chan struct{})
 		router.NewUnaryServer[int, int]("/api/wait").BindHandler(
 			func(ctx context.Context, _ int) (int, error) {
@@ -313,7 +299,7 @@ var _ = Describe("HTTP", func() {
 				ctx,
 				http.MethodGet,
 				"http://"+xnet.HostPort(s.Addresses()[0], 0)+"/wait",
-				nil,
+				http.NoBody,
 			)
 			if err == nil {
 				_, err = httptestutil.Send(http.DefaultClient.Do, req)
@@ -373,7 +359,7 @@ var _ = Describe("HTTP", func() {
 	It("Should end an open stream when the run ends while the router runs", func(
 		ctx SpecContext,
 	) {
-		stop := serve(nil, false)
+		stop := serve(nil)
 		var (
 			entered = make(chan struct{})
 			ended   = make(chan error, 1)

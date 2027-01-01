@@ -10,8 +10,10 @@
 import "schemas/synnax/ethercat_master"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -448,13 +450,23 @@ Slave struct {
         @doc value "uniquely identifies the slave."
         @key
     }
+    handle             handle.Handle = "" {
+        @doc value     """
+            names the slave in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack               rack.Key            {
         @doc value     "is the key of the rack the slave is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name               string              {
+    name               resource.Name       {
         @doc value     "is a human-readable name for the slave."
         @filter
         @index sibling project
@@ -581,6 +593,7 @@ Slave struct {
 
 Where filter Slave {
     key
+    handle
     name
     serial
     vendor_id

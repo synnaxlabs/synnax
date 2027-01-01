@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,10 +49,12 @@
 #include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
+#include "driver/arc/units.h"
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/status.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -119,12 +121,18 @@ inline ::arc::stl::channels::Digest digest_of(const synnax::channel::Channel &ch
         .data_type = ch.data_type,
         .is_virtual = ch.is_virtual,
         .name = ch.name,
+        .unit = ch.unit_key,
+        .units = ch.units.value_or(
+            std::unordered_map<synnax::channel::UnitKey, std::string>{}
+        ),
     };
 }
 
 /// @brief the compiled program of an automation and the calculations it reads.
 struct Compiled {
     ::arc::program::Program program;
+    /// @brief the unit that the program takes each of its channels in.
+    UnitUses units;
     /// @brief the calculated channels that the program reads, dependencies first.
     std::vector<synnax::arc::Calculation> calculations;
 };
@@ -163,6 +171,7 @@ retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
     return {
         Compiled{
             .program = std::move(*automation->program),
+            .units = std::move(automation->program_units),
             .calculations = std::move(calcs.calculations),
         },
         x::errors::NIL,
@@ -173,6 +182,8 @@ retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
 struct TaskConfig : ::synnax::task::PersistConfig {
     x::uuid::UUID arc_key;
     ::arc::program::Program program;
+    /// @brief the unit that the program takes each of its channels in.
+    UnitUses units;
     /// @brief the calculated channels that the program reads, dependencies first.
     std::vector<synnax::arc::Calculation> calculations;
     ::arc::runtime::loop::Config loop;
@@ -190,6 +201,7 @@ struct TaskConfig : ::synnax::task::PersistConfig {
         ::synnax::task::PersistConfig(std::move(other)),
         arc_key(other.arc_key),
         program(std::move(other.program)),
+        units(std::move(other.units)),
         calculations(std::move(other.calculations)),
         loop(other.loop),
         loop_budget(other.loop_budget),
@@ -211,6 +223,7 @@ struct TaskConfig : ::synnax::task::PersistConfig {
         auto [compiled, err] = retrieve_automation(*client, cfg.arc_key);
         if (err) return {std::move(cfg), err};
         cfg.program = std::move(compiled.program);
+        cfg.units = std::move(compiled.units);
         cfg.calculations = std::move(compiled.calculations);
         return {std::move(cfg), x::errors::NIL};
     }
@@ -318,12 +331,11 @@ class Task final : public task::Task {
     /// has no control state.
     std::unique_ptr<blocked::Tracker> blocked;
     std::unique_ptr<pipeline::Control> control;
-    /// @brief the keys of the channels that carry the changes that can change the
-    /// calculations.
+    /// @brief the channels that carry the changes that can change the calculations.
     struct Signals {
-        synnax::channel::Key channel_set = 0;
-        synnax::channel::Key channel_delete = 0;
-        synnax::channel::Key calculation_set = 0;
+        synnax::channel::Channel channel_set;
+        synnax::channel::Channel channel_delete;
+        synnax::channel::Channel calculation_set;
     };
     class Reloader;
     /// @brief loads the calculations again when they change.
@@ -617,6 +629,8 @@ class Task final : public task::Task {
         x::uuid::UUID arc_key;
         ::arc::runtime::Config cfg;
         Calculator::Hooks hooks;
+        /// @brief the unit that the Arc takes each of its channels in.
+        UnitUses units;
         x::telem::TimeSpan delay;
         /// @brief guards watched, failed, requested, running, and thread.
         mutable std::mutex mu;
@@ -791,13 +805,33 @@ class Task final : public task::Task {
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
-                this->hooks
+                this->hooks,
+                this->units
             );
             if (load_err) return load_err;
             if (const auto drop_err = this->check_dropped(calc)) return drop_err;
             auto streamed = calc.streamed(this->task.runtime->read_channels);
             auto dependencies = calc.dependencies();
             const auto channels = calc.channels();
+            // A channel that the Arc streams already keeps the unit that it has.
+            std::vector<::arc::types::ChannelKey> added;
+            std::ranges::set_difference(
+                streamed,
+                this->streamed,
+                std::back_inserter(added)
+            );
+            synnax::framer::Units units;
+            if (!added.empty()) {
+                auto [added_channels, units_err] = this->client->channels.retrieve(
+                    added
+                );
+                if (units_err) return units_err;
+                use_units(
+                    added_channels,
+                    streamed_units(added_channels, this->units, compiled.calculations)
+                );
+                units = common::units_of(added_channels);
+            }
             // The calculator goes out before the channels change, so that a frame of
             // the new channels never reaches the old calculator.
             std::unique_ptr<Calculator> retired;
@@ -810,7 +844,8 @@ class Task final : public task::Task {
                 this->task.has_reloaded.store(true, std::memory_order_release);
             }
             if (streamed != this->streamed) {
-                if (const auto set_err = this->task.control->set_channels(streamed)) {
+                if (const auto set_err = this->task.control
+                                             ->set_channels(streamed, units)) {
                     this->restore(std::move(unused));
                     return set_err;
                 }
@@ -831,13 +866,15 @@ class Task final : public task::Task {
             ::arc::runtime::Config cfg,
             Calculator::Hooks hooks,
             const x::telem::TimeSpan delay,
-            const std::vector<synnax::arc::Calculation> &calculations
+            const std::vector<synnax::arc::Calculation> &calculations,
+            UnitUses units
         ):
             task(task),
             client(std::move(client)),
             arc_key(arc_key),
             cfg(std::move(cfg)),
             hooks(std::move(hooks)),
+            units(std::move(units)),
             delay(delay),
             watched(task.calculator.channels()),
             loaded(x::json::to_array(calculations)),
@@ -904,16 +941,20 @@ class Task final : public task::Task {
                         return true;
                 return false;
             };
-            for (const auto [key, series]: frame)
-                if (key == signals.channel_delete) {
+            for (const auto [key, series]: frame) {
+                const auto carries = [&](const synnax::channel::Channel &ch) {
+                    return key == ch.key && task::holds_type_of(ch, series);
+                };
+                if (carries(signals.channel_delete)) {
                     for (const auto k: series.values<synnax::channel::Key>())
                         if (this->watched.contains(k)) return true;
-                } else if (key == signals.channel_set) {
+                } else if (carries(signals.channel_set)) {
                     if (sets_watched(series, "key")) return true;
                 } else if (
-                    key == signals.calculation_set && sets_watched(series, "output")
+                    carries(signals.calculation_set) && sets_watched(series, "output")
                 )
                     return true;
+            }
             return false;
         }
     };
@@ -926,7 +967,7 @@ class Task final : public task::Task {
         Signals signals;
 
     public:
-        Watch(Task &task, const Signals &signals): task(task), signals(signals) {}
+        Watch(Task &task, Signals signals): task(task), signals(std::move(signals)) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (this->task.reloader->changes(frame, this->signals))
@@ -1120,7 +1161,7 @@ public:
             );
         }
 
-        const ::arc::runtime::Config runtime_cfg{
+        ::arc::runtime::Config runtime_cfg{
             .program = cfg.program,
             .breaker = x::breaker::default_config("arc_runtime"),
             .retrieve_channels = [client = ctx->client](
@@ -1182,6 +1223,12 @@ public:
             }
             task_ptr->runtime->close_outputs();
         };
+        // Each calculation takes its channels in units of its own.
+        const auto calculator_cfg = runtime_cfg;
+        runtime_cfg.retrieve_channels = with_units(
+            std::move(runtime_cfg.retrieve_channels),
+            cfg.units
+        );
         auto [rt, err] = ::arc::runtime::load(
             runtime_cfg,
             fail,
@@ -1225,7 +1272,8 @@ public:
                         ch.data_type,
                         at,
                         before,
-                        count
+                        count,
+                        {{ch.key, {.key = ch.unit, .text = ch.unit_text(ch.unit)}}}
                     );
                 },
             .warn =
@@ -1243,8 +1291,9 @@ public:
         };
         auto [calculator, calc_err] = Calculator::load(
             cfg.calculations,
-            runtime_cfg,
-            calc_hooks
+            calculator_cfg,
+            calc_hooks,
+            cfg.units
         );
         if (calc_err) return {nullptr, calc_err};
         task->calculator = std::move(calculator);
@@ -1314,25 +1363,28 @@ public:
                 );
             }
             auto source = std::make_unique<Source>(*task);
+            synnax::framer::WriterConfig writer_cfg{
+                .channels = task->runtime->write_channels,
+                .authorities = std::move(initial_authorities),
+                .subject = subject,
+                .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
+                .time_groups = task->runtime->time_groups,
+                .data_types = task->runtime->data_types,
+                .on_late = [task_ptr = task.get(), name = task_meta.name](
+                               const synnax::framer::LateSamples &l
+                           ) {
+                    if (task_ptr->late->add(l)) return;
+                    LOG_EVERY_N_SEC(WARNING, 60)
+                        << "[arc] " << name
+                        << " has late samples with the unknown outcome "
+                        << static_cast<std::int32_t>(l.outcome);
+                },
+            };
+            use_units(channels, cfg.units);
+            name_units(writer_cfg, channels, cfg.units);
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
-                synnax::framer::WriterConfig{
-                    .channels = task->runtime->write_channels,
-                    .authorities = std::move(initial_authorities),
-                    .subject = subject,
-                    .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
-                    .time_groups = task->runtime->time_groups,
-                    .data_types = task->runtime->data_types,
-                    .on_late =
-                        [task_ptr = task.get(),
-                         name = task_meta.name](const synnax::framer::LateSamples &l) {
-                            if (task_ptr->late->add(l)) return;
-                            LOG_EVERY_N_SEC(WARNING, 60)
-                                << "[arc] " << name
-                                << " has late samples with the unknown outcome "
-                                << static_cast<std::int32_t>(l.outcome);
-                        },
-                },
+                std::move(writer_cfg),
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),
                 "arc_acquisition",
@@ -1341,10 +1393,15 @@ public:
         }
         if (!task->runtime->read_channels.empty()) {
             auto sink = std::make_unique<Sink>(*task);
+            auto streamed = task->calculator.streamed(task->runtime->read_channels);
+            auto [channels, ch_err] = ctx->client->channels.retrieve(streamed);
+            if (ch_err) return {nullptr, ch_err};
+            use_units(channels, streamed_units(channels, cfg.units, cfg.calculations));
             task->control = std::make_unique<pipeline::Control>(
                 streamer_factory,
                 synnax::framer::StreamerConfig{
-                    .channels = task->calculator.streamed(task->runtime->read_channels),
+                    .channels = std::move(streamed),
+                    .units = common::units_of(channels),
                 },
                 std::move(sink),
                 x::breaker::default_config("arc_control"),
@@ -1363,16 +1420,16 @@ public:
             Signals signals;
             for (const auto &ch: channels)
                 if (ch.name == synnax::channel::SET_CHANNEL)
-                    signals.channel_set = ch.key;
+                    signals.channel_set = ch;
                 else if (ch.name == synnax::channel::DELETE_CHANNEL)
-                    signals.channel_delete = ch.key;
+                    signals.channel_delete = ch;
                 else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
-                    signals.calculation_set = ch.key;
+                    signals.calculation_set = ch;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(
                     ctx->client
                 );
-            auto calc_cfg = runtime_cfg;
+            auto calc_cfg = calculator_cfg;
             calc_cfg.program = {};
             task->reloader = std::make_unique<Reloader>(
                 *task,
@@ -1381,16 +1438,17 @@ public:
                 std::move(calc_cfg),
                 calc_hooks,
                 cfg.reload_delay,
-                cfg.calculations
+                cfg.calculations,
+                cfg.units
             );
             task->watch = std::make_unique<pipeline::Control>(
                 std::move(watch_factory),
                 synnax::framer::StreamerConfig{
                     .channels =
                         {
-                            signals.channel_set,
-                            signals.channel_delete,
-                            signals.calculation_set,
+                            signals.channel_set.key,
+                            signals.channel_delete.key,
+                            signals.calculation_set.key,
                         }
                 },
                 std::make_unique<Watch>(*task, signals),

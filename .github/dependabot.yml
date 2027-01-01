@@ -67,6 +67,19 @@ updates:
       - dependencies
       - review/human
 
+  # Labels the security updates of the pnpm workspace, which auto-merge needs. The limit
+  # of zero turns off version updates and does not apply to security updates.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "[ci] "
+    labels:
+      - dependencies
+      - review/human
+
   # The agent and Sedosaur jobs run these CLIs, which release several times a week.
   - package-ecosystem: npm
     directory: /infra/agent-cli
@@ -197,6 +210,7 @@ updates:
       - /deploy/preview/state
       - /infra/agent-runner
       - /infra/runner-fleet
+      - /infra/runner-images
     schedule:
       interval: monthly
     cooldown:

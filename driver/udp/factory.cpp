@@ -8,15 +8,22 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "client/cpp/secret/secret.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/udp/json.gen.h"
+#include "client/cpp/udp/socket/json.gen.h"
+#include "client/cpp/udp/socket/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
+#include "driver/bus/scan_task.h"
 #include "driver/errors/errors.h"
 #include "driver/transport/transport.h"
 #include "driver/udp/socket.h"
@@ -68,6 +75,19 @@ open(const Properties &props) {
     return {std::move(socket), err};
 }
 
+namespace {
+/// @brief opens socket once and closes it, which checks its addresses and its local
+/// port. It says nothing about the remote, since UDP has no connection.
+x::errors::Error test(Devices &devices, const synnax::udp::socket::Socket &socket) {
+    auto props = Properties::from(socket);
+    // A task on the socket has the port, so the test takes a free one.
+    if (const auto held = devices.open_properties(socket.key.to_string());
+        held.has_value() && held->at("local_port") == props.local_port)
+        props.local_port = 0;
+    return open(props).second;
+}
+}
+
 std::unique_ptr<task::Factory> create_factory() {
     auto devices = std::make_shared<Devices>(open);
     return std::make_unique<
@@ -93,6 +113,20 @@ std::unique_ptr<task::Factory> create_factory() {
                         "The socket '" + dev.name +
                             "' has no remote to send to. Set a remote on the socket."
                     );
+                },
+            .scan =
+                bus::Scan{
+                    .type = SCAN_TASK_TYPE,
+                    .name = SCAN_TASK_NAME,
+                    .commands = {
+                        {bus::TEST_CONNECTION_CMD_TYPE,
+                         bus::test_connection<synnax::udp::socket::Socket>(
+                             [devices](
+                                 const synnax::udp::socket::Socket &socket,
+                                 const std::optional<synnax::secret::Grant> &
+                             ) { return test(*devices, socket); }
+                         )},
+                    },
                 },
         }
     );

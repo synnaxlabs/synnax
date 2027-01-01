@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { bounds, type box, xy } from "@synnaxlabs/x";
+import { bounds, type box, map, xy } from "@synnaxlabs/x";
 
 import { disjoint } from "@/schematic/edge/common/disjoint";
 import { Path } from "@/schematic/edge/common/path";
@@ -313,11 +313,7 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
       if (other == null) first.set(slot, ln.key);
       else sets.union(ln.key, other);
     }
-  const byRoot = new Map<string, WithLabel[]>();
-  for (const ln of labeled) {
-    const root = sets.find(ln.key);
-    byRoot.set(root, [...(byRoot.get(root) ?? []), ln]);
-  }
+  const byRoot = Map.groupBy(labeled, (ln) => sets.find(ln.key));
   return new Map(
     [...byRoot.values()].map((members) => [
       members.map((m) => m.key).sort()[0],
@@ -357,7 +353,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
       group,
       copies,
     };
-    labels.set(line.key, [...(labels.get(line.key) ?? []), label]);
+    map.getOrInsert(labels, line.key, () => []).push(label);
   };
   for (const [group, members] of groupsOf(lines)) {
     members.forEach((m) => groups.set(m.key, group));

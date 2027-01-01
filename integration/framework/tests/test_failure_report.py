@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -10,6 +10,8 @@
 import json
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from framework import failure_report, models
 
@@ -122,3 +124,29 @@ class TestFailureReport:
         second = text.index("**`trace_console_2.zip`**")
         assert first < text.index("selector=#first") < second
         assert second < text.index("selector=#run")
+
+    def test_should_show_the_test_frame_of_a_windows_traceback(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A Windows traceback separates its paths with backslashes."""
+        monkeypatch.chdir(tmp_path)
+        frames = {
+            "integration\\framework\\test_case.py": "conductor_line",
+            "integration\\tests\\case.py": "test_line",
+            "integration\\console\\layout.py": "helper_line",
+        }
+        traceback = "Traceback (most recent call last):\n"
+        for raw, line in frames.items():
+            path = Path(raw)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{line}\n", encoding="utf-8")
+            traceback += f'  File "{raw}", line 1, in run\n    {line}\n'
+        test = models.Test(
+            test_name="console/case",
+            status=models.STATUS.FAILED,
+            error_traceback=traceback,
+        )
+        report = failure_report.safe_render(tmp_path, tests=[test])
+        assert report is not None
+        text = report.read_text(encoding="utf-8")
+        assert "> 1  test_line" in text

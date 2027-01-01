@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
 
 Key = uuid {
@@ -37,11 +39,18 @@ Socket struct {
         @doc value "uniquely identifies the socket."
         @key
     }
+    handle  handle.Handle = "" {
+        @doc value """
+            names the socket in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
     rack    rack.Key        {
         @doc value "is the key of the rack whose Driver opens the socket."
     }
-    name    string          {
-        @doc value "is a human-readable name for the socket."
+    name    resource.Name   {
+        @doc value           "is a human-readable name for the socket."
+        @validate min_length 1
     }
     local   net.BindAddress = {} {
         @doc value """

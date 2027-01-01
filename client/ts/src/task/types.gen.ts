@@ -12,6 +12,7 @@
 import {
   caseconv,
   filter,
+  handle,
   type optional,
   record,
   telem,
@@ -96,9 +97,10 @@ const channelSlotZSchema = z.object({
     .array()
     .default(() => []),
   /**
-   * name is the name of the channel that a deploy creates for the slot. A slot that the
-   * task skips has the name that it gets once it is enabled. Empty when the slot holds
-   * a channel, or when the name is not known yet.
+   * name is the path of the channel that a deploy creates for the slot: the folders
+   * that its entry names, then its name. A slot that the task skips has the path that
+   * it gets once it is enabled. Empty when the slot holds a channel, or when the name
+   * is not known yet.
    */
   name: z.string().default(""),
   /**
@@ -162,6 +164,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
@@ -176,6 +179,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
     /** type selects by type. */
@@ -256,6 +261,7 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
+    handle: handle.handleZ.default(""),
     rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
@@ -270,6 +276,7 @@ export const payloadZ = <
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
+  handle: handle.Handle;
   rack?: rack.Key;
   name: string;
   type: z.infer<S["type"]>;
@@ -309,7 +316,7 @@ export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "configHash" | "tares" | "internal"
+  "key" | "handle" | "configHash" | "tares" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };
@@ -325,14 +332,26 @@ export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
 export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
-const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).max(1000000000).default(10),
-  streamRate: z.number().min(0).max(1000000000).default(5),
-});
+const readConfigZSchema = persistConfigZ
+  .extend({
+    sampleRate: z.number().gt(0).max(1000000000).default(10),
+    streamRate: z.number().min(0).max(1000000000).default(5),
+  })
+  .check(zod.fitDefaults("streamRate", "sampleRate"));
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
+
+/**
+ * Adds an issue when streamRate is above sampleRate.
+ * The schema does not, since a stored value can break the rule.
+ */
+export const validateReadConfigStreamRate = zod.atMost(
+  "streamRate",
+  "sampleRate",
+  "Stream rate must be less than or equal to the sample rate",
+);
 
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

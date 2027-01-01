@@ -9,4 +9,6 @@
 
 export * from "@/platform/address/Field";
 export * from "@/platform/address/loopback";
+export { splitPaste } from "@/platform/address/paste";
 export * from "@/platform/address/Port";
+export * from "@/platform/address/toURL";

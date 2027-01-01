@@ -1,0 +1,45 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/project/v4"
+
+Key = v0.Key
+
+Folder struct {
+    key     Key          {
+        @doc value "is the unique identifier for this folder."
+        @key
+    }
+    name    string       {
+        @doc value "is a human-readable name for the folder."
+    }
+    parent  Key?         {
+        @doc value "is the folder that holds this folder. The root has none."
+    }
+    handle  string = "" {
+        @doc value           """
+            names the folder in files, links, and scripts, and is one segment of an
+            import path. It is unique in its parent. In a create, an empty handle asks
+            the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
+    }
+    project project.Key? {
+        @doc value """
+            is the project that holds the folder. Absent when the folder is global.
+        """
+    }
+
+    @doc value     "holds Arcs and other folders below the Arcs root."
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "arc_folder"
+}

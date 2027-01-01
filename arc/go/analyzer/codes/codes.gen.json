@@ -401,6 +401,18 @@
     "problem": "A cast with no unit removes the unit of a value before the value goes to a different unit. `i64(5s)` written to a name in `ms` gives `5`, not `5000`.",
     "example": "func f() {\n    d i64 ms := i64(5s)\n}"
   },
+  "W2004": {
+    "severity": "warning",
+    "message": "unit converted",
+    "problem": "A value converts to the unit of the value or the name that it goes with. The check of a program after a channel gets a unit reports it.",
+    "example": ""
+  },
+  "W2005": {
+    "severity": "warning",
+    "message": "unit converted twice",
+    "problem": "The code multiplies or divides a value by the factor between two units, and the write converts it again. Remove the factor.",
+    "example": "func f() {\n    pressure f64 psi := 50psi\n    in_bar f64 bar := pressure * 0.0689\n}"
+  },
   "W3000": {
     "severity": "warning",
     "message": "output never assigned",

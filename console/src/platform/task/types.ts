@@ -7,13 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, task } from "@synnaxlabs/client";
+import { type channel, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { Channel as PlatformChannel } from "@/platform/channel";
+
 /** The values of a form over a task with the schemas S. */
 export type Values<S extends task.Schemas = task.Schemas> = z.infer<Task.FormSchema<S>>;
+
+/** A rule on fields of a config that the Core checks together on each save. */
+export interface SaveRule<Config = any> {
+  /** The path of each field in the config. */
+  paths: string[];
+  check: (ctx: z.core.ParsePayload<Config>) => void;
+}
+
+/** The rule of the two rates of a read task. */
+export const READ_RATES: SaveRule<Pick<task.ReadConfig, "sampleRate" | "streamRate">> =
+  {
+    paths: ["sampleRate", "streamRate"],
+    check: task.validateReadConfigStreamRate,
+  };
 
 /** The path to the values of any task form. */
 export const formPath = deep.path<Values>();
@@ -139,6 +155,9 @@ interface ReadChannelValue extends Channel {
   name: string;
 }
 
+/** @returns false for a folder alone, which can hold many channels, and for "". */
+const isNamed = (path: string): boolean => PlatformChannel.splitPath(path).name !== "";
+
 /**
  * Checks that no two channels of a read task share a key, a name, or a Synnax channel.
  * @param nameOf - names a channel as its form does, by its port, node, or tag.
@@ -151,8 +170,8 @@ export const validateReadChannels =
     const channelToIndexMap = new Map<channel.Key, number>();
     const nameToIndexMap = new Map<string, number>();
     channels.forEach(({ channel, name, disabled }, i) => {
-      if (name !== "" && !nameToIndexMap.has(name)) nameToIndexMap.set(name, i);
-      else if (name !== "") {
+      if (isNamed(name) && !nameToIndexMap.has(name)) nameToIndexMap.set(name, i);
+      else if (isNamed(name)) {
         const index = nameToIndexMap.get(name) as number;
         const code = "custom";
         const message = `Name ${name} is used for multiple channels`;
@@ -261,7 +280,8 @@ export const validateWriteChannels =
       for (const type of WRITE_CHANNEL_TYPES) {
         const name = names[type];
         const first = nameToIndexMap.get(name);
-        if (name !== "" && first == null) nameToIndexMap.set(name, { index: i, type });
+        if (isNamed(name) && first == null)
+          nameToIndexMap.set(name, { index: i, type });
         else if (first != null)
           pushPair(
             first,
@@ -286,24 +306,3 @@ export const validateWriteChannels =
       }
     });
   };
-
-interface ConfigWithSampleRateAndStreamRate {
-  sampleRate: number;
-  streamRate: number;
-}
-export const validateStreamRate = (
-  ctx: z.core.ParsePayload<ConfigWithSampleRateAndStreamRate>,
-) => {
-  const {
-    value: { sampleRate, streamRate },
-    issues,
-  } = ctx;
-  if (sampleRate < streamRate)
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Stream rate must be less than or equal to the sample rate",
-      path: ["streamRate"],
-      input: { sampleRate, streamRate },
-    });
-};

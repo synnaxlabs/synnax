@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -316,15 +316,18 @@ func segments(fs fs.FS, key cesium.ChannelKey) []string {
 
 // segmentNames returns the names of the segment files of key in fs. A missing
 // directory has none.
-func segmentNames(fs fs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
+func segmentNames(fs fs.FS, key cesium.ChannelKey) ([]string, error) {
+	infos, err := listDir(fs, channelKeyToPath(key))
+	if err != nil {
+		return nil, err
+	}
 	var names []string
-	for _, info := range MustSucceed(listDir(fs, channelKeyToPath(key))) {
+	for _, info := range infos {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			names = append(names, info.Name())
 		}
 	}
-	return names
+	return names, nil
 }
 
 // segmentSync matches a sync of a segment file.
@@ -500,3 +503,16 @@ func TestCesium(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// dirNames returns the names in dir, or nil when dir does not exist.
+func dirNames(fsys fs.FS, dir string) ([]string, error) {
+	infos, err := fsys.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	names := make([]string, 0, len(infos))
+	for _, info := range infos {
+		names = append(names, info.Name())
+	}
+	return names, err
+}

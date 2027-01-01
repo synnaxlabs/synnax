@@ -43,6 +43,16 @@ export interface ReduceAllResult<S, A> {
   touches: readonly string[];
 }
 
+/** Converts an action into the form that the Core stores, against a doc. */
+export type Encode<S, A> = (state: S, action: A) => A;
+
+/** Applies a batch of actions to a doc. */
+export type ReduceAll<S, A> = (
+  state: S,
+  actions: A[],
+  encode?: Encode<S, A>,
+) => ReduceAllResult<S, A>;
+
 /**
  * Returns a plain-object snapshot of an Immer draft so the result is safe to embed in
  * an action stored on the undo stack. Returns non-draft inputs unchanged. The non-draft
@@ -276,17 +286,28 @@ export const createPathHandlers = <D, A>(
   move: (state: D, move: patch.Move) => apply(state, { type: "move", move }),
 });
 
+/**
+ * createFieldHandlers builds the path handlers of a document whose top-level fields are
+ * each editable. Each action passes through {@link applyField} with the document.
+ */
+export const createFieldHandlers = (document: z.ZodObject) =>
+  createPathHandlers((state: object, action: patch.Action) =>
+    applyField(state, action, document),
+  );
+
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
 // TimeStamp, are shared.
 const copyPlain = <T>(value: T): T => {
   if (typeof value !== "object" || value === null) return value;
   if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;
-  const out: T & object = Array.isArray(value)
-    ? Object.assign([], value)
-    : { ...value };
-  for (const [key, child] of Object.entries(value))
-    Reflect.set(out, key, copyPlain(child));
-  return out;
+  if (Array.isArray(value)) return value.map((child) => copyPlain(child)) as T;
+  // The spread makes each field, "__proto__" too, so the writes below only replace.
+  const out: Record<string, unknown> = { ...value };
+  for (const key in out) {
+    const child = out[key];
+    if (typeof child === "object" && child !== null) out[key] = copyPlain(child);
+  }
+  return out as T;
 };
 
 /**
@@ -294,11 +315,14 @@ const copyPlain = <T>(value: T): T => {
  * reducer. The returned function applies each action against an Immer draft of
  * `state` in order, accumulates the inverses in reverse application order so a
  * single undo replays them correctly, and unions the targets and the touches. The
- * caller's actions stay unchanged.
+ * caller's actions stay unchanged. Given an encode, the reducer applies what it returns
+ * for each action and the doc that the actions before it make.
  */
 export const createReduceAll =
-  <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
-  (state: S, actions: A[]): ReduceAllResult<S, A> => {
+  <S, A>(
+    reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>,
+  ): ReduceAll<S, A> =>
+  (state, actions, encode = (_, action) => action) => {
     const inverses: A[][] = [];
     const targetsSet = new Set<string>();
     const touchesSet = new Set<string>();
@@ -307,7 +331,7 @@ export const createReduceAll =
         // Immer does not draft an object that an action puts into the draft, so a later
         // action in the batch edits it in place. The copy keeps that edit off the
         // caller's action, which an earlier reduce can have frozen.
-        const result = reduceOne(draft, copyPlain(action));
+        const result = reduceOne(draft, copyPlain(encode(draft as S, action)));
         inverses.push(result.inverse);
         for (const t of result.targets) targetsSet.add(t);
         for (const t of result.touches ?? []) touchesSet.add(t);
@@ -319,6 +343,27 @@ export const createReduceAll =
       targets: Array.from(targetsSet),
       touches: Array.from(touchesSet),
     };
+  };
+
+/**
+ * createEncodeAll lifts the encode of one action into the encode of a batch. A path
+ * action encodes against the doc that the actions before it make. One reduce makes that
+ * doc for the whole batch, so the cost does not grow with the square of its length.
+ */
+export const createEncodeAll =
+  <S, A>(reduceAll: ReduceAll<S, A>, encode: Encode<S, A>) =>
+  (state: S, actions: A[]): A[] => {
+    const encoded: A[] = [];
+    const last = actions.findLastIndex(isPathAction);
+    let doc = state;
+    if (last > 0)
+      doc = reduceAll(state, actions.slice(0, last), (before, action) => {
+        const result = encode(before, action);
+        encoded.push(result);
+        return result;
+      }).next;
+    const rest = actions.slice(encoded.length).map((action) => encode(doc, action));
+    return [...encoded, ...rest];
   };
 
 /**
@@ -370,6 +415,18 @@ export interface DispatchPayload<K, A> {
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
 
+// Zod compiles a schema in its first parse. One option of the union compiles much
+// faster than the whole union.
+const optionOf = <A extends { type: string }>(
+  actionZ: z.ZodType<A>,
+  type: A["type"],
+): z.ZodType => {
+  if (!(actionZ instanceof z.ZodDiscriminatedUnion)) return actionZ;
+  const options: readonly z.core.$ZodType[] = actionZ.options;
+  const option = options.find((o) => o._zod.propValues?.type?.has(type));
+  return option instanceof z.ZodType ? option : actionZ;
+};
+
 /**
  * createBuilder returns a function that makes the builder of one type of action. The
  * builder parses an action that holds its payload in field with actionZ, so it throws
@@ -380,10 +437,14 @@ export const createBuilder =
   <T extends A["type"]>(
     type: T,
     field: Exclude<keyof Extract<A, { type: T }>, "type">,
-  ) =>
-  (payload: unknown): A =>
-    zod.parse(
-      actionZ,
-      { type, [field]: payload },
-      { label: `${label} ${type} action` },
-    );
+  ) => {
+    let schema: z.ZodType | undefined;
+    return (payload: unknown): A => {
+      schema ??= optionOf(actionZ, type);
+      return zod.parse(
+        schema,
+        { type, [field]: payload },
+        { label: `${label} ${type} action` },
+      ) as A;
+    };
+  };

@@ -29,6 +29,9 @@ const COLOR_AUTO: Color = { r: 55, g: 116, b: 208 };
 const COLOR_ABORT: Color = { r: 220, g: 70, b: 70 };
 const COLOR_MANUAL: Color = { r: 80, g: 200, b: 120 };
 
+const LIT_COLOR = "var(--pluto-gray-l11)";
+const UNLIT_COLOR = "var(--pluto-gray-l9)";
+
 const LEGEND = [
   { label: "automated", color: COLOR_AUTO },
   { label: "abort", color: COLOR_ABORT },
@@ -224,10 +227,10 @@ export function ControlHandoffGraphic({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
+        for (const entry of entries) {
           visibleRef.current = entry.isIntersecting;
           if (entry.isIntersecting && animRef.current === 0) startAnimation();
-        });
+        }
       },
       { threshold: 0.3 },
     );
@@ -332,8 +335,7 @@ export function ControlHandoffGraphic({
         for (let i = 0; i < LEGEND.length; i++) {
           const legendText = legendTextsRef.current[i];
           if (legendText != null)
-            legendText.style.color =
-              i === activeIdx ? "var(--pluto-gray-l9)" : "var(--pluto-gray-l4)";
+            legendText.style.color = i === activeIdx ? LIT_COLOR : UNLIT_COLOR;
         }
 
         animRef.current = requestAnimationFrame(tick);
@@ -376,6 +378,7 @@ export function ControlHandoffGraphic({
               if (el != null) legendTextsRef.current[i] = el;
             }}
             className="handoff-bar-label"
+            style={{ color: UNLIT_COLOR }}
           >
             {item.label}
           </span>

@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { CDN } from "@synnaxlabs/site-common/media/cdn";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CDN } from "@/components/media/cdn";
 import { createFetcher } from "@/util/checks/fetch";
 
 const LINK = "https://example.com/page";
@@ -20,7 +20,7 @@ const response = (status: number): Response =>
 // Each attempt is a HEAD, then a GET when the HEAD fails.
 const stub = (...statuses: number[]): ReturnType<typeof vi.fn> => {
   const fetch = vi.fn();
-  statuses.forEach((status) => fetch.mockResolvedValueOnce(response(status)));
+  for (const status of statuses) fetch.mockResolvedValueOnce(response(status));
   fetch.mockResolvedValue(response(statuses[statuses.length - 1]));
   vi.stubGlobal("fetch", fetch);
   return fetch;

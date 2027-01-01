@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, schematic } from "@synnaxlabs/client";
+import { color as colorClient, type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -331,6 +331,54 @@ describe("Custom.usePaints", () => {
     });
   });
 
+  describe("named colors", () => {
+    it("should follow the named colors of a look and of an entry", async () => {
+      const [look, entry] = await client.colors.create([
+        { name: `paint_${id.create()}`, light: "#112233" },
+        { name: `paint_${id.create()}`, light: "#445566" },
+      ]);
+      const { key } = await client.enumerations.create({
+        name: `Paint named ${id.create()}`,
+        entries: [
+          { key: "on", value: 1, name: "On", color: { type: "named", key: entry.key } },
+        ],
+      });
+      const spec = createSpec({
+        states: [{ type: "enumeration", key: "a", name: "A", enumeration: key }],
+        looks: [
+          {
+            key: "look",
+            part: "body",
+            fill: { type: "color", value: { type: "named", key: look.key } },
+          },
+          { key: "entry", part: "body", fill: { type: "entry", state: "a" } },
+        ],
+      });
+      const readings = createReadings(spec, 1);
+      const { result } = renderHook(() => Custom.usePaints(spec, readings), {
+        wrapper: Light,
+      });
+      const fills = () => result.current.map(({ fill }) => fill);
+      await waitFor(() =>
+        expect(fills()).toEqual([
+          color.construct("#112233"),
+          color.construct("#445566"),
+        ]),
+      );
+      for (const named of [look, entry])
+        await client.colors.dispatch(
+          named.key,
+          colorClient.set({ path: ["light"], value: color.construct("#778899") }),
+        );
+      await waitFor(() =>
+        expect(fills()).toEqual([
+          color.construct("#778899"),
+          color.construct("#778899"),
+        ]),
+      );
+    });
+  });
+
   describe("theme band", () => {
     const WHITE = color.construct("#ffffff");
     const BANDED_WHITE = theme.legible(WHITE, LIGHT);
@@ -413,9 +461,19 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
+    it("should draw the default color for an entry with no color on a built-in drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
-        { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
+      ]);
+    });
+
+    it("should band a picked gray that equals the default color on a built-in drawing", async () => {
+      const nodeColor = color.hex(theme.symbolColor(LIGHT));
+      const fill = theme.legible(nodeColor, LIGHT);
+      expect(fill).not.toEqual(theme.symbolColor(LIGHT));
+      const options = { builtin: true, nodeColor };
+      expect(await renderPaints(createNoColorSpec(), 0, options)).toEqual([
+        { selectors: [".body"], fill },
       ]);
     });
 
@@ -425,9 +483,9 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a custom drawing", async () => {
+    it("should draw the default color for an entry with no color on a custom drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0)).toEqual([
-        { selectors: [".body"], fill: LIGHT.colors.gray.l11 },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
       ]);
     });
 

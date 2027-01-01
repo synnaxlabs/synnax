@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore modbusversions
+
 package v3_test
 
 import (
@@ -25,6 +27,8 @@ import (
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	modbusversions "github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -103,7 +107,7 @@ var _ = Describe("NewMigration", func() {
 	// Core opens them.
 	openArcStore := func(ctx SpecContext) config.Store {
 		GinkgoHelper()
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		return MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Config
 	}
 
@@ -130,7 +134,7 @@ var _ = Describe("NewMigration", func() {
 		resolve func(name string) func(context.Context, gorp.Tx) error,
 	) config.Store {
 		GinkgoHelper()
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		return MustOpen(config.OpenService(
 			ctx,
 			config.ServiceConfig[arctask.Config, *arctask.Config]{
@@ -165,7 +169,9 @@ var _ = Describe("NewMigration", func() {
 		))
 	}
 
-	It("Should give the config hook the name of each task", func(ctx SpecContext) {
+	DescribeTable("Should give the config hook the clean name of each task", func(
+		ctx SpecContext, name, expected string,
+	) {
 		var names []string
 		store := openHookStore(
 			ctx,
@@ -174,15 +180,26 @@ var _ = Describe("NewMigration", func() {
 				return nil
 			},
 		)
+		key := uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
 		seed(ctx, v2.Task{
-			Key:    uuid.New(),
-			Name:   "Named Arc Task",
+			Key:    key,
+			Name:   name,
 			Type:   "arc",
 			Config: msgpack.EncodedJSON{"arcKey": createArc(ctx).String()},
 		})
 		run(ctx, store)
-		Expect(names).To(Equal([]string{"Named Arc Task"}))
-	})
+		Expect(names).To(Equal([]string{expected}))
+		var migrated v2.Task
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Task](key)),
+			&migrated).Exec(ctx, db)).To(Succeed())
+		Expect(migrated.Name).To(Equal(expected))
+	},
+		Entry("with a clean name", "Named Arc Task", "Named Arc Task"),
+		Entry("with spaces at the ends", " Named Arc Task ", "Named Arc Task"),
+		Entry("with an empty name", "", "Task 1a2b3c4d"),
+		Entry("with only spaces", "  ", "Task 1a2b3c4d"),
+	)
 
 	It(
 		"Should normalize the config into its record store under the task's key",
@@ -355,7 +372,7 @@ var _ = Describe("NewMigration", func() {
 	It(
 		"Should stage the raw config of a task that the legacy rewrite changes",
 		func(ctx SpecContext) {
-			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 			store := MustOpen(config.OpenService(
 				ctx,
 				config.ServiceConfig[arctask.Config, *arctask.Config]{
@@ -472,6 +489,41 @@ var _ = Describe("NewMigration", func() {
 			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
 			Expect(string(staged)).To(ContainSubstring("Broken Arc Task"))
 			Expect(closer.Close()).To(Succeed())
+		},
+	)
+
+	It(
+		"Should keep a task whose config breaks a rule that only a save checks",
+		func(ctx SpecContext) {
+			store := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[modbus.ReadConfig, *modbus.ReadConfig]{
+					DB:           db,
+					Type:         "modbus_read",
+					Ladder:       modbusversions.ReadConfigLadder,
+					SetEntryKey:  (*modbus.ReadConfig).SetKey,
+					PatchEntry:   (*modbus.ReadConfig).Patch,
+					HashEntry:    (*modbus.ReadConfig).HashContent,
+					ValidateSave: (*modbus.ReadConfig).ValidateSave,
+				},
+			))
+			key := uuid.New()
+			seed(ctx, v2.Task{
+				Key:    key,
+				Name:   "Fast Stream",
+				Type:   "modbus_read",
+				Config: msgpack.EncodedJSON{"sampleRate": 2, "streamRate": 25},
+			})
+			run(ctx, store)
+
+			Expect(gorp.NewRetrieve[v2.Key, *v2.Task]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Task](key)).
+				Exists(ctx, db)).To(BeTrue())
+			stored := MustSucceed(store.Read(ctx, db, key))
+			Expect(stored["sample_rate"]).To(BeNumerically("==", 2))
+			Expect(stored["stream_rate"]).To(BeNumerically("==", 25))
+			Expect(store.Prepare(ctx, db, key, "", stored)).Error().
+				To(MatchError(ContainSubstring("stream_rate")))
 		},
 	)
 

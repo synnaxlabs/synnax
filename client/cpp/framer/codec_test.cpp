@@ -332,6 +332,7 @@ x::telem::Series series_of(const nlohmann::json &s) {
     const x::telem::DataType dt(s["data_type"].get<std::string>());
     auto ser = data_of(dt, from_hex(s["data"].get<std::string>()));
     ser.clock = s.value("clock", 0U);
+    ser.unit_key = s.value("unit_key", std::uint16_t{0});
     ser.time_range = time_range_of(s);
     ser.alignment = x::telem::Alignment(s.value("alignment", std::uint64_t{0}));
     return ser;
@@ -432,6 +433,8 @@ TEST(CodecTests, GoldenFrames) {
                     )
                 ) << name;
                 ASSERT_EQ(got.clock, want.value("clock", 0U)) << name;
+                ASSERT_EQ(got.unit_key, want.value("unit_key", std::uint16_t{0}))
+                    << name;
                 ASSERT_EQ(got.time_range, time_range_of(want)) << name;
                 ASSERT_EQ(
                     got.alignment.uint64(),
@@ -556,8 +559,8 @@ TEST(CodecTests, Rejects) {
         {[](auto &b) { b[6] = 13; },
          "remote sent variable data type string under a shared length"},
         {[](auto &b) { b[15] = 0; }, "remote sent override kinds of 0 for series 0"},
-        {[](auto &b) { b[15] |= 0b100; },
-         "remote sent override kinds 00000110 for series 0, which hold a reserved bit"},
+        {[](auto &b) { b[15] |= 0b1000; },
+         "remote sent override kinds 00001010 for series 0, which hold a reserved bit"},
         {[](auto &b) { put_u32(b, 20, 0); },
          "remote sent next override 0, which is not after series 0"},
         {[](auto &b) { put_u32(b, 20, 1); },
@@ -647,6 +650,27 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     const auto err = dec.decode(short_frame).second;
     ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
+}
+
+/// @brief it should refuse a string series with a sample whose length passes the end of
+/// the series.
+TEST(CodecTests, RejectsSamplePastSeriesEnd) {
+    Codec enc({1}, {x::telem::STRING_T});
+    x::telem::Frame fr(1);
+    fr.emplace(1, x::telem::Series(std::vector<std::string>{"hi", "xyz"}));
+    std::vector<uint8_t> encoded;
+    ASSERT_NIL(enc.encode(fr, encoded));
+    const std::vector<uint8_t> last = {3, 0, 0, 0, 'x', 'y', 'z'};
+    const auto it = std::ranges::search(encoded, last).begin();
+    ASSERT_NE(it, encoded.end());
+    *it = 4;
+    Codec dec({1}, {x::telem::STRING_T});
+    const auto err = dec.decode(encoded).second;
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
+    ASSERT_EQ(
+        err.data(),
+        "remote sent a string series for channel 1 with a sample that passes its end"
+    );
 }
 
 /// @brief it should declare the clock of a time that no series names as its clock.

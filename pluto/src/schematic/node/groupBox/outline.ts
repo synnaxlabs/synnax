@@ -127,6 +127,10 @@ const runOf = ({ x0, y0, x1, y1, r }: Rect): xy.XY[] => {
   return points;
 };
 
+/** roundedRun is the run of points around a box with corners of radius r. */
+export const roundedRun = (dims: dimensions.Dimensions, r: number): xy.XY[] =>
+  runOf(inset(dims, 0, r));
+
 // paintOf paints shapes in look, or only their edges and lit lines when the canvas
 // fills them.
 const paintOf = (look: Sketch.Steel, backed: boolean, ...shapes: Sketch.Shape[]) =>

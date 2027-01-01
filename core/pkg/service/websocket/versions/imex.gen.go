@@ -30,6 +30,40 @@ const Latest = v0.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "websocket_server"},
+		{Path: "entries.*.icd", Type: "icd"},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+		{
+			Path:     "entries.*.start_request.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.start_request.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -51,6 +85,22 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "websocket_server"},
+		{Path: "targets.*.icd", Type: "icd"},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -65,4 +115,25 @@ func decodeWriteConfig(
 		return imex.DecodeBlob[WriteConfig](data, "websocket.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("websocket.WriteConfig", version, Latest)
+}
+
+// ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
+// migrates them to the current shape.
+var ScanConfigLadder = imex.Ladder[ScanConfig]{
+	First:  v0.Version,
+	Latest: Latest,
+	Decode: decodeScanConfig,
+}
+
+func decodeScanConfig(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	opts ...json.Options,
+) (ScanConfig, error) {
+	switch version {
+	case v0.Version:
+		return imex.DecodeBlob[ScanConfig](data, "websocket.ScanConfig", version, opts...)
+	}
+	return ScanConfig{}, imex.NewErrUnsupportedVersion("websocket.ScanConfig", version, Latest)
 }

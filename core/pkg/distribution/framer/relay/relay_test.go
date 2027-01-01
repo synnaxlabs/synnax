@@ -153,10 +153,6 @@ var _ = Describe("Relay", func() {
 		})
 
 		freeKey := channel.NewKey(node.KeyFree, 1)
-		openRelay := func(cfg relay.Config) *relay.Relay {
-			GinkgoHelper()
-			return MustSucceed(relay.Open(cfg))
-		}
 		relayFlow := func(
 			ctx context.Context,
 			r *relay.Relay,
@@ -173,6 +169,54 @@ var _ = Describe("Relay", func() {
 		freeWrite := func(v int64) relay.Response {
 			return relay.Response{Frame: frame.NewUnary(freeKey, telem.NewSeriesV(v))}
 		}
+
+		// runStreamer runs a streamer of the free channel until its open ack. It
+		// returns the channel with the error of the run.
+		runStreamer := func(ctx context.Context, r *relay.Relay) (
+			confluence.Inlet[relay.Request],
+			confluence.Outlet[relay.Response],
+			<-chan error,
+		) {
+			GinkgoHelper()
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{freeKey},
+				SendOpenAck: new(true),
+			}))
+			runner, ok := s.(confluence.Runner)
+			Expect(ok).To(BeTrue())
+			requests, responses := confluencetestutil.Attach(s, 10)
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			Eventually(responses.Outlet()).Should(Receive())
+			return requests, responses, ended
+		}
+
+		It("Should run a streamer until its input closes", func(ctx SpecContext) {
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{Writes: writes})
+			StartRun(r.Run)
+			requests, responses, ended := runStreamer(ctx, r)
+			writes.Inlet() <- freeWrite(7)
+			var res relay.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(SeriesAt(res.Frame, 0)).To(MatchSeriesDataV[int64](7))
+			requests.Close()
+			Eventually(ended).Should(Receive(BeNil()))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
+
+		It("Should run a streamer until its context ends", func(ctx SpecContext) {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			StartRun(r.Run)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			_, responses, ended := runStreamer(canceled, r)
+			cancel()
+			Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
 
 		It("Should fail a second Run", func(ctx SpecContext) {
 			r := openRelay(relay.Config{
@@ -367,7 +411,7 @@ var _ = Describe("Relay", func() {
 		It("Should send the channels of a streamer that opens or changes its keys "+
 			"after other frames", func() {
 			writes := confluence.NewStream[relay.Response](1)
-			r := MustSucceed(relay.Open(relay.Config{Writes: writes}))
+			r := openRelay(relay.Config{Writes: writes})
 			StartRun(r.Run)
 			req, early, _ := open(r, first)
 			write(writes, first)
@@ -384,11 +428,11 @@ var _ = Describe("Relay", func() {
 		It("Should buffer no frames for a streamer that ended", func() {
 			ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
 			writes := confluence.NewStream[relay.Response](1)
-			r := MustSucceed(relay.Open(relay.Config{
+			r := openRelay(relay.Config{
 				Instrumentation:    ins,
 				Writes:             writes,
 				StreamerBufferSize: 1,
-			}))
+			})
 			StartRun(r.Run)
 			req, ended, sCtx := open(r, first)
 			_, live, _ := open(r, first)
@@ -404,10 +448,10 @@ var _ = Describe("Relay", func() {
 
 		It("Should drop the streamers at a panic, and then go on", func() {
 			writes := confluence.NewStream[relay.Response](1)
-			r := MustSucceed(relay.Open(relay.Config{
+			r := openRelay(relay.Config{
 				Writes:          writes,
 				RestartInterval: telem.Millisecond,
-			}))
+			})
 			StartRun(r.Run)
 			_, _, sCtx := open(r, first)
 			// The relay panics in the middle of the frame, since a series with no data
@@ -612,11 +656,11 @@ var _ = Describe("Relay", func() {
 			func(ctx SpecContext) {
 				ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
 				writes := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Instrumentation:    ins,
 					Writes:             writes,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				openStreamer := func(buffer int) confluence.Outlet[relay.Response] {
@@ -677,10 +721,10 @@ var _ = Describe("Relay", func() {
 			"Should send one missed marker per drop episode after the buffered frames",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				openStreamer := func(
@@ -798,10 +842,10 @@ var _ = Describe("Relay", func() {
 			"Should send the time range of each channel's dropped samples",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				var (
 					ranged   = channel.NewKey(node.KeyFree, 1)
@@ -891,10 +935,10 @@ var _ = Describe("Relay", func() {
 			"Should never send a missed marker before a frame buffered before its drop",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](1000)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 1,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{
@@ -999,10 +1043,10 @@ var _ = Describe("Relay", func() {
 			// responses, so each run has a chance to drop the marker.
 			for range 30 {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 1,
-				}))
+				})
 				stop := StartRun(r.Run)
 				_, live := open(r, 10, false)
 				sCtx, stalled := open(r, 0, true)
@@ -1028,10 +1072,10 @@ var _ = Describe("Relay", func() {
 			"Should fail a stalled streamer that asked for missed markers when Run returns",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				stop := StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{

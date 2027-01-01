@@ -14,8 +14,26 @@
     border-radius: 6px;
 }
 
-.pluto-group-box.lyra--selected {
+.pluto-group-box.lyra--selected,
+.pluto-group-box__frame.lyra--selected {
     background: var(--pluto-primary-z-10);
+}
+
+/* The frame of a group starts above its node by the room of its label. */
+.pluto-group-box__frame {
+    position: absolute;
+    border: 1px solid transparent;
+}
+
+/* The label sits at the top of the padding, over the parts. */
+.pluto-group-box__label-place {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+}
+
+.pluto-group-box__label {
+    inline-size: max-content;
 }
 
 .pluto-group-box__lock {
@@ -24,7 +42,6 @@
     top: -6rem;
     left: -6rem;
     z-index: 30;
-    will-change: transform;
     width: 3.5rem;
     height: 3.5rem;
     font-size: 2.5rem;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,17 +41,8 @@ func (s *Service) legacyMigration(
 	return migrate.New(
 		"v63_labjack_typed_devices",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []legacy.Device
-			if err := gorp.BindValues(
-				devices.NewRetrieve().
-					Where(gorp.Match[legacy.Key, *legacy.Device](func(
-						_ gorp.Context,
-						d *legacy.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "LabJack"), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := devices.RetrieveMake(ctx, tx, "LabJack")
+			if err != nil {
 				return err
 			}
 			if err := disableReplaced(ctx, tx, ins); err != nil {
@@ -60,16 +51,12 @@ func (s *Service) legacyMigration(
 			if err := fillFromPorts(ctx, tx, channels, rows); err != nil {
 				return err
 			}
-			var renames legacy.Renames
-			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, statuses, d, &renames); err != nil {
-					return err
-				}
-				if err := devices.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, statuses)
+			return devices.Move(
+				ctx, tx, ins, statuses, rows,
+				func(d legacy.Device, renames *legacy.Renames) error {
+					return s.move(ctx, tx, ins, statuses, d, renames)
+				},
+			)
 		},
 	)
 }
@@ -118,7 +105,7 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
+		return legacy.Drop(ctx, tx, ins, statuses, d, err)
 	}
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
@@ -127,7 +114,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true).WithHandlesLater()
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -136,12 +123,11 @@ func (s *Service) move(
 	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
+			return legacy.Drop(ctx, tx, ins, statuses, d, err)
 		}
 		return err
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
-	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err

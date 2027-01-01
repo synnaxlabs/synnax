@@ -7,10 +7,10 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Diagram } from "@/components/diagram";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
-import { Note } from "@/components/note";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
 export const components = mdxOverrides;
 
 A task is a job that the Driver runs on one or more
@@ -72,9 +72,11 @@ in batches at the **Stream rate**. Each batch holds the sample rate divided by t
 stream rate samples for each channel. For example, a task that samples at 100 Hz and
 streams at 10 Hz sends batches of 10 samples.
 
-The stream rate must be equal to or less than the sample rate. A higher stream rate
-shows new values sooner, but sends more batches. The HTTP read task has one **Rate**
-field instead of the two rates.
+The stream rate must be equal to or less than the sample rate. A client refuses to save
+a task that breaks this rule. When you set only one of the two rates in a client, the
+default of the other one moves to fit it: a sample rate of 2 Hz alone gives a stream
+rate of 2 Hz. A higher stream rate shows new values sooner, but sends more batches. The
+HTTP read task has one **Rate** field instead of the two rates.
 
 <Divider.Divider x />
 
@@ -313,7 +315,10 @@ OPC UA write tasks have no state channels, so they do not have it.
 To change data saving for a task, use the **Data saving** toggle at the bottom of the
 task tab. You can also click the data saving button of the task in the tasks toolbar, or
 right-click the task and select **Enable data saving** or **Disable data saving**. The
-toolbar restarts a running task, so the change applies at once.
+toolbar restarts a running task, so the change applies at once. The Console asks first
+when an automation or calculation
+[will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+after the restart. If you cancel, the setting stays saved for the next start.
 
 <Divider.Divider x />
 
@@ -386,6 +391,7 @@ Right-click a task to open its menu:
 | Redeploy                                | Applies saved edits to a running task. It shows only when edits are waiting.                 |
 | Edit configuration                      | Opens the task in a tab.                                                                     |
 | Rename                                  | Changes the task name.                                                                       |
+| Change handle                           | Changes the handle of the task. Files and scripts that use the old handle stop working.      |
 | Enable data saving, Disable data saving | Turns [data saving](#data-saving) on or off.                                                 |
 | Plot                                    | Opens a line plot of the channels of the selected read tasks. Other tasks have no Plot item. |
 | Export                                  | Saves the task as a JSON file. Run the "Import components" command to load it.               |

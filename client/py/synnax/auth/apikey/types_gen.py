@@ -58,15 +58,27 @@ class APIKey(BaseModel):
         key: Is the unique identifier for this API key.
         subject: Is the user or rack the key logs in as.
         name: Is a label that tells the subject's keys apart.
-        created: Is when the key's current secret was created.
+        created: Is when the key was created.
         expires: Is when the key stops logging in. TimeStamp max means never.
+        rotated: Is when the key's current secret was set: at its last rotation, or at
+            its creation when it has none.
+        last_used: Is about when the key last logged in or one of its sessions was last
+            active. Absent when neither happened since the Core began to record it.
+        created_by: Is the user or rack that created the key. Absent when the Core
+            created it, when the creator was deleted, or when an earlier release created
+            it.
     """
 
     key: Key = Field(default_factory=uuid4)
     subject: resource.ID
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     created: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     expires: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    rotated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    last_used: telem.Timestamp | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
+    created_by: resource.ID | None = None
 
     @_override
     def __hash__(self) -> int:

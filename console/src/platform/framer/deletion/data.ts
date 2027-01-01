@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
-import { type Size, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
 import { SavedData } from "@/platform/saved-data";
 
@@ -28,7 +28,18 @@ export interface Source {
   ranges: framer.RangeLoss[];
 }
 
-const LIVE = TimeSpan.seconds(15);
+const MIN_PAUSE = TimeSpan.seconds(10);
+const MAX_PAUSE = TimeSpan.minutes(1);
+
+/**
+ * Keeps the reads to about 1 % of the time, because an answer for many thousands of
+ * channels costs the Core much more.
+ */
+export const pauseAfter: SavedData.Pause = (took) => {
+  const pause = took.mult(100);
+  if (pause.lessThan(MIN_PAUSE)) return MIN_PAUSE;
+  return pause.greaterThan(MAX_PAUSE) ? MAX_PAUSE : pause;
+};
 
 export const loadSource = async (
   client: Synnax,
@@ -51,8 +62,10 @@ export const loadSource = async (
   usage.channels.forEach(({ size, stored }) => {
     source.timestamps = source.timestamps.sub(size);
     if (!size.isZero) source.withData++;
-    if (stored?.end.span(now).lessThan(LIVE) === true) source.live++;
+    if (stored != null && SavedData.isLive(stored, now)) source.live++;
   });
+  // Live data can grow between the two reads.
+  if (source.timestamps.valueOf() < 0) source.timestamps = Size.ZERO;
   return source;
 };
 

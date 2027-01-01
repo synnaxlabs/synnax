@@ -35,11 +35,50 @@ import (
 	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const displayLimit = 16 << 10
 
 var _ = Describe("Discover", func() {
+	Describe("SettingsFailure", func() {
+		DescribeTable("Should say what is wrong and what to edit",
+			func(err error, description string) {
+				Expect(driver.SettingsFailure("broker", err)).To(Equal(driver.Failure{
+					Message:     "Invalid broker settings",
+					Description: description,
+				}))
+			},
+			Entry("an error with no field",
+				validate.Errorf("the Core has no secrets folder"),
+				"The Core has no secrets folder. Edit the broker settings.",
+			),
+			Entry("an error with a field, whose case stays",
+				validate.PathedError(validate.Errorf("required"), "address", "host"),
+				"address.host: required. Edit the broker settings.",
+			),
+			Entry("a full sentence",
+				errors.New("Copy the whole certificate again."),
+				"Copy the whole certificate again. Edit the broker settings.",
+			),
+		)
+	})
+
+	Describe("CertificateFailure", func() {
+		It("Should describe a certificate that the client rejects", func() {
+			f := MustBeOK(driver.CertificateFailure(
+				errors.Wrap(x509.UnknownAuthorityError{}, "dial"),
+			))
+			Expect(f.Message).To(Equal("Certificate not trusted"))
+		})
+
+		It("Should leave any other error", func() {
+			f, ok := driver.CertificateFailure(net.ErrClosed)
+			Expect(ok).To(BeFalse())
+			Expect(f).To(Equal(driver.Failure{}))
+		})
+	})
+
 	Describe("Handshake", func() {
 		noop := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 
@@ -63,9 +102,9 @@ var _ = Describe("Discover", func() {
 			return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 		}
 
-		// critical returns a TLS server whose self-signed certificate has a critical
-		// extension that no verifier handles.
-		critical := func() *httptest.Server {
+		// selfSigned returns a TLS server whose self-signed certificate has the changes
+		// of edit.
+		selfSigned := func(edit func(*x509.Certificate)) *httptest.Server {
 			GinkgoHelper()
 			key := MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 			tmpl := &x509.Certificate{
@@ -77,12 +116,8 @@ var _ = Describe("Discover", func() {
 				BasicConstraintsValid: true,
 				IsCA:                  true,
 				IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
-				ExtraExtensions: []pkix.Extension{{
-					Id:       asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1},
-					Critical: true,
-					Value:    []byte{0x05, 0x00},
-				}},
 			}
+			edit(tmpl)
 			der := MustSucceed(
 				x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
 			)
@@ -96,12 +131,20 @@ var _ = Describe("Discover", func() {
 		}
 
 		// expectFailure expects err to be a driver.Failure with message and a
-		// description that gives advice.
+		// description that ends with advice.
 		expectFailure := func(err error, message, advice string) {
 			GinkgoHelper()
 			f := MustBeOK(errors.AsType[driver.Failure](err))
 			Expect(f.Message).To(Equal(message))
-			Expect(f.Description).To(ContainSubstring(advice))
+			Expect(f.Description).To(HaveSuffix(". " + advice))
+		}
+
+		// expectRejected is expectFailure for a certificate that the client rejects.
+		expectRejected := func(err error, message, advice string) {
+			GinkgoHelper()
+			expectFailure(err, message, advice)
+			f := MustBeOK(errors.AsType[driver.Failure](err))
+			Expect(f.Description).To(HavePrefix("The certificate was rejected: "))
 		}
 
 		var server *httptest.Server
@@ -124,7 +167,7 @@ var _ = Describe("Discover", func() {
 					MinVersion: tls.VersionTLS12,
 					RootCAs:    x509.NewCertPool(),
 				}
-				expectFailure(
+				expectRejected(
 					handshake(ctx, server, cfg),
 					"Certificate not trusted",
 					"Set the CA certificate that signed the certificate of the server.",
@@ -134,8 +177,14 @@ var _ = Describe("Discover", func() {
 
 		It("Should not trust a certificate with an unhandled critical extension",
 			func(ctx SpecContext) {
-				server := critical()
-				expectFailure(
+				server := selfSigned(func(c *x509.Certificate) {
+					c.ExtraExtensions = []pkix.Extension{{
+						Id:       asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1},
+						Critical: true,
+						Value:    []byte{0x05, 0x00},
+					}}
+				})
+				expectRejected(
 					handshake(ctx, server, trusting(server)),
 					"Certificate not trusted",
 					"Check the certificate of the server, or set the CA certificate "+
@@ -144,11 +193,34 @@ var _ = Describe("Discover", func() {
 			},
 		)
 
+		It("Should reject a certificate that expired", func(ctx SpecContext) {
+			server := selfSigned(func(c *x509.Certificate) {
+				c.NotBefore = time.Now().Add(-2 * time.Hour)
+				c.NotAfter = time.Now().Add(-time.Hour)
+			})
+			expectRejected(
+				handshake(ctx, server, trusting(server)),
+				"Certificate not valid",
+				"Check the dates and the usage of the certificate of the server.",
+			)
+		})
+
+		It("Should report a server that closes the connection", func(ctx SpecContext) {
+			conn, peer := net.Pipe()
+			DeferCleanup(conn.Close)
+			Expect(peer.Close()).To(Succeed())
+			expectFailure(
+				driver.Handshake(ctx, conn, "127.0.0.1:9093", nil),
+				"TLS handshake failed",
+				"Check that this port of the server uses TLS.",
+			)
+		})
+
 		It("Should reject a certificate that does not name the host",
 			func(ctx SpecContext) {
 				cfg := trusting(server)
 				cfg.ServerName = "other.test"
-				expectFailure(
+				expectRejected(
 					handshake(ctx, server, cfg),
 					"Certificate does not match the address",
 					"Connect with a host name that the certificate names.",

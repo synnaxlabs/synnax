@@ -42,8 +42,18 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps a link that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeSchematic,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Schematic that its Write creates under opts.Parent, which
-// must be a project. A group must be in the parent project. The key on the wire is
+// must be a project. A group must be in it. Without opts.Record, the key of env is
 // discarded so every import mints a new resource. Each select and state indicator of a
 // file older than v14 gets an enumeration for its options, as at upgrade, shared with
 // equal lists of the same file. Each light of such a file with an on color gets an
@@ -56,8 +66,10 @@ func (*Service) RequiresLinks() bool { return false }
 // each named color and each enumeration that the Core does not hold, so a select that
 // loses its enumeration draws no states and a readout draws the number. A node whose
 // custom symbol the Core does not hold draws a missing symbol with the same key, and
-// every other node or line drops the bindings that its kind orphans. An unknown
-// envelope version is a path-scoped validation error.
+// every other node or line drops the bindings that its kind orphans. A unit of a file
+// older than v14 is only text, so a number keeps its value: it takes the unit of its
+// channel when it would convert. A symbol that names no unit is in the first unit of
+// its channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -99,9 +111,17 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
+		if err = s.prepareImport(ctx, tx, &sch, !isOld); err != nil {
+			return resource.ID{}, err
+		}
 		sch.Group, sch.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if err := w.Create(ctx, &sch); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &sch)
+		} else {
+			err = w.Create(ctx, &sch)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(sch.Key), nil

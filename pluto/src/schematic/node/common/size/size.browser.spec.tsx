@@ -24,6 +24,7 @@ import { Select } from "@/schematic/node/general/select";
 import { Primitive as SelectPrimitive } from "@/schematic/node/general/select/primitive";
 import { Setpoint } from "@/schematic/node/general/setpoint";
 import { Primitive as SetpointPrimitive } from "@/schematic/node/general/setpoint/primitive";
+import { Command } from "@/vis/command";
 
 interface SymbolProps {
   size: Component.Size;
@@ -55,6 +56,25 @@ const SYMBOLS: Record<string, (props: SymbolProps) => ReactElement> = {
     />
   ),
 };
+
+const InputField = (): ReactElement => (
+  <InputPrimitive.Input draft={Command.useDraft("1")} />
+);
+
+const SetpointField = (): ReactElement => (
+  <SetpointPrimitive.Setpoint draft={Command.useDraft<number>(1)} onSend={() => {}} />
+);
+
+const SelectField = (): ReactElement => (
+  <SelectPrimitive.Select
+    draft={Command.useDraft("a")}
+    options={[
+      { key: "a", name: "A", value: 1 },
+      { key: "b", name: "B", value: 2 },
+    ]}
+    onSend={() => {}}
+  />
+);
 
 const FIELD_SELECTORS: Record<string, string> = {
   button: ".lyra-btn",
@@ -89,7 +109,7 @@ describe("symbol text scale", () => {
   describe.each(Object.keys(SYMBOLS))("%s", (symbol) => {
     it.each(STANDARD_PX)("should render %s text at %i px", async (size, px) => {
       const sizes = await measure(symbol, { size });
-      sizes.forEach((measured) => expect(measured).toBeCloseTo(px, 0));
+      for (const measured of sizes) expect(measured).toBeCloseTo(px, 0);
     });
   });
 
@@ -129,26 +149,14 @@ describe("symbol text scale", () => {
     );
 
     it.each([
-      ["input", () => <InputPrimitive.Input />],
-      ["setpoint", () => <SetpointPrimitive.Setpoint onSend={() => {}} />],
-      [
-        "select",
-        () => (
-          <SelectPrimitive.Select
-            value="a"
-            options={[
-              { key: "a", name: "A", value: 1 },
-              { key: "b", name: "B", value: 2 },
-            ]}
-            onSend={() => {}}
-          />
-        ),
-      ],
+      ["input", InputField],
+      ["setpoint", SetpointField],
+      ["select", SelectField],
     ] as const)(
-      "should keep a single divider after editing the %s",
-      async (_, renderField) => {
-        const { container, getByText } = await renderThemed(renderField());
-        expectDivider(container);
+      "should join the %s with a single divider once it holds an edit",
+      async (_, EditedField) => {
+        const { container, getByText } = await renderThemed(<EditedField />);
+        expect(getByText("Set").query()).toBeNull();
         const input = container.querySelector("input");
         if (input != null) fireEvent.input(input, { target: { value: "5" } });
         else {

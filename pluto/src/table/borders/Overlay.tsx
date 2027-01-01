@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/table/borders/Overlay.css";
 
-import { color, type xy } from "@synnaxlabs/x";
+import { type box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -38,6 +38,8 @@ export interface OverlayProps {
   corners: Corners;
   /** How many columns (x) and rows (y) stay in view. */
   frozen: xy.XY;
+  /** The part of the table to draw lines in, from the first cell. All when absent. */
+  zone?: box.Box;
   className?: string;
 }
 
@@ -47,11 +49,16 @@ export const Overlay = ({
   sizes,
   corners,
   frozen,
+  zone,
   className,
 }: OverlayProps): ReactElement => {
-  const resolve = Color.useResolve();
+  const lines = segments(strokes, sizes, corners, frozen, zone);
+  const curves = arcs(strokes, sizes, corners);
+  const refs = [...lines, ...curves].map(({ stroke }) => stroke.color);
+  const values = Color.useValues(refs);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
   const propsOf = (stroke: Stroke, outer: boolean) => {
-    const style: CSSProperties = { [LINE]: color.cssString(resolve(stroke.color)) };
+    const style: CSSProperties = { [LINE]: color.cssString(colors.get(stroke.color)) };
     return {
       className: CSS.cls(
         CSS.BE("table-borders", "line"),
@@ -82,8 +89,8 @@ export const Overlay = ({
   };
   return (
     <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
-      {segments(strokes, sizes, corners, frozen).map(renderSegment)}
-      {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
+      {lines.map(renderSegment)}
+      {curves.map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />
       ))}
     </svg>

@@ -207,8 +207,9 @@ describe("Table Slice", () => {
     it("should keep the cells copied last, for every window and table", () => {
       const cells = [[{ config: PTable.Cell.defaultConfig("text"), borders: {} }]];
       expect(store.getState()[Table.SLICE_NAME].copied).toBeNull();
-      act(() => void store.dispatch(Table.copyProperties({ cells })));
-      expect(store.getState()[Table.SLICE_NAME].copied).toEqual(cells);
+      const inlines = { heading: { type: "fixed" as const, size: 16, weight: 600 } };
+      act(() => void store.dispatch(Table.copyProperties({ cells, inlines })));
+      expect(store.getState()[Table.SLICE_NAME].copied).toEqual({ cells, inlines });
     });
   });
 
@@ -321,7 +322,7 @@ describe("persistence", () => {
         windows: inWindow({ [KEY]: state }),
       },
     };
-    Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Table.PERSIST_EXCLUDE) exclude(stored);
     return documentIn(stored[Table.SLICE_NAME], KEY);
   };
 
@@ -340,10 +341,13 @@ describe("persistence", () => {
       ...DRIFT_STATE,
       [Table.SLICE_NAME]: {
         ...Table.ZERO_SLICE_STATE,
-        copied: [[{ config: PTable.Cell.defaultConfig("text"), borders: {} }]],
+        copied: {
+          cells: [[{ config: PTable.Cell.defaultConfig("text"), borders: {} }]],
+          inlines: {},
+        },
       },
     };
-    Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Table.PERSIST_EXCLUDE) exclude(stored);
     expect(stored[Table.SLICE_NAME].copied).toBeNull();
   });
 

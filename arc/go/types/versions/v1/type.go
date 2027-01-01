@@ -101,6 +101,9 @@ func (t Type) String() string {
 	case KindVarRef:
 		return t.elemString("var")
 	case KindVariable:
+		if t.Elem != nil {
+			return t.Elem.String() + " in the unit of the input"
+		}
 		if t.Constraint != nil {
 			return t.Constraint.String()
 		}
@@ -317,6 +320,12 @@ func (t Type) IsFixedWidth() bool {
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
+}
+
+// IsHandle reports whether a compiled function takes and gives a value of the type as a
+// 32-bit handle to it. A value of such a type has no fixed size.
+func (t Type) IsHandle() bool {
+	return t.Kind == KindString || t.Kind == KindSeries
 }
 
 // Density returns the size in bytes of the primitive type.

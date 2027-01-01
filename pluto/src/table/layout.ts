@@ -78,6 +78,7 @@ export const countOf = ({ start, end }: Block): number =>
 
 /** @returns the block that the cells fill, or null when they do not fill one. */
 export const blockOf = (rows: RowLayout[], cellKeys: string[]): Block | null => {
+  if (cellKeys.length === 0) return null;
   const keys = new Set(cellKeys);
   const at = rows.flatMap(({ cells }, y) =>
     cells.flatMap((key, x) => (keys.has(key) ? [{ x, y }] : [])),
@@ -108,19 +109,19 @@ export const coverageOf = (rows: RowLayout[], cellKeys: string[]): Coverage => {
     touched: { rows: [], columns: [] },
     whole: { rows: [], columns: [] },
   };
+  if (keys.size === 0) return coverage;
   const add = (axis: keyof Indices, index: number, cells: string[]) => {
     const count = cells.filter((key) => keys.has(key)).length;
     if (count === 0) return;
     coverage.touched[axis].push(index);
     if (count === cells.length) coverage.whole[axis].push(index);
   };
-  rows.forEach(({ cells }, y) => add("rows", y, cells));
-  rows[0]?.cells.forEach((_, x) =>
+  for (const [y, { cells }] of rows.entries()) add("rows", y, cells);
+  for (const x of rows[0]?.cells.keys() ?? [])
     add(
       "columns",
       x,
       rows.map(({ cells }) => cells[x]),
-    ),
-  );
+    );
   return coverage;
 };

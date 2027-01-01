@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
@@ -117,9 +118,33 @@ var _ = Describe("LiftInline", func() {
 		Expect(in.scale).To(HaveValue(Equal(scales[0].Key)))
 		Expect(in.disabled).To(BeFalse())
 		Expect(scales[0]).To(Equal(scale.Scale{
-			Key: scales[0].Key, Name: name, RawUnit: "V", Curve: line,
+			Key:     scales[0].Key,
+			Handle:  scales[0].Handle,
+			Name:    name,
+			RawUnit: "V",
+			Curve:   line,
 		}))
 	})
+
+	DescribeTable("Should give a record a name with no spaces at its ends",
+		func(ctx SpecContext, name string, expected types.GomegaMatcher) {
+			key, _ := createChannel(ctx)
+			// A write past the table runs no check, as a Core that takes any channel
+			// name runs none.
+			Expect(gorp.NewUpdate[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).
+				Change(func(_ gorp.Context, ch *channel.Channel) *channel.Channel {
+					ch.Name = name
+					return ch
+				}).
+				Exec(ctx, node.DB)).To(Succeed())
+			in := &input{key: "a", channel: key}
+			lift(ctx, channels, []scale.Inline{{Channel: "a", Curve: &line}}, in)
+			Expect(stored(ctx)).To(HaveExactElements(HaveField("Name", expected)))
+		},
+		Entry("a channel name with a space at the end", "PT-1 ", Equal("PT-1")),
+		Entry("a channel name of only spaces", "  ", HavePrefix("Scale ")),
+	)
 
 	It("Should keep the units that a scale names over the unit of its input", func(
 		ctx SpecContext,

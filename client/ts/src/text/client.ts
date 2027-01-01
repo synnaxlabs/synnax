@@ -100,7 +100,10 @@ export class Client extends query.Retriever<
       name: "text styles",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-      inline: ({ size, weight }) => ({ type: "fixed", size, weight }),
+      inline: ({ size, weight, project }) => ({
+        value: { type: "fixed", size, weight },
+        project,
+      }),
     });
     const uses = new query.Uses<Key, Style, RetrieveRequest>({
       name: "text style",
@@ -118,7 +121,7 @@ export class Client extends query.Retriever<
       ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/text/style/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));

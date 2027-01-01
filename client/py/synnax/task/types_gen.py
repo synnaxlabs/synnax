@@ -11,10 +11,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, Self, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from synnax import (
     channel as channel_,
@@ -24,8 +31,9 @@ from synnax import (
     resource,
     status as status_,
 )
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
-from x import filter, telem
+from x import filter, handle as handle_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -83,9 +91,10 @@ class ChannelSlot(BaseModel):
             action: a segment into a list names the key of the entry, or its position
             when the entry has no key, such as a message of an ICD. The path of a
             validation error always names the position.
-        name: Is the name of the channel that a deploy creates for the slot. A slot that
-            the task skips has the name that it gets once it is enabled. Empty when the
-            slot holds a channel, or when the name is not known yet.
+        name: Is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
         data_type: Is the data type of the channel of the slot after the next deploy.
             Absent when the slot then has no channel.
         accepts: Holds the data types that a channel of the slot may have.
@@ -131,6 +140,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         type: Selects by type.
         rack: Selects by rack.
@@ -148,6 +158,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
@@ -173,6 +184,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
@@ -288,6 +300,8 @@ class Payload(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this task.
+        handle: Names the task in files, links, and scripts. It is unique in its
+            project.
         rack: Is the key of the rack this task deploys to. Absent for a draft that has
             not been assigned a rack; required to start.
         name: Is a human-readable name for the task.
@@ -313,6 +327,9 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
     name: str = Field(min_length=1)
     type: str
@@ -362,7 +379,9 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
     """
 
     sample_rate: telem.Rate = Field(
@@ -375,6 +394,25 @@ class ReadConfig(PersistConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError(
+                "stream_rate: must be less than or equal to the sample rate"
+            )
 
 
 Where.model_rebuild()

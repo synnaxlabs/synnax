@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/http/server/HealthCheck.css";
+
 import type { http } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -14,11 +16,13 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { deep, http as xhttp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { formPath } from "@/feature/http/server/queries";
+import { formPath, INITIAL_VALUES } from "@/feature/http/server/queries";
+import { CSS } from "@/platform/css";
 import { Form as PlatformForm } from "@/platform/form";
 
 const path = formPath.healthCheck;
 const response = deep.present(path.response);
+const OPTIONAL_RESPONSE = deep.widen<http.server.Response | undefined>(path.response);
 const expectedString = deep.variant(response, "expectedValueType", "string");
 const expectedNumber = deep.variant(response, "expectedValueType", "number");
 const expectedBoolean = deep.variant(response, "expectedValueType", "boolean");
@@ -36,32 +40,46 @@ const ZERO_RESPONSES: Record<http.server.ResponseType, http.server.Response> = {
   null: { pointer: "", expectedValueType: "null" },
 };
 
-/** The section of the HTTP connect form that edits the health check request. */
-export const HealthCheckSection = (): ReactElement => {
-  const ctx = Form.useContext();
+/** The method and the path of the request, on one line. */
+const RequestField = (): ReactElement => {
+  const { set } = Form.useContext();
+  const handleMethodChange = (method: xhttp.Method) => {
+    if (BODILESS_METHODS.has(method)) set(path.body, "");
+    // A HEAD response has no body, so a check for a value in it never passes.
+    if (method === "HEAD") set(OPTIONAL_RESPONSE, undefined);
+  };
+  return (
+    <Form.Field<string> path={path.path} label="Request" padHelpText={false}>
+      {(p) => (
+        <div className={CSS.B("health-check-request")}>
+          <MethodField
+            path={path.method}
+            onChange={handleMethodChange}
+            showLabel={false}
+          />
+          <Input.Text {...p} placeholder="Base path" />
+        </div>
+      )}
+    </Form.Field>
+  );
+};
+
+const RequestFields = (): ReactElement => {
+  const { get, set } = Form.useContext();
   const method = Form.useFieldValue(path.method);
   const valueType = Form.useFieldValue(path.response, {
     optional: true,
   })?.expectedValueType;
   const handleAcceptChange = (accept: Accept) =>
-    ctx.set(
-      deep.widen<http.server.Response | undefined>(path.response),
-      accept === "expected" ? ZERO_RESPONSES.string : undefined,
-    );
-  const handleMethodChange = (next: xhttp.Method) => {
-    if (BODILESS_METHODS.has(next)) ctx.set(path.body, "");
-    // A HEAD response has no body, so a check for a value in it never passes.
-    if (next === "HEAD") handleAcceptChange("any");
-  };
+    set(OPTIONAL_RESPONSE, accept === "expected" ? ZERO_RESPONSES.string : undefined);
+  const handleTypeChange = (type: http.server.ResponseType) =>
+    set(response, {
+      ...ZERO_RESPONSES[type],
+      pointer: get(response.pointer).value,
+    });
   return (
-    <Form.Section title="Health check">
-      <MethodField path={path.method} onChange={handleMethodChange} />
-      <Form.TextField
-        path={path.path}
-        label="Path"
-        padHelpText={false}
-        inputProps={NONE_INPUT_PROPS}
-      />
+    <>
+      <RequestField />
       <PlatformForm.KeyValueEditor
         path={path.headers}
         resourceName="header"
@@ -83,7 +101,7 @@ export const HealthCheckSection = (): ReactElement => {
         />
       )}
       {method !== "HEAD" && (
-        <Input.Item label="Response" padHelpText={false}>
+        <Input.Item label="Reply" padHelpText={false}>
           <Select.Buttons<Accept>
             value={valueType == null ? "any" : "expected"}
             onChange={handleAcceptChange}
@@ -99,7 +117,7 @@ export const HealthCheckSection = (): ReactElement => {
             path={response.pointer}
             label="JSON pointer"
             padHelpText={false}
-            inputProps={POINTER_INPUT_PROPS}
+            required
           />
           <Form.Field
             path={response.expectedValueType}
@@ -107,15 +125,7 @@ export const HealthCheckSection = (): ReactElement => {
             padHelpText={false}
           >
             {({ value }) => (
-              <SelectValueType
-                value={value}
-                onChange={(type: http.server.ResponseType) =>
-                  ctx.set(response, {
-                    ...ZERO_RESPONSES[type],
-                    pointer: ctx.get(response.pointer).value,
-                  })
-                }
-              />
+              <SelectValueType value={value} onChange={handleTypeChange} />
             )}
           </Form.Field>
           {valueType === "string" && (
@@ -141,13 +151,49 @@ export const HealthCheckSection = (): ReactElement => {
           )}
         </>
       )}
-    </Form.Section>
+    </>
   );
 };
 
-const NONE_INPUT_PROPS = { placeholder: "None" } as const;
+const PATHS = [
+  path.method,
+  path.path,
+  path.headers,
+  path.queryParams,
+  path.body,
+  path.response,
+];
 
-const POINTER_INPUT_PROPS = { placeholder: "Whole body" } as const;
+const summarize: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { method, path: target, response: expected } = get(path).value;
+  const request = `${method} ${target === "" ? "base path" : target}`;
+  return expected == null ? request : `${request}, expects a value`;
+};
+
+export interface HealthCheckSectionProps {
+  /** Whether the last test got past the login, but failed the health check. */
+  failed: boolean;
+}
+
+/**
+ * The request that tells whether the server is up. The Driver sends it when a person
+ * connects, and needs a success reply.
+ */
+export const HealthCheckSection = ({
+  failed,
+}: HealthCheckSectionProps): ReactElement => (
+  <Form.OptionalSection
+    title="Health check"
+    paths={PATHS}
+    summarize={summarize}
+    defaults={INITIAL_VALUES}
+    failed={failed}
+  >
+    <RequestFields />
+  </Form.OptionalSection>
+);
+
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
 const MethodField = Form.buildSelectField<xhttp.Method>({
   fieldProps: { label: "Method", padHelpText: false },

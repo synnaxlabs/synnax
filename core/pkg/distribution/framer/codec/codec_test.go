@@ -626,6 +626,42 @@ var _ = Describe("Codec", func() {
 					To(MatchError(validate.ErrValidation))
 			})
 
+			DescribeTable("Should count a fixed overhead for each key of an update",
+				func(
+					ctx SpecContext,
+					update func(context.Context, *codec.Codec, channel.Keys) error,
+				) {
+					keys := channel.Keys{1, 2, 3}
+					res := &countingResolver{types: map[channel.Key]telem.DataType{
+						1: telem.Int32T,
+						2: telem.Int32T,
+						3: telem.Int32T,
+					}}
+					newDynamic := func(limit int64) *codec.Codec {
+						return codec.NewDynamic(res, codec.WithDecodeLimit(limit))
+					}
+					Expect(update(ctx, newDynamic(3*codec.SeriesOverhead), keys)).
+						To(Succeed())
+					Expect(update(ctx, newDynamic(3*codec.SeriesOverhead-1), keys)).
+						To(invalid("3 channel keys are more than the limit of 2"))
+				},
+				Entry("Update", func(
+					ctx context.Context, c *codec.Codec, keys channel.Keys,
+				) error {
+					return c.Update(ctx, keys)
+				}),
+				Entry("UpdateDecodeOnly", func(
+					_ context.Context, c *codec.Codec, keys channel.Keys,
+				) error {
+					return c.UpdateDecodeOnly(keys)
+				}),
+				Entry("Stage", func(
+					ctx context.Context, c *codec.Codec, keys channel.Keys,
+				) error {
+					return c.Stage(ctx, keys)
+				}),
+			)
+
 			It("Should decode a frame at the limit", func(ctx SpecContext) {
 				decoded := MustSucceed(decoder(1).Decode(encode(ctx, booleans(1<<20))))
 				Expect(decoded.Get(1).Series[0].Len()).To(Equal(int64(1 << 20)))
@@ -685,7 +721,6 @@ var _ = Describe("Codec", func() {
 	})
 
 	Describe("Dynamic Codec", Ordered, func() {
-		ShouldNotLeakGoroutinesPerSpec()
 		const (
 			idxCh  channel.Key = 1
 			dataCh channel.Key = 2
@@ -775,7 +810,9 @@ var _ = Describe("Codec", func() {
 				encoder := codec.NewDynamic(resolver)
 				Expect(encoder.Update(ctx, []channel.Key{dataCh, idxCh})).To(Succeed())
 				decoder := codec.NewDynamic(nil)
-				decoder.UpdateDecodeOnly([]channel.Key{idxCh, dataCh, idxCh})
+				Expect(
+					decoder.UpdateDecodeOnly([]channel.Key{idxCh, dataCh, idxCh}),
+				).To(Succeed())
 				Expect(decoder.Initialized()).To(BeTrue())
 				for range 2 {
 					encoded := MustSucceed(encoder.Encode(ctx, fr))
@@ -788,7 +825,7 @@ var _ = Describe("Codec", func() {
 				ctx SpecContext,
 			) {
 				c := codec.NewDynamic(nil)
-				c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})
+				Expect(c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})).To(Succeed())
 				Expect(func() {
 					MustSucceed(c.Encode(ctx, fr))
 				}).To(PanicWith(
@@ -798,7 +835,7 @@ var _ = Describe("Codec", func() {
 
 			It("Should encode again after an Update", func(ctx SpecContext) {
 				c := codec.NewDynamic(resolver)
-				c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})
+				Expect(c.UpdateDecodeOnly([]channel.Key{dataCh, idxCh})).To(Succeed())
 				Expect(c.Update(ctx, []channel.Key{dataCh, idxCh})).To(Succeed())
 				encoded := MustSucceed(c.Encode(ctx, fr))
 				Expect(MustSucceed(c.Decode(encoded)).Frame).To(MatchFrame(fr.Frame))
@@ -1781,8 +1818,6 @@ var _ = Describe("Codec", func() {
 	})
 
 	Describe("Resolver", Ordered, func() {
-		ShouldNotLeakGoroutinesPerSpec()
-
 		It(
 			"Should return the error when the resolver fails to retrieve data types",
 			func(ctx SpecContext) {

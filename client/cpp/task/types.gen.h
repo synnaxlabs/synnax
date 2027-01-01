@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
@@ -126,9 +127,10 @@ struct ChannelSlot {
     /// when the entry has no key, such as a message of an ICD. The path of a validation
     /// error always names the position.
     std::vector<std::string> path;
-    /// @brief name is the name of the channel that a deploy creates for the slot. A
-    /// slot that the task skips has the name that it gets once it is enabled. Empty
-    /// when the slot holds a channel, or when the name is not known yet.
+    /// @brief name is the path of the channel that a deploy creates for the slot: the
+    /// folders that its entry names, then its name. A slot that the task skips has the
+    /// path that it gets once it is enabled. Empty when the slot holds a channel, or
+    /// when the name is not known yet.
     std::string name = "";
     /// @brief data_type is the data type of the channel of the slot after the next
     /// deploy. Absent when the slot then has no channel.
@@ -165,6 +167,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief type selects by type.
@@ -302,6 +306,9 @@ struct Order {
 struct Task {
     /// @brief key is the unique identifier for this task.
     Key key;
+    /// @brief handle names the task in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack this task deploys to. Absent for a draft that
     /// has not been assigned a rack; required to start.
     std::optional<::synnax::rack::Key> rack;
@@ -422,11 +429,15 @@ struct ReadConfig : public PersistConfig {
     /// @brief sample_rate is the per-channel hardware sample rate, in Hertz.
     ::x::telem::Rate sample_rate = ::x::telem::Rate(10);
     /// @brief stream_rate is the rate at which samples are streamed to Synnax, in
-    /// Hertz.
+    /// Hertz. It must be at most the sample rate. When only one of the two rates is
+    /// set, the default of the other one moves to fit it.
     ::x::telem::Rate stream_rate = ::x::telem::Rate(5);
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+    /// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const;
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("task", "");

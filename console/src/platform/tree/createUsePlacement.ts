@@ -12,7 +12,12 @@ import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import { toResource } from "@/platform/tree/children";
-import type { Hit, Placement, UsePlacement } from "@/platform/tree/search";
+import type {
+  Hit,
+  Placement,
+  PlacementQuery,
+  UsePlacement,
+} from "@/platform/tree/search";
 import type { Resource } from "@/platform/tree/types";
 
 export interface CreateUsePlacementParams<F extends record.KeyedNamed<string>> {
@@ -31,12 +36,17 @@ export const createUsePlacement = <F extends record.KeyedNamed<string>>({
   useAncestors,
 }: CreateUsePlacementParams<F>): UsePlacement => {
   const toFolder = toResource(type);
-  const place = (hits: Hit[], folders: F[], root: resource.ID): Placement => {
+  const place = (
+    { matches: hits, root, top }: PlacementQuery,
+    folders: F[],
+  ): Placement => {
     const byKey = new Map(folders.map((f) => [f.key, f]));
+    const atTop = (id: resource.ID): boolean =>
+      resource.idsEqual(id, root) || (top != null && resource.idsEqual(id, top));
     const pathOf = (hit: Hit): F[] | null => {
       const path: F[] = [];
       let parent: resource.ID | null = hit.parent;
-      while (parent != null && !resource.idsEqual(parent, root)) {
+      while (parent != null && !atTop(parent)) {
         if (parent.type !== type) return null;
         const folder = byKey.get(parent.key);
         if (folder == null) return null;
@@ -47,30 +57,28 @@ export const createUsePlacement = <F extends record.KeyedNamed<string>>({
     };
     const paths: Record<string, resource.ID[][]> = {};
     const used = new Map<string, Resource>();
-    hits.forEach((hit) => {
+    for (const hit of hits) {
       const path = pathOf(hit);
-      if (path == null) return;
+      if (path == null) continue;
       const shown = path.map(toFolder);
-      shown.forEach((f) => used.set(f.key, f));
+      for (const f of shown) used.set(f.key, f);
       paths[hit.key] = [shown.map(({ id }) => id)];
-    });
+    }
     return { resources: [...used.values()], paths };
   };
   const usePlacement: UsePlacement = (query) => {
     const above = new Set<string>();
-    query?.matches.forEach(({ parent }) => {
-      if (parent.type === type && !resource.idsEqual(parent, query.root))
-        above.add(parent.key);
-    });
+    if (query != null)
+      for (const { parent } of query.matches)
+        if (parent.type === type && !resource.idsEqual(parent, query.root))
+          above.add(parent.key);
     const ancestors = useAncestors(above.size === 0 ? null : { keys: [...above] });
     if (query == null) return { variant: "loading" };
-    const { matches, root } = query;
-    if (above.size === 0)
-      return { variant: "success", placement: place(matches, [], root) };
+    if (above.size === 0) return { variant: "success", placement: place(query, []) };
     if (ancestors.variant === "error")
       return { variant: "error", description: ancestors.status.description };
     if (ancestors.variant !== "success") return { variant: "loading" };
-    return { variant: "success", placement: place(matches, ancestors.data, root) };
+    return { variant: "success", placement: place(query, ancestors.data) };
   };
   return usePlacement;
 };

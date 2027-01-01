@@ -21,10 +21,12 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
@@ -537,6 +539,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -579,7 +583,7 @@ struct Cursor {
     /// @brief key is the key of the icd at the position.
     Key key;
     /// @brief name is the name of the icd at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -634,6 +638,10 @@ struct ReadBinding {
     std::optional<::synnax::scale::Key> scale;
     /// @brief raw says where the task saves the readings, if it does.
     std::optional<::synnax::scale::RawReadings> raw;
+    /// @brief name is the path of the channel that a deploy creates for the field, such
+    /// as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+    /// in a dot, gives the channel its default name.
+    std::string name = "";
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1012,6 +1020,10 @@ struct ChannelWriteBinding : public WriteBaseBinding {
     /// for the field. Absent takes float64 for a scaled field and the default of the
     /// field's kind for any other. The Core ignores it once the channel exists.
     std::optional<::x::telem::DataType> data_type;
+    /// @brief name is the path of the command channel that a deploy creates for the
+    /// field, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
+    std::string name = "";
 
     static ChannelWriteBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1667,16 +1679,19 @@ struct Message {
 struct ICD {
     /// @brief key is the unique identifier for the ICD.
     Key key;
+    /// @brief handle names the ICD in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the ICD.
-    std::string name;
-    /// @brief messages are the messages the ICD holds.
-    std::vector<Message> messages = {};
+    ::synnax::resource::Name name;
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
     /// @brief uses are the tasks that use the ICD and that the caller can read, filled
     /// only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
+    /// @brief messages are the messages the ICD holds.
+    std::vector<Message> messages = {};
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

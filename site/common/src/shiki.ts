@@ -21,14 +21,22 @@ import {
 export const color = ({ light, dark }: Token): string =>
   `light-dark(${light}, ${dark})`;
 
+// The CSS of a site colors the comments of the other languages.
+const arcScope = (scope: string): string =>
+  scope === "comment" ? "source.arc comment" : scope;
+
 const arcRules = Object.values(tokens).flatMap((token) =>
-  token.scopes.map((scope) => ({ scope, settings: { foreground: color(token) } })),
+  token.scopes.map((scope) => ({
+    scope: arcScope(scope),
+    settings: { foreground: color(token) },
+  })),
 );
 
 /**
- * Astro's css-variables theme, extended with the Arc colors the Console uses. Every Arc
- * scope ends in `.arc`, so the added rules outrank the generic ones and reach no other
- * language. `light-dark()` needs `color-scheme` on the root element.
+ * Astro's css-variables theme, extended with the Arc colors the Console uses. The added
+ * rules outrank the generic ones and reach only Arc, except `constant.numeric`, which
+ * colors the numbers of every language. `light-dark()` needs `color-scheme` on the root
+ * element.
  */
 export const theme = createCssVariablesTheme({ variablePrefix: "--astro-code-" });
 theme.tokenColors = [...(theme.tokenColors ?? []), ...arcRules];
@@ -47,11 +55,10 @@ export const symbols: ShikiTransformer = {
     const raw: string = this.options.meta?.__raw ?? "";
     const declared = new Map<string, string>();
     for (const [, role, names] of raw.matchAll(ROLES_META))
-      names
-        .split(",")
-        .map((name) => name.trim())
-        .filter(Boolean)
-        .forEach((name) => declared.set(name, ROLES[role as keyof typeof ROLES]));
+      for (const part of names.split(",")) {
+        const name = part.trim();
+        if (name !== "") declared.set(name, ROLES[role as keyof typeof ROLES]);
+      }
     if (declared.size === 0) return;
     // Shiki merges runs of same-colored tokens, so `a=pressure_1` arrives whole. Split
     // it at every declared name.
@@ -61,14 +68,13 @@ export const symbols: ShikiTransformer = {
       index + name.length,
     ]);
     const split = splitTokens(lines, breaks);
-    split.forEach((line) =>
-      line.forEach((token) => {
+    for (const line of split)
+      for (const token of line) {
         // A name inside a string or comment keeps that color.
-        if (token.color !== VARIABLE_COLOR) return;
+        if (token.color !== VARIABLE_COLOR) continue;
         const role = declared.get(token.content);
         if (role != null) token.color = role;
-      }),
-    );
+      }
     return split;
   },
 };

@@ -340,7 +340,7 @@ class ChannelPort final : public can::Port {
         if (this->owner)
             return x::errors::Error(
                 transport::CONFIG_ERROR,
-                this->name + " runs at " + std::to_string(actual) +
+                "Interface " + this->name + " runs at " + std::to_string(actual) +
                     " bit/s when the Driver asks for " + std::to_string(wanted) + fix +
                     "."
             );
@@ -668,7 +668,8 @@ public:
             return err;
         return x::errors::Error(
             type,
-            this->name + ": failed to " + op + ": " + this->host->text(status)
+            "Interface " + this->name + ": failed to " + op + ": " +
+                this->host->text(status)
         );
     }
 
@@ -866,6 +867,28 @@ Listing Backend::list() {
     return found;
 }
 
+namespace {
+/// @returns the error of check_modes for bus on channel.
+x::errors::Error
+check_channel(const synnax::can::bus::Bus &bus, const Channel &channel) {
+    return check_modes(
+        bus,
+        (channel.capabilities & CAP_CAN_FD) != 0,
+        (channel.capabilities & CAP_SILENT) != 0
+    );
+}
+}
+
+x::errors::Error Backend::verify(const synnax::can::bus::Bus &bus) {
+    const auto *adapter = std::get_if<synnax::can::bus::KvaserAdapter>(&bus.adapter);
+    if (adapter == nullptr) return wrong_backend(bus, "Kvaser adapters");
+    const auto [host, err] = this->host.get();
+    if (err) return err;
+    std::lock_guard lock(host->mu);
+    const auto [channel, find_err] = host->find(*adapter);
+    return find_err ? find_err : check_channel(bus, channel);
+}
+
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto *adapter = std::get_if<synnax::can::bus::KvaserAdapter>(&bus.adapter);
@@ -878,11 +901,7 @@ Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filte
         std::lock_guard lock(host->mu);
         const auto [channel, find_err] = host->find(*adapter);
         if (find_err) return {nullptr, find_err};
-        if (const auto mode_err = check_modes(
-                bus,
-                (channel.capabilities & CAP_CAN_FD) != 0,
-                (channel.capabilities & CAP_SILENT) != 0
-            ))
+        if (const auto mode_err = check_channel(bus, channel))
             return {nullptr, mode_err};
         port = std::make_unique<ChannelPort>(host, channel, this->now);
         status = port->open(channel.number, bus.fd.has_value());

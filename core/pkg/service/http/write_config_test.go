@@ -70,9 +70,10 @@ var _ = Describe("Write config", func() {
 	BeforeEach(func(ctx SpecContext) {
 		svc = openService(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statusSvc,
-			Stores: svc.Stores(),
+			DB:      db,
+			Channel: channelSvc,
+			Status:  statusSvc,
+			Stores:  svc.Stores(),
 		}))
 		m = jsonMessage("Setpoint", jsonField("value", "/value", icd.FloatJSONField{}))
 		m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
@@ -382,7 +383,9 @@ var _ = Describe("Write config", func() {
 		missing := ic
 		missing.Key = uuid.New()
 		data := MustSucceed(MustSucceed(svc.Write.Decode(
-			ctx, svc.Write.Version(), writeConfigOf(writeEndpoint(missing, m, cmd)),
+			ctx,
+			svc.Write.Format().Version,
+			writeConfigOf(writeEndpoint(missing, m, cmd)),
 		)).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 		var cfg http.WriteConfig

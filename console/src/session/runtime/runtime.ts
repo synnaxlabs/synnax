@@ -10,7 +10,8 @@
 import type { Action, UnknownAction } from "@reduxjs/toolkit";
 import { NoopRuntime, type Runtime, type StoreState } from "@synnaxlabs/drift";
 import { TauriRuntime, type TauriRuntimeProps } from "@synnaxlabs/drift/tauri";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useSyncExternalStore } from "react";
 import * as z from "zod";
 
 export type Engine = "tauri" | "web";
@@ -37,11 +38,14 @@ export const createDrift = <S extends StoreState, A extends Action = UnknownActi
       })
     : new NoopRuntime<S, A>();
 
-/** True when the app opens no `synnax://` links, so a copied link opens nothing. */
+/** True when nobody else can reach the app's Core, so a link to it opens nothing. */
 export const LINKS_DISABLED = DESKTOP;
 
 /** True when the app runs its own Core, so it has no login and no Core to pick. */
 export const CORE_EMBEDDED = DESKTOP;
+
+/** The name of this program in the menu bar and in the list of windows. */
+export const PROGRAM_NAME = CORE_EMBEDDED ? "Synnax Desktop" : "Synnax Console";
 
 /**
  * True when the user adds, edits, and switches between Cores: on desktop and on the
@@ -67,19 +71,20 @@ export const TLS_PROXY = readTLSProxy();
 /**
  * Why the loopback proxy of the desktop Console did not start, as the desktop shell
  * sets it. `kind` is `missing`, `unreadable`, or `no_certificate` for a bad CA file,
- * with its `path` and the `variable` that names it, else `other`. `error` holds the
- * text of the cause.
+ * with its `path` and the `variable` that names it. It is `file` for another file or
+ * folder, with its `path` and the `step` that failed, such as "write to", else `other`.
+ * `error` holds the text of the cause.
  */
 const tlsProxyErrorZ = z.object({
-  kind: z.enum(["missing", "unreadable", "no_certificate", "other"]),
+  kind: z.enum(["missing", "unreadable", "no_certificate", "file", "other"]),
+  step: z.string().optional(),
   path: z.string().optional(),
   variable: z.string().optional(),
   error: z.string().optional(),
 });
 export interface TLSProxyError extends z.infer<typeof tlsProxyErrorZ> {}
 
-const readTLSProxyError = (): TLSProxyError | undefined => {
-  const value: unknown = Reflect.get(globalThis, TLS_PROXY_ERROR_GLOBAL);
+const parseTLSProxyError = (value: unknown): TLSProxyError | undefined => {
   if (value == null) return undefined;
   const parsed = tlsProxyErrorZ.safeParse(value);
   if (parsed.success) return parsed.data;
@@ -89,8 +94,34 @@ const readTLSProxyError = (): TLSProxyError | undefined => {
   };
 };
 
+let tlsProxyError = parseTLSProxyError(Reflect.get(globalThis, TLS_PROXY_ERROR_GLOBAL));
+const tlsProxyErrorListeners = new Set<() => void>();
+let tlsProxyFailureAsked = false;
+
+// The page can open before the desktop shell knows whether the TLS of the proxy works.
+const askTLSProxyFailure = async (): Promise<void> => {
+  if (TLS_PROXY == null || tlsProxyFailureAsked) return;
+  tlsProxyFailureAsked = true;
+  try {
+    tlsProxyError = parseTLSProxyError(await invoke("tls_proxy_failure"));
+  } catch (error) {
+    console.error("Failed to read the state of the TLS proxy", error);
+  }
+  if (tlsProxyError != null) for (const notify of tlsProxyErrorListeners) notify();
+};
+
+const subscribeTLSProxyError = (notify: () => void): (() => void) => {
+  tlsProxyErrorListeners.add(notify);
+  void askTLSProxyFailure();
+  return () => tlsProxyErrorListeners.delete(notify);
+};
+
 /**
- * Why the loopback proxy of the desktop Console did not start, such as a bad CA file.
- * Undefined in a browser, and when the proxy runs.
+ * Returns why the loopback proxy of the desktop Console did not start, such as a bad CA
+ * file. Undefined in a browser, and while the proxy starts or runs.
  */
-export const TLS_PROXY_ERROR = readTLSProxyError();
+export const getTLSProxyError = (): TLSProxyError | undefined => tlsProxyError;
+
+/** Returns {@link getTLSProxyError}, and renders again when a start fails. */
+export const useTLSProxyError = (): TLSProxyError | undefined =>
+  useSyncExternalStore(subscribeTLSProxyError, getTLSProxyError);

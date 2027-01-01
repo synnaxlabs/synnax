@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import { ContextMenu as Base } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
 
@@ -105,7 +106,7 @@ const TaskMenu = ({
   const canControl = Framer.useCanCommand();
   const sendCommand = useCommand();
   const handleDelete = useDelete();
-  const { update: setDataSaving } = DataSaving.useSet();
+  const setDataSaving = DataSaving.useSet();
   const openResource = Panel.useOpenResource();
   const handleExport = Export.useResource();
   // A click on empty space, or tasks that still load, leave nothing to act on.
@@ -136,8 +137,6 @@ const TaskMenu = ({
   const canDisableDataSaving = dataSavingConfigs.some(
     ({ dataSavingDisabled }) => dataSavingDisabled === false,
   );
-  const setEachDataSaving = (dataSaving: boolean) =>
-    keys.forEach((key) => setDataSaving({ key, dataSaving }));
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -179,7 +178,10 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} />
+          <Handle.ChangeMenuItem id={task.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {canUpdate && (
@@ -187,7 +189,7 @@ const TaskMenu = ({
           {canEnableDataSaving && (
             <Menu.Item
               itemKey="enableDataSaving"
-              onClick={() => setEachDataSaving(true)}
+              onClick={() => void setDataSaving({ keys, dataSaving: true })}
             >
               <Icon.Save />
               Enable data saving
@@ -196,7 +198,7 @@ const TaskMenu = ({
           {canDisableDataSaving && (
             <Menu.Item
               itemKey="disableDataSaving"
-              onClick={() => setEachDataSaving(false)}
+              onClick={() => void setDataSaving({ keys, dataSaving: false })}
             >
               <Icon.Disable />
               Disable data saving

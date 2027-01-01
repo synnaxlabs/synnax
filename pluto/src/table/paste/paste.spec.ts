@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Table } from "@/table";
 import { Paste } from "@/table/paste";
+import { createTable } from "@/table/testutil";
 
 const WIDTH = 60;
 const NAME_WIDTH = 150;
@@ -33,9 +34,10 @@ const channelOf = (
 const PRESSURE = channelOf(1, "pressure");
 const FLOW = channelOf(2, "flow");
 const VALVE = channelOf(3, "valve_cmd", { dataType: DataType.UINT8 });
+const MESSAGE = channelOf(6, "message", { dataType: DataType.STRING });
 const TWINS = [channelOf(4, "twin"), channelOf(5, "twin")];
 const NAMED = new Map(
-  Map.groupBy([PRESSURE, FLOW, VALVE, ...TWINS], ({ name }) => name),
+  Map.groupBy([PRESSURE, FLOW, VALVE, MESSAGE, ...TWINS], ({ name }) => name),
 );
 
 type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
@@ -43,18 +45,11 @@ type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
 const text = (value = ""): Content => ({ variant: "text", value });
 const readout = (channel = 0): Content => ({ variant: "readout", channel });
 
-// Cells are named by their column letter and row number, such as b2.
 const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((config, x) => ({ key: `${"abcdef"[x]}${y + 1}`, config })),
-    })),
-  });
+  createTable(
+    rows.map((cells) => cells.map((config) => ({ config }))),
+    WIDTH,
+  );
 
 const EMPTY = tableOf([
   [text(), text()],
@@ -82,10 +77,10 @@ describe("a paste of text on a table", () => {
   describe("parse", () => {
     const rowsOf = (clipboard: string): string[][] => {
       const rows: string[][] = [];
-      Paste.parse(clipboard).forEach(({ row, col, text }) => {
+      for (const { row, col, text } of Paste.parse(clipboard)) {
         rows[row] ??= [];
         rows[row][col] = text;
-      });
+      }
       return rows;
     };
 
@@ -268,7 +263,7 @@ describe("a paste of text on a table", () => {
     it("should name what a control loses to a channel that it cannot take", () => {
       const button: Content = { variant: "button", label: "Vent", commandChannel: 9 };
       const t = tableOf([[button]]);
-      const { losses } = paste(t, "pressure", ["a1"]);
+      const { losses } = paste(t, "message", ["a1"]);
       expect(losses).toHaveLength(1);
       expect(losses[0]).toMatchObject({ x: 0, y: 0 });
       expect(losses[0].lost.length).toBeGreaterThan(0);

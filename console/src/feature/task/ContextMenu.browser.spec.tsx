@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type Synnax, task } from "@synnaxlabs/client";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import type { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -35,12 +35,14 @@ const createTask = async (config: record.Unknown = {}): Promise<task.Task> => {
   });
 };
 
-const renderMenu = async (menu: ReactElement): Promise<void> => {
+const renderMenu = async (menu: ReactElement, as: Synnax = client): Promise<void> => {
   await renderResourceMenu(
     <Task.RegistryProvider registry={Task.REGISTRY}>{menu}</Task.RegistryProvider>,
-    { client },
+    { client: as },
   );
 };
+
+const roles = new RoleClients(client);
 
 describe("Task.ContextMenu", () => {
   it("should act on the task from its key alone", async () => {
@@ -49,7 +51,13 @@ describe("Task.ContextMenu", () => {
     await renderMenu(<Task.ContextMenu keys={[t.key]} onRename={onRename} />);
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
-    for (const item of ["Edit configuration", "Export", "Copy", "Delete"])
+    for (const item of [
+      "Change handle",
+      "Edit configuration",
+      "Export",
+      "Copy",
+      "Delete",
+    ])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -113,6 +121,17 @@ describe("Task.ContextMenu", () => {
     expect(screen.queryByText("Edit configuration")).toBeNull();
     fireEvent.click(screen.getByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
+  });
+
+  it("should withhold Rename and Change handle from a viewer", async () => {
+    const t = await createTask();
+    await renderMenu(
+      <Task.ContextMenu keys={[t.key]} onRename={() => {}} />,
+      await roles.get("Viewer"),
+    );
+    expect(await screen.findByText("Copy")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
   });
 
   describe("replaced items", () => {

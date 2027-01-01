@@ -15,27 +15,33 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
-	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a schematic, represented as a UUID.
 type Key = v13.Key
@@ -160,7 +166,7 @@ type EdgeLabel struct {
 	// Hidden hides the label.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
 	// TextStyle is the size and weight of the label text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// TextColor is the color of the label text, a named color or a fixed color. Absent
 	// uses the color of the text style, or else the color of the line.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
@@ -172,8 +178,8 @@ type EdgeLabel struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (e *EdgeLabel) SetDefaults() {
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		e.TextStyle.Variant = v0
 	}
 }
@@ -773,7 +779,7 @@ type LabelConfig struct {
 	// the name.
 	Text string `json:"text" msgpack:"text"`
 	// TextStyle is the size and weight of the label text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// TextColor is the color of the label text, a named color or a fixed color. Absent
 	// uses the color of the text style, or else the text color of the theme.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
@@ -787,8 +793,8 @@ func (l *LabelConfig) SetDefaults() {
 	l.MaxInlineSize = 150
 	l.Align = FlexAlignmentCenter
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
 		l.TextStyle.Variant = v0
 	}
 }
@@ -1033,7 +1039,7 @@ type ScaleIndicatorConfig struct {
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// TextStyle is the size and weight of the tick labels.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1044,8 +1050,8 @@ func (s *ScaleIndicatorConfig) SetDefaults() {
 	s.Side = spatial.OuterLocationRight
 	s.CaretSide = spatial.OuterLocationRight
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		s.TextStyle.Variant = v0
 	}
 }
@@ -1320,7 +1326,8 @@ type InputSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1353,7 +1360,8 @@ type SelectSymbolConfig struct {
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1389,7 +1397,8 @@ type SetpointSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1412,46 +1421,92 @@ func (s SetpointSymbolConfig) Validate() error {
 	return v.Error()
 }
 
+// GaugeShape is how much of a circle the ring of a gauge covers.
+type GaugeShape string
+
+const (
+	// GaugeShapeTwoThirds covers 240 degrees.
+	GaugeShapeTwoThirds GaugeShape = "two_thirds"
+	// GaugeShapeThreeQuarters covers 270 degrees.
+	GaugeShapeThreeQuarters GaugeShape = "three_quarters"
+	// GaugeShapeHalf covers 180 degrees.
+	GaugeShapeHalf GaugeShape = "half"
+)
+
+// IsValid reports whether g is one of the defined GaugeShape
+// values.
+func (g GaugeShape) IsValid() bool {
+	switch g {
+	case GaugeShapeTwoThirds, GaugeShapeThreeQuarters, GaugeShapeHalf:
+		return true
+	default:
+		return false
+	}
+}
+
 // GaugeSymbolConfig is a gauge on a schematic.
 type GaugeSymbolConfig struct {
 	LabeledConfig
-	vis.NumericTelemConfig
-	vis.StalenessConfig
-	// StrokeColor is the color of the gauge arc, a named color or a fixed color.
-	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Bounds is the numeric range displayed by the gauge.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
-	// BarWidth is the thickness of the gauge arc in pixels.
-	BarWidth uint16 `json:"bar_width" msgpack:"bar_width"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// Level is the typography level of the displayed value.
-	Level xtext.Level `json:"level" msgpack:"level"`
+	vis.GaugeConfig
+	// Shape is how much of a circle the ring covers.
+	Shape GaugeShape `json:"shape" msgpack:"shape"`
+	// Size is the rendered size preset of the gauge.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// ScaleVisible shows numbers and ticks around the ring.
+	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (g *GaugeSymbolConfig) SetDefaults() {
 	g.LabeledConfig.SetDefaults()
-	g.NumericTelemConfig.SetDefaults()
-	g.StalenessConfig.SetDefaults()
-	g.Bounds.Upper = 100
-	g.BarWidth = 10
-	g.Level = xtext.LevelH5
+	g.GaugeConfig.SetDefaults()
+	g.Shape = GaugeShapeTwoThirds
+	g.Size = ComponentSizeMedium
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeSymbolConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
-	v.GreaterThanEq("bar_width", g.BarWidth, 1)
+	v.Ternaryf("shape", !g.Shape.IsValid(), "invalid shape: %v", g.Shape)
+	v.Ternaryf("size", !g.Size.IsValid(), "invalid size: %v", g.Size)
 	v.Exec(g.LabeledConfig.Validate)
-	v.Exec(g.NumericTelemConfig.Validate)
-	v.Exec(g.StalenessConfig.Validate)
-	if g.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(g.Bounds.Validate(), "bounds") })
+	v.Exec(g.GaugeConfig.Validate)
+	return v.Error()
+}
+
+// ScaleSymbolConfig is a straight gauge on a schematic.
+type ScaleSymbolConfig struct {
+	LabeledConfig
+	vis.GaugeConfig
+	// Size is the rendered size preset of the text and the bar.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Length is the length of the bar in pixels.
+	Length uint16 `json:"length" msgpack:"length"`
+	// ScaleHidden hides the numbers and the ticks along the bar.
+	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
+	// ValueHidden hides the number.
+	ValueHidden bool `json:"value_hidden" msgpack:"value_hidden"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *ScaleSymbolConfig) SetDefaults() {
+	s.LabeledConfig.SetDefaults()
+	s.GaugeConfig.SetDefaults()
+	s.Orientation = spatial.OuterLocationTop
+	s.Size = ComponentSizeMedium
+	s.Length = 160
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s ScaleSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
+	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
+	v.GreaterThanEq("length", s.Length, 1)
+	v.Exec(s.LabeledConfig.Validate)
+	v.Exec(s.GaugeConfig.Validate)
 	return v.Error()
 }
 
@@ -1779,31 +1834,21 @@ func (s SelectNodeConfig) Validate() error {
 
 // ScaleNodeConfig is the configuration for standalone scale symbols.
 type ScaleNodeConfig struct {
-	LabeledConfig
-	ScaleIndicatorConfig
-	// Dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
-	// to the rendered size.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	ScaleSymbolConfig
 }
 
 func (ScaleNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *ScaleNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.ScaleIndicatorConfig.SetDefaults()
-	s.Orientation = spatial.OuterLocationTop
-	s.Dimensions.Width = 34
-	s.Dimensions.Height = 160
+	s.ScaleSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.ScaleIndicatorConfig.Validate)
+	v.Exec(s.ScaleSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -1842,7 +1887,7 @@ type TextBoxNodeConfig struct {
 	// Value is the text content of the box.
 	Value string `json:"value" msgpack:"value"`
 	// TextStyle is the size and weight of the text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (TextBoxNodeConfig) isNodeConfigVariant() {}
@@ -1853,8 +1898,8 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 	t.InlineSize = 75
 	t.Align = FlexAlignmentCenter
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
 		t.TextStyle.Variant = v0
 	}
 }
@@ -1888,7 +1933,7 @@ type ReadoutNodeConfig struct {
 	// the width from the content and its format.
 	InlineSize *uint16 `json:"inline_size,omitzero" msgpack:"inline_size,omitempty"`
 	// TextStyle is the size and weight of the displayed content.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (ReadoutNodeConfig) isNodeConfigVariant() {}
@@ -1898,8 +1943,8 @@ func (r *ReadoutNodeConfig) SetDefaults() {
 	r.LabeledConfig.SetDefaults()
 	r.ReadoutConfig.SetDefaults()
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
 		r.TextStyle.Variant = v0
 	}
 }
@@ -1993,7 +2038,7 @@ type TankNodeConfig struct {
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// TextStyle is the size and weight of the tick labels.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the tank body, a named color or a fixed color.
@@ -2036,8 +2081,8 @@ func (t *TankNodeConfig) SetDefaults() {
 	t.Bounds.Upper = 100
 	t.CaretSide = spatial.OuterLocationRight
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		t.TextStyle.Variant = v0
 	}
 	t.Dimensions.Width = 125
@@ -2106,9 +2151,37 @@ type GroupBoxNodeConfig struct {
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
 	// box fits its members.
 	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
+	// Label is the label that the box draws above its members.
+	Label LabelConfig `json:"label" msgpack:"label"`
+	// StrokeColor is the border color of the box, a named color or a fixed color.
+	// Absent draws no border.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// FillColor is the fill color of the box, a named color or a fixed color. Absent
+	// draws no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	// BorderRadius is the radius of the corners of the box in pixels. Absent draws 9.
+	BorderRadius *uint16 `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Padding is the space between the edges of the box and its members. Absent is 16
+	// pixels on each side of a box with a fill or a border, and none on another box.
+	Padding *Padding `json:"padding,omitzero" msgpack:"padding,omitempty"`
+	// Layout is how the box lines its members up. Absent, each member stays where it
+	// was put.
+	Layout *GroupLayout `json:"layout,omitzero" msgpack:"layout,omitempty"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GroupBoxNodeConfig) SetDefaults() {
+	g.Label.SetDefaults()
+	g.Label.MaxInlineSize = 400
+	g.Label.Align = FlexAlignmentStart
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"))
+		g.Label.TextStyle.Variant = v0
+	}
+}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
@@ -2116,6 +2189,16 @@ func (g GroupBoxNodeConfig) Validate() error {
 	v := validate.New()
 	if g.Wall != nil {
 		v.Exec(func() error { return validate.PathedError(g.Wall.Validate(), "wall") })
+	}
+	v.Exec(func() error { return validate.PathedError(g.Label.Validate(), "label") })
+	if g.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
+	}
+	if g.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.FillColor.Validate(), "fill_color") })
+	}
+	if g.Layout != nil {
+		v.Exec(func() error { return validate.PathedError(g.Layout.Validate(), "layout") })
 	}
 	return v.Error()
 }
@@ -2531,6 +2614,7 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type NodeConfigType `json:"variant"`
 			GroupBoxNodeConfig
 		}
+		v.GroupBoxNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -2627,6 +2711,270 @@ func (e Ends) IsValid() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// Padding is the space in pixels inside each edge of a box.
+type Padding struct {
+	// Top is the space at the top.
+	Top uint16 `json:"top" msgpack:"top"`
+	// Right is the space at the right.
+	Right uint16 `json:"right" msgpack:"right"`
+	// Bottom is the space at the bottom.
+	Bottom uint16 `json:"bottom" msgpack:"bottom"`
+	// Left is the space at the left.
+	Left uint16 `json:"left" msgpack:"left"`
+}
+
+// BaseGroupLayout holds the fields that each layout of a group has.
+type BaseGroupLayout struct {
+	// Gap is the space between two members in pixels.
+	Gap uint16 `json:"gap" msgpack:"gap"`
+	// Align is where the members line up across the layout.
+	Align SideAlign `json:"align" msgpack:"align"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *BaseGroupLayout) SetDefaults() {
+	b.Gap = 12
+	b.Align = SideAlignStart
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseGroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternaryf("align", !b.Align.IsValid(), "invalid align: %v", b.Align)
+	return v.Error()
+}
+
+// GroupLayoutType is the "type" value that selects a variant of GroupLayout.
+type GroupLayoutType string
+
+const (
+	// RowGroupLayoutType puts the members side by side.
+	RowGroupLayoutType GroupLayoutType = "row"
+	// ColumnGroupLayoutType puts the members one below the other.
+	ColumnGroupLayoutType GroupLayoutType = "column"
+	// GridGroupLayoutType fills lines of a fixed number of members, from the top.
+	GridGroupLayoutType GroupLayoutType = "grid"
+)
+
+// GroupLayoutVariant is implemented by every GroupLayout variant.
+type GroupLayoutVariant interface {
+	isGroupLayoutVariant()
+}
+
+// RowGroupLayout puts the members side by side.
+type RowGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (RowGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *RowGroupLayout) SetDefaults() {
+	r.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RowGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(r.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// ColumnGroupLayout puts the members one below the other.
+type ColumnGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (ColumnGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *ColumnGroupLayout) SetDefaults() {
+	c.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ColumnGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(c.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GridGroupLayout fills lines of a fixed number of members, from the top.
+type GridGroupLayout struct {
+	BaseGroupLayout
+	// Columns is the number of members side by side.
+	Columns uint8 `json:"columns" msgpack:"columns"`
+}
+
+func (GridGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GridGroupLayout) SetDefaults() {
+	g.BaseGroupLayout.SetDefaults()
+	g.Columns = 2
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GridGroupLayout) Validate() error {
+	v := validate.New()
+	v.GreaterThanEq("columns", g.Columns, 1)
+	v.Exec(g.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GroupLayout is how a group lines its members up.
+type GroupLayout struct {
+	Variant GroupLayoutVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u GroupLayout) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case RowGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}{Type: RowGroupLayoutType, RowGroupLayout: v})
+	case ColumnGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}{Type: ColumnGroupLayoutType, ColumnGroupLayout: v})
+	case GridGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}{Type: GridGroupLayoutType, GridGroupLayout: v})
+	default:
+		return errors.Newf("GroupLayout: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *GroupLayout) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type GroupLayoutType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case RowGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}
+		v.RowGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RowGroupLayout
+	case ColumnGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}
+		v.ColumnGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ColumnGroupLayout
+	case GridGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}
+		v.GridGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GridGroupLayout
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"GroupLayout: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u GroupLayout) Type() GroupLayoutType {
+	switch u.Variant.(type) {
+	case RowGroupLayout:
+		return RowGroupLayoutType
+	case ColumnGroupLayout:
+		return ColumnGroupLayoutType
+	case GridGroupLayout:
+		return GridGroupLayoutType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u GroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		v.Exec(variant.Validate)
+	case ColumnGroupLayout:
+		v.Exec(variant.Validate)
+	case GridGroupLayout:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u GroupLayout) Base() BaseGroupLayout {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		return variant.BaseGroupLayout
+	case ColumnGroupLayout:
+		return variant.BaseGroupLayout
+	case GridGroupLayout:
+		return variant.BaseGroupLayout
+	}
+	return BaseGroupLayout{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *GroupLayout) SetBase(base BaseGroupLayout) {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case ColumnGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case GridGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("GroupLayout: cannot set the base of variant %T", variant))
 	}
 }
 
@@ -2788,8 +3136,14 @@ func (v VesselSupports) IsValid() bool {
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the schematic in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Nodes contains all diagram nodes in the schematic.
 	Nodes []Node `json:"nodes" msgpack:"nodes"`
 	// Edges contains all connections between nodes.
@@ -2798,9 +3152,6 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
-	// draws plain ends.
-	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2810,7 +3161,12 @@ func (s Schematic) Validate() error {
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
 	}
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })
 	}

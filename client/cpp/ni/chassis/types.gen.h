@@ -19,10 +19,12 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
@@ -65,6 +67,8 @@ struct Identity {
     /// @brief resource_name is the NI-MAX resource name of the chassis, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the chassis, such as cDAQ1.
+    std::string alias = "";
     /// @brief model is the product name of the chassis.
     std::string model;
 
@@ -88,12 +92,16 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief serial selects by serial.
     ::x::filter::Field<::x::filter::String> serial;
     /// @brief resource_name selects by resource_name.
     ::x::filter::Field<::x::filter::String> resource_name;
+    /// @brief alias selects by alias.
+    ::x::filter::Field<::x::filter::String> alias;
     /// @brief model selects by model.
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
@@ -158,7 +166,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the chassis at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -246,15 +254,21 @@ struct RetrieveRequest {
 struct Chassis {
     /// @brief key uniquely identifies the chassis.
     Key key;
+    /// @brief handle names the chassis in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack the chassis is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the chassis.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief serial is the serial number of the chassis. Empty on simulated hardware.
     std::string serial = "";
     /// @brief resource_name is the NI-MAX resource name of the chassis, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets
+    /// it on every scan, so it follows a rename. Empty when NI MAX has none.
+    std::string alias = "";
     /// @brief model is the product name of the chassis.
     std::string model;
     /// @brief status is the current operational status of the chassis.

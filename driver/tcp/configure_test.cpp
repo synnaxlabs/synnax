@@ -74,6 +74,7 @@ protected:
     /// @brief creates the TCP server again with the address of acceptor.
     void serve(const asio::ip::tcp::acceptor &acceptor) {
         this->server.key = x::uuid::UUID{};
+        this->server.handle.clear();
         this->server.name = make_unique_name("tcp server");
         this->server.address.port = acceptor.local_endpoint().port();
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
@@ -118,6 +119,36 @@ TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
         create_lines(*this->client, this->channel().key)
     );
     this->expect_unreachable_while_running(tsk, "failed to connect to 127.0.0.1:1: ");
+}
+
+/// @brief it should test the connection of a server that a task has open with no second
+/// connection, and connect again for another address.
+TEST_F(TCPConfigure, TestsOpenServerWithoutSecondConnection) {
+    asio::io_context io;
+    asio::ip::tcp::acceptor server(
+        io,
+        asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
+    );
+    this->serve(server);
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    tsk->exec(start, this->cancel);
+    const auto test = [this] {
+        return bus::testutil::test_connection(
+            *this->factory,
+            SCAN_TASK_TYPE,
+            this->server.to_json()
+        );
+    };
+    auto peer = server.accept();
+    server.close();
+    bus::testutil::expect_passed(test());
+    this->server.address.port = 1;
+    bus::testutil::expect_failed(test(), "failed to connect to 127.0.0.1:1: ");
+    tsk->stop(false);
 }
 
 /// @brief it should refuse a second read task on a TCP server and name the first, and

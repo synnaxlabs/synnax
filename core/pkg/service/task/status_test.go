@@ -65,37 +65,33 @@ var _ = Describe("Describe", func() {
 	)
 })
 
-var _ = Describe("Sentences", func() {
-	DescribeTable("Should return an error as sentences with no config path",
-		func(err error, text string) {
-			Expect(task.Sentences(err)).To(Equal(text))
-		},
-		Entry("an error that is not a validation error",
-			errors.New("connection refused"), "Connection refused.",
+var _ = DescribeTable("ErrorText",
+	func(err error, text string) {
+		Expect(task.ErrorText(err)).To(Equal(text))
+	},
+	Entry("Should keep an error that is not a validation error",
+		errors.New("connection refused"), "connection refused",
+	),
+	Entry("Should keep the config path and drop the validation suffix",
+		validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "must be non-empty"), "topics",
 		),
-		Entry(
-			"a validation error with no suffix",
-			validate.Errorf(
-				"the cluster has no brokers",
+		"topics: must be non-empty",
+	),
+	Entry("Should drop the suffix of a wrapped and marked validation error",
+		errors.Mark(
+			errors.Wrap(
+				errors.Wrap(validate.ErrValidation, "1.5 does not fit"), "tag count",
 			),
-			"The cluster has no brokers.",
+			errors.New("temporary"),
 		),
-		Entry("a validation error with no config path",
-			validate.PathedError(validate.Errorf("the broker has no host"), "location"),
-			"The broker has no host.",
+		"tag count: 1.5 does not fit",
+	),
+	Entry("Should drop the suffix of each member of a joined error",
+		errors.Join(
+			errors.Wrap(validate.ErrValidation, "tag a"),
+			errors.Wrap(validate.ErrValidation, "tag b"),
 		),
-		Entry("a joined validation error with a line for each member",
-			errors.Join(
-				validate.PathedError(
-					validate.Errorf("the cluster has no brokers"),
-					"a",
-				),
-				validate.PathedError(
-					validate.Errorf("the CA certificate requires TLS"),
-					"b",
-				),
-			),
-			"The cluster has no brokers.\nThe CA certificate requires TLS.",
-		),
-	)
-})
+		"tag a\ntag b",
+	),
+)

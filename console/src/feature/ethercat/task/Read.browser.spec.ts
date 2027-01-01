@@ -651,7 +651,7 @@ describe("Read", () => {
     );
     fireEvent.click(await screen.findByRole("option", { name: /Bipolar/ }));
     expect(
-      await screen.findByText("Excitation voltage changed from 24 V to 12 V."),
+      await screen.findByText("Excitation voltage changed from 24 V to 12 V"),
     ).toBeTruthy();
     // The value stays at 12 V, so a change back to unipolar moves nothing.
     fireEvent.click(
@@ -660,7 +660,7 @@ describe("Read", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Unipolar/ }));
     await waitFor(() =>
       expect(
-        screen.queryByText("Excitation voltage changed from 24 V to 12 V."),
+        screen.queryByText("Excitation voltage changed from 24 V to 12 V"),
       ).toBeNull(),
     );
   });
@@ -679,7 +679,7 @@ describe("Read", () => {
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
-    const note = "Excitation voltage changed from 19.796932 V to 12 V.";
+    const note = "Excitation voltage changed from 19.796932 V to 12 V";
     // A problem would hide the note.
     expect(await screen.findByText(note)).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>("Excitation voltage").value).toBe(
@@ -857,9 +857,14 @@ describe("Read", () => {
       identifier: createIdentifier(),
       pdos: { inputs: THREE_INPUTS, outputs: [] },
     });
-    await renderRead({
+    const { draft } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0])],
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0]),
+          name: "engine.fuel",
+        },
+      ],
     });
     fireEvent.contextMenu(await screen.findByRole("option", { name: /0x6000:01/ }));
     fireEvent.click(await screen.findByText(`Add every input of ${slave.name}`));
@@ -868,6 +873,17 @@ describe("Read", () => {
     );
     expect(screen.getByRole("option", { name: /0x6000:03/ })).toBeTruthy();
     expect(screen.getAllByRole("option", { name: /0x6000:01/ })).toHaveLength(1);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+        "engine.",
+      ]);
+    });
     fireEvent.contextMenu(screen.getByRole("option", { name: /0x6000:01/ }));
     await screen.findByText("Duplicate");
     expect(screen.queryByText(/Add every input/)).toBeNull();

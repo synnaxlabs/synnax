@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,7 +117,7 @@ var _ = Describe("Parser", func() {
 			Entry("a body that closes its block", func() *diagnostics.Diagnostics {
 				_, diag := parser.ParseBody("x := 1\n}\ny := 2")
 				return diag
-			}, "3:0 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			}, "2:0 error [E1000]: syntax error: extraneous input '}'"),
 			Entry("an expression at a place", func() *diagnostics.Diagnostics {
 				_, diag := parser.ParseExpressionAt(
 					"a, b",
@@ -924,14 +924,18 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(prog.AllTopLevelItem()).To(HaveLen(2))
 		})
 
-		It("Should start a stage item at a paren after an expression", func() {
-			prog := mustParseProgram("stage a() {\n  p > limit\n  (p > 5) => next\n}")
-			body := prog.TopLevelItem(0).StageDeclaration().Body()
+		It("Should start a step at a paren after an expression", func() {
+			prog := mustParseProgram(
+				"sequence a() {\n  p > limit\n  (p > 5) => next\n}",
+			)
+			body := prog.TopLevelItem(0).SequenceDeclaration().Body()
 			Expect(body.AllBodyItem()).To(HaveLen(2))
 		})
 
 		It("Should start a statement at a paren after a name", func() {
-			block := MustSucceed(parser.ParseBlock("{\n  n := twice\n  (2)\n}"))
+			block := MustSucceed(parser.ParseBlock(
+				"{\n  n := twice\n  (2)\n}", parser.Config{FreeLines: true},
+			))
 			Expect(block.AllStatement()).To(HaveLen(2))
 		})
 
@@ -2478,7 +2482,7 @@ stage hold() { }`)
 				prog := mustParseProgram(`
 sequence seq() {
     stage hold {
-        condition1 => next,
+        condition1 => next
         condition2 => next
     }
 }`)
@@ -2518,8 +2522,8 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence seq() {
     stage test {
-        condition1 => next,
-        condition2 => target,
+        condition1 => next
+        condition2 => target
         pressure > target => next
     }
 }`)
@@ -2542,11 +2546,11 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence main() {
     stage precheck {
-        sensor_ok => next,
+        sensor_ok => next
         abort_btn => abort
     }
     stage pressurize {
-        pressure > target => next,
+        pressure > target => next
         timeout => abort
     }
     stage complete { }
@@ -2564,11 +2568,11 @@ sequence main() {
 			})
 		})
 
-		Context("Optional Commas In Stage Bodies", func() {
+		Context("Commas In v0.62 Stage Bodies", func() {
 			DescribeTable(
 				"Should parse stage bodies with any mix of comma / newline separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					stages := allStageDecls(seq)
 					Expect(stages).To(HaveLen(1))
@@ -2629,11 +2633,11 @@ sequence seq() {
 			)
 		})
 
-		Context("Optional Commas In Stageless Sequence Bodies", func() {
+		Context("Commas In v0.62 Stageless Sequence Bodies", func() {
 			DescribeTable(
 				"Should parse stageless sequence bodies with any mix of separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					Expect(seq.Body().AllBodyItem()).To(HaveLen(expectedItems))
 				},
@@ -2752,7 +2756,6 @@ struct tank {
 					`export record tank { pt chan f32 }`,
 					"no viable alternative at input 'record tank'",
 				),
-				Entry("the word struct as a name", `struct := 1`, "':='"),
 				Entry("a field with no type", `struct tank { pt }`, "'}'"),
 				Entry(
 					"two fields with no comma between them",

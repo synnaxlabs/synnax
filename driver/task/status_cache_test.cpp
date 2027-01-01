@@ -26,6 +26,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/proto.gen.h"
@@ -183,6 +184,19 @@ synnax::task::Task new_task(const std::string &name) {
     return {.key = x::uuid::create(), .name = name};
 }
 
+/// @brief it should start the description with a capital.
+TEST(StatusCacheTest, StartsTheDescriptionWithACapital) {
+    const auto task = new_task("refused");
+    const auto transport = holding(task);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
+    auto status = message_status(task, "Failed to start task");
+    status.description = "failed to open serial port COM3";
+    cache->set(status);
+    const auto latest = cache->latest(task.key);
+    EXPECT_EQ(latest.value().description, "Failed to open serial port COM3");
+}
+
 /// @brief it should return from set, and read the latest status, while the Core does
 /// not answer a write.
 TEST(StatusCacheTest, SetDoesNotWaitOnTheCore) {
@@ -270,6 +284,22 @@ TEST(StatusCacheTest, OutageLeavesTheLatestStatusOfEachTask) {
     cache->set(message_status(other, "answer", "start"));
     cache->set(message_status(other, "latest"));
     transport->release(freighter::UNREACHABLE);
+    ASSERT_EVENTUALLY_EQ(messages(*transport), "held, latest");
+}
+
+/// @brief it should keep the latest status of each task when the Core refuses the
+/// login.
+TEST(StatusCacheTest, RefusedLoginLeavesTheLatestStatusOfEachTask) {
+    const auto held = new_task("held");
+    const auto other = new_task("other");
+    const auto transport = holding(held);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
+    cache->set(message_status(held, "held"));
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    cache->set(message_status(other, "answer", "start"));
+    cache->set(message_status(other, "latest"));
+    transport->release(synnax::auth::ERR_SESSION_REVOKED);
     ASSERT_EVENTUALLY_EQ(messages(*transport), "held, latest");
 }
 
@@ -822,6 +852,17 @@ protected:
         );
     }
 };
+
+/// @brief it should start the description with a capital.
+TEST_F(DeviceStatusCacheTest, StartsTheDescriptionWithACapital) {
+    auto status = device_status("a", "Failed to reach device");
+    status.description = "failed to connect";
+    this->cache->set(status);
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].description, "Failed to connect");
+}
 
 /// @brief it should keep a status while a flush waits for the Core to answer a write.
 TEST_F(DeviceStatusCacheTest, SetDoesNotWaitOnAFlush) {

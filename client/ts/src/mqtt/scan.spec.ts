@@ -24,7 +24,7 @@ const SCAN_SCHEMAS = {
 const TIMEOUT = TimeSpan.seconds(10);
 
 const retrieveScanTask = async () => {
-  const [rack] = await client.racks.retrieve({ embedded: true, integrations: "mqtt" });
+  const rack = await client.racks.retrieveEmbedded("mqtt");
   return await client.tasks.retrieve({
     type: SCAN_SCHEMAS.type.value,
     rack: rack.key,
@@ -34,6 +34,24 @@ const retrieveScanTask = async () => {
 };
 
 describe("mqtt scan task", () => {
+  it("should answer a failed connection test with an error", async () => {
+    const scanTask = await retrieveScanTask();
+    const state = await scanTask.executeCommandSync({
+      type: "test_connection",
+      timeout: TIMEOUT,
+      args: {
+        broker: {
+          name: "Unreachable",
+          rack: scanTask.rack,
+          address: { host: "127.0.0.1", port: 1 },
+        },
+      },
+    });
+    expect(state.variant).toBe("error");
+    expect(state.message).toBe("Failed to reach broker");
+    expect(state.description).toMatch(/^Could not reach 127\.0\.0\.1:1: /);
+  });
+
   it.each(["browse", "sample"])(
     "should answer a %s of a broker that does not exist with an error",
     async (type) => {

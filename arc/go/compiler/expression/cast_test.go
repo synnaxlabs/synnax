@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	aexpression "github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
@@ -675,6 +676,8 @@ var _ = Describe("EmitCast", func() {
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		h   = &types.Unit{Dimensions: types.DimTime, Scale: 3600e9, Name: "h"}
 		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
+		ppa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e-12, Name: "pPa"}
+		gpa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e9, Name: "GPa"}
 		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
 		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
 		khz = &types.Unit{Dimensions: types.DimFrequency, Scale: 1e3, Name: "khz"}
@@ -699,10 +702,23 @@ var _ = Describe("EmitCast", func() {
 			OpF64Const, float64(1e-3), OpF64Mul),
 		Entry("a 32-bit integer by a factor that fits",
 			in(types.I32(), s), in(types.I32(), ms),
-			OpI32Const, int32(1000), OpI32Mul),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64Mul, OpI32WrapI64),
 		Entry("a 32-bit integer by a factor that does not fit",
 			in(types.I32(), h), in(types.I32(), ns),
-			OpF64ConvertI32S, OpF64Const, float64(3600e9), OpF64Mul, OpI32TruncSatF64S),
+			OpI64ExtendI32S, OpI64Const, int64(3600e9), OpI64Mul, OpI32WrapI64),
+		Entry("a 32-bit integer by a factor that is not whole",
+			in(types.I32(), psi), in(types.I32(), pa),
+			OpF64ConvertI32S, OpF64Const, float64(6894.76), OpF64Mul,
+			OpI64TruncSatF64S, OpI32WrapI64),
+		Entry("a 64-bit integer by a factor above its range",
+			in(types.I64(), gpa), in(types.I64(), ppa),
+			OpI64Const, int64(3875820019684212736), OpI64Mul),
+		Entry("a signed 64-bit integer by a divisor above its range",
+			in(types.I64(), ppa), in(types.I64(), gpa),
+			OpI64Const, int64(math.MaxInt64), OpI64DivS),
+		Entry("an unsigned 64-bit integer by a divisor above its range",
+			in(types.U64(), ppa), in(types.U64(), gpa),
+			OpI64Const, int64(-1), OpI64DivU),
 		Entry("an integer by a factor that is not whole",
 			in(types.I64(), psi), in(types.I64(), pa),
 			OpF64ConvertI64S, OpF64Const, float64(6894.76), OpF64Mul,
@@ -718,11 +734,14 @@ var _ = Describe("EmitCast", func() {
 			OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64),
 		Entry("a 32-bit integer to an 8-bit integer in a larger unit",
 			in(types.I32(), ms), in(types.I8(), s),
-			OpI32Const, int32(1000), OpI32DivS, OpI32Const, int32(24), OpI32Shl,
-			OpI32Const, int32(24), OpI32ShrS),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64,
+			OpI32Const, int32(24), OpI32Shl, OpI32Const, int32(24), OpI32ShrS),
 		Entry("an unsigned integer to a signed integer in a larger unit",
 			in(types.U32(), ms), in(types.I32(), s),
-			OpI32Const, int32(1000), OpI32DivU),
+			OpI64ExtendI32U, OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64),
+		Entry("a signed integer to a wider unsigned integer",
+			in(types.I32(), s), in(types.U64(), ms),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64Mul),
 		Entry("an integer to a float", in(types.I32(), s), in(types.F64(), ms),
 			OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul),
 		Entry("a float to an integer", in(types.F64(), s), in(types.I64(), ms),
@@ -754,5 +773,45 @@ var _ = Describe("EmitCast", func() {
 			OpF64Const, float64(1), OpF64Mul, OpF32DemoteF64),
 		Entry("a time span to a rate keeps the number",
 			in(types.I32(), s), in(types.I64(), hz), OpI64ExtendI32S),
+		Entry("a series by a whole factor",
+			types.Series(in(types.I64(), s)), types.Series(in(types.I64(), ms)),
+			OpI64Const, int64(1000), OpCall, uint32(0)),
+		Entry("a series to the same unit",
+			types.Series(in(types.I64(), s)), types.Series(in(types.I64(), s))),
+		Entry("a narrow series by a divisor that its type cannot hold",
+			types.Series(in(types.I8(), ms)), types.Series(in(types.I8(), s)),
+			OpF64Const, float64(0.001), OpCall, uint32(0)),
 	)
+})
+
+var _ = Describe("CompileWrite", func() {
+	seconds := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("s"))),
+	)
+	millis := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("ms"))),
+	)
+	DescribeTable("should give a lone series literal the type of the target",
+		func(bCtx SpecContext, source string, target, expected types.Type) {
+			ctx := NewContext(bCtx)
+			expr := MustSucceed(parser.ParseExpression(source))
+			if lit := parser.GetLiteral(
+				expr,
+			); lit != nil &&
+				lit.SeriesLiteral() != nil {
+				ctx.TypeMap[lit.SeriesLiteral()] = seconds
+			}
+			Expect(expression.CompileWrite(ctx.Child(expr), target)).To(Equal(expected))
+		},
+		Entry("a series literal", "[1s, 2s]", millis, millis),
+		Entry("a series literal for a scalar", "[1s, 2s]", types.I64(), seconds),
+		Entry("a scalar literal", "42", millis, types.I64()),
+	)
+
+	It("should add a number to a series in the unit of the series", func(
+		bCtx SpecContext,
+	) {
+		_, t := compileWithAnalyzerAndHint(bCtx, "[1s, 2s] + 500", millis, nil)
+		Expect(t.Elem.Unit.Name).To(Equal("s"))
+	})
 })

@@ -1,0 +1,193 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+
+@go output "core/pkg/service/fields"
+@pb
+
+Ident uuid
+
+Port uint16
+
+Node uint12
+
+Doc record
+
+Blob bytes
+
+Val any
+
+Row float64[]
+
+Words = string[]
+
+Bytes = uint8[]
+
+Nodes = Node[]
+
+Shorts = int16[]
+
+Name string
+
+Index = uint16
+
+Keys = uuid[]
+
+Sides = common.Side[]
+
+Pair struct {
+    a uint8
+    b uint32
+}
+
+Wrapped Pair
+
+Pairs = Pair[]
+
+Infos = common.Info[]
+
+Fixed struct {
+    value uint32
+
+    @pb hand
+}
+
+Cover Fixed
+
+Scalars struct {
+    id      uuid
+    ident   Ident
+    name    string
+    on      bool
+    i8      int8
+    i16     int16
+    i32     int32
+    i64     int64
+    u8      uint8
+    u12     uint12
+    u20     uint20
+    u32     uint32
+    u64     uint64
+    f32     float32
+    f64     float64
+    port    Port
+    node    Node
+    data    bytes
+    blob    Blob
+    hash    uint8[32]
+    doc     Doc
+    meta    record
+    any     any
+    val     Val
+    pair    Pair
+    wrapped Wrapped
+    fixed   Fixed
+    cover   Cover
+    info    common.Info
+    side    common.Side
+    count   common.Count
+    stamp   common.TimeStamp
+    span    common.TimeSpan
+    hidden  string           {
+        @pb omit
+    }
+}
+
+Optional struct {
+    id      uuid?
+    ident   Ident?
+    name    string?
+    port    uint16?
+    node    Node?
+    u12     uint12?
+    i16     int16?
+    docs    Doc[]?
+    data    bytes?
+    blob    Blob?
+    hash    uint8[32]?
+    doc     Doc?
+    meta    record?
+    any     any?
+    val     Val?
+    pair    Pair?
+    wrapped Wrapped?
+    cover   Cover?
+    info    common.Info?
+    side    common.Side?
+    count   common.Count?
+    words   string[]?
+    ids     uuid[]?
+    ports   Port[]?
+    pairs   Pair[]?
+    rows    Pairs[]?
+    keys    Keys[]?
+    table   Words[]?
+}
+
+Lists struct {
+    names    string[]
+    ids      uuid[]
+    idents   Ident[]
+    bytes    uint8[]
+    u12      uint12[]
+    u20      uint20[]
+    nodes    Node[]
+    counts   common.Count[]
+    sides    common.Side[]
+    metas    record[]
+    docs     Doc[]
+    data     bytes[]
+    blobs    Blob[]
+    vals     any[]
+    pairs    Pair[]
+    wrapped  Wrapped[]
+    covers   Cover[]
+    infos    common.Info[]
+    rows     Row[]
+    words    Words[]
+    grid     Bytes[]
+    net      Nodes[]
+    shorts   Shorts[]
+    any_vals Val[]
+    keys     Keys[]
+    groups   Pairs[]
+    foreign  Infos[]
+    crew     common.Crew[]
+    matrix   Sides[]
+}
+
+Maps struct {
+    names   map<string, string>
+    narrow  map<uint12, uint32>
+    nodes   map<Node, Pair>
+    ports   map<string, Port>
+    ids     map<uuid, uuid>
+    idents  map<Ident, Ident>
+    by_id   map<uuid, Pair>
+    signed  map<int16, bytes>
+    wrapped map<string, Wrapped>
+    covers  map<string, Cover>
+    metas   map<string, record>
+    docs    map<string, Doc>
+    vals    map<string, any>
+    blobs   map<string, Blob>
+    sides   map<common.Side, common.Side>
+    infos   map<string, common.Info>
+    u12     map<string, uint12>
+    plain   map<uint16, uint32>
+    aliased map<Index, Index>
+    byted   map<uint8, bytes>
+    counted map<common.Count, Pair>
+    blobbed map<common.Count, bytes>
+    named   map<Name, common.Count>
+    any_val map<string, Val>
+    uuids   map<string, uuid>
+    maybe   map<string, Pair>?
+}

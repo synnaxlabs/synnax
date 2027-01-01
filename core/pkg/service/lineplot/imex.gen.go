@@ -39,10 +39,13 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: v.Name,
 	}
-	if err = env.Encode(v, "group", "project"); err != nil {
+	if err = env.Encode(v, "group", "project", "ranges"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

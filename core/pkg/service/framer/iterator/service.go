@@ -81,6 +81,10 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false, for a series for each stretch of samples whose
 	// alignments rise by one.
 	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the read gives each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit that each channel has at the open.
+	Units framer.UnitSelection `json:"units"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
@@ -90,6 +94,7 @@ func (c Config) distribution() framer.IteratorConfig {
 		ChunkSize:   c.ChunkSize,
 		Reduction:   c.Reduction,
 		UntimedKeys: c.UntimedKeys,
+		Units:       c.Units,
 	}
 }
 
@@ -99,6 +104,7 @@ func (c Config) validate() error {
 	if c.Reduction.Variant != nil {
 		v.Exec(c.Reduction.Validate)
 	}
+	v.Exec(c.Units.Validate)
 	if len(c.UntimedKeys) == 0 {
 		return v.Error()
 	}
@@ -314,6 +320,10 @@ func (s *Service) openCalculated(
 	) (channel.Key, bool) {
 		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
 	})
+	outputUnits, err := s.cfg.Framer.NewUnitReader(ctx, cfg.Units, keep.Slice())
+	if err != nil {
+		return nil, nil, groupSizes{}, err
+	}
 	pc, err := openPacer(ctx, pacerConfig{
 		framer:      s.cfg.Framer,
 		modules:     modules,
@@ -321,6 +331,7 @@ func (s *Service) openCalculated(
 		keep:        keep,
 		untimed:     set.New(cfg.UntimedKeys...),
 		storedTimes: storedTimes,
+		outputUnits: outputUnits,
 		bounds:      cfg.Bounds,
 		chunkSize:   cfg.ChunkSize,
 	})

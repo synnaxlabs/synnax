@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,17 +62,22 @@ const startOf = (
 ): Start => {
   const { rows } = t;
   const layout = layoutOf(t);
-  const target = pointed == null ? null : Merge.firstOf(Merge.mergesOf(t), pointed);
+  const merges = Merge.mergesOf(t);
+  const target = pointed == null ? null : Merge.firstOf(merges, pointed);
   const at = target == null ? null : findCellPosition(layout, target);
   if (target == null || at == null)
     // A new table has empty rows, which take the channels before any new row.
     return { x: 0, y: rows.every(isEmptyRow) ? 0 : rows.length, right: false };
+  const shown = Merge.shownOf(merges, selected);
   const block =
-    count > 1 && selected.length > 1 && selected.includes(target)
+    count > 1 && shown.length > 1 && selected.includes(target)
       ? blockOf(layout, selected)
       : null;
   if (block == null) return { ...at, right: false };
-  return { ...block.start, right: block.start.y === block.end.y };
+  const right = shown.every(
+    (key) => findCellPosition(layout, key)?.y === block.start.y,
+  );
+  return { ...block.start, right };
 };
 
 // placesFrom returns the cells for a number of entries. A merged cell takes one entry,
@@ -92,10 +97,11 @@ const placesFrom = (t: table.Table, { x, y, right }: Start, count: number): xy.X
  * @returns what a drop of the entries does to a table. It fills one cell for each, down
  * from the cell under the pointer, and adds the rows it needs at the end. A null entry
  * leaves its cell as it is, and a merged cell takes one entry. Several entries on a
- * selected block start at its first cell, and go to the right when the block is one
- * row. In an empty row, the first column takes the name. A new cell takes the type that
- * its channel makes and the look of the one beside it, without its units, redline, and
- * enumeration. A column widens for a name, or for a new cell type, that needs the room.
+ * selected block of two or more shown cells start at its first cell, and go to the
+ * right when the shown cells are in one row. In an empty row, the first column takes
+ * the name. A new cell takes the type that its channel makes and the look of the one
+ * beside it, without its units, redline, and enumeration. A column widens for a name,
+ * or for a new cell type, that needs the room.
  */
 export const planOf = (
   t: table.Table,
@@ -137,28 +143,28 @@ export const planOf = (
     cells.push({ ...at, key, label, lost });
     needs.push(Merge.needOf(merges, columns, key, { x: at.x, width }));
   };
-  entries.forEach((entry, i) => {
-    if (entry == null) return;
+  for (const [i, entry] of entries.entries()) {
+    if (entry == null) continue;
     const at = places[i];
     const row = rows[at.y];
     const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
     const { config: old } = row.cells[at.x];
     const base = isNew ? Cell.changeConfig(old, variantOf(entry)) : old;
     const { config, lost } = bindEntry(base, entry);
-    const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
+    const { name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
-    set(at, config, config.variant === old.variant ? 0 : minWidth, {
+    set(at, config, config.variant === old.variant ? 0 : Cell.minWidthOf(config), {
       label: isNamed ? name : entry.name,
       lost: isNew ? [] : lost,
     });
-    if (!isNamed) return;
+    if (!isNamed) continue;
     const named = { ...first, value: entry.name };
     set({ x: 0, y: at.y }, named, options.widthOf?.(named) ?? 0, {
       label: entry.name,
       lost: [],
     });
-  });
+  }
   const resizes = widen(columns, needs);
   return {
     actions: [...first.actions, ...rest.actions, ...changes, ...resizes],

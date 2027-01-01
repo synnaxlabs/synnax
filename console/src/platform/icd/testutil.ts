@@ -16,11 +16,10 @@ import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, openSubmenu } from "@/testutil";
 
 /**
  * Opens the message format field that shows current, searches for term, such as the
@@ -190,7 +189,7 @@ export const typeText = async (
   return input;
 };
 
-/** Waits for input to refuse text, then checks that a hover shows error. */
+/** Waits for input to refuse text, then checks that error shows. */
 export const expectRefused = async (
   input: HTMLInputElement,
   text: string,
@@ -198,7 +197,6 @@ export const expectRefused = async (
 ): Promise<void> => {
   await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
   expect(input.value).toBe(text);
-  await userEvent.hover(input);
   await screen.findByText(error);
 };
 
@@ -365,4 +363,17 @@ export const createTextFormat = async (client: Synnax, name = "line") => {
   });
   const ic = await client.icds.create({ name: uniqueName(name), messages: [message] });
   return { level, message, ic };
+};
+
+/** Moves the channels of a tree item to a folder from the menu of the item. */
+export const moveToFolder = async (
+  item: HTMLElement,
+  folder: string,
+): Promise<void> => {
+  fireEvent.contextMenu(item);
+  const folders = await openSubmenu("Move to folder");
+  fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
+    target: { value: folder },
+  });
+  fireEvent.click(await within(folders).findByText(folder));
 };

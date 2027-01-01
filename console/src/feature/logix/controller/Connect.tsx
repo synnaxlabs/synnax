@@ -10,7 +10,6 @@
 import { rack } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -43,78 +42,39 @@ const beforeValidate = ({
   set(formPath.path, get(formPath.path).value.replace(/\s/g, ""));
 };
 
-/** Saves the controller only when the Driver on its rack reaches it. */
-const beforeSave = async ({
-  client,
-  get,
-}: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
-  await testConnection(client, {
-    rack: get(formPath.rack).value,
-    address: get(formPath.address).value,
-    path: get(formPath.path).value,
-  });
-  return true;
-};
-
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: NAME,
   initialValues: ZERO_FORM_VALUES,
   beforeValidate,
+  test: testConnection,
 });
 
 /** The connect form of a Logix controller. Closes with the key of the controller. */
 const Connect = (props: Device.ConnectProps): ReactElement => {
-  const { form, save, status, variant, reason } = useConnectForm({
-    ...props,
-    beforeSave,
-  });
+  const result = useConnectForm(props);
   return (
-    <Device.ConnectFrame>
-      <Modal.Header icon={<Icon.Logo.Rockwell />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <Address.Field path={formPath.address} defaultPort={DEFAULT_PORT} />
-              <Form.TextField
-                path={formPath.path}
-                label="Path"
-                helpText="1,0 is slot 0 of the backplane. The slot is the second number."
-              />
-              <Device.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <Device.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => props.close()}
-        onBack={props.onBack}
-      />
-    </Device.ConnectFrame>
+    <Device.ConnectForm
+      {...result}
+      icon={<Icon.Logo.Rockwell />}
+      title={TITLE}
+      namePlaceholder="Controller name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <Address.Field path={formPath.address} defaultPort={DEFAULT_PORT} />
+        <Form.TextField
+          path={formPath.path}
+          label="Path"
+          helpText="1,0 is slot 0 of the backplane. The slot is the second number."
+        />
+      </Form.Section>
+    </Device.ConnectForm>
   );
 };
-
-const HEADER = ["Device", "Connect", TITLE];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Controller name",
-  "aria-label": "Name",
-} as const;
 
 /** Opens the connect form of a new Logix controller, or of the one with the key. */
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);

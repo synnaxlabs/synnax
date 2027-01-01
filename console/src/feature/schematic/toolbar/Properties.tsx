@@ -15,15 +15,19 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Properties as PProperties, Schematic, Text as PText } from "@synnaxlabs/pluto";
+import { Project, Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
+import {
+  ArrangeTab,
+  hasArrange,
+  RotateField,
+} from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
 import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
-import { useSelected } from "@/feature/schematic/toolbar/selection";
+import { useSelected, useSoleElement } from "@/feature/schematic/toolbar/selection";
 import { hasStyle, StyleTab } from "@/feature/schematic/toolbar/StyleTab";
 import { totalOf } from "@/feature/schematic/toolbar/tab";
 import { hasTelemetry, TelemetryTab } from "@/feature/schematic/toolbar/TelemetryTab";
@@ -39,7 +43,7 @@ const Providers = ({ children }: PropsWithChildren): ReactElement => {
   const project = Schematic.useProject();
   return (
     <Schematic.Node.Handle.OccupiedProvider value={occupied}>
-      <PText.ProjectProvider value={project}>{children}</PText.ProjectProvider>
+      <Project.DocumentProvider value={project}>{children}</Project.DocumentProvider>
     </Schematic.Node.Handle.OccupiedProvider>
   );
 };
@@ -47,14 +51,14 @@ const Providers = ({ children }: PropsWithChildren): ReactElement => {
 export const Properties = (): ReactElement => {
   const selected = useSelected();
   const configByKey = Schematic.useConfigs({ keys: selected });
+  const elKey = useSoleElement(selected);
   if (selected.length === 0) return <SchematicConfig />;
-  if (selected.length > 1)
+  if (elKey == null)
     return (
       <Providers>
         <MultiConfig selected={selected} configByKey={configByKey} />
       </Providers>
     );
-  const elKey = selected[0];
   const config = configByKey.get(elKey);
   const symbolKey =
     config != null && Schematic.Node.isConfig(config)
@@ -63,7 +67,12 @@ export const Properties = (): ReactElement => {
   // A symbol's form holds that symbol's config, so a change remounts it.
   return (
     <Providers>
-      <IndividualConfig key={`${elKey}:${symbolKey}`} elKey={elKey} />
+      <IndividualConfig
+        key={`${elKey}:${symbolKey}`}
+        elKey={elKey}
+        selected={selected}
+        configByKey={configByKey}
+      />
     </Providers>
   );
 };
@@ -145,11 +154,30 @@ const usePropertiesTab = (): PropertiesTabProps => {
   };
 };
 
-interface IndividualConfigProps {
+interface ConfigProps {
+  selected: string[];
+  configByKey: Map<string, Schematic.ElementConfig>;
+}
+
+const useTargets = ({
+  selected,
+  configByKey,
+}: ConfigProps): Schematic.Arrange.Targets => {
+  const parentOf = Schematic.useParentOf();
+  const pinned = Schematic.usePinned();
+  return Schematic.Arrange.targetsOf(selected, configByKey, parentOf, pinned);
+};
+
+interface IndividualConfigProps extends ConfigProps {
   elKey: string;
 }
 
-const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
+/** The properties of one element. The selection of a group also holds its parts. */
+const IndividualConfig = ({
+  elKey,
+  selected,
+  configByKey,
+}: IndividualConfigProps): ReactElement => {
   const schematicKey = Schematic.useKey();
   const tabProps = usePropertiesTab();
   const { form } = Schematic.useConfigForm({ elKey });
@@ -168,12 +196,22 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     changeSymbol([{ key: elKey, input }]);
   };
   const configs = Schematic.useConfigs({ keys: [elKey] });
+  const partCount = Schematic.usePartCount({ elKey });
+  const { rotatable } = useTargets({ selected, configByKey });
+  const pinned = Schematic.usePinned().has(elKey);
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
     schematicKey,
     nodeKey: elKey,
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
     places: <PlacesSection configs={configs} total={1} />,
+    arrange: rotatable ? (
+      <Form.Section title="Arrange">
+        <RotateField keys={selected} />
+      </Form.Section>
+    ) : undefined,
+    partCount,
+    pinned,
     ...tabProps,
     onBuiltinChange: handleBuiltinChange,
   };
@@ -192,20 +230,14 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
   );
 };
 
-interface MultiConfigProps {
-  selected: string[];
-  configByKey: Map<string, Schematic.ElementConfig>;
-}
-
 /**
  * The properties of several elements, in the tabs that the form of one symbol uses. A
  * tab shows when an element in the selection has one of its fields.
  */
-const MultiConfig = ({ selected, configByKey }: MultiConfigProps): ReactElement => {
+const MultiConfig = ({ selected, configByKey }: ConfigProps): ReactElement => {
   const parentOf = Schematic.useParentOf();
-  const pinned = Schematic.usePinned();
   const tabProps = usePropertiesTab();
-  const targets = Schematic.Arrange.targetsOf(selected, configByKey, parentOf, pinned);
+  const targets = useTargets({ selected, configByKey });
   const total = totalOf(configByKey);
 
   const tabs: PProperties.TabKey[] = [];

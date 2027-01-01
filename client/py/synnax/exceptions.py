@@ -60,10 +60,32 @@ class InvalidToken(AuthError):
     TYPE = AuthError.TYPE + ".invalid_token"
 
 
+class SessionRevoked(InvalidToken):
+    """Raised when a person ended the session. A client with a username and password
+    does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".session_revoked"
+
+
+class PasswordChanged(InvalidToken):
+    """Raised when the session ended because the password that opened it changed. A
+    client with a username and password does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".password_changed"
+
+
 class ExpiredToken(AuthError):
     """Raised when a token has expired."""
 
     TYPE = AuthError.TYPE + ".expired_token"
+
+
+class UserDisabled(AuthError):
+    """Raised when a right proof belongs to a user that an administrator disabled."""
+
+    TYPE = AuthError.TYPE + ".user_disabled"
 
 
 class SessionEnded(AuthError):
@@ -200,6 +222,22 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
+class CrossedLinkError(ValidationError):
+    """Raised by a write that leaves a link from one project to another, or from a
+    global record to a record of a project. Its message names each link.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.crossed_link"
+
+
+class GlobalLinkError(CrossedLinkError):
+    """Raised by a write that leaves a link from a global record to a record of a
+    project.
+    """
+
+    TYPE = CrossedLinkError.TYPE + ".global"
+
+
 def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
@@ -234,10 +272,16 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
     if encoded.type.startswith(AuthError.TYPE):
         if encoded.type.startswith(_InvalidCredentials.TYPE):
             return _InvalidCredentials(encoded.data)
+        if encoded.type.startswith(SessionRevoked.TYPE):
+            return SessionRevoked(encoded.data)
+        if encoded.type.startswith(PasswordChanged.TYPE):
+            return PasswordChanged(encoded.data)
         if encoded.type.startswith(InvalidToken.TYPE):
             return InvalidToken(encoded.data)
         if encoded.type.startswith(ExpiredToken.TYPE):
             return ExpiredToken(encoded.data)
+        if encoded.type.startswith(UserDisabled.TYPE):
+            return UserDisabled(encoded.data)
         if encoded.type.startswith(SessionEnded.TYPE):
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):
@@ -270,6 +314,10 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
             return AccountLinked(encoded.data)
+        if encoded.type.startswith(GlobalLinkError.TYPE):
+            return GlobalLinkError(encoded.data)
+        if encoded.type.startswith(CrossedLinkError.TYPE):
+            return CrossedLinkError(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

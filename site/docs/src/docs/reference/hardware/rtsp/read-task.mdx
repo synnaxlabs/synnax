@@ -8,7 +8,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An RTSP read task reads one stream of a camera into a video channel. Before you start,
@@ -142,7 +142,7 @@ which one. The task keeps trying.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["The camera needs a login", "The camera refused the user name or the password"]}>
+<Problem.Item message={["The camera needs a login", "The camera refused the username or the password"]}>
 <Problem.Cause>
 
 The camera has no login in Synnax, or its username or password is wrong.

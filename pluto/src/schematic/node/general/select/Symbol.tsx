@@ -8,19 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/select/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
+import { Command } from "@/vis/command";
+import { command } from "@/vis/command/aether";
 import { Options } from "@/vis/options";
 import { Setpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const {
@@ -37,7 +42,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       onClickDelay,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
@@ -53,7 +58,11 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     stalenessTimeout,
   });
   const readback = options.find((o) => o.key === readbackKey);
-  const target = options.find((o) => o.value === value)?.key ?? null;
+  const target = stateIndicator.optionOf(options, value)?.key ?? null;
+  const draft = Command.useDraft(target);
+  const reports = primitive.isNonZero(stateChannel);
+  const hasStrip = reports && options.some((o) => o.color != null);
+  Keepout.useRefit(nodeKey, hasStrip);
   const { guard, disabled, ...field } = Control.useField(props, {
     stale,
     received,
@@ -63,9 +72,9 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Select
-        value={target}
+        draft={draft}
         onSend={guard(set)}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         orientation={orientation}
         disabled={disabled}
         options={options}
@@ -73,12 +82,26 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
         inlineSize={inlineSize}
         onClickDelay={onClickDelay}
         readback={
-          stateChannel !== 0 && (
+          reports && (
             <BasePrimitive.Readout
               size={size}
               value={readback == null ? "-" : Options.optionName(readback)}
+              agrees={
+                readback != null &&
+                !stale &&
+                draft.asked != null &&
+                command.agree(draft.asked.value, readback.key)
+              }
             />
           )
+        }
+        strip={
+          hasStrip ? (
+            <BasePrimitive.ControlStrip
+              value={readback?.color}
+              strokeColor={disabled ? undefined : fill}
+            />
+          ) : undefined
         }
       />
     </Control.Field>
@@ -90,12 +113,13 @@ export const Preview = ({
   fillColor,
   size,
 }: schematic.SelectNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Select
+      draft={Command.previewDraft<string>(null, true)}
       onSend={() => {}}
       options={[]}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       size={size}
       disabled
       className={CSS.BM("select-symbol", "preview")}

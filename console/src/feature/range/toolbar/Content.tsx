@@ -11,6 +11,7 @@ import "@/feature/range/toolbar/Content.css";
 
 import { ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -23,8 +24,9 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree as BaseTree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, location, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   Fragment,
@@ -73,11 +75,6 @@ const endOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().end;
 const stopPropagation = (e: MouseEvent) => e.stopPropagation();
 
 const HAUL_SOURCE = "range_toolbar";
-
-const CARD_LOCATION = {
-  targetCorner: location.TOP_RIGHT,
-  dialogCorner: location.TOP_LEFT,
-};
 
 const Parent = ({ parent }: { parent: ranger.Key }): ReactElement | null => {
   const range = Ranger.useResult({ key: parent }).data;
@@ -128,7 +125,7 @@ const Line = ({
   const [dragging, setDragging] = useState(false);
   const resolve = Color.useResolve();
   return (
-    <Tooltip.Dialog location={CARD_LOCATION} hide={dragging}>
+    <Tooltip.Dialog location={Toolbar.CARD_LOCATION} hide={dragging}>
       <Card.Card range={range} />
       <div
         id={range.key}
@@ -139,7 +136,11 @@ const Line = ({
             event,
             items: [Ranger.createHaulItem(range.payload)],
             preview: (
-              <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
+              <Ranger.HaulPreview
+                range={range.payload}
+                now={TimeStamp.now()}
+                color={resolve(range.color)}
+              />
             ),
           });
         }}
@@ -159,24 +160,23 @@ const Line = ({
         style={rangeStyle(depth, resolve(range.color))}
         onClick={() => open(range.key)}
       >
-        <span className={CSS.BE(B, "indent")} />
+        <span className={CSS.BE(B, "indent")}>
+          <BaseTree.Rules depth={depth} />
+        </span>
         <span className={CSS.BE(B, "gutter")}>
           {caret != null && (
             <Button.Button
               variant="text"
               size="tiny"
-              textColor={8}
-              className={CSS.cls(
-                CSS.BE(B, "caret"),
-                caret.expanded && CSS.BEM(B, "caret", "expanded"),
-              )}
+              className={CSS.BE(B, "caret")}
               aria-label={caret.expanded ? "Collapse" : "Expand"}
+              aria-expanded={caret.expanded}
               onClick={(e) => {
                 e.stopPropagation();
                 caret.onToggle();
               }}
             >
-              <Icon.Caret.Right />
+              <Caret.Disclosure open={caret.expanded} />
             </Button.Button>
           )}
         </span>
@@ -338,7 +338,9 @@ const Draft = ({
       )}
       style={{ "--console-range-depth": depth } as CSSProperties}
     >
-      <span className={CSS.BE(B, "indent")} />
+      <span className={CSS.BE(B, "indent")}>
+        <BaseTree.Rules depth={depth} />
+      </span>
       <span className={CSS.BE(B, "gutter")} />
       <Color.Swatch
         variant="text"
@@ -363,7 +365,8 @@ const Draft = ({
         level="p"
         value={name}
         onChange={setName}
-        placeholder="Range name"
+        placeholder="Name"
+        aria-label="Range name"
         className={CSS.BE(B, "draft-input")}
         onKeyDown={handleKeyDown}
       />
@@ -671,7 +674,11 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
         {...menuProps}
       />
       <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
-        <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
+        <div
+          className={CSS.cls(CSS.B(B), BaseTree.RULED_CLASS)}
+          role="list"
+          aria-busy={groups.reading}
+        >
           {(running.roots.length > 0 || draft != null) && (
             <Group
               id="running"

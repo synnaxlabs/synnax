@@ -2005,7 +2005,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(statuses).To(HaveLen(1))
 					g.Expect(statuses[0].Variant).To(Equal(status.VariantError))
 					g.Expect(statuses[0].Message).To(Equal("Failed to configure task"))
-					g.Expect(statuses[0].Description).To(Equal("bad config"))
+					g.Expect(statuses[0].Description).To(Equal("Bad config."))
 					g.Expect(statuses[0].Details.Cmd).To(Equal("cmd-ack"))
 					g.Expect(statuses[0].Details.Running).To(BeFalse())
 				}).Should(Succeed())
@@ -2041,7 +2041,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Description).To(Equal(
 						"No integration on this Core runs 'pagerduty_alert' tasks. " +
 							"Move the task to a Driver that has the integration. " +
-							"task type 'pagerduty_alert': task not handled by factory",
+							"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-unhandled"))
 					g.Expect(stat.Details.Running).To(BeFalse())
@@ -2394,10 +2394,10 @@ var _ = Describe("Driver", func() {
 			},
 			Entry("running", true,
 				"Failed to deploy changes",
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 				"good",
 			),
-			Entry("stopped", false, "Failed to configure task", "bad config", ""),
+			Entry("stopped", false, "Failed to configure task", "Bad config.", ""),
 		)
 
 		It("should configure existing tasks on startup", func(ctx SpecContext) {
@@ -3773,7 +3773,9 @@ var _ = Describe("Driver", func() {
 						context.Context,
 						task.Task,
 					) (driver.Task, error) {
-						return nil, errors.New("device is not connected")
+						return nil, errors.Wrap(
+							validate.ErrValidation, "device is not connected",
+						)
 					},
 				}
 				openDriver(ctx, factory)
@@ -3892,7 +3894,9 @@ var _ = Describe("Driver", func() {
 					return &mockTask{
 						key: t.Key,
 						execFunc: func(context.Context, task.Command) error {
-							return errors.New("execution failed")
+							return errors.Wrap(
+								validate.ErrValidation, "execution failed",
+							)
 						},
 					}, nil
 				},
@@ -3965,9 +3969,9 @@ var _ = Describe("Driver", func() {
 			}, 200*time.Millisecond, 50*time.Millisecond).Should(BeEmpty())
 		})
 
-		It(
+		DescribeTable(
 			"should not crash the process when a task's Exec panics",
-			func(ctx SpecContext) {
+			func(ctx SpecContext, reason any, description string) {
 				var (
 					panicExecCalled   atomic.Bool
 					healthyExecCalled atomic.Bool
@@ -3987,7 +3991,7 @@ var _ = Describe("Driver", func() {
 								}
 								if cmd.Type == "panic" {
 									panicExecCalled.Store(true)
-									panic("boom during exec")
+									panic(reason)
 								}
 								healthyExecCalled.Store(true)
 								return nil
@@ -4029,7 +4033,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-panic"))
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to execute command"))
-					g.Expect(stat.Description).To(Equal("boom during exec"))
+					g.Expect(stat.Description).To(Equal(description))
 				}).Should(Succeed())
 
 				healthyExecCalled.Store(false)
@@ -4042,6 +4046,12 @@ var _ = Describe("Driver", func() {
 					time.Second*2,
 				).Should(BeTrue())
 			},
+			Entry("with a string", "boom during exec", "boom during exec"),
+			Entry(
+				"with an error",
+				errors.New("boom during exec"),
+				"task panicked: boom during exec",
+			),
 		)
 
 		It(

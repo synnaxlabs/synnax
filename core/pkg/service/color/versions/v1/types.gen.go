@@ -12,12 +12,20 @@
 package v1
 
 import (
+	"regexp"
+
 	v0 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v3"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is the key of a named color.
 type Key = v0.Key
@@ -27,8 +35,10 @@ type Key = v0.Key
 type Named struct {
 	// Key is the key of the named color.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the color in files, links, and scripts. It is unique in its folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is the name of the color.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Light is the color in the light theme.
 	Light color.Color `json:"light" msgpack:"light"`
 	// Dark is the color in the dark theme. When absent, the theme derives it.
@@ -47,7 +57,12 @@ type Named struct {
 // schema constraints.
 func (n Named) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", n.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(n.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", n.Name)
+	if n.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(n.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }
 

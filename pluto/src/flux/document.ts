@@ -202,6 +202,14 @@ const resolveByKey = (values: unknown, path: string[]): deep.Resolved | null => 
 const overlaps = (a: string, b: string): boolean =>
   deep.pathsMatch(a, b) || deep.pathsMatch(b, a);
 
+/** Fields that a rule joins, so the values of all of them decide if one can save. */
+export interface LinkedFields<V> {
+  /** The path of each field. */
+  paths: string[];
+  /** The rule, as a check of the values of the form. */
+  check: (ctx: z.core.ParsePayload<V>) => void;
+}
+
 interface StoreParams<
   Key extends record.Key,
   Doc extends Document,
@@ -212,6 +220,7 @@ interface StoreParams<
   query: Query;
   domain: DocumentDomain<Key, Doc>;
   schema: z.ZodType;
+  linked: LinkedFields<V>[];
   toValues: (doc: Doc, query: Query) => V | undefined;
   /** The path of the edited part in the document. */
   path: string[];
@@ -224,9 +233,11 @@ interface StoreParams<
  * A form store over a document in the client cache. A write applies to the cached
  * document at once and reaches the Core as a path action. Writes to one field coalesce
  * into one dispatch, and a field whose value fails its schema holds its edits until the
- * value passes. A batch and a list edit send at once, and the Core checks their values.
- * A write of the whole form is a write to each field it changes. Sends run in order, so
- * the Core applies edits in the order they were made.
+ * value passes. The writes to linked fields coalesce into one dispatch too, which waits
+ * until their values pass the rule that links them. A batch and a list edit send at
+ * once, and the Core checks their values. A write of the whole form is a write to each
+ * field it changes. Sends run in order, so the Core applies edits in the order they
+ * were made.
  */
 class DocumentStore<
   Key extends record.Key,
@@ -397,9 +408,7 @@ class DocumentStore<
    */
   savable(): V {
     const values = this.get();
-    const held = this.edits.filter((edit) =>
-      [...edit.writes.values()].some(({ valid }) => !valid),
-    );
+    const held = this.edits.filter((edit) => this.isHeld(edit));
     if (held.length === 0) return values;
     const next = deep.copy(values);
     for (const edit of held)
@@ -416,19 +425,19 @@ class DocumentStore<
   /** Sends every valid edit and drops every invalid one. The store stays usable. */
   close(): void {
     void this.takeValid();
-    this.edits.splice(0).forEach((edit) => edit.tx.abort());
+    for (const edit of this.edits.splice(0)) edit.tx.abort();
   }
 
   private setChanged(next: unknown): void {
     const actions = patch.diff(this.params.schema, this.get(), next);
     const failed = this.dropFailed(actions.map(patch.pathOf));
-    actions.forEach((action, i) => {
-      if (failed[i]) return;
+    for (const [i, action] of actions.entries()) {
+      if (failed[i]) continue;
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
         this.setPath(action.set.path, action.set.value);
       else this.dispatch(action);
-    });
+    }
   }
 
   /** Writes the value at a path whose segments into a list name entry keys. */
@@ -450,12 +459,12 @@ class DocumentStore<
       if (error == null) continue;
       const writes = [...edit.writes.keys()];
       let affected = false;
-      paths.forEach((path, j) => {
+      for (const [j, path] of paths.entries()) {
         const at = path.join(deep.SEPARATOR);
-        if (!writes.some((p) => overlaps(p, at))) return;
+        if (!writes.some((p) => overlaps(p, at))) continue;
         dropped[j] = true;
         affected = true;
-      });
+      }
       if (!affected) continue;
       const i = this.edits.indexOf(edit);
       if (i === -1) continue;
@@ -463,7 +472,7 @@ class DocumentStore<
       this.edits.splice(i, 1);
       failures.push(error);
     }
-    failures.forEach(this.params.onError);
+    for (const failure of failures) this.params.onError(failure);
     return dropped;
   }
 
@@ -483,7 +492,7 @@ class DocumentStore<
     }
     const at = path.join(deep.SEPARATOR);
     let edit = this.edits.find((e) =>
-      [...e.writes.keys()].some((p) => overlaps(p, at)),
+      [...e.writes.keys()].some((p) => overlaps(p, at) || this.areLinked(p, at)),
     );
     if (edit == null) {
       edit = {
@@ -564,8 +573,9 @@ class DocumentStore<
     for (const edit of [...this.edits]) {
       if (held?.has(edit)) continue;
       const shown = [...edit.writes.values()].some(
-        ({ path, value, valid }) =>
-          !valid && deep.equal(resolveByKey(values, path)?.value ?? null, value),
+        (write) =>
+          this.blocks(write) &&
+          deep.equal(resolveByKey(values, write.path)?.value ?? null, write.value),
       );
       if (shown && !this.removed) continue;
       clearTimeout(edit.timer);
@@ -574,14 +584,37 @@ class DocumentStore<
     }
   }
 
+  private areLinked(a: string, b: string): boolean {
+    return this.params.linked.some(
+      ({ paths }) =>
+        paths.some((p) => overlaps(p, a)) && paths.some((p) => overlaps(p, b)),
+    );
+  }
+
+  /** @returns whether the write holds its edit back from a send. */
+  private blocks({ path, valid }: Write): boolean {
+    if (!valid) return true;
+    const at = path.join(deep.SEPARATOR);
+    return this.params.linked.some(({ paths, check }) => {
+      if (!paths.some((p) => overlaps(p, at))) return false;
+      const payload: z.core.ParsePayload<V> = { value: this.get(), issues: [] };
+      check(payload);
+      return payload.issues.length > 0;
+    });
+  }
+
+  private isHeld(edit: Edit): boolean {
+    return [...edit.writes.values()].some((write) => this.blocks(write));
+  }
+
   /**
    * Takes the edit out of the store and queues its send, unless it holds a value that
-   * fails its schema.
+   * fails its schema or a rule of its linked fields.
    * @returns the queued send, or null when the edit stays.
    */
   private take(edit: Edit): Promise<boolean> | null {
     clearTimeout(edit.timer);
-    if (![...edit.writes.values()].every(({ valid }) => valid)) return null;
+    if (this.isHeld(edit)) return null;
     this.edits.splice(this.edits.indexOf(edit), 1);
     return this.send(edit.tx);
   }
@@ -637,6 +670,11 @@ export interface CreateDocumentFormParams<
    * action.
    */
   schema: Schema;
+  /**
+   * The fields that rules join. A write to one of them outside a batch waits until the
+   * values pass the rule, and then sends with the writes to the others.
+   */
+  linked?: LinkedFields<z.infer<Schema>>[];
   domain: (client: Client) => DocumentDomain<Key, Doc, Action>;
   /** Suspends until the document is cached. */
   useEnsure: (query: DocumentQuery<Key>) => void;
@@ -737,7 +775,7 @@ const UNDONE = "The change was undone.";
 /** Says why a send failed and what to do now. The raw error goes after it. */
 const describeFailure = (error: unknown): string => {
   if (!PathError.matchExact(error)) return UNDONE;
-  const plain = strings.capitalize(error.error.message.replace(/\.$/, ""));
+  const plain = strings.startSentence(error.error.message.replace(/\.$/, ""));
   return `${plain}. Fix it, then make the change again. ${UNDONE}`;
 };
 
@@ -756,6 +794,7 @@ export const createDocumentForm = <
 >({
   name,
   schema,
+  linked = [],
   domain,
   useEnsure,
   toValues,
@@ -777,13 +816,14 @@ export const createDocumentForm = <
     const beforeSendRef = useSyncedRef(beforeSend);
     const create = (): DocumentStore<Key, Doc, Query, z.infer<Schema>> => {
       if (client == null)
-        throw new DisconnectedError(`Cannot edit ${name}: no Core connected.`);
+        throw new DisconnectedError(`Cannot edit ${name}: no Core connected`);
       const docs = preprocessed(domain(client), preprocess);
       return new DocumentStore({
         client,
         query,
         domain: docs,
         schema,
+        linked,
         toValues,
         path: pathOf(query),
         onError: (error) =>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -323,7 +323,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 		d := (*ctx.Diagnostics)[0]
 		Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
-		Expect(d.Message).To(Equal("a.press does not exist"))
+		Expect(d.Message).To(Equal("channel a.press does not exist"))
 	})
 
 	DescribeTable("Should report a use of a variable above its declaration",
@@ -371,7 +371,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		"Should accept a use of a variable of a sequence above its declaration",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a line that goes to it", `
 			sequence holder() {
@@ -484,7 +484,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"sequence steps can be reached at any depth, but a stage must start " +
-					"as a whole. Use " + use,
+					"as a whole. Use " + use + ".",
 			))
 		},
 		Entry("a member of the copy of a stage",
@@ -745,7 +745,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			stage holder() {
 				a.nope
 			}`,
-			"a.nope does not exist"),
+			"channel a.nope does not exist"),
 		Entry("a missing argument in a declaration", `a := main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
 		Entry(
@@ -1617,7 +1617,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
 			Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
-			Expect(d.Message).To(ContainSubstring("a.nope does not exist"))
+			Expect(d.Message).To(ContainSubstring("channel a.nope does not exist"))
 			Expect(d.Range.Start.Line).To(BeEquivalentTo(9))
 		})
 

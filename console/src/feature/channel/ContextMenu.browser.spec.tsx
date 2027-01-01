@@ -18,11 +18,12 @@ import {
   createChannelGroup,
   createPanelProject,
   createTestClient,
+  holdRequests,
   newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,11 +32,18 @@ import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil"
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
-import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
+import { focusResource } from "@/platform/panel/testutil";
+import { findOption } from "@/platform/picker/testutil";
+import {
+  createResource,
+  findModalButton,
+  renderResourceMenu,
+} from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
   isPlutoDisabled,
   openSubmenu,
+  pickOption,
   resolveFocusedTab,
   resolvePendingOpen,
   selectTestProject,
@@ -71,6 +79,63 @@ describe("Channel.ContextMenu", () => {
       expect(screen.getByText(item)).toBeTruthy();
   });
 
+  describe("rename with no name to edit in place", () => {
+    const openRename = async (ch: channel.Channel): Promise<HTMLElement> => {
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Rename"));
+      return await screen.findByRole("textbox");
+    };
+
+    it("should rename the channel through a dialog that holds its name", async () => {
+      const ch = await createChannel();
+      const input = await openRename(ch);
+      expect(input).toHaveValue(ch.name);
+      const name = uniqueName("renamed");
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
+    });
+
+    it("should leave Rename out when the surface replaces it", async () => {
+      const ch = await createChannel();
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} replacedItems={["rename"]} />,
+        { client },
+      );
+      // Move to folder needs the same grant as Rename.
+      expect(await screen.findByText("Move to folder")).toBeTruthy();
+      expect(screen.queryByText("Rename")).toBeNull();
+    });
+
+    it("should leave Rename out for several channels", async () => {
+      const channels = [await createChannel(), await createChannel()];
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+      expect(await screen.findByText("Move to folder")).toBeTruthy();
+      expect(screen.queryByText("Rename")).toBeNull();
+    });
+  });
+
+  it("should show before the Core tells what uses the channel", async () => {
+    const ch = await createChannel();
+    const subject = createTestClient();
+    const { sent } = holdRequests(
+      subject,
+      (target, req) =>
+        target === "/channel/retrieve" &&
+        (req as channel.RetrieveRequest).includeUses === true,
+    );
+    await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+      client: subject,
+    });
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    expect(sent()).toBe(1);
+  });
+
   it("should leave Rename out for a built-in channel", async () => {
     // Clients cannot create built-in channels, so this reads one the Core made.
     const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
@@ -86,6 +151,17 @@ describe("Channel.ContextMenu", () => {
     // The edit items wait for the update grant too, so the grant does not hide Rename.
     expect(await screen.findByText("Edit items")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should keep the items of the surface for a deleted channel", async () => {
+    const ch = await createChannel();
+    await client.channels.delete(ch.key);
+    await renderResourceMenu(
+      <Channel.ContextMenu keys={[ch.key]} primaryMenuItems="Surface items" />,
+      { client },
+    );
+    expect(await screen.findByText("Surface items")).toBeTruthy();
+    expect(screen.queryByText("Copy")).toBeNull();
   });
 
   it("should delete the channel from the Core through the impact dialog", async () => {
@@ -137,8 +213,7 @@ describe("Channel.ContextMenu", () => {
         createVirtualChannel(client),
       ]);
       const folders = await openFolders(channels);
-      search(folders, folder.name);
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await expectGroups(channels, folder.key);
     });
 
@@ -199,12 +274,8 @@ describe("Channel.ContextMenu", () => {
       const channels = [
         await createVirtualChannel(client, await createPanelProject(client)),
       ];
-      const folders = await openFolders(channels);
-      search(folders, folder.name);
-      const option = (
-        await within(folders).findByText(folder.name)
-      ).closest<HTMLElement>('[role="option"]');
-      assertDefined(option);
+      await openFolders(channels);
+      const option = await findOption("folder", folder.name);
       expect(await within(option).findByText("Global")).toBeVisible();
     });
 
@@ -217,6 +288,59 @@ describe("Channel.ContextMenu", () => {
       );
       expect(await screen.findByText("Edit items")).toBeTruthy();
       expect(screen.queryByText("Move to folder")).toBeNull();
+    });
+  });
+
+  describe("Move to Global and to the open project", () => {
+    const projectsOf = async (channels: channel.Channel[]) =>
+      (await client.channels.retrieve(channels.map(({ key }) => key))).map(
+        ({ project: key }) => key,
+      );
+
+    const renderMenu = async (channels: channel.Channel[]) =>
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+
+    it("should move every channel out of its project to Global", async () => {
+      const projectKey = await createPanelProject(client);
+      const channels = [
+        await createVirtualChannel(client, projectKey),
+        await createVirtualChannel(client, projectKey),
+      ];
+      await renderMenu(channels);
+      fireEvent.click(await screen.findByText("Move to Global"));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([undefined, undefined]),
+      );
+    });
+
+    it("should move every global channel to the open project", async () => {
+      const channels = [
+        await createVirtualChannel(client),
+        await createVirtualChannel(client),
+      ];
+      const { store } = await renderMenu(channels);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      fireEvent.click(await screen.findByText(`Move to ${name}`));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([open, open]),
+      );
+    });
+
+    it("should leave the move out for channels of a project and of Global", async () => {
+      const { store } = await renderMenu([
+        await createVirtualChannel(client),
+        await createVirtualChannel(client, await createPanelProject(client)),
+      ]);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      // The same permission shows both items.
+      await screen.findByText("Move to folder");
+      expect(screen.queryByText("Move to Global")).toBeNull();
+      expect(screen.queryByText(`Move to ${name}`)).toBeNull();
     });
   });
 
@@ -510,6 +634,23 @@ describe("Channel.ContextMenu", () => {
       await findDownloadDialog();
       expect(await screen.findByText("2 selected")).toBeTruthy();
     });
+
+    it("should give the surface the channels that a file can hold", async () => {
+      const [stored, live] = await Promise.all([
+        newStoredChannel(client),
+        createVirtualChannel(client),
+      ]);
+      const onDownload = vi.fn();
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[stored.key, live.key]} onDownload={onDownload} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Download data"));
+      expect(onDownload).toHaveBeenCalledExactlyOnceWith({
+        channels: [stored.key],
+        name: stored.name,
+      });
+    });
   });
 
   describe("Retention rule", () => {
@@ -628,40 +769,73 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
+  it("should offer no item for a calculated channel that a stored channel lacks", async () => {
+    const [calculated, stored] = [
+      await createTestCalculatedChannel(client),
+      await newStoredChannel(client),
+    ];
+    await renderResourceMenu(
+      <>
+        {[calculated, stored].map(({ key, name }) => (
+          <section key={key} aria-label={name}>
+            <Channel.ContextMenu keys={[key]} onRename={() => {}} />
+          </section>
+        ))}
+      </>,
+      { client },
+    );
+    const itemsOf = ({ name }: channel.Channel): (string | null)[] =>
+      within(screen.getByRole("region", { name }))
+        .queryAllByRole("menuitem")
+        .map((item) => item.textContent);
+    // Each item waits for its own grant, so the spec waits for the items of both menus.
+    await waitFor(() => {
+      for (const ch of [calculated, stored])
+        expect(itemsOf(ch)).toEqual(
+          expect.arrayContaining(["Open", "Plot", "Rename", "Delete"]),
+        );
+    });
+    expect(itemsOf(stored)).toEqual(expect.arrayContaining(itemsOf(calculated)));
+  });
+
   describe("replaced items", () => {
-    it("should offer Edit calculation for a calculated channel", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
-      expect(await screen.findByText("Edit calculation")).toBeTruthy();
-    });
+    describe("in the search palette", () => {
+      const renderSearchMenu = async (ch: channel.Channel) => {
+        const { ContextMenu } = Channel.SEARCH_LIST_ITEMS.channel ?? {};
+        if (ContextMenu == null) throw new Error("channels have no search menu");
+        const item = createResource(channel.resourceID(ch.key), ch.name);
+        return await renderResourceMenu(
+          <>
+            <ContextMenu item={item} />
+            <section aria-label="Tree menu">
+              <Channel.ContextMenu keys={[ch.key]} />
+            </section>
+          </>,
+          { client },
+        );
+      };
 
-    it("should leave out Edit calculation when the surface replaces it", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderResourceMenu(
-        <Channel.ContextMenu
-          keys={[ch.key]}
-          onRename={() => {}}
-          replacedItems={["openCalculated"]}
-        />,
-        { client },
-      );
-      // Rename needs the same grant as Edit calculation.
-      expect(await screen.findByText("Rename")).toBeTruthy();
-      expect(screen.queryByText("Edit calculation")).toBeNull();
-    });
-
-    it("should leave out Edit calculation when the user cannot retrieve it", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      const user = await createTestClientWithGrants(client, {
-        retrieve: [channel.TYPE_RESOURCE_ID],
-        update: [channel.TYPE_RESOURCE_ID],
+      it("should offer Open once when Enter opens the page", async () => {
+        await renderSearchMenu(await newStoredChannel(client));
+        // The tree's menu shows Open once the user may open tabs.
+        const tree = screen.getByRole("region", { name: "Tree menu" });
+        expect(await within(tree).findByText("Open")).toBeTruthy();
+        expect(screen.getAllByText("Open")).toHaveLength(2);
       });
-      await renderResourceMenu(
-        <Channel.ContextMenu keys={[ch.key]} onRename={() => {}} />,
-        { client: user },
-      );
-      expect(await screen.findByText("Rename")).toBeTruthy();
-      expect(screen.queryByText("Edit calculation")).toBeNull();
+
+      it("should still offer Open when Enter adds the channel to a plot", async () => {
+        const { store } = await renderSearchMenu(await newStoredChannel(client));
+        const { key, project } = await client.linePlots.create({
+          project: await createPanelProject(client),
+          name: uniqueName("plot"),
+        });
+        await act(async () => {
+          await focusResource(client, store, lineplot.resourceID(key), project);
+        });
+        // Both menus have an Add to plot submenu, and Enter adds one more.
+        await waitFor(() => expect(screen.getAllByText("Add to plot")).toHaveLength(3));
+        expect(screen.getAllByText("Open")).toHaveLength(2);
+      });
     });
   });
 });

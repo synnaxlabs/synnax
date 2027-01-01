@@ -16,7 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/file"
@@ -24,9 +24,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/udp"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -44,6 +51,10 @@ type probe struct {
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
+	can.ScanTaskType: {
+		target:   resource.TypeCANBus,
+		fromArgs: isType("test_connection"),
+	},
 	ethercat.ScanTaskType: {
 		target:   resource.TypeEtherCATMaster,
 		fromArgs: isType("test_interface"),
@@ -61,7 +72,29 @@ var probes = map[string]probe{
 		target:   resource.TypeModbusServer,
 		fromArgs: isType("test_connection"),
 	},
+	mqtt.ScanTaskType: {target: resource.TypeMqttBroker, fromArgs: testOrGrant},
+	rtsp.ScanTaskType: {target: resource.TypeRTSPCamera, fromArgs: testOrGrant},
+	sift.ScanTaskType: {
+		target:   resource.TypeSiftEnvironment,
+		fromArgs: testOrGrant,
+	},
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
+	serial.ScanTaskType: {
+		target:   resource.TypeSerialPort,
+		fromArgs: isType("test_connection"),
+	},
+	tcp.ScanTaskType: {
+		target:   resource.TypeTCPServer,
+		fromArgs: isType("test_connection"),
+	},
+	udp.ScanTaskType: {
+		target:   resource.TypeUDPSocket,
+		fromArgs: isType("test_connection"),
+	},
+	websocket.ScanTaskType: {
+		target:   resource.TypeWebsocketServer,
+		fromArgs: testOrGrant,
+	},
 }
 
 // actsOn maps each task type to its commands that change, or read files from, something
@@ -83,7 +116,7 @@ func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
 	if err != nil {
 		return resource.ID{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s names no EtherCAT device: %q",
+			"command %s names no EtherCAT device: %q",
 			cmd.Type,
 			device,
 		)
@@ -123,11 +156,17 @@ func hasGrant(cmd task.Command) bool {
 	return ok
 }
 
+// testOrGrant returns whether cmd is a connection test or carries a grant. The other
+// commands of its scan tasks name a stored record.
+func testOrGrant(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection"
+}
+
 // httpFromArgs returns whether an HTTP scan command sends a request that its arguments
 // give. A sample names a stored server, but its arguments give the method, path, and
 // body.
 func httpFromArgs(cmd task.Command) bool {
-	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
+	return testOrGrant(cmd) || cmd.Type == "sample"
 }
 
 // mayNeedAccess returns whether cmd needs an access check on a task of some type.
@@ -180,22 +219,11 @@ func (s *Service) checkCommands(
 	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
 		for _, cmd := range cmds {
-			var t task.Task
-			err := s.cfg.Task.NewRetrieve().
-				Where(task.MatchKeys(cmd.Task)).
-				Entry(&t).
-				Exec(ctx, snap)
-			if err != nil && !errors.Is(err, query.ErrNotFound) {
-				return err
-			}
-			found := err == nil
-			record, acts, err := ActsOn(t, cmd)
+			need, err := s.accessNeed(ctx, snap, cmd)
 			if err != nil {
 				return err
 			}
-			p, ok := probes[t.Type]
-			probing := ok && p.fromArgs(cmd)
-			if found && !acts && !probing {
+			if need == (commandAccess{}) {
 				continue
 			}
 			if allowed == nil {
@@ -203,21 +231,73 @@ func (s *Service) checkCommands(
 					return err
 				}
 			}
-			if acts && !allowed[access.ActionUpdate](record) {
-				return access.Denied(subject, access.ActionUpdate, record)
+			if err = need.check(subject, allowed); err != nil {
+				return err
 			}
-			if found && !probing {
-				continue
-			}
-			id := task.ResourceID(cmd.Task)
-			if allowed[access.ActionUpdate](id) ||
-				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
-				continue
-			}
-			return access.Denied(subject, access.ActionUpdate, id)
 		}
 		return nil
 	})
+}
+
+// commandAccess is the access that a subject needs to send a command. It is zero for a
+// command that any subject can send.
+type commandAccess struct {
+	// record is the record that needs update access, or zero for none.
+	record resource.ID
+	// task is the task that needs update access, or zero for none.
+	task resource.ID
+	// target is the type whose create access replaces the access on task, or empty for
+	// none.
+	target resource.Type
+}
+
+// accessNeed returns the access that cmd needs, by its task in snap. It returns a
+// validation error when cmd does not name the record that it acts on.
+func (s *Service) accessNeed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cmd task.Command,
+) (commandAccess, error) {
+	var t task.Task
+	err := s.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(cmd.Task)).
+		Entry(&t).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return commandAccess{task: task.ResourceID(cmd.Task)}, nil
+	}
+	if err != nil {
+		return commandAccess{}, err
+	}
+	record, acts, err := ActsOn(t, cmd)
+	if err != nil {
+		return commandAccess{}, err
+	}
+	var need commandAccess
+	if acts {
+		need.record = record
+	}
+	if p, ok := probes[t.Type]; ok && p.fromArgs(cmd) {
+		need.task, need.target = task.ResourceID(cmd.Task), p.target
+	}
+	return need, nil
+}
+
+// check returns an error wrapping access.ErrDenied when allowed, the checks of the
+// access of subject, does not cover a.
+func (a commandAccess) check(
+	subject resource.ID,
+	allowed map[access.Action]func(resource.ID) bool,
+) error {
+	update, create := allowed[access.ActionUpdate], allowed[access.ActionCreate]
+	if a.record != (resource.ID{}) && !update(a.record) {
+		return access.Denied(subject, access.ActionUpdate, a.record)
+	}
+	if a.task == (resource.ID{}) || update(a.task) ||
+		(a.target != "" && create(resource.ID{Type: a.target})) {
+		return nil
+	}
+	return access.Denied(subject, access.ActionUpdate, a.task)
 }
 
 // checkedCommands returns the commands in fr that may need an access check. A sample on
@@ -251,12 +331,12 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	return map[access.Action]func(resource.ID) bool{
-		access.ActionUpdate: rbac.Allows(subject, policies, access.ActionUpdate),
-		access.ActionCreate: rbac.Allows(subject, policies, access.ActionCreate),
+		access.ActionUpdate: rights.Allowed(access.ActionUpdate),
+		access.ActionCreate: rights.Allowed(access.ActionCreate),
 	}, nil
 }

@@ -7,41 +7,95 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { task } from "@synnaxlabs/client";
+import { PathError, type Synnax, task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
-import { errors, verbs } from "@synnaxlabs/x";
+import { errors, strings, verbs } from "@synnaxlabs/x";
+
+import { Task as PlatformTask } from "@/platform/task";
 
 export interface SetParams {
-  key: task.Key;
+  keys: task.Key[];
   dataSaving: boolean;
 }
 
-export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
+interface UpdateParams extends SetParams {
+  /** Asks before a deploy of the tasks that keeps a program from starting again. */
+  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
+}
+
+/** @returns whether the task runs, so that only a restart applies the setting. */
+const save = async (
+  client: Synnax,
+  key: task.Key,
+  dataSaving: boolean,
+): Promise<boolean> => {
+  const t = await client.tasks.retrieve({ key, includeStatus: true });
+  const { config } = t.payload;
+  // Only a task whose config has dataSavingDisabled, such as a read task, can change.
+  if (!("dataSavingDisabled" in config)) return false;
+  const dataSavingDisabled = !dataSaving;
+  if (config.dataSavingDisabled === dataSavingDisabled) return false;
+  const path = ["config", "dataSavingDisabled"];
+  await client.tasks.dispatch(key, task.set({ path, value: dataSavingDisabled }));
+  return t.status?.details.running === true;
+};
+
+const restart = async (client: Synnax, key: task.Key): Promise<void> => {
+  try {
+    await client.tasks.provision(key);
+    await client.tasks.executeCommand({ task: key, type: "start" });
+  } catch (e) {
+    // The newer command applies the saved setting or stops the task.
+    if (task.StartSupersededError.matches(e)) return;
+    // The path of a refusal names a field of the config, which no form shows here.
+    throw PathError.matchExact(e) ? e.error : errors.fromUnknown(e);
+  }
+};
+
+const throwFailures = (results: PromiseSettledResult<unknown>[]): void => {
+  const failures = results
+    .filter((r) => r.status === "rejected")
+    .map(({ reason }) => errors.fromUnknown(reason));
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(
+      failures,
+      failures.map((e) => strings.completeSentence(e.message)).join(" "),
+    );
+};
+
+const { useUpdate } = Flux.createUpdate<UpdateParams>({
   name: Task.RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, dataSaving } = data;
-    const t = await client.tasks.retrieve({ key, includeStatus: true });
-    const { config } = t.payload;
-    // Only a task whose config has dataSavingDisabled, such as a read task, can change.
-    if (!("dataSavingDisabled" in config)) return data;
-    const dataSavingDisabled = !dataSaving;
-    if (config.dataSavingDisabled === dataSavingDisabled) return data;
-    const wasRunning = t.status?.details.running === true;
-    const set = task.set({
-      path: ["config", "dataSavingDisabled"],
-      value: dataSavingDisabled,
+    const { keys, dataSaving, confirmDeploy } = data;
+    const saves = await Promise.allSettled(
+      keys.map(async (key) => await save(client, key, dataSaving)),
+    );
+    const running = keys.filter((_, i) => {
+      const saved = saves[i];
+      return saved.status === "fulfilled" && saved.value;
     });
-    await client.tasks.dispatch(key, set);
-    if (!wasRunning) return data;
-    // The start sends the cached config hash, which changes only on the Core's echo.
-    await client.tasks.settled(key);
-    try {
-      await client.tasks.executeCommand({ task: key, type: "start" });
-    } catch (e) {
-      // The newer command applies the saved setting or stops the task.
-      if (!task.StartSupersededError.matches(e)) throw errors.fromUnknown(e);
-    }
+    // The check reads the stored configs, so it comes after the saves.
+    const confirmed = running.length > 0 && (await confirmDeploy(client, running));
+    const restarts = confirmed
+      ? await PlatformTask.retrieveRunning(client, running)
+      : [];
+    const results = await Promise.allSettled(
+      restarts.map(async (key) => await restart(client, key)),
+    );
+    throwFailures([...saves, ...results]);
     return data;
   },
 });
+
+/**
+ * Returns a function that turns data saving on or off for tasks, then restarts the ones
+ * that run. It first asks once when the restarts keep a program from starting again,
+ * and a no leaves the setting saved. It resolves to false when a task fails.
+ */
+export const useSet = (): ((params: SetParams) => Promise<boolean>) => {
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
+  const { updateAsync } = useUpdate();
+  return async (params) => await updateAsync({ ...params, confirmDeploy });
+};

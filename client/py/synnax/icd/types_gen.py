@@ -24,7 +24,15 @@ from synnax import (
     scale as scale_,
 )
 from synnax.resource import ID
-from x import filter, http as http_, json, payload as payload_, telem, validate
+from x import (
+    filter,
+    handle as handle_,
+    http as http_,
+    json,
+    payload as payload_,
+    telem,
+    validate,
+)
 from x.codec import Bytes
 from x.filter import shorthand
 
@@ -335,6 +343,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         projects: Matches the ICDs in any of the given projects.
     """
 
@@ -344,6 +353,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     projects: list[project_.Key] | None = None
 
     @field_validator("projects", mode="before")
@@ -361,6 +371,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "projects": project_.Key | list[project_.Key],
     },
     total=False,
@@ -376,7 +387,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class BaseField(BaseModel):
@@ -436,6 +447,9 @@ class ReadBinding(BaseModel):
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
         raw: Says where the task saves the readings, if it does.
+        name: Is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
     """
 
     field: FieldKey
@@ -443,6 +457,7 @@ class ReadBinding(BaseModel):
     data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
+    name: str = ""
 
 
 class WriteBaseBinding(BaseModel):
@@ -729,6 +744,7 @@ class ChannelWriteBinding(WriteBaseBinding):
     type: Literal["channel"] = "channel"
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
+    name: str = ""
 
 
 class ValueWriteBinding(WriteBaseBinding):
@@ -973,21 +989,25 @@ class ICD(BaseModel):
 
     Attributes:
         key: Is the unique identifier for the ICD.
+        handle: Names the ICD in files, links, and scripts. It is unique in its project.
         name: Is a human-readable name for the ICD.
-        messages: Are the messages the ICD holds.
         framing: Is how a byte stream splits into the ICD's messages, or absent when
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
         project: Is the project that holds the ICD. Absent when global.
+        messages: Are the messages the ICD holds.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
-    messages: list[Message] = Field(default_factory=list)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
     project: project_.Key | None = None
+    messages: list[Message] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

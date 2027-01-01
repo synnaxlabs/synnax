@@ -9,11 +9,14 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/color/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/text/v0"
 import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/color/v3"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
@@ -139,18 +142,29 @@ CellConfig union on variant extends v6.CellConfig {
     text {
         -fill_color
         -align
+        -level
+        -weight
+        text_style text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the cell text."
+        }
         text_color color.Ref? {
             @doc value """
-                is the color of the cell text, a named color or a fixed color. When
-                absent the theme picks the color.
+                is the color of the cell text, a named color or a fixed color. Absent
+                uses the color of the text style, or else the text color of the theme.
             """
         }
     }
     readout extends vis.ReadoutConfig {
-        level     text.Level = text.LevelH5 {
-            @doc value "is the typography level of the displayed content."
+        text_style text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
         }
-        sparkline Sparkline = {} {
+        sparkline  Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
 
@@ -199,7 +213,8 @@ Cell struct extends v6.Cell {
         @doc value           """
             is the same for each cell of a merged cell. The cells that share it show as
             one cell when they fill a rectangle and only the first one has content. Else
-            each one shows on its own.
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
         """
         @validate min_length 1
     }
@@ -210,17 +225,27 @@ Row struct extends v6.Row {}
 Column = v3.Column
 
 Table struct extends v6.Table {
+    key
+    handle        handle.Handle = "" {
+        @doc value """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+    }
+    name          resource.Name {
+        @doc value           "is a human-readable name for the table."
+        @validate min_length 1
+    }
     gridlines     Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."
     }
-    frozen_row    string?   {
+    frozen_row    string?       {
         @doc value           """
             is the key of the last row that stays in view while the other rows scroll.
             The rows above it stay too. Absent, or the key of no row, keeps none.
         """
         @validate min_length 1
     }
-    frozen_column string?   {
+    frozen_column string?       {
         @doc value           """
             is the key of the last column that stays in view while the other columns
             scroll. The columns to the left of it stay too. Absent, or the key of no
@@ -228,4 +253,6 @@ Table struct extends v6.Table {
         """
         @validate min_length 1
     }
+
+    @go imex prepare
 }

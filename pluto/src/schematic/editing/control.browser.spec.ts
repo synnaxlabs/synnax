@@ -110,8 +110,8 @@ describe("Schematic editing", () => {
           recorder.renderLast(diagram.Diagram.TYPE);
           const texts: Drawn["texts"] = {};
           const rects: Drawn["rects"] = [];
-          [recorder.upper2d, recorder.lower2d].forEach(({ calls }) =>
-            canvasTest.replayTransforms(calls).draws.forEach((draw) => {
+          for (const { calls } of [recorder.upper2d, recorder.lower2d])
+            for (const draw of canvasTest.replayTransforms(calls).draws) {
               const transform = new DOMMatrix(draw.transform);
               const at = (x: number, y: number): xy.XY =>
                 xy.construct(new DOMPoint(x, y).matrixTransform(transform));
@@ -122,8 +122,7 @@ describe("Schematic editing", () => {
                 const [x, y, width, height] = draw.args as number[];
                 rects.push(box.construct(at(x, y), at(x + width, y + height)));
               }
-            }),
-          );
+            }
           return { texts, rects };
         },
       };
@@ -168,7 +167,7 @@ describe("Schematic editing", () => {
       expect(box.contains(boxOf("r"), texts["42.00"])).toBe(true);
       const tank = boxOf("t");
       expect(rects.length).toBeGreaterThan(0);
-      rects.forEach((rect) => expect(box.contains(tank, rect)).toBe(true));
+      for (const rect of rects) expect(box.contains(tank, rect)).toBe(true);
       const level = rects[rects.length - 1];
       expect(box.height(level) / box.height(tank)).toBeCloseTo(0.25, 1);
       expect(box.bottom(tank) - box.bottom(level)).toBeLessThan(5);
@@ -270,6 +269,37 @@ describe("Schematic editing", () => {
       },
     });
     const FLOATING = ".pluto-symbol-control-icon--floating";
+
+    it.each<["button" | "setpoint" | "select", string]>([
+      ["button", ".pluto-symbol-strip"],
+      ["setpoint", ".pluto-symbol-readout-tray"],
+      ["select", ".pluto-symbol-readout-tray"],
+    ])("should sit under what a %s reports", async (variant, lowest) => {
+      const [command, state] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 300, y: 200 },
+            config: { variant, commandChannel: command, stateChannel: state },
+          },
+        ],
+        [],
+        [],
+        { control },
+      );
+      await control.hold({ channel: command, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const icon = boxIn("a", FLOATING);
+      const reported = boxIn("a", lowest);
+      // The node draws a transparent border under the symbol, of up to 1 px.
+      const gap = box.top(icon) - box.bottom(reported);
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(5);
+      expect(box.center(icon).x).toBeCloseTo(box.center(reported).x, 0);
+    });
 
     describe("while a live value changes", () => {
       it("should place again only the icon of the symbol whose readout grew", async () => {
@@ -454,7 +484,9 @@ describe("Schematic editing", () => {
             config: node(await createChannel()),
           },
           options: { registry: { [value.Value.TYPE]: LateValue } },
-          release: () => draws.forEach((draw) => draw()),
+          release: () => {
+            for (const draw of draws.values()) draw();
+          },
         };
       };
 
@@ -606,7 +638,7 @@ describe("Schematic editing", () => {
           pump("a", { x: 300, y: 200 }, a),
           {
             key: "b",
-            position: { x: 240, y: 297 },
+            position: { x: 276, y: 297 },
             config: {
               variant: "setpoint",
               commandChannel: b,
@@ -651,7 +683,7 @@ describe("Schematic editing", () => {
       const { before } = await renderHiddenIcon(false);
       const input = query('.react-flow__node[data-id="b"] input');
       await act(async () => {
-        fireEvent.change(input, { target: { value: "42" } });
+        fireEvent.input(input, { target: { value: "42" } });
         fireEvent.blur(input);
       });
       await act(async () => void fireEvent.click(screen.getByText("Set")));

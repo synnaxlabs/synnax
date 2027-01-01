@@ -10,6 +10,7 @@
 package alamos
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/x/config"
@@ -40,7 +41,11 @@ func (c LoggerConfig) Validate() error { return nil }
 
 // Override implements config.Config.
 func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
-	c.ZapConfig = other.ZapConfig
+	c.ZapConfig = override.If(
+		c.ZapConfig,
+		other.ZapConfig,
+		!reflect.ValueOf(other.ZapConfig).IsZero(),
+	)
 	c.ZapLogger = override.Nil(c.ZapLogger, other.ZapLogger)
 	return c
 }
@@ -204,7 +209,7 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	)
 	for i, field := range fields {
 		if field.Key == "caller" && field.Type == zapcore.StringType &&
-			len(field.String) > 0 {
+			field.String != "" {
 			entry.Caller = zapcore.EntryCaller{Defined: true, File: field.String}
 			toRemove = i
 			continue

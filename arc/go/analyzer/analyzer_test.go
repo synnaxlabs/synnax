@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1867,7 +1867,7 @@ var _ = Describe("Declaration order", func() {
 			    }
 			}
 			true => main()`)
-			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a call", "v := vent()"),
 		Entry("a stage in braces", "v := stage {\n}"),
@@ -1907,7 +1907,7 @@ var _ = Describe("Declaration order", func() {
 			    }
 			}
 			true => main()`)
-		Expect(*ctx.Diagnostics).To(BeEmpty())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 })
 
@@ -2228,4 +2228,30 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"k i8 := 300\nfunc f() i64 {\n    return i64(k)\n}",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
+)
+
+var _ = DescribeTable("Values of a struct field that are not a constant of its type",
+	func(bCtx SpecContext, fieldType, value, message string) {
+		ctx := analyzeAndExpectErrorWithResolver(
+			bCtx,
+			"struct pump {\n    on bool,\n    n "+fieldType+",\n}\n"+
+				"pump_a := pump{on = true, n = "+value+"}",
+			nil,
+		)
+		Expect(ctx.Diagnostics.Errors()).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+	},
+	Entry("above the largest value", "i8", "300", "300 overflows i8"),
+	Entry("below the smallest value", "i8", "-300", "-300 overflows i8"),
+	Entry("a negative number for an unsigned field", "u8", "-1", "-1 overflows u8"),
+	Entry("a cast of a literal", "i8", "i8(300)", "out of range for i8"),
+	Entry("a cast to another unit", "i8 ms", "i8 s(1)", "out of range for i8"),
+	Entry("a literal with a unit", "i8", "300s", "out of range for i8"),
+	Entry("a literal with an unknown unit", "i8", "3zz", "unknown unit: zz"),
+	Entry("a fraction for an integer field", "i8", "1.5", "type mismatch"),
+	Entry("a calculation that overflows", "i8", "2 * 300", "300 overflows i8"),
+	Entry("a calculation", "i8", "2 * 3",
+		"the value of field 'n' of struct 'pump' must be a constant"),
+	Entry("a cast of a calculation", "i8", "i8(2 * 3)", "must be a constant"),
+	Entry("a series", "series f64", "[1.0, 2.0]", "must be a constant"),
 )

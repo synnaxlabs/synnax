@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -308,7 +308,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 			)
 			BeforeEach(func() {
 				clock = timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				var watch cesium.Option
 				watch, taken = watchHeads()
@@ -702,11 +702,11 @@ var _ = Describe("The end of a clock with no channel", func() {
 					cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				}
 			})
-
-			It("Should cut each free part of the clock, also those that do not fit "+
-				"in one entry", func(ctx SpecContext) {
-				// d1 holds each stamp from 1 to 2n, and d2 each odd one, so each even
-				// stamp is a free part of its own: more than one entry holds.
+			// writeFreeParts writes each stamp from 1 to 2n to d1 and d2, and then
+			// deletes each even stamp from d2. It returns the clock and n, which is
+			// more free parts than one entry holds.
+			writeFreeParts := func(ctx SpecContext) (cesium.ChannelKey, int) {
+				GinkgoHelper()
 				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
 				all := make([]telem.TimeStamp, 2*n)
 				for i := range all {
@@ -721,6 +721,14 @@ var _ = Describe("The end of a clock with no channel", func() {
 						telem.NewRangeSeconds(2*i+2, 2*i+3),
 					)).To(Succeed())
 				}
+				return clock, n
+			}
+
+			It("Should cut each free part of the clock, also those that do not fit "+
+				"in one entry", func(ctx SpecContext) {
+				// d1 holds each stamp from 1 to 2n, and d2 each odd one, so each even
+				// stamp is a free part of its own: more than one entry holds.
+				clock, n := writeFreeParts(ctx)
 				before := sizeOf(clock)
 				deleteRange(ctx, telem.NewRangeSeconds(0, 2*n+1), d1)
 				Expect(values(ctx, d1)).To(BeEmpty())
@@ -732,20 +740,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 				"of the call is in flight", func(ctx SpecContext) {
 				// As in the spec above, the free parts of clock need more than one
 				// entry. d3 alone uses ended, so the first entry ends it.
-				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
-				all := make([]telem.TimeStamp, 2*n)
-				for i := range all {
-					all[i] = telem.TimeStamp(i) + 1
-				}
-				clock := wrote(ctx, all, d1, d2)
-				for i := range n {
-					Expect(db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{d2},
-						nil,
-						telem.NewRangeSeconds(2*i+2, 2*i+3),
-					)).To(Succeed())
-				}
+				clock, n := writeFreeParts(ctx)
 				d3, y1, y2 := GenerateChannelKey(), GenerateChannelKey(),
 					GenerateChannelKey()
 				types := testutil.Types(

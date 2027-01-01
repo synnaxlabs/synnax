@@ -175,10 +175,10 @@ describe("copy", () => {
       { name: "the container at its top left", at: { x: 295, y: 70 }, size: null },
     ])("should give $name", ({ name, at, size }) => {
       const original = node("a", 40, 40);
-      const parentOf = Copy.containerOf(
-        [container("c", 300, 200), original],
-        () => size,
-      );
+      const parentOf = Copy.containerOf([container("c", 300, 200), original], {
+        sizeOf: () => size,
+        boxOf: () => null,
+      });
       expect(parentOf({ ...original, position: at }, original)).toBe(
         name.startsWith("no") ? undefined : "c",
       );
