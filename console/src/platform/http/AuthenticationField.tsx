@@ -93,26 +93,17 @@ export const AuthenticationField = ({
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
-        <Select.Buttons<AuthKind>
-          value={kind}
-          onChange={(next: AuthKind) => set(path, ZERO_AUTHS[next])}
-        >
-          <Select.Item<AuthKind> itemKey="none">None</Select.Item>
-          <Select.Item<AuthKind> itemKey="basic">Username</Select.Item>
-          <Select.Item<AuthKind> itemKey="bearer">Bearer token</Select.Item>
-          <Select.Item<AuthKind> itemKey="api_key">API key</Select.Item>
-        </Select.Buttons>
-      </Input.Item>
-      {kind === "basic" && (
-        <>
-          <Secret.LoginField
-            username={login.username}
-            password={login.password}
-            name={name}
-            rack={rack}
-            allowNone
-          />
-          {allowDigest && (
+        <Form.Halves>
+          <Select.Buttons<AuthKind>
+            value={kind}
+            onChange={(next: AuthKind) => set(path, ZERO_AUTHS[next])}
+          >
+            <Select.Item<AuthKind> itemKey="none">None</Select.Item>
+            <Select.Item<AuthKind> itemKey="basic">Username</Select.Item>
+            <Select.Item<AuthKind> itemKey="bearer">Bearer token</Select.Item>
+            <Select.Item<AuthKind> itemKey="api_key">API key</Select.Item>
+          </Select.Buttons>
+          {allowDigest && kind === "basic" && (
             <Input.Item label="Method" padHelpText={false}>
               <Select.Buttons<Method>
                 value={type === "digest" ? "digest" : "basic"}
@@ -123,7 +114,16 @@ export const AuthenticationField = ({
               </Select.Buttons>
             </Input.Item>
           )}
-        </>
+        </Form.Halves>
+      </Input.Item>
+      {kind === "basic" && (
+        <Secret.LoginField
+          username={login.username}
+          password={login.password}
+          name={name}
+          rack={rack}
+          allowNone
+        />
       )}
       {kind === "bearer" && (
         <Secret.Field

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -82,6 +82,25 @@ describe("the layout of the connect forms", () => {
       );
     });
   });
+
+  it.each([1280, 900, 480])(
+    "should fit the method of an HTTP login in a window %i px wide",
+    async (width) => {
+      await resizePage(width, 800);
+      const body = await open("http");
+      fireEvent.click(screen.getByRole("button", { name: "Username" }));
+      expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+      const label = screen.getByText("Method").getBoundingClientRect();
+      ["None", "Username", "Bearer token", "API key", "Basic", "Digest"].forEach(
+        (name) =>
+          screen
+            .getAllByRole("button", { name })
+            .forEach((button) =>
+              expect(overlap(label, button.getBoundingClientRect()), name).toBe(false),
+            ),
+      );
+    },
+  );
 
   it.each(FORMS)("should order the shared fields of %s", async (integration) => {
     const body = await open(integration);
