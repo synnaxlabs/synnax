@@ -77,6 +77,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { reference } from "@/reference";
+import { replication } from "@/replication";
 import { resource } from "@/resource";
 import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
@@ -330,6 +331,12 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
+  // No search shows a destination, and its changes hold its link in place of a key.
+  replication_destination: null,
+  replication_rule: changes(
+    replication.ACTION_CHANNEL_NAME,
+    replication.DELETE_CHANNEL_NAME,
+  ),
   retention_rule: changes(retention.ACTION_CHANNEL_NAME, retention.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
   commit: null,
@@ -441,6 +448,7 @@ export default class Synnax extends framer.Client {
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
+  readonly replication: replication.Client;
   readonly retentionRules: retention.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
@@ -714,6 +722,7 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
     });
     this.labels = new label.Client({ unary, cache });
+    this.replication = new replication.Client({ unary, cache });
     this.retentionRules = new retention.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });

@@ -107,7 +107,11 @@ func NewBreaker(configs ...Config) (Breaker, error) {
 // Wait waits an exponentially increasing amount of time each time it is called, and
 // returns true once the wait ends. It returns false without waiting when the breaker
 // reached its maximum retry count, and returns false as soon as ctx is canceled.
-func (b *Breaker) Wait(ctx context.Context) bool {
+func (b *Breaker) Wait(ctx context.Context) bool { return b.WaitOr(ctx, nil) }
+
+// WaitOr waits as Wait does, but no longer than until wake closes. It then returns
+// true, and the next wait starts at the base interval again. A nil wake never closes.
+func (b *Breaker) WaitOr(ctx context.Context, wake <-chan struct{}) bool {
 	if ctx.Err() != nil ||
 		b.cfg.MaxRetries != InfiniteRetries && b.retryCount == b.cfg.MaxRetries {
 		return false
@@ -118,6 +122,10 @@ func (b *Breaker) Wait(ctx context.Context) bool {
 	timer := b.cfg.Clock.RunAt(deadline, func() { close(fired) })
 	select {
 	case <-fired:
+	case <-wake:
+		timer.Stop()
+		b.Reset()
+		return ctx.Err() == nil
 	case <-ctx.Done():
 		timer.Stop()
 		return false

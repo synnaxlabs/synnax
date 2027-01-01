@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.link import backup, copy
+from synnax.link import backup
 from synnax.link.actions_gen import (
     Action,
     CreatePayload,
@@ -65,7 +65,6 @@ __all__ = [
     "Where",
     "WhereInput",
     "backup",
-    "copy",
     "create",
     "insert",
     "move",

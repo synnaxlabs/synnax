@@ -1,0 +1,64 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/link/v0"
+import "schemas/synnax/versions/ranger/v6"
+import "schemas/x/versions/telem/v0"
+
+Memory struct {
+    core    uuid            {
+        @doc value "is the cluster key of the other Core."
+        @key
+    }
+    link    link.Key        {
+        @doc value "is the key of the link over which the ranges go."
+    }
+    store   string          {
+        @doc value """
+            is the key of the store that held the samples of the other Core. That Core
+            has a new one, and can lack ranges of the progress, after it was rebuilt
+            from a backup.
+        """
+    }
+    start   telem.TimeStamp {
+        @doc value "is the time before which a range must have ended to stay here."
+    }
+    walked  ranger.Key?     {
+        @doc value """
+            is the last range of the first walk, which goes in the order of the keys.
+            Each range up to it that ends after start is on the other Core or in added.
+            Absent before the walk. The highest key means that the walk ended.
+        """
+    }
+    sent    ranger.Key[]    {
+        @doc value """
+            are the other ranges that the other Core has got: those after walked, as new
+            ranges and parents do not wait for the walk, and those that ended before
+            start, such as a parent of a later range. This Core never makes one of them
+            again, so one that a person deletes there stays deleted.
+        """
+    }
+    added   ranger.Key[]    {
+        @doc value "are the ranges that the other Core has not got yet."
+    }
+    changed ranger.Key[]    {
+        @doc value """
+            are the ranges that changed here since the other Core got them, in their
+            name, times, color, labels, or metadata.
+        """
+    }
+
+    @doc value  """
+        is what this Core knows of its ranges on one other Core. Only the Core writes
+        it, and it goes with the link. Without it, this Core sends each range again,
+        also those that a person deleted there.
+    """
+    @go entry   "replication_ranges_memory"
+    @go marshal
+}

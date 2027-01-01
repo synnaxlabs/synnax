@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, rack, type status, type Synnax, task } from "@synnaxlabs/client";
+import { rack, type status, type Synnax, task } from "@synnaxlabs/client";
 import { sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+
+import { REPLICATION_KEY_PREFIX } from "@/feature/core-link/notifications";
 
 /** A busy link is slow at times, and that is no problem that a person must see. */
 const LIMIT = TimeSpan.seconds(4);
@@ -24,10 +26,11 @@ export interface Problem extends Pick<
   variant: "error" | "warning";
   since: TimeStamp;
   /** What has the problem. */
-  kind: "storage" | "rack" | "task";
+  kind: "storage" | "copies" | "rack" | "task";
 }
 
 const kindOf = ({ key, owner }: status.Status): Problem["kind"] | null => {
+  if (key.startsWith(REPLICATION_KEY_PREFIX)) return "copies";
   if (key.startsWith(STORAGE_FAULT)) return "storage";
   if (owner?.type === rack.TYPE_RESOURCE_ID.type) return "rack";
   if (owner?.type === task.TYPE_RESOURCE_ID.type) return "task";
@@ -38,7 +41,7 @@ const kindOf = ({ key, owner }: status.Status): Problem["kind"] | null => {
 const rackOf = (stat: status.Status): string =>
   task.statusZ().safeParse(stat).data?.details.rack?.toString() ?? "";
 
-const KINDS: Problem["kind"][] = ["storage", "rack", "task"];
+const KINDS: Problem["kind"][] = ["storage", "copies", "rack", "task"];
 
 /** Puts data that is not saved first, and a stopped Driver before the tasks on it. */
 const compare = (a: Problem, b: Problem): number => {
@@ -48,48 +51,20 @@ const compare = (a: Problem, b: Problem): number => {
   return Number(b.since.valueOf() - a.since.valueOf());
 };
 
-/** The Core copies data by itself, so a person does not see its tasks for that. */
-const retrieveCopyTasks = async (
-  client: Synnax,
-  bad: status.Status[],
-): Promise<Set<string>> => {
-  const keys = bad.flatMap(({ owner }) =>
-    owner?.type === task.TYPE_RESOURCE_ID.type ? owner.key : [],
-  );
-  if (keys.length === 0) return new Set();
-  const copies = await client.tasks.retrieve({
-    where: { key: { in: keys }, type: { eq: link.copy.TASK_TYPE } },
-  });
-  return new Set(copies.map(({ key }) => key));
-};
-
-interface Bad {
-  statuses: status.Status[];
-  copyTasks: Set<string>;
-}
-
-const retrieveBad = async (client: Synnax): Promise<Bad> => {
-  const read = async (): Promise<Bad> => {
-    const statuses = await client.statuses.retrieve({
-      where: { variant: { in: ["error", "warning"] } },
-    });
-    return { statuses, copyTasks: await retrieveCopyTasks(client, statuses) };
-  };
-  return await sync.withTimeout(
-    read(),
+const retrieveBad = async (client: Synnax): Promise<status.Status[]> =>
+  await sync.withTimeout(
+    client.statuses.retrieve({ where: { variant: { in: ["error", "warning"] } } }),
     LIMIT,
     () => new Error(`The Core did not answer within ${LIMIT.toString()}.`),
   );
-};
 
 /**
  * Reads what needs a person on a Core, the worst first. It leaves out each task on a
- * Driver that has a problem itself: that is one problem. It also leaves out the tasks
- * that copy data to other Cores.
+ * Driver that has a problem itself: that is one problem.
  * @throws if the Core does not answer within four seconds.
  */
 export const retrieveProblems = async (client: Synnax): Promise<Problem[]> => {
-  const { statuses: bad, copyTasks } = await retrieveBad(client);
+  const bad = await retrieveBad(client);
   const down = new Set(
     bad.flatMap(({ owner }) =>
       owner?.type === rack.TYPE_RESOURCE_ID.type ? owner.key : [],
@@ -101,7 +76,6 @@ export const retrieveProblems = async (client: Synnax): Promise<Problem[]> => {
       const kind = kindOf(stat);
       if (kind == null || (variant !== "error" && variant !== "warning")) return [];
       if (kind === "task" && down.has(rackOf(stat))) return [];
-      if (kind === "task" && copyTasks.has(stat.owner?.key ?? "")) return [];
       return [{ key, name, message, description, variant, since: time, kind }];
     })
     .sort(compare);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -305,7 +305,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	}
 	up := func() {
 		onUp()
-		s.report(p, nil)
+		s.reportUp(p)
 	}
 	if route.User != nil {
 		cfg.URL += "?" + serveParam + "=true"
@@ -503,7 +503,7 @@ func (s *Service) Accept(
 	}, func() {
 		// The login only shows which Core this is.
 		s.logOut(p, session)
-		s.report(p, nil)
+		s.reportUp(p)
 	})
 	s.report(p, openedError{err})
 	return nil
@@ -642,6 +642,12 @@ func (p *peer) explain(err error) error {
 		return nil
 	}
 	return nameError(err, p.link.Load().Name)
+}
+
+// reportUp tells that the link of p came up.
+func (s *Service) reportUp(p *peer) {
+	s.connected.Notify(p.ctx, p.link.Load().Key)
+	s.report(p, nil)
 }
 
 // report sets the status of the link of p: connected, limited to an update, or why it

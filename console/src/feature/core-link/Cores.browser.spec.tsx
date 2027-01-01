@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -524,34 +524,6 @@ describe("CoreLink.Cores", () => {
       await line.findByText("Connected", {}, { timeout: 8_000 });
       observer.disconnect();
       expect(seen).toEqual([]);
-    });
-
-    it("should not show the task that copies data to another Core", async () => {
-      const { key, name } = await createLive();
-      const made = await client.tasks.create({
-        name: uniqueName("Copy data"),
-        type: link.copy.TASK_TYPE,
-        config: { link: key },
-      });
-      tasks.push(made.key);
-      shown.push(resource.idToString(task.resourceID(made.key)));
-      await client.statuses.set({
-        key: `task:${made.key}`,
-        owner: task.resourceID(made.key),
-        name: made.name,
-        variant: "error",
-        message: "Cannot copy",
-        details: { running: false },
-      });
-      await setProblem("low", "Disk nearly full", "warning");
-      await renderCores();
-      const line = await findLine(name);
-      await within(line).findByText("Disk nearly full");
-      fireEvent.click(line);
-      const details = within(await screen.findByLabelText(`${name} details`));
-      await details.findByText("Storage");
-      expect(screen.queryByText(new RegExp(made.name))).toBeNull();
-      expect(screen.queryByText(/Cannot copy/)).toBeNull();
     });
 
     it("should count a stopped Driver and its tasks as one problem", async () => {

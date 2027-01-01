@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,14 @@ var engineerObjects = lo.Without(allObjects, userObjects...)
 
 // linkObjects are in policies of their own. A type in allObjects would reach only the
 // Cores that start for the first time, because a stored policy never changes.
-var linkObjects = []resource.ID{{Type: resource.TypeCoreLink}}
+var linkObjects = append(
+	[]resource.ID{{Type: resource.TypeCoreLink}}, replicationObjects...,
+)
+
+var replicationObjects = []resource.ID{
+	{Type: resource.TypeReplicationRule},
+	{Type: resource.TypeReplicationDestination},
+}
 
 var (
 	ownerRoleName = "Owner"
@@ -192,6 +199,14 @@ var (
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},
+		{
+			Key:      uuid.MustParse("72e0525f-08dc-4afc-ab45-999bcdb8054a"),
+			Role:     engineerKey,
+			Name:     "Engineer Replication Access",
+			Objects:  replicationObjects,
+			Actions:  access.AllActions,
+			Internal: true,
+		},
 	}
 )
 
@@ -227,6 +242,14 @@ var (
 			// The whole type also holds the license and the backups.
 			Objects:  []resource.ID{{Type: resource.TypeBuiltin, Key: "version"}},
 			Actions:  []access.Action{access.ActionUpdate},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("0b9c6f1e-6d0c-4f43-9a51-2a7a1f5d8c3e"),
+			Role:     managingCoreKey,
+			Name:     "Managing Core Replication Access",
+			Objects:  replicationObjects,
+			Actions:  access.AllActions,
 			Internal: true,
 		},
 	}

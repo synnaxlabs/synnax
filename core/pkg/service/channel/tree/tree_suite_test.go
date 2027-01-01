@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -37,6 +38,15 @@ func TestTree(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// noEntries is a tree.ServiceConfig.EntriesOf with no entry.
+func noEntries(
+	context.Context,
+	gorp.Snapshot,
+	[]resource.ID,
+) ([]impact.Entry, error) {
+	return nil, nil
+}
 
 // openChannels opens a channel service on db with the distribution layer of node and a
 // new status service. Extra configs override the fields it sets.
@@ -66,7 +76,9 @@ type env struct {
 	groups   *group.Service
 	channels *channel.Service
 	rules    *retention.Service
-	svc      *tree.Service
+	// entries holds what a delete of a folder does to a record of another service.
+	entries map[resource.ID]impact.Entry
+	svc     *tree.Service
 }
 
 // openEnv opens an env on a store that encodes with msgpack, since the records that the
@@ -80,7 +92,7 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
 		NameRules: NameRules(),
-		// channels and rules open after groups, so the hook reads them when it runs.
+		// These services open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -97,10 +109,18 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
 	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
+	e.entries = make(map[resource.ID]impact.Entry)
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:     e.channels,
-		Group:       e.groups,
-		Retention:   e.rules,
+		Channel:   e.channels,
+		Group:     e.groups,
+		Retention: e.rules,
+		EntriesOf: func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			folders []resource.ID,
+		) ([]impact.Entry, error) {
+			return lo.Values(lo.PickByKeys(e.entries, folders)), nil
+		},
 		RecordOf:    recordOf,
 		DB:          e.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

@@ -1,0 +1,132 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v4"
+import "schemas/synnax/versions/link/v0"
+import "schemas/synnax/versions/replication/v0"
+import "schemas/x/versions/telem/v0"
+
+Position struct {
+    sent     telem.TimeStamp {
+        @doc value """
+            is the time before which the other Core has every sample to copy, except
+            those of the fills.
+        """
+    }
+    channels channel.Key[]   {
+        @doc value "are the channels on this Core that are copied this far."
+    }
+
+    @doc value  "is how far a copy has reached on some channels."
+    @go marshal
+}
+
+Span struct {
+    channels   channel.Key[]   {
+        @doc value "are the channels on this Core."
+    }
+    time_range telem.TimeRange {
+        @doc value "holds every sample of the span."
+    }
+
+    @doc value  "is a span of time of some channels."
+    @go marshal
+}
+
+ReadBack struct {
+    time_range telem.TimeRange {
+        @doc value "holds the samples to read back."
+    }
+    deletes    Span[]          {
+        @doc value """
+            holds what was deleted on this Core since a person asked, oldest first, also
+            of channels that no policy copies. It does not come back.
+        """
+    }
+    missing    string = "" {
+        @doc value """
+            says why samples are not back, once the read-back is over. Empty while it
+            goes on.
+        """
+    }
+
+    @doc value  "is samples that a person asked to read back from the other Core."
+    @go marshal
+}
+
+Memory struct {
+    core      uuid                      {
+        @doc value "is the cluster key of the other Core."
+        @key
+    }
+    link      link.Key                  {
+        @doc value "is the key of the link over which the copies go."
+    }
+    store     string                    {
+        @doc value """
+            is the key of the store that held the samples of the other Core. That Core
+            has a new one, without the samples of the progress, after it was rebuilt
+            from a backup.
+        """
+    }
+    start     telem.TimeStamp           {
+        @doc value """
+            is the time from which on every sample to copy is sent or in the fills.
+        """
+    }
+    positions Position[]                {
+        @doc value """
+            holds how far each channel is copied. A channel that no policy copies any
+            more stays until it is deleted.
+        """
+    }
+    projects  replication.ProjectPair[] {
+        @doc value """
+            are the projects on the other Core that this Core found by name or created.
+            A pair stays when a project gets another name.
+        """
+    }
+    fills     Span[]                    {
+        @doc value """
+            holds the stored samples that the other Core has not got yet: those from
+            before the copy, from a cut, from a slow line, and those written late.
+        """
+    }
+    deleted   channel.Key[]             {
+        @doc value """
+            are the channels on this Core whose copy was deleted on the other Core. This
+            Core does not copy them again.
+        """
+    }
+    lost      channel.Key[]             {
+        @doc value """
+            are the channels on this Core whose copy must be made again: the other Core
+            lost it when it was rebuilt from a backup, or a person asked to copy
+            everything again.
+        """
+    }
+    deletes   Span[]                    {
+        @doc value "holds the deletes that the other Core has not made, oldest first."
+    }
+    read_back ReadBack?                 {
+        @doc value """
+            is the last read-back that a person asked for. Absent when every sample is
+            back.
+        """
+    }
+
+    @doc value  """
+        is what this Core knows of its copies on one other Core. Only the Core writes
+        it, and it goes with the link, not with the last policy. Without it, this Core
+        asks the other one what it holds and sends the rest, also what a person deleted
+        there.
+    """
+    @go entry   "replication_memory"
+    @go marshal
+}

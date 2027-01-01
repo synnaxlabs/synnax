@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { createCalculation } from "@/feature/channel/testutil";
-import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -421,63 +420,51 @@ describe("Notifications.useForward", () => {
     expect(screen.getByText(changed)).toBeTruthy();
   });
 
-  it.each([
-    ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
-    ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
-  ])(
-    "should notify the progress of a copy of %s only on an error",
-    async (_, prefix) => {
-      await renderForward();
-      const key = `${prefix}${uniqueName("core")}`;
-      const write = async (variant: "info" | "error"): Promise<string> => {
-        const { message } = await client.statuses.set({
-          key,
-          name: "",
-          variant,
-          message: uniqueName("copied"),
-          time: TimeStamp.now(),
-        });
-        return message;
-      };
-      const progress = await write("info");
-      await settleWrites(client);
-      expect(screen.queryByText(progress)).toBeNull();
-      expect(await screen.findByText(await write("error"))).toBeTruthy();
-    },
-  );
-
-  it.each([
-    ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
-    ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
-  ])(
-    "should notify a failed copy of %s again when only its reason changes",
-    async (_, prefix) => {
-      vi.useFakeTimers({
-        toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
-        shouldAdvanceTime: true,
+  it("should notify the copies over a link only on an error", async () => {
+    await renderForward();
+    const key = `replication:${uniqueName("core")}`;
+    const write = async (variant: "info" | "error"): Promise<string> => {
+      const { message } = await client.statuses.set({
+        key,
+        name: "",
+        variant,
+        message: uniqueName("copied"),
+        time: TimeStamp.now(),
       });
-      await renderForward();
-      const key = `${prefix}${uniqueName("core")}`;
-      const message = uniqueName("Copy failed");
-      const report = async (description: string): Promise<void> => {
-        await client.statuses.set({
-          key,
-          name: "",
-          variant: "error",
-          message,
-          description,
-          time: TimeStamp.now(),
-        });
-        await settleWrites(client);
-      };
-      await report("The disk is full.");
-      expect(await screen.findByText(message)).toBeTruthy();
-      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(7).milliseconds));
-      expect(screen.queryByText(message)).toBeNull();
-      await report("The channel is deleted.");
-      expect(await screen.findByText(message)).toBeTruthy();
-    },
-  );
+      return message;
+    };
+    const progress = await write("info");
+    await settleWrites(client);
+    expect(screen.queryByText(progress)).toBeNull();
+    expect(await screen.findByText(await write("error"))).toBeTruthy();
+  });
+
+  it("should notify a failed copy again when only its reason changes", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const key = `replication:${uniqueName("core")}`;
+    const message = uniqueName("Copy failed");
+    const report = async (description: string): Promise<void> => {
+      await client.statuses.set({
+        key,
+        name: "",
+        variant: "error",
+        message,
+        description,
+        time: TimeStamp.now(),
+      });
+      await settleWrites(client);
+    };
+    await report("The disk is full.");
+    expect(await screen.findByText(message)).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(7).milliseconds));
+    expect(screen.queryByText(message)).toBeNull();
+    await report("The channel is deleted.");
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
 
   it("should notify a Sift upload only on an error", async () => {
     await renderForward();

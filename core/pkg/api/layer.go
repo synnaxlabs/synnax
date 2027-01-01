@@ -64,7 +64,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -488,9 +488,26 @@ type Transport struct {
 		linkbackup.DownloadRequest,
 		linkbackup.DownloadResponse,
 	]
-	LinkBackupDelete freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
-	// LinkCopyPlan shows what the start of a copy task does on the other Core.
-	LinkCopyPlan freighter.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]
+	LinkBackupDelete        freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
+	ReplicationRuleCreate   freighter.UnaryServer[replication.CreateRequest, replication.CreateResponse]
+	ReplicationRuleRetrieve freighter.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]
+	ReplicationRuleDelete   freighter.UnaryServer[replication.DeleteRequest, struct{}]
+	// ReplicationRuleDispatch applies path actions to a replication rule.
+	ReplicationRuleDispatch freighter.UnaryServer[replication.DispatchRequest, struct{}]
+	// ReplicationRulePreview returns what a replication rule would change.
+	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]
+	// ReplicationRuleApplied returns what the rules of each link do with channels.
+	ReplicationRuleApplied freighter.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]
+	// ReplicationDestinationRetrieve returns what holds for other Cores as a whole.
+	ReplicationDestinationRetrieve freighter.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]
+	// ReplicationDestinationSet sets what holds for another Core as a whole.
+	ReplicationDestinationSet freighter.UnaryServer[replication.SetDestinationRequest, struct{}]
+	// ReplicationCopyAgain copies everything to another Core again.
+	ReplicationCopyAgain freighter.UnaryServer[replication.CopyAgainRequest, struct{}]
+	// ReplicationReadBack brings back samples from their copies.
+	ReplicationReadBack freighter.UnaryServer[replication.ReadBackRequest, struct{}]
+	// ReplicationStopReadBack ends what ReplicationReadBack started.
+	ReplicationStopReadBack freighter.UnaryServer[replication.StopReadBackRequest, struct{}]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
@@ -763,7 +780,7 @@ type Layer struct {
 
 	Link            *link.Service
 	LinkBackup      *linkbackup.Service
-	LinkCopy        *linkcopy.Service
+	Replication     *replication.Service
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
 	GitUnit         *unit.Service
@@ -1143,7 +1160,17 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkBackupRetrieve,
 		t.LinkBackupDownload,
 		t.LinkBackupDelete,
-		t.LinkCopyPlan,
+		t.ReplicationRuleCreate,
+		t.ReplicationRuleRetrieve,
+		t.ReplicationRuleDelete,
+		t.ReplicationRuleDispatch,
+		t.ReplicationRulePreview,
+		t.ReplicationRuleApplied,
+		t.ReplicationDestinationRetrieve,
+		t.ReplicationDestinationSet,
+		t.ReplicationCopyAgain,
+		t.ReplicationReadBack,
+		t.ReplicationStopReadBack,
 		t.LinkConnect,
 		t.LinkPass,
 
@@ -1726,7 +1753,30 @@ func (l *Layer) BindTo(t Transport) {
 	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)
 	t.LinkBackupDownload.BindHandler(l.LinkBackup.Download)
 	t.LinkBackupDelete.BindHandler(l.LinkBackup.Delete)
-	t.LinkCopyPlan.BindHandler(l.LinkCopy.Plan)
+
+	// REPLICATION
+	bind.Create(
+		l.binder,
+		t.ReplicationRuleCreate,
+		l.Replication.Create,
+		l.Replication.Replay(),
+	)
+	bind.Retrieve(l.binder, t.ReplicationRuleRetrieve, l.Replication.Retrieve)
+	t.ReplicationRuleDelete.BindHandler(bind.Write(l.binder, l.Replication.Delete))
+	t.ReplicationRuleDispatch.BindHandler(bind.Write(l.binder, l.Replication.Dispatch))
+	t.ReplicationRulePreview.BindHandler(l.Replication.Preview)
+	bind.Retrieve(l.binder, t.ReplicationRuleApplied, l.Replication.Applied)
+	bind.Retrieve(
+		l.binder,
+		t.ReplicationDestinationRetrieve,
+		l.Replication.RetrieveDestinations,
+	)
+	t.ReplicationDestinationSet.BindHandler(
+		bind.Write(l.binder, l.Replication.SetDestination),
+	)
+	t.ReplicationCopyAgain.BindHandler(l.Replication.CopyAgain)
+	t.ReplicationReadBack.BindHandler(l.Replication.ReadBack)
+	t.ReplicationStopReadBack.BindHandler(l.Replication.StopReadBack)
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -2318,18 +2368,21 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if l.LinkCopy, err = linkcopy.NewService(linkcopy.ServiceConfig{
-		DB:   cfg.Distribution.DB,
-		Copy: cfg.Service.LinkCopyFactory,
-		RBAC: cfg.Service.RBAC,
-	}); err != nil {
-		return nil, err
-	}
 	if l.LinkBackup, err = linkbackup.NewService(linkbackup.ServiceConfig{
 		Instrumentation: cfg.Child("link_backup"),
 		DB:              cfg.Distribution.DB,
 		Backup:          cfg.Service.LinkBackup,
 		RBAC:            cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Replication, err = replication.NewService(replication.ServiceConfig{
+		Replication: cfg.Service.Replication,
+		Runtime:     cfg.Service.ReplicationRuntime,
+		Link:        cfg.Service.Link,
+		Status:      cfg.Service.Status,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

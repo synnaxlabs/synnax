@@ -448,6 +448,30 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Changes", func() {
+		It("Should return the link that a commit creates and deletes", func(
+			ctx SpecContext,
+		) {
+			var kinds []gorp.ChangeKind
+			DeferCleanup(db.Observe().OnChange(
+				func(_ context.Context, c gorp.Commit) {
+					for ch := range svc.Changes(c) {
+						kinds = append(kinds, ch.Kind)
+					}
+				},
+			))
+			l := create(ctx)
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Expect(kinds).To(Equal([]gorp.ChangeKind{gorp.ChangeCreate}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, l.Key)
+			})).To(Succeed())
+			Expect(kinds).To(Equal([]gorp.ChangeKind{
+				gorp.ChangeCreate, gorp.ChangeDelete,
+			}))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the link and its status", func(ctx SpecContext) {
 			l := create(ctx)

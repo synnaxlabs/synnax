@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -250,6 +250,66 @@ var _ = Describe("Provision", func() {
 			"Viewer retention rules",
 			"Viewer",
 			resource.TypeRetentionRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Owner replication rules",
+			"Owner Link Access",
+			resource.TypeReplicationRule,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer replication rules",
+			"Engineer Replication Access",
+			resource.TypeReplicationRule,
+			access.AllActions,
+		),
+		Entry(
+			"Managing Core replication rules",
+			"Managing Core Replication Access",
+			resource.TypeReplicationRule,
+			access.AllActions,
+		),
+		Entry(
+			"Operator replication rules",
+			"Operator Link View Access",
+			resource.TypeReplicationRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer replication rules",
+			"Viewer Link View Access",
+			resource.TypeReplicationRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Owner replication destinations",
+			"Owner Link Access",
+			resource.TypeReplicationDestination,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer replication destinations",
+			"Engineer Replication Access",
+			resource.TypeReplicationDestination,
+			access.AllActions,
+		),
+		Entry(
+			"Managing Core replication destinations",
+			"Managing Core Replication Access",
+			resource.TypeReplicationDestination,
+			access.AllActions,
+		),
+		Entry(
+			"Operator replication destinations",
+			"Operator Link View Access",
+			resource.TypeReplicationDestination,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer replication destinations",
+			"Viewer Link View Access",
+			resource.TypeReplicationDestination,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(

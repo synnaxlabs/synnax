@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -260,9 +261,30 @@ var _ = Describe("Delete with the user and the secret", Ordered, func() {
 				Where(task.MatchKeys(t.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		},
-		Entry("a copy", "link_copy"),
 		Entry("a backup", "link_backup"),
 	)
+
+	It("Should list what holds for the copies over the link, and delete it too", func(
+		ctx SpecContext,
+	) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Replication.NewWriter(tx).SetDestination(
+				ctx, replication.Destination{Link: l.Key, KeepDeleted: true},
+			)
+		})).To(Succeed())
+		Grant(ctx, db, svc, admin, []access.Action{
+			access.ActionRetrieve, access.ActionDelete,
+		}, replication.DestinationID(l.Key))
+		p := MustSucceed(plan(ctx, admin, l.ResourceID()))
+		Expect(p.Entries).To(ContainElement(impact.Entry{
+			Record: replication.DestinationID(l.Key), Effect: impact.EffectCascade,
+		}))
+		MustSucceed(apply(ctx, admin, apiimpact.ApplyRequest{
+			Change: deleteOf(l.ResourceID()), Token: p.Token,
+		}))
+		Expect(svc.Replication.Destination(ctx, db, l.Key)).
+			To(Equal(replication.Destination{Link: l.Key}))
+	})
 
 	It("Should let a person who cannot delete users delete the link alone", func(
 		ctx SpecContext,

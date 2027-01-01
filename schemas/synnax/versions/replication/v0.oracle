@@ -1,0 +1,133 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/link/v0"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = uuid {
+    @doc value "is the key of a replication rule."
+}
+
+Samples union on type {
+    all {
+        @doc value "is every sample."
+    }
+    reduced {
+        every       uint32            {
+            @doc value    """
+                is how many samples of the clock of a channel form one group, at least
+                2. For min_max it is an even number above 2.
+            """
+            @validate min 2
+        }
+        aggregation telem.Aggregation = decimate {
+            @doc value """
+                is what the other Core holds for each group: decimate for the first
+                sample, average for the mean, and min_max for the lowest and the
+                highest. An average and a min_max come only from stored samples, once
+                their group ended. A channel whose data type has none gets the first
+                sample.
+            """
+        }
+
+        @doc value "is a part of the samples of each group of samples."
+    }
+
+    @doc value  "is in what detail the other Core gets the samples of a channel."
+    @go marshal
+}
+
+Rule struct {
+    key     Key = create {
+        @doc value "is the key of the rule."
+        @key
+    }
+    link    link.Key      {
+        @doc value "is the key of the link to the Core that gets the copies."
+    }
+    target  resource.ID?  {
+        @doc value """
+            is the project, channel folder, or channel whose samples go to the other
+            Core. Absent for the whole Core. The rule of a link nearest to a channel
+            applies to it: its own, then that of its folder, of each folder above, of
+            its project, and of the Core. A link has at most one rule for each target.
+        """
+    }
+    except  resource.ID[] {
+        @doc value """
+            are the projects, channel folders, and channels inside the target that do
+            not go to the other Core. A nearer rule inside one of them still applies.
+        """
+    }
+    samples Samples = all {
+        @doc value "is in what detail the samples go to the other Core."
+    }
+
+    @doc value     """
+        tells the Core which channels to keep a copy of on the Core at the other end of
+        a link.
+    """
+    @go entry      "replication_rule"
+    @go marshal
+    @go migrate
+    @resource type "replication_rule"
+}
+
+ProjectPair struct {
+    project project.Key? {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    there   uuid         {
+        @doc value         "is the key of the project on the other Core."
+        @validate required
+    }
+
+    @doc value  """
+        is the project on another Core that gets the copies of the channels of a project
+        on this Core.
+    """
+    @go marshal
+}
+
+Destination struct {
+    link         link.Key        {
+        @doc value "is the key of the link to the other Core."
+        @key
+    }
+    from         telem.TimeStamp = 0 {
+        @doc value """
+            is the time from which on samples and ranges are copied. Zero copies every
+            stored one.
+        """
+    }
+    keep_deleted bool = false {
+        @doc value """
+            is true when the other Core keeps the samples that a person deletes on this
+            one.
+        """
+    }
+    projects     ProjectPair[]   {
+        @doc value """
+            are the projects that a person picked on the other Core. The channels of any
+            other project go to the project with its name, which is created when it is
+            missing, and the Global ones go to the Global tier. No two hold the same
+            project on this Core.
+        """
+    }
+
+    @doc value  """
+        is what holds for all copies on the Core at the other end of a link. It goes
+        with the link.
+    """
+    @go entry   "replication_destination"
+    @go marshal
+    @go migrate
+}

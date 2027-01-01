@@ -1,0 +1,283 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/link"
+import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/link/replication"
+@py output "client/py/synnax/replication"
+@ts output "client/ts/src/replication"
+
+Key = uuid {
+    @doc value "is the key of a replication rule."
+}
+
+Samples union on type {
+    all {
+        @doc value "is every sample."
+    }
+    reduced {
+        every       uint32            {
+            @doc value """
+                is how many samples of the clock of a channel form one group, at least
+                2. For min_max it is an even number above 2.
+            """
+        }
+        aggregation telem.Aggregation = decimate {
+            @doc value """
+                is what the other Core holds for each group: decimate for the first
+                sample, average for the mean, and min_max for the lowest and the
+                highest. An average and a min_max come only from stored samples, once
+                their group ended. A channel whose data type has none gets the first
+                sample.
+            """
+        }
+
+        @doc value "is a part of the samples of each group of samples."
+    }
+
+    @doc value  "is in what detail the other Core gets the samples of a channel."
+    @go marshal
+}
+
+Rule struct {
+    key     Key = create {
+        @doc value "is the key of the rule."
+        @key
+    }
+    link    link.Key      {
+        @doc value     "is the key of the link to the Core that gets the copies."
+        @ref kind      use
+        @ref on_delete cascade
+    }
+    target  resource.ID?  {
+        @doc value     """
+            is the project, channel folder, or channel whose samples go to the other
+            Core. Absent for the whole Core. The rule of a link nearest to a channel
+            applies to it: its own, then that of its folder, of each folder above, of
+            its project, and of the Core. A link has at most one rule for each target.
+        """
+        @ref kind      place
+        @ref on_delete cascade
+        @ref types     project group channel
+    }
+    except  resource.ID[] {
+        @doc value     """
+            are the projects, channel folders, and channels inside the target that do
+            not go to the other Core. A nearer rule inside one of them still applies.
+        """
+        @patch
+        @ref kind      use
+        @ref on_delete detach
+        @ref types     project group channel
+    }
+    samples Samples = all {
+        @doc value "is in what detail the samples go to the other Core."
+        @patch
+    }
+
+    action Create {
+        rule Rule
+
+        @doc value """
+            replaces the rule with the given created state. Emitted by the Core when a
+            rule is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        tells the Core which channels to keep a copy of on the Core at the other end of
+        a link.
+    """
+    @go entry      "replication_rule"
+    @go marshal
+    @go migrate
+    @resource type "replication_rule"
+    @retrieve
+}
+
+ProjectPair struct {
+    project project.Key? {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    there   uuid         {
+        @doc value "is the key of the project on the other Core."
+    }
+
+    @doc value  """
+        is the project on another Core that gets the copies of the channels of a project
+        on this Core.
+    """
+    @go marshal
+}
+
+Destination struct {
+    link         link.Key        {
+        @doc value "is the key of the link to the other Core."
+        @key
+    }
+    from         telem.TimeStamp = 0 {
+        @doc value """
+            is the time from which on samples and ranges are copied. Zero copies every
+            stored one.
+        """
+    }
+    keep_deleted bool = false {
+        @doc value """
+            is true when the other Core keeps the samples that a person deletes on this
+            one.
+        """
+    }
+    projects     ProjectPair[]   {
+        @doc value """
+            are the projects that a person picked on the other Core. The channels of any
+            other project go to the project with its name, which is created when it is
+            missing, and the Global ones go to the Global tier. No two hold the same
+            project on this Core.
+        """
+    }
+
+    @doc value  """
+        is what holds for all copies on the Core at the other end of a link. It goes
+        with the link.
+    """
+    @go entry   "replication_destination"
+    @go marshal
+    @go migrate
+}
+
+Change struct {
+    channels uint32   {
+        @doc value "is how many channels it is."
+    }
+    rule     Key?     {
+        @doc value """
+            is the key of the rule that copies the channels now. Absent for channels
+            that no rule copies now.
+        """
+    }
+    samples  Samples? {
+        @doc value """
+            is in what detail the channels are copied now. Absent for channels that no
+            rule copies now.
+        """
+    }
+
+    @doc value """
+        is a number of channels that a rule would copy and that are copied in one way
+        now.
+    """
+}
+
+Preview struct {
+    changes Change[]         {
+        @doc value """
+            are the channels that the rule copies, one entry for each way in which they
+            are copied now.
+        """
+    }
+    stopped uint32           {
+        @doc value """
+            is how many channels are copied now and no more with the rule. Their samples
+            on the other Core stay.
+        """
+    }
+    nearer  Key[]            {
+        @doc value "are the rules inside the target that keep their own answer."
+    }
+    size    telem.Size       {
+        @doc value """
+            is the disk space on this Core of the stored samples that the rule copies.
+            Fewer cross when the rule reduces them.
+        """
+    }
+    oldest  telem.TimeStamp? {
+        @doc value """
+            is the time of the oldest stored sample of the channels. Absent when they
+            have none.
+        """
+    }
+
+    @doc value "is what a replication rule changes."
+}
+
+Outcome union on type {
+    copied {
+        rule Key {
+            @doc value "is the key of the rule that copies the channel."
+        }
+
+        @doc value "is a channel that a rule copies."
+    }
+    left_out {
+        rule Key {
+            @doc value "is the key of the rule that leaves the channel out."
+        }
+
+        @doc value "is a channel in a part that the nearest rule leaves out."
+    }
+    refused {
+        reason string {
+            @doc value "says why the channel cannot be copied."
+        }
+
+        @doc value "is a channel that no rule can copy."
+    }
+    uncovered {
+        @doc value "is a channel with no rule."
+    }
+
+    @doc value "is what the rules of a link do with a channel."
+}
+
+Applied struct {
+    channel channel.Key {
+        @doc value "is the key of the channel."
+    }
+    link    link.Key    {
+        @doc value "is the key of the link."
+    }
+    outcome Outcome     {
+        @doc value "is what the rules of the link do with the channel."
+    }
+
+    @doc value "is what the rules of one link do with one channel."
+}
+
+Where filter Rule {
+    key
+    links      link.Key[]    {
+        @doc value "matches the rules of the given links."
+    }
+    targets    resource.ID[] {
+        @doc value "matches the rules of the given projects, folders, and channels."
+    }
+    has_target bool          {
+        @doc value """
+            matches the rules that have a target, or those of the whole Core when false.
+        """
+    }
+
+    @doc value         "is a filter that selects replication rules."
+    @go request_output "core/pkg/api/link/replication"
+}

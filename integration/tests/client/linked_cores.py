@@ -27,7 +27,6 @@ from framework.proxy import SeverableProxy
 from framework.test_case import TestCase
 from framework.utils import hold
 from synnax import impact, link, tls
-from synnax.link import copy
 from x import net
 
 VALVE = "valve_cmd"
@@ -134,8 +133,6 @@ class _LinkedCores(TestCase):
     # Whether each Core opens the link to the next one toward Core A. If not, the next
     # one opens it, as a Core behind a firewall does.
     near_dials: bool
-    # Whether each Core has its embedded Driver.
-    has_drivers = False
 
     def setup(self) -> None:
         self._cores: list[cores.Process] = []
@@ -152,7 +149,7 @@ class _LinkedCores(TestCase):
                 binary=self.options.core_binary,
                 login=self.synnax_connection,
                 log_path=self.results_dir / f"core-{name}.log",
-                driver_disabled=not self.has_drivers,
+                driver_disabled=True,
             )
             self._cores.append(core)
             client = core.core.connection.create_client()
@@ -588,33 +585,25 @@ class LinkedCoresUpload(_LinkedCores):
 
 
 class LinkedCoresCopy(_LinkedCores):
-    """Copies a channel of Core B to Core A. Core B has a Driver, so it has two racks,
-    and a client puts the task of the copy on the one of the Driver."""
+    """Core B copies every sample to Core A, also those from before the policy and from
+    while the link was down."""
 
     near_dials = True
-    has_drivers = True
 
     def run(self) -> None:
         self.b.channels.create(name=PRESSURE, data_type="float64")
         self._write(0)
-        driver = self.b.racks.retrieve(name="Node 1 Embedded Driver")
-        task = self.b.tasks.create(
-            name="Copy to Core A",
-            type=copy.Task.TYPE,
-            rack=driver.key,
-            config=copy.Config(
-                link=self.b.links.retrieve(name="Core A").key,
-                sources=[copy.Source()],
-            ),
-        )
-        if task.rack == driver.key:
-            self.fail("The task of a link stayed on the rack of the Driver")
-        started = task.execute_command_sync("start")
-        if started.variant == "error":
-            self.fail(f"The copy did not start: {started.description}")
+        to = self.b.links.retrieve(name="Core A")
+        self.b.replication.rules.create(to=to, target=None)
         self._check_copied(1)
         self._write(1)
         self._check_copied(2)
+        self.far.sever()
+        try:
+            self._write(2)
+        finally:
+            self.far.restore()
+        self._check_copied(3)
 
     def _write(self, value: float) -> None:
         now = sy.Timestamp.now()

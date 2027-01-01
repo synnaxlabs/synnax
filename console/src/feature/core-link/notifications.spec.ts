@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import { link, type resource, type status, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -71,14 +71,13 @@ describe("the notification rules of links", () => {
     expect(await isInPlace(CoreLink.NOTIFICATION_RULE, key, [id])).toBe(false);
   });
 
-  it("should leave the ranges of a copy to the place that shows the link", async () => {
-    const cluster = uuid.create();
-    const id = link.resourceID(await createLink("warning", cluster));
-    const prefix = CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX;
+  it("should leave the copies to the place that shows the link", async () => {
+    const key = await createLink("warning");
+    const prefix = CoreLink.REPLICATION_KEY_PREFIX;
     const rule = CoreLink.NOTIFICATION_KEY_RULES[prefix];
-    expect(await isInPlace(rule, `${prefix}${cluster}`, [id])).toBe(true);
-    expect(await isInPlace(rule, `${prefix}${cluster}`, [])).toBe(false);
-    expect(await isInPlace(rule, `${prefix}${uuid.create()}`, [id])).toBe(false);
+    const id = link.resourceID(key);
+    expect(await isInPlace(rule, `${prefix}${key}`, [id])).toBe(true);
+    expect(await isInPlace(rule, `${prefix}${key}`, [])).toBe(false);
   });
 
   describe("withLinkInPlace", () => {

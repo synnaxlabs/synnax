@@ -296,6 +296,8 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation,
+		resource.TypeReplicationRule,
+		resource.TypeReplicationDestination,
 		resource.TypeVideo:
 	default:
 		ins.L.Warn(

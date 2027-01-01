@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -64,6 +65,8 @@ type linkedCore struct {
 	server *httptest.Server
 	creds  auth.Credentials
 	db     *gorp.DB
+	// cluster is the cluster key of the Core.
+	cluster uuid.UUID
 	// ownRack runs the tasks of the Core itself, not those of its Driver.
 	ownRack rack.Key
 }
@@ -78,7 +81,8 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 			Username: "root",
 			Password: "synnax-password",
 		},
-		db: node.DB,
+		db:      node.DB,
+		cluster: node.Identity.Key,
 	}
 	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc
@@ -148,8 +152,8 @@ func (c linkedCore) statusOf[D any](ctx SpecContext, owner resource.ID) string {
 	return fmt.Sprintf("status of %s: %s: %s", owner, s.Message, s.Description)
 }
 
-// post sends body to path as the administrator of c.
-func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
+// token logs in as the administrator of c.
+func (c linkedCore) token() string {
 	GinkgoHelper()
 	var login session.CreateResponse
 	res := postJSON(
@@ -161,8 +165,14 @@ func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
 		}},
 	)
 	Expect(json.Unmarshal(res.Body, &login)).To(Succeed())
+	return login.Token
+}
+
+// post sends body to path as the administrator of c.
+func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
+	GinkgoHelper()
 	return postJSON(c.server.Config.Handler, path, map[string]string{
-		"Authorization": "Bearer " + login.Token,
+		"Authorization": "Bearer " + c.token(),
 		"Accept":        accept,
 	}, body)
 }
@@ -170,22 +180,28 @@ func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
 // linkTo links c to other as the administrator of other, and returns the link of c.
 func (c linkedCore) linkTo(ctx SpecContext, other linkedCore) link.Key {
 	GinkgoHelper()
-	var root user.User
-	Expect(other.User.NewRetrieve().
+	root, apiKey := other.rootKey(ctx)
+	other.storeLink(ctx, "Core B", "unused", link.AnswerRoute{User: root})
+	return c.storeLink(ctx, "Core A", apiKey, dialRoute(other.server.URL))
+}
+
+// rootKey returns the administrator of c and a new API key of that user.
+func (c linkedCore) rootKey(ctx SpecContext) (root user.Key, apiKey string) {
+	GinkgoHelper()
+	var u user.User
+	Expect(c.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
-		Entry(&root).
-		Exec(ctx, other.db)).To(Succeed())
-	var apiKey string
-	other.write(ctx, func(tx gorp.Tx) (err error) {
-		_, apiKey, err = other.APIKey.NewWriter(tx).Create(
-			ctx, root.ResourceID(), "Core B", apikey.Expiry{
+		Entry(&u).
+		Exec(ctx, c.db)).To(Succeed())
+	c.write(ctx, func(tx gorp.Tx) (err error) {
+		_, apiKey, err = c.APIKey.NewWriter(tx).Create(
+			ctx, u.ResourceID(), "Linked Core", apikey.Expiry{
 				Variant: apikey.LongestExpiry{},
 			},
 		)
 		return err
 	})
-	other.storeLink(ctx, "Core B", "unused", link.AnswerRoute{User: root.Key})
-	return c.storeLink(ctx, "Core A", apiKey, dialRoute(other.server.URL))
+	return u.Key, apiKey
 }
 
 // storeLink stores a link of c with an API key, and returns its key.

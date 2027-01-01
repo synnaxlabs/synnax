@@ -38,6 +38,9 @@ const (
 	maxPassedLinks = 8
 	// maxRefusalSize bounds the part of an answer that is read to find a refusal.
 	maxRefusalSize = 4 << 10
+	// bodyReadTimeout bounds the read of the body of a call. The API reads a large body
+	// for as long when the person sends it to the other Core directly.
+	bodyReadTimeout = time.Minute
 	// streamWriteTimeout bounds each write to the stream of a person.
 	streamWriteTimeout = 10 * time.Second
 )
@@ -78,18 +81,15 @@ func (s *Service) Pass(
 			errors.Wrap(validate.ErrValidation, "must be websocket"), "Upgrade",
 		)
 	}
-	p, ok := s.peer(call.Link)
-	if !ok {
-		var l Link
-		if err := s.NewRetrieve().
-			Where(MatchKeys(call.Link)).
-			Entry(&l).
-			Exec(r.Context(), s.cfg.DB); err != nil {
-			return err
-		}
-		return errors.Wrap(ErrDown, l.Name)
+	p, err := s.passPeer(r.Context(), call.Link)
+	if err != nil {
+		return err
 	}
 	if err := p.refuse(target.EscapedPath()); err != nil {
+		return err
+	}
+	ctl := nethttp.NewResponseController(w)
+	if err := extendBodyRead(ctl, r); err != nil {
 		return err
 	}
 	g, err := s.enterAsGuest(r.Context(), p, call.Session, isStream(r))
@@ -124,11 +124,37 @@ func (s *Service) Pass(
 	// The other Core can answer before the proxy has read the end of the body. An
 	// HTTP/1 server closes the body once an answer begins, and the failed read would
 	// then cut the answer off.
-	if err := nethttp.NewResponseController(w).EnableFullDuplex(); err != nil {
+	if err := ctl.EnableFullDuplex(); err != nil {
 		return err
 	}
 	proxy.ServeHTTP(personWriter{w}, r)
 	return err
+}
+
+// passPeer returns the peer of the link with the given key. It returns an error that
+// wraps ErrDown and names the link when the link has none.
+func (s *Service) passPeer(ctx context.Context, key Key) (*peer, error) {
+	if p, ok := s.peer(key); ok {
+		return p, nil
+	}
+	var l Link
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&l).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return nil, err
+	}
+	return nil, errors.Wrap(ErrDown, l.Name)
+}
+
+// extendBodyRead gives the body of r more time than the read timeout of the server,
+// which suits small requests. A call with no body gets no deadline: net/http already
+// waits for the end of its connection, and a deadline would end the call.
+func extendBodyRead(ctl *nethttp.ResponseController, r *nethttp.Request) error {
+	if r.ContentLength == 0 {
+		return nil
+	}
+	return ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 }
 
 // personWriter ends the stream of a person who stops reading. ReverseProxy would wait

@@ -52,7 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -1098,10 +1098,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/delete",
 		),
-		LinkCopyPlan: unary[linkcopy.PlanRequest, linkcopy.PlanResponse](
-			router,
-			"/api/v1/link/copy/plan",
-		),
 		LinkBackupRetrieve: unary[struct{}, linkbackup.RetrieveResponse](
 			router,
 			"/api/v1/link/backup/retrieve",
@@ -1119,6 +1115,50 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LinkBackupDelete: unary[linkbackup.DeleteRequest, struct{}](
 			router,
 			"/api/v1/link/backup/delete",
+		),
+		ReplicationRuleCreate: unary[replication.CreateRequest, replication.CreateResponse](
+			router,
+			"/api/v1/link/replication/rule/create",
+		),
+		ReplicationRuleRetrieve: unary[replication.RetrieveRequest, replication.RetrieveResponse](
+			router,
+			"/api/v1/link/replication/rule/retrieve",
+		),
+		ReplicationRuleDelete: unary[replication.DeleteRequest, struct{}](
+			router,
+			"/api/v1/link/replication/rule/delete",
+		),
+		ReplicationRuleDispatch: unary[replication.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathReplicationRuleDispatch,
+		),
+		ReplicationRulePreview: unary[replication.PreviewRequest, replication.PreviewResponse](
+			router,
+			"/api/v1/link/replication/rule/preview",
+		),
+		ReplicationRuleApplied: unary[replication.AppliedRequest, replication.AppliedResponse](
+			router,
+			"/api/v1/link/replication/rule/applied",
+		),
+		ReplicationDestinationRetrieve: unary[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse](
+			router,
+			"/api/v1/link/replication/destination/retrieve",
+		),
+		ReplicationDestinationSet: unary[replication.SetDestinationRequest, struct{}](
+			router,
+			"/api/v1/link/replication/destination/set",
+		),
+		ReplicationCopyAgain: unary[replication.CopyAgainRequest, struct{}](
+			router,
+			"/api/v1/link/replication/copy_again",
+		),
+		ReplicationReadBack: unary[replication.ReadBackRequest, struct{}](
+			router,
+			"/api/v1/link/replication/read_back",
+		),
+		ReplicationStopReadBack: unary[replication.StopReadBackRequest, struct{}](
+			router,
+			"/api/v1/link/replication/stop_read_back",
 		),
 		LinkConnect: linkConnect,
 		LinkPass:    linkPass,

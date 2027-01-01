@@ -239,6 +239,63 @@ var _ = Describe("Breaker", func() {
 		})
 	})
 
+	Describe("WaitOr", func() {
+		var (
+			clock  *timetestutil.Clock
+			b      breaker.Breaker
+			waited chan bool
+			wg     *sync.WaitGroup
+		)
+		BeforeEach(func() {
+			clock = &timetestutil.Clock{}
+			b = MustSucceed(breaker.NewBreaker(breaker.Config{
+				BaseInterval: 10 * time.Millisecond,
+				Scale:        2,
+				MaxRetries:   breaker.InfiniteRetries,
+				Clock:        clock,
+			}))
+			waited = make(chan bool, 1)
+			wg = &sync.WaitGroup{}
+			DeferCleanup(wg.Wait)
+		})
+		wait := func(ctx context.Context, wake <-chan struct{}) {
+			wg.Go(func() { waited <- b.WaitOr(ctx, wake) })
+		}
+
+		It("Should end on a wake, and start at the base interval again", func(
+			ctx SpecContext,
+		) {
+			wait(ctx, nil)
+			advanceTo(clock, waited, 10*time.Millisecond)
+			wake := make(chan struct{})
+			wait(ctx, wake)
+			Eventually(clock.Pending).Should(Equal(1))
+			close(wake)
+			Eventually(waited).Should(Receive(BeTrue()))
+			Expect(clock.Pending()).To(Equal(0))
+			wait(ctx, nil)
+			advanceTo(clock, waited, 10*time.Millisecond)
+		})
+
+		It("Should wait as Wait does without a wake", func(ctx SpecContext) {
+			for _, ms := range []int{10, 20, 40} {
+				wait(ctx, make(chan struct{}))
+				advanceTo(clock, waited, time.Duration(ms)*time.Millisecond)
+			}
+		})
+
+		It("Should return false when the context is canceled", func(
+			specCtx SpecContext,
+		) {
+			ctx, cancel := context.WithCancel(specCtx)
+			DeferCleanup(cancel)
+			wait(ctx, make(chan struct{}))
+			Eventually(clock.Pending).Should(Equal(1))
+			cancel()
+			Eventually(waited).Should(Receive(BeFalse()))
+		})
+	})
+
 	It("Should stop scaling the interval at the max interval", func(ctx SpecContext) {
 		clock := &timetestutil.Clock{}
 		b := MustSucceed(breaker.NewBreaker(breaker.Config{

@@ -18,7 +18,6 @@ import {
   scopedActionZ,
 } from "@/link/actions.gen";
 import { backup } from "@/link/backup";
-import { linkCopy } from "@/link/copy";
 import {
   type Key,
   keyZ,
@@ -81,8 +80,6 @@ export class Client extends statused.Client<
 > {
   /** The client of the backups that this Core keeps of the linked Cores. */
   readonly backups: backup.Client;
-  /** The client of the tasks that copy channels to the linked Cores. */
-  readonly copies: linkCopy.Client;
   private readonly connect: ClientConfig["connect"];
 
   constructor(cfg: ClientConfig) {
@@ -109,7 +106,6 @@ export class Client extends statused.Client<
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
     this.backups = new backup.Client(cfg);
-    this.copies = new linkCopy.Client(cfg);
     this.connect = cfg.connect;
   }
 
