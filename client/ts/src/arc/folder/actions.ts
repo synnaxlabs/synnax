@@ -16,6 +16,7 @@ import type { Folder } from "@/arc/folder/types.gen";
 
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   parent: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });
@@ -27,7 +28,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a folder in order. Path actions edit only the folder's name,
- * parent, and project.
+ * handle, parent, and project.
  * @throws {Error} if the folder cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);
