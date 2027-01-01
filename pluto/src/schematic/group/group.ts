@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,7 @@ const {
   isContainer,
   isLaidOut,
   isPlain,
+  isSeen,
   paddingOf,
 } = Node.GroupBox;
 
@@ -394,6 +395,15 @@ export const lockHolderOf = (
 /** lockedOf returns the keys of the locked nodes. */
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(nodes.filter((n) => n.locked).map((n) => n.key));
+
+/** seenOf returns, for each group that fits its parts, whether it draws something of
+ * its own. */
+export const seenOf = (nodes: readonly schematic.Node[]): Map<string, boolean> =>
+  new Map(
+    nodes.flatMap(({ key, config, name }) =>
+      isConfig(config) && !isContainer(config) ? [[key, isSeen(config, name)]] : [],
+    ),
+  );
 
 // The symbols and groups among the keys that act alone. Only nodes take a lock.
 const lockUnitsOf = (

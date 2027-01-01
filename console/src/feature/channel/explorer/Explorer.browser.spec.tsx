@@ -774,6 +774,22 @@ describe("channel explorer", () => {
     });
   });
 
+  describe("create", () => {
+    it("should open the channel dialog from its button", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: "Create channel" }));
+      expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    });
+
+    it("should offer nothing to create when no channel matches a search", async () => {
+      await renderExplorer();
+      search(uniqueName("absent"));
+      const empty = (await screen.findByText("No channels match")).parentElement;
+      assertDefined(empty);
+      expect(within(empty).queryByText("Create channel")).toBeNull();
+    });
+  });
+
   describe("line", () => {
     it("should open the page of the channel on a plain click", async () => {
       const ch = await createVirtualChannel(client);

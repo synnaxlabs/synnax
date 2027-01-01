@@ -19,7 +19,7 @@ const setup = (initial: number | null = null) => {
   let now = TimeStamp.seconds(100);
   const clock = () => now;
   const { result, rerender } = renderHook(
-    (props: Command.UseLastSentProps) => Command.useLastSent(props),
+    (props: Command.UseNewestProps) => Command.useNewest(props),
     {
       initialProps: { reported: { a: initial }, lost: false, channels: [1] },
       wrapper: ({ children }) =>
@@ -38,7 +38,7 @@ const setup = (initial: number | null = null) => {
   };
 };
 
-describe("Command.useLastSent", () => {
+describe("Command.useNewest", () => {
   it("should return the reported command when nothing was sent", () => {
     const h = setup(1);
     expect(h.get()).toBe(1);

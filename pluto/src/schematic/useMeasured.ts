@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -61,7 +61,7 @@ export const useMeasured = (): Measured => {
       const node = nodeOf(key);
       if (node == null || sizeOf(key) == null) return null;
       const body = Diagram.internalNodeBox(node);
-      return Node.GroupBox.partBox(body, keepout?.extents().get(key));
+      return Node.GroupBox.drawnBox({ box: body, reach: keepout?.extents().get(key) });
     },
     besideOf: (keys) => {
       const boxes = keys.flatMap((key) => {

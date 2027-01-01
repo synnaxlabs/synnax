@@ -41,11 +41,6 @@
     ],
     "console/src/feature/task/Toolbar.css": ["lyra-icon", "lyra-list__item"],
     "console/src/feature/theme/Modal.css": ["lyra-modal__body"],
-    "console/src/platform/channel/CalculatedModal.css": [
-      "lyra-field__expression",
-      "lyra-modal",
-      "pluto-editor"
-    ],
     "console/src/platform/connection/Indicator.css": [
       "lyra-status-indicator__core",
       "lyra-status-indicator__track"

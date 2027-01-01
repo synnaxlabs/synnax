@@ -456,7 +456,9 @@
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
   beside them. Both widths follow the size of its text. Its step buttons go first, so a
-  new step never hides the state. A change of type widens a column that is too narrow.
+  new step never hides the state. A change of type, and an edit or a paste that makes a
+  cell need more room, such as a step or a larger size, widen a column that is too
+  narrow. A fill widens it at most to the width of the column that it repeats.
 - A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
 - The light of a wait goes round the control, as on a schematic, and "Not applied" shows
@@ -1113,6 +1115,11 @@
   others keep the parts in line with one gap, 12 px until a person sets it, and align
   them to the start, the center, or the end. A grid sets its columns, and starts about
   as wide as it is tall.
+- The bodies of the parts line up, not their names, so a pipe between two of them stays
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.

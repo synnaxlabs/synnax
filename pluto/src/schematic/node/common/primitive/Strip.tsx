@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/node/common/primitive/StateStrip.css";
+import "@/schematic/node/common/primitive/Strip.css";
 
 import { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -26,26 +26,26 @@ export const STRIP_HEIGHT = CSS.variable("symbol-strip-height");
  */
 export const STRIPPED_CLASS = CSS.BM("symbol", "stripped");
 
-export interface StateStripProps {
+export interface StateFillProps {
   /** The color of the state. A state with no color leaves the strip empty. */
   value?: color.Crude;
 }
 
-/** StateStrip fills a strip with the color of the state that a device reports. */
-export const StateStrip = ({ value }: StateStripProps): ReactElement => (
+/** StateFill fills a strip with the color of the state that a device reports. */
+export const StateFill = ({ value }: StateFillProps): ReactElement => (
   <div
     className={CSS.BE("symbol-strip", "state")}
     style={{ [STATE]: color.hex(value) }}
   />
 );
 
-export interface ControlStripProps extends StateStripProps {
+export interface ControlStripProps extends StateFillProps {
   /** The color of the control above, which the border takes. It is gray without one. */
   strokeColor?: color.Crude;
   className?: string;
 }
 
-/** ControlStrip is the strip of a {@link StateStrip} that closes a control. */
+/** ControlStrip closes a control with a strip that a {@link StateFill} fills. */
 export const ControlStrip = ({
   strokeColor,
   value,
@@ -62,7 +62,7 @@ export const ControlStrip = ({
       )}
       style={{ [SYMBOL_COLOR]: symbolColor }}
     >
-      <StateStrip value={value} />
+      <StateFill value={value} />
     </div>
   );
 };

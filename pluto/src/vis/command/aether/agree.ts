@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import * as z from "zod";
+
 /** What a field asked its target for last. */
 export interface Asked<V> {
   value: V;
   /** How many values the field has sent. A rise marks a new request for one value. */
   sends: number;
 }
+
+/** @returns the schema of an {@link Asked} that holds a value of the given schema. */
+export const askedZ = <V extends z.ZodType>(value: V) =>
+  z.object({ value, sends: z.number() });
 
 // How far a measured number can be from what was asked, as a share of the change.
 const TOLERANCE = 0.05;
@@ -47,6 +53,20 @@ export const agree = <V extends number | string>(
   if (from == null) return false;
   return Math.abs(reported - asked) <= TOLERANCE * Math.abs(asked - from);
 };
+
+/**
+ * @returns whether a check follows the value that a device reports: it is what the
+ * device was asked for, and it is not old.
+ * @param asked - Null while nobody knows it, as while a person types another value.
+ * @param reported - Null while the device reports nothing that asked can equal.
+ */
+export const showsCheck = <V extends number | string>(
+  asked: V | null | undefined,
+  reported: V | null | undefined,
+  stale: boolean,
+  options?: AgreeOptions,
+): boolean =>
+  asked != null && reported != null && !stale && agree(asked, reported, options);
 
 /**
  * @returns whether a device that reported from when it was asked has moved toward what

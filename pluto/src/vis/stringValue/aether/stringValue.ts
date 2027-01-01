@@ -20,7 +20,7 @@ import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 
-export const stateZ = live.stateZ.extend({
+export const stateZ = live.stateZ.extend(command.waitStateZ(z.string()).shape).extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
@@ -37,11 +37,6 @@ export const stateZ = live.stateZ.extend({
   // asked draws a check after the value while it equals this text. It is absent while a
   // person types another.
   asked: z.string().optional(),
-  // sent is the text that a person sent last from the control that this value belongs
-  // to. Absent, the value waits for nothing.
-  sent: command.sentZ(z.string()).optional(),
-  // wait is what the control shows of sent.
-  wait: command.waitPhaseZ.default("idle"),
 });
 
 // Lyra fades overflowing text over its last 2.25rem.
@@ -67,7 +62,7 @@ interface Layout extends render.BoxedLayout {
 interface InternalState {
   live: live.Live<string>;
   fontString: string;
-  wait?: command.Wait<string>;
+  wait: command.LeafWait<string>;
 }
 
 /**
@@ -87,38 +82,21 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.wait ??= new command.LeafWait(this, () => ({
+      value: this.state.received ? i.live.source.value().data : null,
+    }));
     i.live = new live.Live(ctx, i.live, this, {
       source: this.state.telem,
-      onChange: () => this.followSent(),
+      onChange: () => i.wait.update(),
     });
     const { size, weight } = this.state.look;
     i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
-    this.followSent();
+    i.wait.update();
   }
 
   override afterDelete(): void {
-    this.internal.wait?.stop();
+    this.internal.wait.stop();
     this.internal.live.cleanup();
-  }
-
-  // followSent tells the wait what was sent and what the device reports of it.
-  private followSent(): void {
-    const { internal: i } = this;
-    const { sent, received } = this.state;
-    if (sent == null) {
-      i.wait?.stop();
-      return;
-    }
-    i.wait ??= new command.Wait(() => this.reportWait());
-    i.wait.update(sent, received ? i.live.source.value().data : null);
-    this.reportWait();
-  }
-
-  // An update from main can carry the phase from before the last change, so this also
-  // runs after each update.
-  private reportWait(): void {
-    const wait = this.internal.wait?.phase ?? "idle";
-    if (wait !== this.state.wait) this.setState((p) => ({ ...p, wait }));
   }
 
   get box(): box.Box {
@@ -154,7 +132,7 @@ export class StringValue
     const text = empty ? this.state.placeholder : value;
     if (text.length === 0) return null;
     const { size } = this.state.look;
-    const agrees = asked != null && !stale && command.agree(asked, value);
+    const agrees = command.showsCheck(asked, value, stale);
     const room = agrees ? command.CHECK_GAP + size : 0;
     const width = Math.max(0, box.width(full) - room);
     const b = box.construct(box.topLeft(full), width, box.height(full));
