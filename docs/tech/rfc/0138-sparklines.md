@@ -92,7 +92,7 @@ section, with a picker of nine places for the number.
   The cell shows the same redline in a bar under the number and the line, so its color
   never sits behind either.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
-  last picture and dims with the stale number.
+  last picture.
 - A stretch with no samples breaks the line when it is longer than three spans (§3.2).
   When most points of the channel lie further apart than a span, the limit is eight
   times their usual distance instead. A slow channel then draws one line, not a break at
