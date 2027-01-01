@@ -2009,6 +2009,21 @@ var _ = Describe("Read", func() {
 			))
 		})
 
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where good stamps repeat its last one", func() {
+			root.channel(idx(1))
+			root.file(1, 1, append(stamps(10, 11, 12, 12, 12), stamps(20)...))
+			root.pointers(1, old{10, 13, 1, 0, 40}, old{20, 21, 1, 40, 8})
+			root.channel(data(telem.StringT))
+			text := strs("aaaa", "bbbb", "cccc")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 21, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 12, 1, 0, 0, 24, 3)},
+			))
+		})
+
 		It("Should end a cut variable-type pointer at the next good stamp after the "+
 			"lost stamp of its last sample", func() {
 			root.channel(idx(1))
