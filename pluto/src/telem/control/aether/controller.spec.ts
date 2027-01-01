@@ -34,7 +34,8 @@ import { control } from "@/telem/control/aether";
 import { createHold, openWrapped } from "@/telem/control/testutil";
 import { renderAether } from "@/testutil/internal";
 
-const client = createTestClient();
+// Keeps no change stream, so nothing races with the answers of `statesOf`.
+const client = createTestClient({ cache: false });
 const hold = createHold(client);
 
 const CONTROLLER_KEY = "controller-1";
@@ -43,6 +44,11 @@ const SOURCE = schematic.resourceID(uuid.create());
 
 const createStored = async (): Promise<channel.Channel> =>
   await newStoredChannel(client, DataType.FLOAT32);
+
+/** The control state of channels that the Core has now. The state that a client follows
+ * can lag the Core, and lag another client. */
+const statesOf = async (...keys: channel.Key[]) =>
+  await client.control.store.retrieve(keys, { refresh: true });
 
 const valuesOf = async (key: channel.Key): Promise<unknown[]> =>
   Array.from(await client.read(TimeRange.MAX, key));
@@ -111,7 +117,7 @@ const setup = async (
       })) ?? [],
     /** The name of the one writer that holds every channel, or null. */
     holder: async (): Promise<string | null> => {
-      const states = await client.control.retrieve(channels);
+      const states = await statesOf(...channels);
       const names = new Set(states.map(({ subject }) => subject.name));
       if (states.length < channels.length || names.size !== 1) return null;
       return Array.from(names)[0];
@@ -256,7 +262,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     setState({ source: SOURCE });
     controller.acquire();
     await expect.poll(status).toEqual("acquired");
-    const [state] = await client.control.retrieve([ch.key]);
+    const [state] = await statesOf(ch.key);
     expect(state.subject).toMatchObject({ name: CONTROLLER_NAME, source: SOURCE });
     // Without the source, only the key can tell that the subject is its own.
     expect(controller.holds({ ...state.subject, source: undefined })).toBe(true);
@@ -265,7 +271,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   // The control state can report the release after the writer closed.
   it("should know the subject of its last writer until it opens another", async () => {
     const { controller, ch, status } = await setupHeld();
-    const [{ subject }] = await client.control.retrieve([ch.key]);
+    const [{ subject }] = await statesOf(ch.key);
     controller.release();
     await expect.poll(status).toEqual("released");
     expect(controller.holds(subject)).toBe(true);
@@ -593,6 +599,164 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     expect(openWriter).toHaveBeenCalledOnce();
   });
 
+  describe("when the Core ends the stream of the writer during a command", () => {
+    const ENDS: [string, () => Error][] = [
+      ["no call waits", () => new framer.WriterClosedError()],
+      ["another call waits", () => new EOF()],
+    ];
+
+    it.each(ENDS)("should send the command again when %s", async (_, createError) => {
+      const openWriter: Mock<control.OpenWriter> = vi.fn(async (client, config) => {
+        if (openWriter.mock.calls.length > 1) return await client.openWriter(config);
+        let handleEnd: (err: Error) => void = () => {};
+        return await openWrapped(client, config, (w) => ({
+          onEnd: (handler: typeof handleEnd) => {
+            handleEnd = handler;
+            return () => {};
+          },
+          write: async () => {
+            // Frees the control on the Core, as the end of the stream does.
+            await w.close();
+            const err = createError();
+            handleEnd(err);
+            throw err;
+          },
+        }));
+      });
+      const { command, status, statuses, stored } = await setupHeld(openWriter);
+      command.set(1);
+      await expect.poll(stored).toEqual([1]);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+      expect(status()).toEqual("acquired");
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should open one writer for two commands", async () => {
+      const { openWriter } = countWriters(
+        vi
+          .fn()
+          .mockImplementationOnce(() => {
+            throw new framer.WriterClosedError();
+          })
+          .mockImplementationOnce(() => {
+            throw new framer.WriterClosedError();
+          }),
+      );
+      const { command, stored } = await setupHeld(openWriter);
+      command.set(1);
+      command.set(2);
+      await expect.poll(stored).toHaveLength(2);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("a command during a release", () => {
+    it("should be refused with a status, and the next one after it sent", async () => {
+      const closing = Promise.withResolvers<void>();
+      const close = vi.fn();
+      const openWriter = vi.fn<control.OpenWriter>(
+        async (client, config) =>
+          await openWrapped(client, config, (w) => ({
+            close: async () => {
+              close();
+              await w.close();
+              // Only the release waits, so a command can finish its own close first.
+              if (close.mock.calls.length === 1) await closing.promise;
+            },
+          })),
+      );
+      const { controller, command, ch, holder, status, statuses, stored } =
+        await setupHeld(openWriter);
+      controller.release();
+      await expect.poll(() => close).toHaveBeenCalledOnce();
+      const refused = text(
+        "Failed to command channel",
+        expect.stringContaining("Control was released"),
+      );
+      command.set(1);
+      await expect.poll(statuses).toHaveLength(1);
+      await expect(controller.command(ch.key, [2])).rejects.toThrow(
+        "Control was released",
+      );
+      expect(statuses()).toEqual([{ ...refused, name: expect.any(String) }]);
+      closing.resolve();
+      await expect.poll(status).toEqual("released");
+      await expect.poll(holder).toBeNull();
+      expect(openWriter).toHaveBeenCalledOnce();
+      command.set(3);
+      await expect.poll(stored).toEqual([3]);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+      expect(status()).toEqual("acquired");
+    });
+
+    it.each([
+      ["its writer is closed", () => new framer.WriterClosedError()],
+      ["the connection drops", () => new StreamClosed()],
+    ])("should not take control back when %s", async (_, createError) => {
+      const [first, second] = [
+        Promise.withResolvers<void>(),
+        Promise.withResolvers<void>(),
+      ];
+      const write = vi
+        .fn()
+        .mockImplementationOnce(async () => await first.promise)
+        .mockImplementationOnce(async () => await second.promise);
+      const openWriter = vi.fn<control.OpenWriter>(
+        async (client, config) => await openWrapped(client, config, () => ({ write })),
+      );
+      const { controller, ch, holder, status } = await setupHeld(openWriter);
+      const sent = controller.command(ch.key, [1]);
+      controller.release();
+      // The release now waits for the first command, and not for the second.
+      await statesOf(ch.key);
+      const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
+        "Control was released",
+      );
+      await expect.poll(() => write).toHaveBeenCalledTimes(2);
+      first.resolve();
+      await sent;
+      await expect.poll(status).toEqual("released");
+      second.reject(createError());
+      await refused;
+      await expect.poll(holder).toBeNull();
+      expect(openWriter).toHaveBeenCalledOnce();
+      expect(status()).toEqual("released");
+    });
+
+    it("should not take control back when it looked up the holder first", async () => {
+      const first = Promise.withResolvers<void>();
+      const lookup = Promise.withResolvers<[]>();
+      const write = vi.fn(async () => await first.promise);
+      const openWriter = vi.fn<control.OpenWriter>(
+        async (client, config) => await openWrapped(client, config, () => ({ write })),
+      );
+      const { controller, ch, holder, status } = await setupHeld(openWriter);
+      const { client: mounted } = controller;
+      assert(mounted != null);
+      const sent = controller.command(ch.key, [1]);
+      controller.release();
+      // The release now waits for the first command, and not for the second.
+      await statesOf(ch.key);
+      // The writer holds the channel with less authority than the controller wants.
+      controller.setState((p) => ({ ...p, authority: 5 }));
+      vi.spyOn(controller, "authorityOf").mockReturnValueOnce(0);
+      const retrieve = vi
+        .spyOn(mounted.control, "retrieve")
+        .mockReturnValueOnce(lookup.promise);
+      const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
+        "Control was released",
+      );
+      expect(retrieve).toHaveBeenCalledOnce();
+      first.resolve();
+      await sent;
+      await expect.poll(status).toEqual("released");
+      lookup.resolve([]);
+      await refused;
+      await expect.poll(holder).toBeNull();
+      expect(openWriter).toHaveBeenCalledOnce();
+    });
+  });
+
   describe("when the writer ends with no release", () => {
     it("should report a refused write once and act on the next command", async () => {
       const openWriter = refuseFirst();
@@ -659,7 +823,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       ends[0](new framer.WriterClosedError());
       controller.returnChannels([ch.key]);
       // A round trip to the Core gives a wrong acquire the time to open a writer.
-      await client.control.retrieve([ch.key]);
+      await statesOf(ch.key);
       expect(openWriter).toHaveBeenCalledOnce();
       expect(status()).toEqual("failed");
     });
@@ -703,7 +867,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       commandOn(controller, a.key);
       /** The authority of the controller on a channel, or null when it holds none. */
       const authorityOn = async ({ key }: channel.Channel): Promise<number | null> => {
-        const states = await client.control.retrieve({ keys: [key] });
+        const states = await statesOf(key);
         const state = states.find(({ subject }) => controller.holds(subject));
         return state?.authority ?? null;
       };
@@ -761,7 +925,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           await openWrapped(client, config, (w) => ({
             close: async () => {
               // The lookups of the take end before the writer closes.
-              for (let i = 0; i < 4; i++) await client.control.retrieve([a.key]);
+              for (let i = 0; i < 4; i++) await statesOf(a.key);
               await w.close();
             },
           })),
@@ -1034,8 +1198,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
 
     it("should leave a channel to the writer that holds it when it commands it", async () => {
-      const { controller, a, b, command, authorities, setAuthority } =
-        await setupPair();
+      const { controller, a, b, authorities, setAuthority } = await setupPair();
       setAuthority(5);
       controller.takeChannels({ channels: [a.key] });
       await expect.poll(authorities).toEqual([5, 0]);
@@ -1046,9 +1209,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           return states?.map(({ authority }) => authority);
         })
         .toEqual([1]);
-      command.set(3);
-      commandOn(controller, a.key).set(4);
-      await expect.poll(async () => await valuesOf(a.key)).toEqual([4]);
+      await controller.command(b.key, [3]);
       expect(await authorities()).toEqual([5, null]);
     });
   });
@@ -1157,7 +1318,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await expect.poll(async () => await valuesOf(keyed.key)).toEqual([3]);
     expect(await valuesOf(named.key)).toEqual([]);
     const authorities = async () => {
-      const states = await client.control.retrieve([keyed.key, named.key]);
+      const states = await statesOf(keyed.key, named.key);
       return states.map(({ authority }) => authority);
     };
     controller.takeChannels({ channels: [keyed.key], absolute: true });

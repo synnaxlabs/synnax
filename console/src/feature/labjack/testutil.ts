@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,9 +19,8 @@ type ThermocoupleReadChannel = Extract<Task.ReadChannel, { type: "thermocouple" 
 type AnalogWriteChannel = Extract<Task.WriteChannel, { type: "analog" }>;
 type DigitalWriteChannel = Extract<Task.WriteChannel, { type: "digital" }>;
 
-/** Builds a Core-safe device identifier (2-12 chars, letter first). */
-const createIdentifier = (): string =>
-  `l${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12);
+/** Builds a lowercase Core-safe device identifier (2-12 chars, letter first). */
+const createIdentifier = (): string => `l${id.create().toLowerCase()}`.slice(0, 12);
 
 export interface CreateLabJackDeviceOptions {
   model?: Device.Model;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -331,7 +332,7 @@ describe("Read", () => {
     expect(register.channel).not.toBe(0);
 
     const coilCh = await client.channels.retrieve(coil.channel);
-    expect(coilCh.handle).toBe(`${dev.name}_coil_input_0`);
+    expect(coilCh.handle).toBe(handleOf(`${dev.name}_coil_input_0`));
     const registerCh = await client.channels.retrieve(register.channel);
     expect(registerCh.handle.startsWith(`${dev.name}_register_input_1`)).toBe(true);
     expect(registerCh.dataType.toString()).toBe("uint16");
@@ -551,7 +552,7 @@ describe("Read", () => {
       const [firstCh, secondCh] = await Promise.all(
         [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
       );
-      expect(secondCh.handle).toBe(`${firstCh.handle}_2`);
+      expect(secondCh.handle).toBe(handleOf(`${firstCh.handle}_2`));
       await save((c) => ({ disabled: c.key !== first.key }));
       expect(await deploy()).toEqual([firstKey, secondKey]);
     });
@@ -585,7 +586,7 @@ describe("Read", () => {
     const [str] = created.config.channels;
     expect(str).toMatchObject({ type: "input_register_string", length: 6 });
     const ch = await client.channels.retrieve(str.channel);
-    expect(ch.handle).toBe(`${dev.name}_register_input_305_str`);
+    expect(ch.handle).toBe(handleOf(`${dev.name}_register_input_305_str`));
     expect(ch.dataType.toString()).toBe("string");
   });
 
@@ -640,7 +641,7 @@ describe("Read", () => {
     const [bit] = created.config.channels;
     expect(bit).toMatchObject({ address: 141, bit: 5 });
     const ch = await client.channels.retrieve(bit.channel);
-    expect(ch.handle).toBe(`${dev.name}_register_bit_input_141_5`);
+    expect(ch.handle).toBe(handleOf(`${dev.name}_register_bit_input_141_5`));
     expect(ch.dataType.toString()).toBe("uint8");
   });
 
@@ -886,6 +887,23 @@ describe("Read", () => {
         "false",
         "true",
       ]);
+    });
+
+    it("should put the channel of a free address in the folder of the selected one", async () => {
+      const { container } = await renderChannels([
+        { ...holding(0, "uint16"), name: "engine.speed" },
+        { ...holding(3, "uint16"), name: "tank.level" },
+      ]);
+      fireEvent.click(within(getItems()[0]).getAllByRole("checkbox")[0]);
+      const track = container.querySelector<HTMLElement>(".console-modbus__track");
+      if (track == null) throw new Error("no track");
+      vi.spyOn(track, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 400, 8),
+      );
+      fireEvent.pointerMove(track, { clientX: 150 });
+      fireEvent.click(track);
+      await waitFor(() => expect(getItems()).toHaveLength(3));
+      expect(within(getItems()[2]).getByText("engine")).toBeTruthy();
     });
 
     it("should not add a channel from the map of a read-only task", async () => {

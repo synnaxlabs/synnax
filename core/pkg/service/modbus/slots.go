@@ -10,7 +10,6 @@
 package modbus
 
 import (
-	"cmp"
 	"context"
 
 	"github.com/synnaxlabs/gorp"
@@ -49,7 +48,7 @@ func slot(
 ) config.Slot {
 	s := config.EntrySlot(key, i, "channel", "name")
 	s.Channel, s.Entry, s.Disabled = held, address+" of "+srv.Name, disabled
-	s.Name = cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name())
+	s.Name, s.Default = name, channel.EscapeName(srv.Name)+"_"+loc.name()
 	s.DataType, s.Accepts = loc.newDataType(), loc.channelTypes()
 	s.Converts = loc.form != stringForm
 	return s
@@ -93,7 +92,8 @@ func (s *Service) readSlots(
 		case InputRegisterReadChannel:
 			scaled, raw = v.Scale, v.Raw
 		}
-		in = in.Input(scaled != nil)
+		in.Scale = scaled
+		in = in.Input()
 		slots = append(slots, in)
 		if raw != nil {
 			slots = append(slots, in.Raw(raw.Channel))
@@ -129,11 +129,9 @@ func (s *Service) writeSlots(
 			loc,
 			base.Disabled,
 		)
-		if base.Name == "" {
-			out.Name += "_cmd"
-		}
+		out.Default += "_cmd"
 		// The Driver skips a command that it cannot convert.
-		out.Misfit = config.MisfitKeep
+		out.Misfit, out.Command = config.MisfitKeep, true
 		slots = append(slots, out)
 	}
 	return slots, nil

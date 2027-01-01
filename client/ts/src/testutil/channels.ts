@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 
 import { channel } from "@/channel";
 import type Synnax from "@/client";
@@ -19,7 +20,7 @@ export const newStoredChannel = async (
   client: Synnax,
   dataType: DataType = DataType.FLOAT64,
 ): Promise<channel.Channel> =>
-  await client.channels.create({ name: id.create(), dataType });
+  await client.channels.create({ name: id.create().toLowerCase(), dataType });
 
 /**
  * @returns the output channel of a new calculation that runs expression. The output
@@ -28,7 +29,7 @@ export const newStoredChannel = async (
 export const newCalculatedChannel = async (
   client: Synnax,
   expression: string,
-  name: string = id.create(),
+  name: string = id.create().toLowerCase(),
 ): Promise<channel.Channel> => {
   const { output } = await client.calculations.create({ name, expression });
   return await client.channels.retrieve(output);
@@ -40,7 +41,7 @@ export const newVirtualChannel = async (
   folder?: group.Group,
 ): Promise<channel.Channel> =>
   await client.channels.create({
-    name: id.create(),
+    name: id.create().toLowerCase(),
     dataType: DataType.FLOAT64,
     virtual: true,
     group: folder?.key,
@@ -53,13 +54,13 @@ export const createChannelGroup = async (
 ): Promise<group.Group> =>
   await client.groups.create(
     parent == null
-      ? { name: id.create(), scope: "channel" }
-      : { name: id.create(), parent: group.resourceID(parent.key) },
+      ? { name: id.create().toLowerCase(), scope: "channel" }
+      : { name: id.create().toLowerCase(), parent: group.resourceID(parent.key) },
   );
 
 export const newVirtualBoolChannel = async (client: Synnax): Promise<channel.Channel> =>
   await client.channels.create({
-    name: id.create(),
+    name: id.create().toLowerCase(),
     dataType: DataType.BOOLEAN,
     virtual: true,
   });
@@ -94,7 +95,7 @@ export const builtinsFetches = (
 ): Promise<unknown>[] =>
   send.mock.calls.flatMap(([target, req], i) =>
     isBuiltinsFetch(target, req)
-      ? [send.mock.results[i].value as Promise<unknown>]
+      ? [mustAt(send.mock.results, i).value as Promise<unknown>]
       : [],
   );
 

@@ -22,6 +22,7 @@ from synnax import (
     group as group_,
     project as project_,
     ranger,
+    resource,
     text,
 )
 from synnax.resource import ID
@@ -322,7 +323,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class YAxis(BaseModel):
@@ -462,7 +463,7 @@ class LinePlot(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     title: Title = Field(default_factory=lambda: Title())
     legend: Legend = Field(default_factory=lambda: Legend())
     channels: Channels = Field(default_factory=lambda: Channels())

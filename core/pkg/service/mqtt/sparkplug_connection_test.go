@@ -126,6 +126,30 @@ var _ = Describe("Sparkplug B host session", func() {
 			},
 		)
 
+		It("Should stop while the client blocks the offline message",
+			func(ctx SpecContext) {
+				stall := newPublishStall(true)
+				factory = stall.factory()
+				dev := createBroker(ctx, rackKey, broker.port, primary("synnax"))
+				data := createChannels(ctx, telem.Float64T)
+				configured, _ := run(ctx, readConfig(
+					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
+				))
+				DeferCleanup(stall.release)
+				Eventually(func() []string { return broker.retained(stateTopic) }).
+					Should(HaveLen(1))
+				stall.armed.Store(true)
+				stopped := make(chan error, 1)
+				go func() { stopped <- configured.Stop(ctx) }()
+				Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+				// The last will carries the message that the client blocked.
+				Eventually(func() bool { return retainedState().Online }).
+					Should(BeFalse())
+				Expect(stall.stalled.Load()).To(BeTrue())
+				Expect(publishWatchers()).To(BeNumerically(">", 0))
+			},
+		)
+
 		It("Should publish no STATE message with no host ID", func(ctx SpecContext) {
 			dev := createBroker(ctx, rackKey, broker.port)
 			data := createChannels(ctx, telem.Float64T)

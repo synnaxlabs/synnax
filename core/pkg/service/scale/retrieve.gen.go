@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
@@ -83,7 +84,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Scale](
 			"search",
 			func(e *Scale) []string {
-				return []string{string(e.Handle), e.Name, e.SerialNumber}
+				return []string{string(e.Handle), string(e.Name), e.SerialNumber}
 			},
 		),
 		sibling:       group.NewNameIndex(tableName, siblingOf),
@@ -184,7 +185,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Scale] {
@@ -265,7 +266,7 @@ func MatchHandles(vals ...handle.Handle) Filter {
 // MatchNames returns a filter for
 // scales whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Scale] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {

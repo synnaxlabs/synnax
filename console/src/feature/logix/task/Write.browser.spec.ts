@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   createItem,
   expectTagError,
 } from "@/feature/logix/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -95,8 +96,8 @@ describe("Logix write task form", () => {
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
     expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
-      [`${tag}_cmd`, "float32"],
-      [`${tag}_Open_cmd`, "boolean"],
+      [handleOf(`${tag}_cmd`), "float32"],
+      [handleOf(`${tag}_Open_cmd`), "boolean"],
     ]);
   });
 
@@ -152,7 +153,7 @@ describe("Logix write task form", () => {
     await renderWrite(draft.key);
     dragOnto(await screen.findByText("Main"), screen.getByText(/^No channels in task/));
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
-    await screen.findByText("Main_Rate_cmd");
+    await screen.findByText("main_rate_cmd");
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({
         key: draft.key,

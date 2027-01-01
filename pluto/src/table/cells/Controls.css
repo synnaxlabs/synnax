@@ -59,7 +59,7 @@
     :is(.pluto-command-field__control, .pluto-command-field__set) {
     --pluto-table-field-height: min(
         var(--pluto-height),
-        100cqh - 2 * (var(--pluto-focus-ring-offset) + 1px)
+        100cqh - 2 * (var(--pluto-focus-ring-offset) + var(--pluto-border-width))
     );
 
     height: var(--pluto-table-field-height);
@@ -76,16 +76,40 @@
     );
 }
 
-/* The cell sizes it, to match the box that the canvas draws a number in. */
+/* A control and its bar sit in the middle of the cell as one. */
+.pluto-table__control--barred {
+    position: relative;
+    margin-bottom: 5px;
+}
+
+.pluto-table__control-bar {
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+}
+
+/* The cell sizes it, to match the box that the canvas draws a number in. That box
+   starts at the side of the cell, past its padding. */
 .pluto-table__control-state {
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: center;
+    margin-left: -1rem;
 
     & > * {
         min-width: 0;
     }
+}
+
+.pluto-table__control-state--named {
+    gap: 5px;
+    padding-left: 1.5rem;
+}
+
+.pluto-table__check {
+    flex: none;
+    width: 13px;
+    height: 13px;
 }
 
 .pluto-table__field {

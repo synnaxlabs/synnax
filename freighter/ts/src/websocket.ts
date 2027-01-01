@@ -308,7 +308,7 @@ class WebSocketStream<
     const msg: ControlMessage = { type: "close", error };
     const waiting = this.receiveCallbacksQueue.splice(0);
     if (waiting.length === 0) return this.addMessage(msg);
-    waiting.forEach(({ resolve }) => resolve(msg));
+    for (const { resolve } of waiting) resolve(msg);
   }
 
   private overflow(): void {

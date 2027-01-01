@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,12 +16,15 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   planChannelNames,
   renderInTaskForm,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const path = deep.path<{
@@ -113,6 +116,43 @@ describe("ChannelName", () => {
     );
   });
 
+  it("should show the folder of a new channel after its name", async () => {
+    await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    const name = await screen.findByText("tank");
+    const folder = screen.getByText("engine.ox");
+    expect(name.compareDocumentPosition(folder)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(getComputedStyle(folder).color).not.toBe(getComputedStyle(name).color);
+  });
+
+  it.each([
+    { typed: "pump", expected: "engine.ox.pump", rule: "keep the folder" },
+    { typed: "valves.pump", expected: "valves.pump", rule: "take the typed folder" },
+  ])("should $rule of a new channel in a rename to $typed", async (rename) => {
+    const editID = Task.getChannelNameID(rename.typed);
+    const { form } = await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, rename.typed));
+    await waitFor(() =>
+      expect(form.current?.get(path.config.name).value).toBe(rename.expected),
+    );
+  });
+
   it("should mark a refused name until the user types another", async () => {
     const editID = Task.getChannelNameID("refused");
     const { form } = await renderInTaskForm(
@@ -188,6 +228,17 @@ describe("ChannelName", () => {
         virtual: true,
       });
 
+    /** Creates a program that names the channel, so its rename opens the dialog. */
+    const createProgram = async (name: string) =>
+      await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `func a() f64 {\n    return ${name}\n}` },
+        },
+      });
+
     it("should show the planned name while the form has none", async () => {
       const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
       const { form } = await renderInTaskFormWithClient(
@@ -246,12 +297,15 @@ describe("ChannelName", () => {
       const ch = await createChannel();
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
-        <Task.ChannelName
-          channel={ch.key}
-          path={path.channel}
-          namePath={path.name}
-          id={editID}
-        />,
+        <>
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
+          <Modals.Stack />
+        </>,
         { client, values: { name: "" } },
       );
       await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
@@ -262,8 +316,36 @@ describe("ChannelName", () => {
       await waitFor(async () => {
         const renamed = await client.channels.retrieve(ch.key);
         expect(renamed.name).toBe(newName);
-        expect(renamed.handle).toBe(ch.handle);
       });
+    });
+
+    it("should show the old name when the user cancels the rename", async () => {
+      const ch = await createChannel();
+      const program = await createProgram(ch.name);
+      const editID = Task.getChannelNameID("live_ch");
+      await renderInTaskFormWithClient(
+        <Tree.Provider items={{}}>
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
+          <Modals.Stack />
+        </Tree.Provider>,
+        { client, values: { name: "" } },
+      );
+      await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
+      Text.edit(editID);
+      const el = await awaitTextEditing(editID);
+      const newName = uniqueName("renamed");
+      act(() => commitTextEdit(el, newName));
+      await screen.findByText(`Rename channel ${ch.name} to ${newName}`);
+      await screen.findByText(program.name);
+      expect(el.textContent).toBe(newName);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(el.textContent).toBe(ch.name));
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
     const createDeleted = async () => {

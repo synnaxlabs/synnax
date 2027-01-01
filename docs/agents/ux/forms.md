@@ -55,7 +55,7 @@ Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is i
 - Delete data and Download data set the time in the same way: fields above a timeline of
   the saved data. Red shows what a delete takes, and blue shows what a file holds.
 - Download data opens on the last hour that has saved data, with its real dates. From a
-  range or a plot, it opens on that time.
+  range, a plot, or a channel on a plot, it opens on that time.
 - Several ranges show by name, each with a button that leaves it out. The other ranges
   on the timeline fade, and a Shift click adds one.
 
@@ -128,16 +128,27 @@ keeps the select.
   in it (Timing, Requests), never Advanced. "Connect from" comes first in Connection. In
   Security, Authentication comes before Encryption, and None is the first choice of
   both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
-  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
+  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`, or
+  `TLS.AddressField` for a server that also takes TLS.
+- The host input takes a pasted URL, or a host with a port, and fills each field that it
+  names. A line under Host names the parts that no field took, such as the login. A URL
+  with another scheme, or an address that the form refuses, pastes as text.
 - A connect form shows a field when Connect might fail on a typical device if nobody
   touches it: the address, the login, the encryption, and what the device dictates, such
   as a baud rate. Every other field sits in a closed section (`Form.OptionalSection`),
   so each form opens at 1280x800 with no scroll.
 - The header of a closed section shows the values of its fields and how many differ from
-  the defaults. The section opens when one of its fields has an error.
+  the defaults. The section opens when one of its fields has an error, or when a check
+  of the whole section fails, such as the health check of an HTTP server.
 - Only those sections open and close. Connection and Security have no caret, so a caret
   always means "you can skip this". The caret hangs in the margin, so every title and
   label starts on one edge.
+- Connect tries the connection before it saves. When that fails, the form stays open,
+  the footer shows what failed with the reason under it, as `Status.Summary` draws every
+  status, and **Save anyway** sits between Cancel and Connect until the connection
+  changes. Cancel and Back stop a test. A rename alone saves with no test, and the
+  button then says **Save**. The header of a stored device says "Edit connection" in
+  place of "Connect".
 - In a window too narrow for its lines, a connect form puts each field on its own line
   and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside
@@ -163,16 +174,19 @@ keeps the select.
   Modbus connect dialog has no tabs.
 - A section holds a whole topic, so a short topic joins its neighbor: the OPC UA login
   and its certificates sit in Security. An action that fills a field sits beside that
-  field ("Find endpoints" beside Mode), not on a line of its own.
+  field ("Find endpoints" beside Message security), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field shows its error as text under it, also in a row or beside another field. An
   error is never only in a tooltip. The other controls of the row stay on the line of
-  the input, and the text widens no input. Older rows, such as the password form, still
-  show the error on hover. Do not copy them. This rule does not cover grid cells.
+  the input, and the text widens no input. A long reason, such as why the TLS proxy did
+  not start, can go under the whole row. Some older rows still show the error on hover.
+  Do not copy them. This rule does not cover grid cells.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
+- Two fields that share one error, such as the start and the end of a range, show it
+  once, under the pair. A warning shows as text in the same places as an error.
 - The header row of a task form, with its rates and other numbers, grows by the lines of
   a message. A message under one of these numbers leaves out the name that the label
   shows: "Must be at least 0".

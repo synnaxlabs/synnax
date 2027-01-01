@@ -51,6 +51,7 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 		})
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 		OpenArcDocument(
 			server,
 			ctx,

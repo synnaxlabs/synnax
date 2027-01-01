@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,14 +50,15 @@ func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
 
-// Handle gives the channel the name of p. Its handle stays.
+// Handle gives the channel the name of p. The Writer changes a handle that follows the
+// name in an action of its own.
 func (p RenamePayload) Handle(c Channel) (Channel, error) {
 	c.Name = p.Name
 	return c, nil
 }
 
-// Handle gives new samples of the channel the unit of p. It returns an error
-// wrapping validate.ErrValidation when the channel has another unit.
+// Handle gives new samples of the channel the unit of p. It returns an error wrapping
+// validate.ErrValidation when the text of the unit is not valid.
 func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
 	return setUnit(c, p.Unit)
 }

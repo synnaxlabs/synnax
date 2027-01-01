@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   commitFieldInput,
   createWithHook,
@@ -115,7 +116,7 @@ describe("DigitalRead", () => {
 
     const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
-    expect(defaultNamed.handle).toBe(`${identifier}_di_0_0`);
+    expect(defaultNamed.handle).toBe(handleOf(`${identifier}_di_0_0`));
     const named = await client.channels.retrieve(c1.channel);
     expect(named.handle).toBe(namedChannel);
   });
@@ -202,12 +203,12 @@ describe("DigitalRead devices", () => {
 });
 
 describe("DigitalRead ports", () => {
-  it("should add a channel on a free line from the port map", async () => {
+  it("should add a channel on a free line from the port map, in the same folder", async () => {
     const dev = await createNIDevice(client, {
       hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
-      createConfig([createChannel(0, 0)], dev.key),
+      createConfig([createChannel(0, 0, { name: "valves.vent" })], dev.key),
     );
     const grid = await screen.findByRole("group", { name: "port1 lines" });
     fireEvent.click(within(grid).getByRole("button", { name: "port1/line2" }));
@@ -216,9 +217,11 @@ describe("DigitalRead ports", () => {
         key: draft.key,
         schemas: NI.Task.DIGITAL_READ_SCHEMAS,
       });
-      expect(saved.config.channels.map(({ port, line }) => [port, line])).toEqual([
-        [0, 0],
-        [1, 2],
+      expect(
+        saved.config.channels.map(({ port, line, name }) => [port, line, name]),
+      ).toEqual([
+        [0, 0, "valves.vent"],
+        [1, 2, "valves."],
       ]);
     });
   });

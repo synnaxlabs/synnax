@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,11 +28,13 @@ import {
   type Scanner,
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
   focusedIn,
   holdBatches,
+  moveToFolder,
   pickMessage,
   pickMessageFormat,
   pickNewMessage,
@@ -625,8 +627,8 @@ describe("MQTT read form", () => {
     const [temperature, label] = jsonFieldsOf(format);
     expect(saved).toHaveLength(1);
     expect(plainOf(saved[0]).messages[0].bindings).toEqual([
-      { field: temperature.key, channel: 0 },
-      { field: label.key, channel: 0 },
+      { field: temperature.key, channel: 0, name: "" },
+      { field: label.key, channel: 0, name: "" },
     ]);
   }, 30_000);
 
@@ -2366,7 +2368,7 @@ describe("MQTT read form", () => {
     await waitFor(async () =>
       expect(await retrieveBindings(draft.key)).toEqual([
         messages[0].bindings[0],
-        { field: added.key, channel: 0 },
+        { field: added.key, channel: 0, name: "" },
       ]),
     );
   });
@@ -2559,8 +2561,24 @@ describe("MQTT read form", () => {
         plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
       ).toEqual([
         kiln.messages[0].bindings[0],
-        { field: expect.any(String), channel: 0 },
+        { field: expect.any(String), channel: 0, name: "" },
       ]),
+    );
+  });
+
+  it("should read the fields that a topic gains in the folder of its last field", async () => {
+    const kiln = await createEntry({
+      topic: "plant/kiln",
+      fields: [createField("pressure", "float")],
+    });
+    kiln.messages[0].bindings[0].name = "kiln.pressure";
+    const { dev, draft } = await renderRead({ entries: [kiln] });
+    await screen.findByRole("treeitem", { name: /^pressure/ });
+    await addFields(dev.rack, "plant/kiln", "flow");
+    await waitFor(async () =>
+      expect(
+        plainOf((await retrieveEntries(draft.key))[0]).messages[0].bindings,
+      ).toMatchObject([{ name: "kiln.pressure" }, { name: "kiln." }]),
     );
   });
 
@@ -2785,7 +2803,7 @@ describe("MQTT read form", () => {
       expect(messages).toEqual([
         {
           message: expect.any(String),
-          bindings: [{ field: expect.any(String), channel: 0 }],
+          bindings: [{ field: expect.any(String), channel: 0, name: "" }],
           disabledBindings: [],
         },
       ]);
@@ -2822,7 +2840,7 @@ describe("MQTT read form", () => {
     const ts = createTimeField("ts");
     const entry = await createEntry({ fields: [ts], time: ts.key });
     const { dev } = await renderRead({ entries: [{ ...entry, disabled: true }] });
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_ts`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_ts`);
   });
 
   it("should preview no channel for a time field beside another field", async () => {
@@ -2835,7 +2853,7 @@ describe("MQTT read form", () => {
     });
     const { dev } = await renderRead({ entries: [entry] });
     await screen.findByRole("button", { name: "Payload value" });
-    expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_ts`)).toBeNull();
+    expect(screen.queryByPlaceholderText(`${dev.name}_plant_oven_ts`)).toBeNull();
   });
 
   it("should read the time from the first timestamp field on payload timing", async () => {
@@ -2850,17 +2868,17 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
         time: time.key,
-        bindings: [{ field: temperature.key, channel: 0 }],
+        bindings: [{ field: temperature.key, channel: 0, name: "" }],
         disabledBindings: [],
       }),
     );
-    expect(screen.queryByDisplayValue(`${dev.name}_plant_oven_time`)).toBeNull();
+    expect(screen.queryByPlaceholderText(`${dev.name}_plant_oven_time`)).toBeNull();
     expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
     await waitFor(async () =>
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
-        bindings: [{ field: temperature.key, channel: 0 }],
+        bindings: [{ field: temperature.key, channel: 0, name: "" }],
         disabledBindings: [],
       }),
     );
@@ -3165,7 +3183,7 @@ describe("MQTT read form", () => {
 
   describe("duplicate", () => {
     /** What a copy of a field that saves its raw readings writes before a deploy. */
-    const UNBOUND = { channel: 0, raw: { channel: 0 } };
+    const UNBOUND = { channel: 0, raw: { channel: 0 }, name: "" };
 
     /**
      * Creates a topic that reads temperature, with its raw readings, into channels, and
@@ -3216,7 +3234,7 @@ describe("MQTT read form", () => {
         ]),
       );
       await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
-      await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
+      await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
     });
 
     it("should copy a field once for each topic that reads its message", async () => {
@@ -3259,8 +3277,8 @@ describe("MQTT read form", () => {
         ).toEqual([
           [bound, { field: copy.key, ...UNBOUND }],
           [
-            { field: temperature.key, channel: 0 },
-            { field: copy.key, channel: 0 },
+            { field: temperature.key, channel: 0, name: "" },
+            { field: copy.key, channel: 0, name: "" },
           ],
         ]),
       );
@@ -3297,7 +3315,7 @@ describe("MQTT read form", () => {
           ),
         ).toEqual([
           [bound, { field: copy.key, ...UNBOUND }],
-          [{ field: temperature.key, channel: 0 }],
+          [{ field: temperature.key, channel: 0, name: "" }],
         ]),
       );
     });
@@ -4230,6 +4248,7 @@ describe("MQTT read form", () => {
           expect(read.bindings).toContainEqual({
             field: pressure.key,
             channel: 0,
+            name: "",
           });
         });
       },
@@ -4414,7 +4433,7 @@ describe("MQTT read form", () => {
       const { ch, next, draft } = await switchTemperature("integer");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: ch.key },
+          { field: next.key, channel: ch.key, name: "" },
         ]),
       );
     });
@@ -4423,7 +4442,7 @@ describe("MQTT read form", () => {
       const { next, draft } = await switchTemperature("string");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: 0 },
+          { field: next.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -4566,7 +4585,7 @@ describe("MQTT read form", () => {
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: ch.key },
+          { field: temperature.key, channel: ch.key, name: "" },
         ]),
       );
       await screen.findByDisplayValue(ch.handle);
@@ -4594,12 +4613,14 @@ describe("MQTT read form", () => {
         expect(await retrieveBindings(draft.key)).toContainEqual({
           field: temperature.key,
           channel: ch,
+          name: "",
         }),
       );
       const again = await deploy(container, draft.key);
       expect(plainOf(again.config.entries[0]).messages[0].bindings).toContainEqual({
         field: temperature.key,
         channel: ch,
+        name: "",
       });
     });
 
@@ -4616,7 +4637,7 @@ describe("MQTT read form", () => {
       fireEvent.click(await screen.findByText("Enable"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0 },
+          { field: temperature.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -4626,7 +4647,7 @@ describe("MQTT read form", () => {
         fields: [createField("temperature", "float")],
       });
       await selectField("temperature");
-      await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature`);
+      await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature`);
       const item = screen.getByRole("treeitem", { name: /^temperature/ });
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
@@ -4644,7 +4665,7 @@ describe("MQTT read form", () => {
       fireEvent.click(options.getByText("int32"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0, dataType: "int32" },
+          { field: count.key, channel: 0, dataType: "int32", name: "" },
         ]),
       );
       await deploy(container, draft.key);
@@ -4720,7 +4741,7 @@ describe("MQTT read form", () => {
       await selectField("count");
       await screen.findByDisplayValue(ch.handle);
       expect(await retrieveBindings(rendered.draft.key)).toEqual([
-        { field: count.key, channel: ch.key },
+        { field: count.key, channel: ch.key, name: "" },
       ]);
       const changed = await deployCount(rendered, count);
       expect(changed.key).toBe(ch.key);
@@ -4748,7 +4769,7 @@ describe("MQTT read form", () => {
       const count = createField("count", "integer");
       const entry = await createEntry({ fields: [count] });
       const [read] = entry.messages;
-      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      const binding = { field: count.key, channel: 0, dataType: "int64", name: "" };
       await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
@@ -4780,7 +4801,12 @@ describe("MQTT read form", () => {
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
-      const binding = { field: count.key, channel: ch.key, dataType: "int64" };
+      const binding = {
+        field: count.key,
+        channel: ch.key,
+        dataType: "int64",
+        name: "",
+      };
       const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
@@ -4814,7 +4840,7 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: entry.messages[0].message,
         time: time.key,
-        bindings: [{ field: temperature.key, channel: 0 }],
+        bindings: [{ field: temperature.key, channel: 0, name: "" }],
         disabledBindings: [],
       });
     });
@@ -4828,7 +4854,7 @@ describe("MQTT read form", () => {
       await removeField(client, messageOf(entry), pressure);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0 },
+          { field: temperature.key, channel: 0, name: "" },
         ]),
       );
     });
@@ -4856,13 +4882,13 @@ describe("MQTT read form", () => {
             virtual: true,
           }),
       );
-      await screen.findByDisplayValue(`${name}_2`);
+      await screen.findByPlaceholderText(`${name}_2`);
     });
 
     it("should preview the plain name for a new channel whose name is free", async () => {
       const name = await renderTemperature();
-      await screen.findByDisplayValue(name);
-      expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
+      await screen.findByPlaceholderText(name);
+      expect(screen.queryByPlaceholderText(`${name}_2`)).toBeNull();
     });
 
     it("should show the details of a topic that reads no messages", async () => {
@@ -4931,7 +4957,7 @@ describe("MQTT read form", () => {
           }),
       });
       await selectField("level");
-      await screen.findByDisplayValue(`${dev.name}_plant_oven_level_2`);
+      await screen.findByPlaceholderText(`${dev.name}_plant_oven_level_2`);
     });
   });
 
@@ -4998,7 +5024,7 @@ describe("MQTT read form", () => {
       ],
     });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature`);
     const { message } = later.messages[0];
     await client.icds.dispatch(
       later.icd,
@@ -5007,7 +5033,7 @@ describe("MQTT read form", () => {
         value: "pressure",
       }),
     );
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_pressure_2`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_pressure_2`);
   });
 
   it("should preview its own name for each of two entries that read one message", async () => {
@@ -5023,9 +5049,9 @@ describe("MQTT read form", () => {
     });
     const items = await screen.findAllByRole("treeitem", { name: /^temperature/ });
     fireEvent.click(items[1]);
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_3`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_3`);
     fireEvent.click(items[0]);
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
   });
 
   it("should preview a numbered name for a field whose name an earlier topic takes", async () => {
@@ -5038,7 +5064,7 @@ describe("MQTT read form", () => {
     });
     const items = await screen.findAllByRole("treeitem", { name: /^temperature/ });
     fireEvent.click(items[1]);
-    await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
+    await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
   });
 
   it("should keep the channels of an entry when it turns on", async () => {
@@ -5065,12 +5091,28 @@ describe("MQTT read form", () => {
     const created = await deploy(container, draft.key);
     const [first, second] = plainOf(created.config.entries[0]).messages;
     expect(first.bindings).toEqual([
-      { field: temperatureField.key, channel: temperature.key },
+      { field: temperatureField.key, channel: temperature.key, name: "" },
     ]);
     expect(second.bindings[0].channel).toBe(flow.key);
   });
 
   describe("Sparkplug B entries", () => {
+    it("should put the new channel of a tag in the picked folder", async () => {
+      const { name } = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const { draft } = await renderRead({
+        entries: [createTagEntry("flow", { name: "tank.flow" })],
+      });
+      await moveToFolder(await screen.findByRole("treeitem", { name: /flow/ }), name);
+      await waitFor(async () =>
+        expect(sparkplugOf((await retrieveEntries(draft.key))[0]).name).toBe(
+          `${name}.flow`,
+        ),
+      );
+    });
+
     it("should list a tag by its full path beside a plain entry", async () => {
       await renderRead({
         fields: [createField("temperature", "float")],
@@ -5120,6 +5162,65 @@ describe("MQTT read form", () => {
       );
       const [entry] = await retrieveEntries(draft.key);
       expect(entry).not.toHaveProperty("dataType");
+    });
+
+    const addTagByName = async (): Promise<void> => {
+      const dialog = await openAddData();
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+    };
+
+    it("should add a tag in the folder of the last one when a topic is selected", async () => {
+      const { draft } = await renderRead({
+        entries: [
+          createTagEntry("flow", { name: "tank.flow" }),
+          await createEntry({ fields: [createField("pressure", "float")] }),
+        ],
+      });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }),
+      );
+      await addTagByName();
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { name: "tank.flow" },
+          { type: "plain" },
+          { type: "sparkplug", name: "tank." },
+        ]),
+      );
+    });
+
+    it("should add a tag in the folder of the selected field of a topic", async () => {
+      const topic = await createEntry({ fields: [createField("pressure", "float")] });
+      topic.messages[0].bindings[0].name = "kiln.pressure";
+      const { draft } = await renderRead({
+        entries: [topic, createTagEntry("flow", { name: "tank.flow" })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+      await addTagByName();
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { type: "plain" },
+          { name: "tank.flow" },
+          { type: "sparkplug", name: "kiln." },
+        ]),
+      );
+    });
+
+    it("should add a tag in the folder of the selected one", async () => {
+      const { draft } = await renderRead({
+        entries: [
+          createTagEntry("flow", { name: "tank.flow" }),
+          createTagEntry("level", { name: "level" }),
+        ],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /flow/ }));
+      await addTagByName();
+      await waitFor(async () =>
+        expect(
+          (await retrieveEntries(draft.key)).map((e) => sparkplugOf(e).name),
+        ).toEqual(["tank.flow", "level", "tank."]),
+      );
     });
 
     it("should add a picked tag once", async () => {
@@ -5312,12 +5413,12 @@ describe("MQTT read form", () => {
       expect(await client.channels.retrieve({ handle: name })).toEqual([]);
       const dataCh = await retrieveChannel(draft.key, temperature);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
-      expect(dataCh.handle).toBe(`${dev.name}_plant_oven_temperature`);
+      expect(dataCh.handle).toBe(handleOf(`${dev.name}_plant_oven_temperature`));
       expect(plainOf(created.config.entries[0]).messages).toEqual([
         {
           message: expect.any(String),
           time: time.key,
-          bindings: [{ field: temperature.key, channel: dataCh.key }],
+          bindings: [{ field: temperature.key, channel: dataCh.key, name: "" }],
           disabledBindings: [],
         },
       ]);
@@ -5331,7 +5432,11 @@ describe("MQTT read form", () => {
       });
       await deploy(container, draft.key);
       expect(await retrieveBindings(draft.key)).toEqual([
-        { field: temperature.key, channel: expect.toSatisfy((key) => key > 0) },
+        {
+          field: temperature.key,
+          channel: expect.toSatisfy((key) => key > 0),
+          name: "",
+        },
       ]);
     });
 
@@ -5414,7 +5519,7 @@ describe("MQTT read form", () => {
       expect((await retrieveBindings(draft.key))[0].channel).toBe(streamed);
       const ch = await client.channels.retrieve(streamed);
       expect(ch.virtual).toBe(true);
-      expect(ch.handle).toBe(`${dev.name}_plant_oven_mode`);
+      expect(ch.handle).toBe(handleOf(`${dev.name}_plant_oven_mode`));
     });
 
     it("should keep storing a message that comes to read only strings", async () => {
@@ -5540,7 +5645,7 @@ describe("MQTT read form", () => {
       expect(deployed.time).toBeUndefined();
       const ch = await client.channels.retrieve(deployed.bindings[0].channel);
       expect(ch.virtual).toBe(true);
-      expect(ch.handle).toBe(`${dev.name}_plant_oven_mode`);
+      expect(ch.handle).toBe(handleOf(`${dev.name}_plant_oven_mode`));
     });
 
     it("should keep the saved channel of a field whose kind changed, with its name and a new data type", async () => {
@@ -5572,8 +5677,8 @@ describe("MQTT read form", () => {
       expect(changed.dataType.equals(DataType.FLOAT64)).toBe(true);
       expect(changed.handle).toBe(countCh.handle);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
-        { field: temperature.key, channel: temperatureCh.key },
-        { field: count.key, channel: countCh.key },
+        { field: temperature.key, channel: temperatureCh.key, name: "" },
+        { field: count.key, channel: countCh.key, name: "" },
       ]);
     });
 
@@ -5618,10 +5723,10 @@ describe("MQTT read form", () => {
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);
-      const name = `${dev.name}_plant_line1_ovenA_zone_1_temperature`;
+      const name = handleOf(`${dev.name}_plant_line1_ovenA_zone_1_temperature`);
       expect(dataCh.handle).toBe(name);
       expect(await client.channels.retrieve({ handle: [`${name}_time`] })).toEqual([]);
-      expect(flowCh.handle).toBe(`${dev.name}_plant_line1_flow`);
+      expect(flowCh.handle).toBe(handleOf(`${dev.name}_plant_line1_flow`));
       expect(flowCh.dataType.toString()).toBe("float32");
     });
 

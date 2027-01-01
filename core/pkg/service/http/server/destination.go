@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,8 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(srv *Server) {
-			srv.Handle, srv.Name, srv.Status, srv.Group, srv.Project = "", "", nil, nil, nil
+			srv.Name, srv.Handle, srv.Status = "", "", nil
+			srv.Group, srv.Project = nil, nil
 			srv.Timeout, srv.MaxConcurrentRequests = 0, 0
 			srv.HealthCheck = HealthCheck{}
 		},

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitScaleOf,
   clickNewScale,
@@ -89,6 +90,7 @@ const renderAnalogRead = async (
   const rendered = await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
     client,
     taskKey: draft.key,
+    items: NI.TREE_ITEMS,
   });
   return { ...rendered, draft };
 };
@@ -221,16 +223,16 @@ describe("AnalogRead", () => {
     ["ai_thermocouple", { units: "DegF" }, "°F"],
     ["ai_temp_builtin", {}, "°C"],
   ])("should start a new scale of an %s channel", async (type, overrides, unit) => {
-    const channel = createChannel(type, 0, { ...overrides, name: "chan" });
+    const channel = createChannel(type, 0, { ...overrides, name: "inlet" });
     const { draft } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [channel],
     });
-    fireEvent.click(await findChannelListItem("chan"));
+    fireEvent.click(await findChannelListItem("inlet"));
     await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
-    expect(s.name).toMatch(/^chan/);
+    expect(s.name).toMatch(/^inlet/);
     expect(s.rawUnit).toBe(unit);
     const raw = "range" in channel ? channel.range : { lower: 0, upper: 10 };
     expect(s.curve).toMatchObject({ type: "map", raw });
@@ -354,7 +356,7 @@ describe("AnalogRead", () => {
 
     const identifier = dev.identifier;
     const dataChannel = await client.channels.retrieve(c0.channel);
-    expect(dataChannel.handle).toBe(`${identifier}_ai_0`);
+    expect(dataChannel.handle).toBe(handleOf(`${identifier}_ai_0`));
     const named = await client.channels.retrieve(c1.channel);
     expect(named.handle).toBe(namedChannel);
   });
@@ -583,7 +585,6 @@ describe("AnalogRead ports", () => {
 
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("Minimum value must be less than maximum value"),
     ).toBeTruthy();
@@ -608,7 +609,6 @@ describe("AnalogRead ports", () => {
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
     commitFieldInput(screen.getByLabelText("Minimum value"), "-20");
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("The device has no range from -20 to 5 V"),
     ).toBeTruthy();
@@ -762,8 +762,7 @@ describe("AnalogRead ports", () => {
     ]);
     fireEvent.click(await findChannelListItem("chan_ranged"));
     await waitFor(() => expect(fieldInvalid("Maximum value")).toBe(true));
-
-    fireEvent.pointerEnter(screen.getByLabelText("Maximum value"));
+    expect(fieldInvalid("Minimum value")).toBe(false);
     expect(
       await screen.findByText("The device has no range from 0 to 20 V"),
     ).toBeTruthy();
@@ -1302,6 +1301,26 @@ describe("AnalogRead ports", () => {
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("should put the channel of a free port in the folder of the selected one", async () => {
+    const dev = await createDevice();
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key, name: "engine.fuel" }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    const grid = await screen.findByRole("group", { name: `${dev.name} ports` });
+    fireEvent.click(cell(grid, "ai3"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+      ]);
+    });
+  });
+
   it("should add a channel on a typed NI device of the rack from the ports view", async () => {
     const dev = await createDevice();
     const other = await createTypedNIDevice(client, dev.rack);
@@ -1320,6 +1339,19 @@ describe("AnalogRead ports", () => {
         other.key,
       ]);
     });
+  });
+
+  it("should close the list that adds a device when an item of its menu acts", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    await renderWith([createChannel("ai_voltage", 0, { device: dev.key })]);
+    fireEvent.click(await screen.findByText("Ports"));
+    fireEvent.click(await findDialogTriggerByText("Add device"));
+    fireEvent.contextMenu(await screen.findByText(other.name));
+    const menu = await screen.findByRole("menu");
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByText(other.name)).toBeNull());
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {
@@ -1352,7 +1384,7 @@ describe("AnalogRead ports", () => {
       expect(cell(grid, "ai1").getAttribute("aria-pressed")).toBe("true"),
     );
     expect(cell(grid, "ai0").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText("chan_second")).toBeTruthy();
+    expect(screen.getByDisplayValue("chan_second")).toBeTruthy();
   });
 
   it("should offer no ports view when no device has a port list", async () => {

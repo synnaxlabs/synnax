@@ -30,6 +30,7 @@ import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext, useSelected } from "@/select/Context";
 import { Label } from "@/select/Label";
 import { staticCanDrop } from "@/select/MultipleTrigger";
+import { NameEditor } from "@/select/NameEditor";
 import { useIsFixed, useText } from "@/select/registry";
 import { TriggerClear, useTriggerClear } from "@/select/TriggerClear";
 import { useTriggerMenu } from "@/select/TriggerMenu";
@@ -137,6 +138,7 @@ export const SingleTrigger = <K extends record.Key>({
   ...rest
 }: SingleTriggerProps): ReactElement => {
   const allSelected = useSelected<K>();
+  const triggerMenu = useTriggerMenu(menu, disabled);
   const { setSelected } = useContext<K>();
   const [selected] = allSelected;
   const fixed = useIsFixed(selected);
@@ -211,7 +213,10 @@ export const SingleTrigger = <K extends record.Key>({
     !iconOnly &&
     selected != null &&
     (name != null || fixed);
-  const triggerMenu = useTriggerMenu(menu);
+  const edit = triggerMenu.getEdit(selected);
+  let content: ReactNode = shown;
+  if (edit != null && name != null)
+    content = <NameEditor edit={edit}>{name}</NameEditor>;
   const hasMenu = menu != null && item != null && !fixed && !iconOnly;
   const trigger = (
     <Dialog.Trigger
@@ -229,7 +234,7 @@ export const SingleTrigger = <K extends record.Key>({
       data-menu-key={hasMenu ? selected : undefined}
       onContextMenu={triggerMenu.onContextMenu}
       disabled={disabled}
-      draggable={draggable}
+      draggable={draggable && edit == null}
       onDragStart={draggable ? handleDragStart : undefined}
       onDragEnd={onDragEnd}
       {...dropProps}
@@ -253,7 +258,7 @@ export const SingleTrigger = <K extends record.Key>({
       )}
       {!iconOnly && (
         <Label itemKey={selected} id={labelId}>
-          {shown}
+          {content}
         </Label>
       )}
       {endContent != null && (

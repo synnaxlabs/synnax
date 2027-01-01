@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,6 +73,32 @@ var _ = Describe("Manager", func() {
 				},
 			}))
 		})
+
+		It("should return an external import that an internal alias shadows", func() {
+			mgr.AddExternal("github.com/synnaxlabs/x/telem")
+			mgr.AddInternal("telem", "core/pkg/telem")
+			Expect(mgr.Conflicts()).To(Equal(map[string][]string{
+				"telem": {"core/pkg/telem", "github.com/synnaxlabs/x/telem"},
+			}))
+		})
+
+		It(
+			"should not read the major version of an external import as its name",
+			func() {
+				mgr.AddExternal("github.com/vmihailenco/msgpack/v5")
+				mgr.AddInternal("v5", "core/pkg/user/versions/v5")
+				Expect(mgr.Conflicts()).To(BeNil())
+				Expect(mgr.NonStdImports()).To(HaveLen(2))
+			},
+		)
+
+		It("should return nil when an external and an internal import share a path",
+			func() {
+				mgr.AddExternal("github.com/synnaxlabs/x/telem")
+				mgr.AddInternal("telem", "github.com/synnaxlabs/x/telem")
+				Expect(mgr.Conflicts()).To(BeNil())
+			},
+		)
 	})
 
 	Describe("StdImports", func() {
@@ -106,6 +132,17 @@ var _ = Describe("Manager", func() {
 				{Path: "core/pkg/channel", Alias: "pkgchannel"},
 				{Path: "core/pkg/user", Alias: "user"},
 			}))
+		})
+
+		It("should sort the aliases of one path", func() {
+			for _, alias := range []string{"f", "e", "d", "c", "b", "a"} {
+				mgr.AddInternal(alias, "core/pkg/user")
+			}
+			aliases := make([]string, 0, len(mgr.NonStdImports()))
+			for _, imp := range mgr.NonStdImports() {
+				aliases = append(aliases, imp.Alias)
+			}
+			Expect(aliases).To(Equal([]string{"a", "b", "c", "d", "e", "f"}))
 		})
 
 		It("should merge non-std external and internal imports sorted by path",

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,7 +159,7 @@ func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	if w.named.RenameIfTaken {
-		free, err := w.named.FreeName(ctx, w.tx, group.Sibling{Name: name})
+		free, err := w.named.FreeName(ctx, w.tx, key, group.Sibling{Name: name})
 		if err != nil {
 			return err
 		}

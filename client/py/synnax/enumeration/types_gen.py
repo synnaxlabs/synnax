@@ -117,7 +117,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class Enumeration(BaseModel):
@@ -139,7 +139,7 @@ class Enumeration(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     project: project_.Key | None = None
     entries: list[Entry] = Field(default_factory=list)
     uses: list[resource.ID] | None = None

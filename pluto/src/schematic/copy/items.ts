@@ -12,6 +12,7 @@ import { type dimensions, uuid, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
 import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 
 /** Items are symbols and lines to copy. */
 export interface Items {
@@ -27,6 +28,8 @@ export interface SelectionParams {
   onSelect: (keys: string[]) => void;
   /** sizeOf returns the size a node draws at, or null before it has one. */
   sizeOf: (node: string) => dimensions.Dimensions | null;
+  /** boxOf returns the box a node draws in, or null before it has one. */
+  boxOf: Group.BoxOf;
 }
 
 /**
@@ -56,20 +59,22 @@ export type ParentOf = (
 ) => string | undefined;
 
 /**
- * containerOf returns a {@link ParentOf} that puts a copy in the container whose wall
- * holds its center. The size of a copy is the size of its original. When the original
- * does not draw, as after a cut or from another schematic, the wall must hold the top
- * left of the copy, as with a drop.
+ * containerOf returns a {@link ParentOf} that puts a copy in the container or the group
+ * with a layout that holds its center. The size of a copy is the size of its original.
+ * When the original does not draw, as after a cut or from another schematic, the group
+ * must hold the top left of the copy, as with a drop.
  */
 export const containerOf =
   (
     nodes: readonly schematic.Node[],
-    sizeOf: (node: string) => dimensions.Dimensions | null,
+    { sizeOf, boxOf }: Pick<SelectionParams, "sizeOf" | "boxOf">,
   ): ParentOf =>
   ({ position }, original) => {
     const { width, height } = sizeOf(original.key) ?? { width: 0, height: 0 };
     const at = xy.translate(position, { x: width / 2, y: height / 2 });
-    return Group.containerAt(nodes, at) ?? undefined;
+    // A tee is part of its lines, so it joins no layout.
+    const drawn = Node.isJunction(original.config) ? () => null : boxOf;
+    return Group.containerAt(nodes, at, drawn) ?? undefined;
   };
 
 export interface PlaceParams {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, task } from "@synnaxlabs/client";
+import { task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, type Flux, type Location, type Status } from "@synnaxlabs/pluto";
@@ -15,6 +15,8 @@ import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { createTreeContextMenu } from "@/platform/device/createTreeContextMenu";
+import { createUseDelete } from "@/platform/device/createUseDelete";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
@@ -41,7 +43,6 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick
   /** What the resource is called in a menu, such as "Modbus server". */
   typeName: string;
   icon: Icon.ReactElement;
-  resourceID: (key: string) => resource.ID;
   useRetrieve: (query: { key: string }) => { data?: R };
   useDelete: Flux.UseUpdate<string | string[]>;
   /** Renames the resource. Without it, the item has no rename. */
@@ -69,7 +70,6 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick
 export const createStatusTreeItem = <R extends StatusRecord>({
   typeName,
   icon,
-  resourceID,
   useRetrieve,
   useDelete,
   useRename,
@@ -83,11 +83,10 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   canDrop,
   useDrop,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
-  const useDeleteResource = Tree.createUseDelete({
+  const useDeleteResource = createUseDelete({
     type: typeName,
     icon,
     useUpdate: useDelete,
-    convertKey: String,
   });
 
   const useConnect = useConnectModal ?? (() => null);
@@ -96,30 +95,24 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     useRename == null
       ? undefined
       : Tree.createUseRename({ useUpdate: useRename, convertKey: String });
-  const useRenameOrNull = useRenameResource ?? (() => null);
   const renameable = useRenameResource != null;
 
-  const TreeContextMenu: Tree.ContextMenu = (props) => {
-    const {
-      selection: { ids },
-    } = props;
-    const resourceIDs = ids.map((id) => resourceID(id.key));
-    const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-    const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
+  const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
+    const ids = resources.map(({ id }) => id);
+    const { rename } = Tree.useMenuCommands();
+    const hasDeletePermission = Access.useDeleteGranted(ids);
+    const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
-    const handleDelete = useDeleteResource(props);
-    const resources = Tree.useResources(props.state, ids);
+    const handleDelete = useDeleteResource(resources);
     const connect = useConnect();
-    const rename = useRenameOrNull();
     const handleLink = Core.useCopyLinkToClipboard();
-    if (ids.length === 0) return null;
     return (
       <ContextMenu.Menu>
-        {rename != null && ids.length === 1 && hasUpdatePermission && (
+        {onRename != null && ids.length === 1 && hasUpdatePermission && (
           <>
             <ContextMenu.RenameItem
-              onClick={() => rename(resources[0])}
-              shortcut={ContextMenu.RENAME_COMMAND}
+              onClick={() => onRename(resources[0])}
+              shortcut={rename}
             />
             <Handle.ChangeMenuItem id={ids[0]} />
           </>
@@ -133,7 +126,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
             Edit connection
           </Menu.Item>
         )}
-        {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
+        {hasUpdatePermission && editMenuItems}
         {taskItems.length > 0 && ids.length === 1 && hasCreateTaskPermission && (
           <>
             <Menu.Divider />
@@ -189,7 +182,12 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     children,
     useRename: useRenameResource,
     Content,
-    ContextMenu: TreeContextMenu,
+    ContextMenu: createTreeContextMenu({
+      Menu: DeviceMenu,
+      useRename: useRenameResource,
+      EditMenuItems: Group.CreateFromSelectionItem,
+    }),
+    Menu: DeviceMenu,
     canDrop,
     useDrop,
   });

@@ -387,7 +387,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class BaseField(BaseModel):
@@ -447,6 +447,9 @@ class ReadBinding(BaseModel):
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
         raw: Says where the task saves the readings, if it does.
+        name: Is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
     """
 
     field: FieldKey
@@ -454,6 +457,7 @@ class ReadBinding(BaseModel):
     data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
+    name: str = ""
 
 
 class WriteBaseBinding(BaseModel):
@@ -740,6 +744,7 @@ class ChannelWriteBinding(WriteBaseBinding):
     type: Literal["channel"] = "channel"
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
+    name: str = ""
 
 
 class ValueWriteBinding(WriteBaseBinding):
@@ -998,7 +1003,7 @@ class ICD(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
     project: project_.Key | None = None

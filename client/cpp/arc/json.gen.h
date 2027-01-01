@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <string>
 #include <vector>
 // GCC 13 reports a false maybe-uninitialized warning in <regex>.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -23,10 +22,12 @@
 #pragma GCC diagnostic pop
 #endif
 #include <cstdint>
+#include <string>
 #include <variant>
 
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/handle/types.gen.h"
@@ -42,7 +43,7 @@ namespace synnax::arc {
 inline Base Base::parse(x::json::Parser parser) {
     Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
                                        : Source{std::in_place_type<TextSource>},
         .folder = parser.field<std::optional<x::uuid::UUID>>("folder"),
@@ -67,6 +68,8 @@ inline Base Base::parse(x::json::Parser parser) {
             "handle",
             "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 128)
         parser.field_err("handle", "must be at most 128 characters long");
     return result;
@@ -156,7 +159,7 @@ inline x::json::json Calculation::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
         .handle = parser.field<std::optional<::x::handle::Text>>("handle"),
     };
 }

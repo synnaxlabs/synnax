@@ -1042,7 +1042,7 @@ describe("Tree.Tree", () => {
   });
 
   describe("copying", () => {
-    const CORE = createCore("Alpha");
+    const CORE = createCore("Alpha", { host: "core.example.com" });
 
     afterEach(() => {
       vi.unstubAllGlobals();

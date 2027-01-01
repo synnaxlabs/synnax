@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -38,7 +39,10 @@ Chassis struct extends v0.Chassis {
             devices of its project.
         """
     }
-    name
+    name          resource.Name {
+        @doc value           "is a human-readable name for the chassis."
+        @validate min_length 1
+    }
     resource_name
     alias         string = "" {
         @doc value """

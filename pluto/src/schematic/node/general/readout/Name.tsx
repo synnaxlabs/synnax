@@ -84,7 +84,7 @@ export const Name = ({
       inlineSize,
     },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
   const { states, ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: nodeKey,
@@ -93,7 +93,6 @@ export const Name = ({
     enumeration,
     stalenessTimeout,
   });
-  const fill = resolve(fillColor);
   const pageProps = PText.usePageProps(look);
   const unmatched = ready && received && entry == null;
   Lens.useReport(nodeKey, {
@@ -109,11 +108,11 @@ export const Name = ({
       unmatched={unmatched}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={states.map(Options.optionName)}
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       strip={
         states.some((s) => s.color != null) ? (
-          <Primitive.StateStrip value={entry?.color} />
+          <BasePrimitive.StateStrip value={entry?.color} />
         ) : undefined
       }
     >

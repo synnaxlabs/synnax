@@ -115,7 +115,7 @@ func (e *EncodedJSON) DecodeMsgpack(dec *msgpack.Decoder) error {
 	switch val := v.(type) {
 	case string:
 		m := make(map[string]any)
-		if len(val) != 0 {
+		if val != "" {
 			if err = json.Unmarshal(
 				[]byte(val),
 				&m,

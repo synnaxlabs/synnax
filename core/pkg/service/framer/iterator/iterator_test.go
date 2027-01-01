@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -604,7 +604,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							creator.Create(ctx, calctestutil.Calculation{
 								Handle: fmt.Sprintf(
 									"unsought_output_%d_%d",
-									span,
+									max(span, 0),
 									i,
 								),
 								DataType:   telem.Float32T,
@@ -637,7 +637,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
 							Handle: fmt.Sprintf(
-								"rewound_output_%d_%d", back, forward,
+								"rewound_output_%d_%d", max(back, 0), max(forward, 0),
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
@@ -674,7 +674,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						creator.Create(ctx, calctestutil.Calculation{
 							Handle: fmt.Sprintf(
 								"reread_output_%d_%d_%d_%d",
-								start, forward, back, again,
+								start, max(forward, 0), max(back, 0), max(again, 0),
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
@@ -3306,6 +3306,54 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(values[len(values)-1]).To(BeEquivalentTo(100))
 				Expect(len(values)).To(BeNumerically("<", 20))
 				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(12)))
+			},
+		)
+
+		It(
+			"Should size the groups of a constant by the busiest of its reset channels",
+			func(ctx SpecContext) {
+				createReset := func(name string, count int) channel.Key {
+					GinkgoHelper()
+					reset := &channel.Channel{Name: name, DataType: telem.BooleanT}
+					channeltestutil.Create(ctx, node.DB, channelSvc, reset)
+					stamps := make([]telem.TimeStamp, count)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					}
+					writeSamples(
+						ctx,
+						node,
+						channel.Keys{reset.Key()},
+						telem.NewSeries(stamps),
+						telem.NewSeriesV(make([]bool, count)...),
+					)
+					return reset.Key()
+				}
+				busy := calculation.Window{
+					Reset: new(createReset("aggregate_reset_busy", 100)),
+				}
+				quiet := calculation.Window{
+					Reset: new(createReset("aggregate_reset_quiet", 20)),
+				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Handle:     "aggregate_constant",
+					Expression: "return 5.0",
+					Operations: []calculation.Operation{
+						{Variant: calculation.MaxOperation{Window: busy}},
+						{Variant: calculation.MinOperation{Window: quiet}},
+					},
+				}))
+				cfg := aggregated(calc.Key())
+				cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationAverage,
+					PointLimit:  10,
+				}}
+				v := read(ctx, iteratorSvc, cfg).Get(calc.Key())
+				Expect(v.Series).To(HaveLen(1))
+				Expect(v.Series[0]).To(MatchSeriesDataV(5.0))
+				// A group holds 10 for the 100 samples of one reset channel, and would
+				// hold 2 for the 20 of the other.
+				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 			},
 		)
 

@@ -34,6 +34,8 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is a unique identifier for a schematic symbol.
 type Key = v4.Key
 
@@ -1700,7 +1702,7 @@ type Symbol struct {
 	// Handle names the symbol in files, links, and scripts. It is unique in its folder.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the symbol.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Project is the project that holds the symbol. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
@@ -1743,6 +1745,9 @@ func (s Symbol) Validate() error {
 	v.MaxLength("handle", s.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()
 }

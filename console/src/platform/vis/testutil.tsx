@@ -98,6 +98,14 @@ export const inPointer = (Component: ComponentType): ComponentType => {
   return InPointer;
 };
 
+/** @returns the opacity that a person sees the element at. */
+export const opacityOf = (el: Element | null): number => {
+  let opacity = 1;
+  for (; el != null; el = el.parentElement)
+    opacity *= Number(getComputedStyle(el).opacity);
+  return opacity;
+};
+
 type Visualization = record.KeyedNamed<string> & project.Member;
 
 export interface DescribeContextMenuParams<R extends Visualization> {

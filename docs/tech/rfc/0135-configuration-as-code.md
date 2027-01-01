@@ -239,6 +239,14 @@ channel takes no suffix and no such word: its create fails. A create that gives 
 handle fails, and the error names the holder. An import that makes a copy takes the
 first free suffix instead.
 
+**The name of a new channel in a task**: It is a path, and each part is free text. The
+last part gives the channel its handle and stays as its name, so `tank.Pressure (bar)`
+makes `tank.pressure_bar` with the name "Pressure (bar)". Each part before it finds a
+folder by its handle, in any case, or by the handle that the part gives. A deploy makes
+a folder that does not exist, with the part as its name, and refuses one whose handle a
+channel has. The default name of an integration is one part, also when it holds a `.`. A
+deploy adds the first free suffix to a taken handle of a channel.
+
 **A changed name**: The handle follows the name until a person sets a handle that
 differs. No field records this. On a rename, the Core compares the handle with what the
 old name gives, ignoring case. When they are equal, or when there was no name, the

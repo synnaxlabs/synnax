@@ -688,7 +688,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:    rackSvc.EmbeddedKey,
 			HostKey: 1,
 		}))
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		// The Arcs the Arc fixtures run.
 		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entries(&[]*arc.Arc{
 			{Variant: arc.AutomationArc{Base: arc.Base{

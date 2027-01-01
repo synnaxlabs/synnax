@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1447,7 +1447,7 @@ var _ = Describe("Graph", func() {
 				setName("Tank pressure, filtered")
 				Eventually(statusName).Should(Equal("Tank pressure, filtered"))
 				setName("")
-				Eventually(statusName).Should(Equal("st_name"))
+				Eventually(statusName).Should(Equal("tank_pressure_filtered"))
 			},
 		)
 
@@ -1713,6 +1713,55 @@ var _ = Describe("Graph", func() {
 			},
 		)
 	})
+
+	It(
+		"Should keep the data type of an output whose calculation goes during a reconcile",
+		func(ctx SpecContext) {
+			dep := createDep(ctx, "retype_race_dep")
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Handle: "retype_race", DataType: telem.Int64T,
+				Expression: "return retype_race_dep",
+			}))
+			key := MustSucceed(creator.CalculationOf(ctx, calc.Key())).Key
+			g := openGraph(ctx)
+			var (
+				once    sync.Once
+				deleted = make(chan struct{})
+				settled = make(chan struct{}, 1)
+			)
+			// The Graph notifies after it derives the data type and before it writes
+			// it.
+			DeferCleanup(g.Observe().OnChange(func(
+				ctx context.Context,
+				r graph.Changes,
+			) {
+				defer GinkgoRecover()
+				if batchWrites(r, "retype_race_after") {
+					settled <- struct{}{}
+				}
+				if !batchWrites(r, "retype_race") {
+					return
+				}
+				once.Do(func() {
+					defer close(deleted)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						if err := creator.Calculation.NewWriter(tx).
+							Delete(ctx, key); err != nil {
+							return err
+						}
+						return channelSvc.NewWriter(tx).
+							ChangeDataType(ctx, calc.Key(), telem.Int32T)
+					})).To(Succeed())
+				})
+			}))
+			makeStale(ctx, dep, telem.Float32T)
+			Eventually(deleted).Should(BeClosed())
+			// The Graph handles this channel after it ends the pass above.
+			createDep(ctx, "retype_race_after")
+			Eventually(settled).Should(Receive())
+			Expect(retrieveChannelDataType(ctx, calc.Key())).To(Equal(telem.Int32T))
+		},
+	)
 
 	Describe("SetRuntimeStatus", func() {
 		It("Should persist the reported status", func(ctx SpecContext) {

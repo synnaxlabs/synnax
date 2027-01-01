@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,13 +62,15 @@ func (s *Service) readSlots(
 		)
 	}
 	return []config.Slot{{
-		Name:     channel.EscapeName(cam.Name) + "_video",
-		NotReady: notReady,
-		DataType: telem.VideoT,
-		Accepts:  []telem.DataType{telem.VideoT},
-		Path:     []string{"channel"},
-		Position: []string{"channel"},
-		Channel:  c.Channel,
+		Name:         c.ChannelName,
+		Default:      channel.EscapeName(cam.Name) + "_video",
+		NotReady:     notReady,
+		DataType:     telem.VideoT,
+		Accepts:      []telem.DataType{telem.VideoT},
+		Path:         []string{"channel"},
+		Position:     []string{"channel"},
+		NamePosition: []string{"channel_name"},
+		Channel:      c.Channel,
 	}}, nil
 }
 

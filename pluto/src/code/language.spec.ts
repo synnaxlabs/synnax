@@ -70,7 +70,7 @@ describe("language", () => {
     // literally against the theme's settings id, so every language color was dropped.
     it("should name themes the installed VS Code theme extension contributes", () => {
       const ids = readThemeManifest().contributes.themes.map(({ id }) => id);
-      Object.values(Code.BASE_THEMES).forEach((theme) => expect(ids).toContain(theme));
+      for (const theme of Object.values(Code.BASE_THEMES)) expect(ids).toContain(theme);
     });
   });
 

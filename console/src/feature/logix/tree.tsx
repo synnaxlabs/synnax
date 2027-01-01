@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Controller } from "@/feature/logix/controller";
@@ -19,7 +18,6 @@ import type { Tree } from "@/platform/tree";
 const TreeItem = Device.createStatusTreeItem({
   typeName: Controller.NETWORK.title,
   icon: <Icon.Logo.Rockwell />,
-  resourceID: logix.controller.resourceID,
   retrieve: async (client, key) => await client.logix.controllers.retrieve({ key }),
   useRetrieve: Controller.useRetrieve,
   useDelete: Controller.useDelete,

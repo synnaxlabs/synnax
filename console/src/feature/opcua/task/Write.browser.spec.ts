@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -120,7 +121,7 @@ describe("Write", () => {
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
-    expect(cmd.handle).toBe(`${chA.nodeName}_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${chA.nodeName}_cmd`));
     expect(cmd.dataType.toString()).toBe("float32");
   });
 
@@ -259,13 +260,13 @@ describe("Write structure members", () => {
     const motor = createVariableNode();
     const valve = createVariableNode("float32");
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [motor, valve] },
     });
     await renderWrite({ client, taskKey: draft.key });
     await root.answered;
     const members = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [createMember(motor, "Speed", "float64")] },
     });
     fireEvent.click(await screen.findByText(motor.name));

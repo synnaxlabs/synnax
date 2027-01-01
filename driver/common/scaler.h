@@ -27,7 +27,8 @@
 namespace driver::common {
 /// @brief turns the readings of the scaled inputs of a task into the values that their
 /// channels store. A source fills a scaled input as float64, so the value keeps its
-/// precision until the last step.
+/// precision until the last step. It also holds the warning of every channel, scaled or
+/// not, that does not hold its values exactly.
 class Scaler {
     /// @brief the curve of an input and the channel that takes its values.
     struct Scaled {
@@ -37,14 +38,12 @@ class Scaler {
     /// @brief holds each input that has a curve, by the key of its channel.
     std::unordered_map<synnax::channel::Key, Scaled> inputs;
     /// @brief names the scaled channels of an integer type.
+    std::set<std::string> scaled;
+    /// @brief names the channels with no scale that dropped a fraction since the last
+    /// reset.
     std::set<std::string> truncated;
     /// @brief names the channels that did not hold a value since the last reset.
     std::set<std::string> misfits;
-
-    /// @brief returns the name of ch and its data type.
-    static std::string label(const synnax::channel::Channel &ch) {
-        return synnax::channel::display_name(ch) + " (" + ch.data_type.name() + ")";
-    }
 
 public:
     /// @param inputs the inputs of a task. The scaler skips an input with no curve.
@@ -53,12 +52,24 @@ public:
             if (!in.curve.has_value()) continue;
             this->inputs.emplace(in.ch.key, Scaled{*in.curve, in.ch});
             if (x::telem::truncates(in.read_type(), in.ch.data_type))
-                this->truncated.insert(label(in.ch));
+                this->scaled.insert(typed_name(in.ch));
         }
     }
 
-    /// @brief forgets the values that did not fit.
-    void reset() { this->misfits.clear(); }
+    /// @brief forgets the values that did not fit, and the channels of add_truncated.
+    void reset() {
+        this->misfits.clear();
+        this->truncated.clear();
+    }
+
+    /// @brief adds channels with no scale, by typed_name, for which the source dropped
+    /// the fraction of a value.
+    /// @returns true when it added a channel.
+    bool add_truncated(const std::set<std::string> &names) {
+        const auto held = this->truncated.size();
+        this->truncated.insert(names.begin(), names.end());
+        return this->truncated.size() != held;
+    }
 
     /// @brief replaces each reading of a scaled input in fr by its value on the curve.
     /// @throws std::runtime_error when the source did not fill a scaled input as
@@ -84,7 +95,7 @@ public:
             if (ch.data_type == series.data_type()) continue;
             auto [converted, misfit] = x::telem::saturate(series, ch.data_type);
             series = std::move(converted);
-            if (misfit) changed |= this->misfits.insert(label(ch)).second;
+            if (misfit) changed |= this->misfits.insert(typed_name(ch)).second;
         }
         return changed;
     }
@@ -100,15 +111,18 @@ public:
                                ", so the Driver writes the closest value that fits. "
                                "Check the scale, or use a float64 channel.",
             };
-        if (!this->truncated.empty())
-            return {
-                .message = "Scaled values lose their fraction",
-                .description =
-                    "The Driver drops the fraction of each scaled value in " +
-                    list_channels(this->truncated) +
-                    ". To keep it, use a float channel.",
-            };
-        return {};
+        auto names = this->truncated;
+        names.insert(this->scaled.begin(), this->scaled.end());
+        if (names.empty()) return {};
+        const bool only_scaled = this->truncated.empty();
+        return {
+            .message = only_scaled ? "Scaled values lose their fraction"
+                                   : "Values lose their fraction",
+            .description = "The Driver drops the fraction of each " +
+                           std::string(only_scaled ? "scaled value" : "value") +
+                           " in " + list_channels(names) +
+                           ". To keep it, use a float channel.",
+        };
     }
 };
 }

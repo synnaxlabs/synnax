@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -26,6 +27,7 @@
 #include "open62541/common.h"
 #include "open62541/types.h"
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
@@ -35,6 +37,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
@@ -287,6 +290,10 @@ class Quality {
     x::telem::TimeSpan stall_delay;
 
 public:
+    /// @brief names the integer channels of float values, which warning leaves to the
+    /// task.
+    std::set<std::string> truncated;
+
     explicit Quality(const x::telem::TimeSpan stall_delay): stall_delay(stall_delay) {}
 
     /// @brief records a bad value, or a value that failed to convert.
@@ -530,6 +537,17 @@ protected:
         return this->use(std::move(conn));
     }
 
+    /// @returns whether the channel of node i drops the fraction of value.
+    [[nodiscard]] bool truncates(const std::size_t i, const UA_Variant &value) const {
+        // The time node comes after the channels.
+        if (i >= this->cfg.inputs.size()) return false;
+        const auto from = telem::to_data_type(
+            this->cfg.node(i).field.empty() ? value.type : &this->fields[i].first.type()
+        );
+        return from.has_value() &&
+               x::telem::truncates(from.value(), this->cfg.inputs[i].read_type());
+    }
+
     /// @returns the value of node i that convert gives from result, or nothing when
     /// the value is bad or fails to convert. Adds the problems of the value to q.
     template<typename T, typename Convert>
@@ -546,9 +564,13 @@ protected:
         if (UA_StatusCode_isUncertain(result.status))
             q.add_uncertain(errors::value_status(this->cfg.subject(i), result.status));
         auto [v, err] = convert(result.value);
-        if (!err) return std::move(v);
-        q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
-        return std::nullopt;
+        if (err) {
+            q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
+            return std::nullopt;
+        }
+        if (this->truncates(i, result.value))
+            q.truncated.insert(common::typed_name(this->cfg.inputs[i].ch));
+        return std::move(v);
     }
 
     /// @returns the NaN that replaces a bad reading of channel i, or nothing when NaN
@@ -827,6 +849,7 @@ public:
             );
         this->prev_end = end;
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 };
@@ -945,6 +968,7 @@ public:
                 );
         if (!this->stamps.empty()) fr.emplace_time(0, x::telem::Series(this->stamps));
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 

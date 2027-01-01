@@ -16,7 +16,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
@@ -38,9 +37,9 @@ const ListItem = ({
   return (
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
-      <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
-        {item != null && channel.displayName(item)}
-      </Text.Text>
+      <Select.ItemName itemKey={itemKey} className={CSS.BE("channel", "name")}>
+        {item == null ? undefined : channel.displayName(item)}
+      </Select.ItemName>
       {item != null && <Folder channel={item} />}
     </Select.Item>
   );
@@ -72,6 +71,15 @@ const getTriggerName = (entry: unknown): string | undefined =>
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
+/**
+ * @returns the status that a select shows. A null query asks for no channels, so the
+ * select shows its empty content and no failure.
+ */
+const shownStatus = <S,>(
+  query: ListQuery | null | undefined,
+  status: S,
+): S | undefined => (query === null ? undefined : status);
+
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
   query === null ? null : { ...query, includePath: true };
 
@@ -98,7 +106,7 @@ const withDefaults = <P extends { className?: string }>(
 const useChannelMenu = (): Menu.ContextMenuProps["menu"] => {
   const menu = useMenu();
   if (menu == null) return undefined;
-  return ({ keys }) => menu({ keys: keys.map(Number) });
+  return ({ keys, editName }) => menu({ keys: keys.map(Number), editName });
 };
 
 const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
@@ -124,7 +132,7 @@ export const SelectMultiple = ({
       haulType={HAUL_TYPE}
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       icon={<Icon.Channel />}
       triggerProps={{ menu, ...withDefaults(matches, triggerProps) }}
       menu={menu}
@@ -165,7 +173,7 @@ export const SelectSingle = ({
     <Select.Single<channel.Key, channel.Channel | undefined>
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
       triggerProps={{

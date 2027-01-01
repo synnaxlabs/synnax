@@ -34,6 +34,11 @@
   folder, as in the channel explorer.
 - A box on a page, such as Child ranges, has a border.
 
+## Tree items
+
+- A tree item is one line. More facts go in a hover card beside the item
+  (`Toolbar.Card`), which the arrow keys open too. Two-line items were rejected.
+
 ## Guide lines
 
 - Items inside an item step in, with one line under the caret of each parent
@@ -119,9 +124,10 @@
   Core plans for it. "New channel" in gray is only for a channel whose name nobody knows
   yet, such as before the first answer of the Core. The form opens without that answer,
   and one answer names all lines at once, with no change of layout.
-- A typed channel name that deploying will number, because another channel holds it,
-  keeps its text. The field's help text gives the name that deploying uses: "Saves as
-  pressure_2". A free typed name shows no help text.
+- A typed channel name that deploying saves as another handle keeps its text. That is a
+  name that another channel holds, or text that the Core makes a handle of, such as
+  `Pressure (bar)`. The field's help text gives the handle: "Saves as pressure_2". A
+  name that is its own handle shows no help text.
 - A channel that deploying skips, such as a disabled one, shows no `Icon.New`. In a
   list, its tooltip says that deploying skips it.
 - A missing channel shows the name deploying will use, or "No channel" in gray when

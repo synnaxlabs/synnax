@@ -21,8 +21,7 @@ import (
 const (
 	setChannelName    = "sy_range_metadata_set"
 	deleteChannelName = "sy_range_metadata_delete"
-	// ActionChannelName names the channel that announces the action batches of pairs.
-	ActionChannelName = "sy_range_metadata_action_set"
+	actionChannelName = "sy_range_metadata_action_set"
 )
 
 // ChannelMigration returns the migration that renames the channels that releases up
@@ -36,7 +35,7 @@ func ChannelMigration(channels *channel.Service) gorp.Migration {
 			for from, next := range map[string]string{
 				"sy_range_kv_set":        setChannelName,
 				"sy_range_kv_delete":     deleteChannelName,
-				"sy_range_kv_action_set": ActionChannelName,
+				"sy_range_kv_action_set": actionChannelName,
 			} {
 				if err := w.ChangeBuiltinHandle(ctx, from, next); err != nil {
 					return err

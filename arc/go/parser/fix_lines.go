@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,7 +49,7 @@ func fixLines[T antlr.Tree](
 	wrapped bool,
 	parseFn func(*ArcParser) T,
 ) (string, bool) {
-	tree, parsed, diag := parseSource(source, cfg, nil, parseFn)
+	tree, parsed, diag := parseSource(source, cfg, nil, wrapped, parseFn)
 	if diag != nil {
 		return source, false
 	}
@@ -66,7 +66,7 @@ func fixLines[T antlr.Tree](
 	}
 	fixed := applyEdits(runes, edits)
 	cfg.FreeLines = false
-	fixedTree, parsed, diag := parseSource(fixed, cfg, nil, parseFn)
+	fixedTree, parsed, diag := parseSource(fixed, cfg, nil, wrapped, parseFn)
 	if diag != nil || shape(fixedTree) != shape(tree) ||
 		!slices.Equal(comments(parsed.tokens), kept) {
 		return source, false

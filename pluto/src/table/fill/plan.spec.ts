@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { Fill } from "@/table/fill";
-import { LOOK } from "@/table/testutil";
+import { createTable, LOOK } from "@/table/testutil";
 
 const RED = { type: "fixed", value: [255, 0, 0, 1] };
 const THICK = table.lineZ.parse({ width: 3 });
@@ -45,18 +45,7 @@ const readout = (
   ...rest,
 });
 
-// Cells are named by their column letter and row number, such as b2.
-const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((cell, x) => ({ key: `${"abcdef"[x]}${y + 1}`, ...cell })),
-    })),
-  });
+const tableOf = (rows: Content[][]): table.Table => createTable(rows, WIDTH);
 
 const byHandle = (channels: channel.Payload[]) =>
   new Map(Map.groupBy(channels, ({ handle }) => handle));

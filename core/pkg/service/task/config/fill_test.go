@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,8 @@
 package config_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -248,8 +250,16 @@ var _ = Describe("Slot", func() {
 		}
 	}
 
+	key := uuid.New()
+	// scaled returns the slot of an input of type dt that uses the scale with key.
+	scaled := func(dt telem.DataType) config.Slot {
+		slot := input(dt)
+		slot.Scale = &key
+		return slot
+	}
+
 	DescribeTable("Should accept only a float for decimals", func(dt telem.DataType) {
-		Expect(input(dt).Input(false)).To(Equal(config.Slot{
+		Expect(input(dt).Input()).To(Equal(config.Slot{
 			Name:      "pressure",
 			DataType:  dt,
 			Accepts:   []telem.DataType{telem.Float32T, telem.Float64T},
@@ -264,7 +274,7 @@ var _ = Describe("Slot", func() {
 		func(dt telem.DataType) {
 			expected := input(dt)
 			expected.Exclusive = true
-			Expect(input(dt).Input(false)).To(Equal(expected))
+			Expect(input(dt).Input()).To(Equal(expected))
 		},
 		Entry("an integer", telem.Int16T),
 		Entry("a boolean", telem.BooleanT),
@@ -273,7 +283,9 @@ var _ = Describe("Slot", func() {
 
 	DescribeTable("Should make the numbers of a scale a float64",
 		func(dt telem.DataType) {
-			Expect(input(dt).Input(true)).To(Equal(input(telem.Float64T).Input(false)))
+			expected := input(telem.Float64T).Input()
+			expected.Scale = &key
+			Expect(scaled(dt).Input()).To(Equal(expected))
 		},
 		Entry("an integer", telem.Int16T),
 		Entry("a uint8", telem.Uint8T),
@@ -281,8 +293,9 @@ var _ = Describe("Slot", func() {
 	)
 
 	It("Should keep the values of a scaled entry that are no numbers", func() {
-		Expect(input(telem.StringT).Input(true)).
-			To(Equal(input(telem.StringT).Input(false)))
+		expected := input(telem.StringT).Input()
+		expected.Scale = &key
+		Expect(scaled(telem.StringT).Input()).To(Equal(expected))
 	})
 
 	It("Should accept uint8 only for a digital entry or a uint8 value", func() {
@@ -297,15 +310,4 @@ var _ = Describe("Slot", func() {
 			To(ConsistOf(append(config.DigitalTypes(), telem.BooleanT)))
 		Expect(config.DigitalTypes()).ToNot(ContainElement(telem.BooleanT))
 	})
-
-	DescribeTable("Should tell the types that a scale can take",
-		func(dt telem.DataType, expected bool) {
-			Expect(config.IsNumber(dt)).To(Equal(expected))
-		},
-		Entry("a float", telem.Float32T, true),
-		Entry("a uint8", telem.Uint8T, true),
-		Entry("a timestamp", telem.TimestampT, false),
-		Entry("a boolean", telem.BooleanT, false),
-		Entry("a string", telem.StringT, false),
-	)
 })

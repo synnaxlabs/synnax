@@ -113,13 +113,9 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 // action is a create or the result is invalid or has a taken name, and an error
 // wrapping query.ErrNotFound when no chassis is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.Update(ctx, key, func(c Chassis) (Chassis, error) {
+	return w.update(ctx, key, func(c Chassis) (Chassis, error) {
 		return Reduce(c, acts...)
-	}); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	}, acts...)
 }
 
 // Update applies change to the chassis stored under key and stores the result. A rename
@@ -133,6 +129,16 @@ func (w Writer) Update(
 	ctx context.Context,
 	key Key,
 	change func(Chassis) (Chassis, error),
+) error {
+	return w.update(ctx, key, change)
+}
+
+// update does what Update does, and broadcasts acts, the actions that change applies.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Chassis) (Chassis, error),
+	acts ...Action,
 ) error {
 	var prev, next Chassis
 	var left bool
@@ -165,6 +171,9 @@ func (w Writer) Update(
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
+	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
 	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {

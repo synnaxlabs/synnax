@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import { createSocket } from "@/feature/udp/testutil";
 import { WebSocket } from "@/feature/websocket";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Bus } from "@/platform/bus";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createEntry,
   createICDReaderClient,
@@ -191,7 +192,7 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
     expect(deployed.rack).toBe(dev.rack);
     const [binding] = deployed.config.entries[0].messages[0].bindings;
     expect((await client.channels.retrieve(binding.channel)).handle).toBe(
-      `${dev.name}_1_temperature`,
+      handleOf(`${dev.name}_1_temperature`),
     );
   });
 
@@ -203,10 +204,12 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
     const { container, key } = await renderDraft(dev.key, [entry]);
     await awaitEditableForm();
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue(`${name}_2`);
+    await screen.findByPlaceholderText(`${name}_2`);
     const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
     const [{ channel }] = config.entries[0].messages[0].bindings;
-    expect((await client.channels.retrieve(channel)).handle).toBe(`${name}_2`);
+    expect((await client.channels.retrieve(channel)).handle).toBe(
+      handleOf(`${name}_2`),
+    );
   });
 });
 

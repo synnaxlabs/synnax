@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,13 +151,13 @@ describe("Tooltip.Panel", () => {
 
   describe("timing", () => {
     it("should stay hidden until the delay passes", async () => {
-      renderTooltip(schematic.nodeConfigZ.parse({ variant: "setpoint" }));
+      renderTooltip(schematic.nodeConfigZ.parse({ variant: "readout" }));
       expect(getTooltip()).toBeNull();
       await findTooltip();
     });
 
     it("should reopen instantly within the warm window", async () => {
-      const config = schematic.nodeConfigZ.parse({ variant: "setpoint" });
+      const config = schematic.nodeConfigZ.parse({ variant: "readout" });
       const { rerender } = renderTooltip(config);
       await findTooltip();
       rerender(<div />);
@@ -319,8 +319,6 @@ describe("Tooltip.Panel", () => {
       const tooltip = await findTooltip();
       expect(within(tooltip).getByText("On click delay")).not.toBeNull();
       expect(within(tooltip).getByText("250ms")).not.toBeNull();
-      expect(within(tooltip).getByText("Stale timeout")).not.toBeNull();
-      expect(within(tooltip).getByText("30s")).not.toBeNull();
     });
 
     it("should draw channels, data types, and settings in the text font", async () => {
@@ -332,7 +330,7 @@ describe("Tooltip.Panel", () => {
     });
 
     it("should hide a zero click delay", async () => {
-      renderTooltip(schematic.nodeConfigZ.parse({ variant: "setpoint" }));
+      renderTooltip(schematic.nodeConfigZ.parse({ variant: "button" }));
       const tooltip = await findTooltip();
       expect(within(tooltip).queryByText("On click delay")).toBeNull();
     });
@@ -349,9 +347,6 @@ describe("Tooltip.Panel", () => {
       ["readout", ["Stale timeout"]],
       ["scale", ["Stale timeout"]],
       ["tank", ["Stale timeout"]],
-      ["setpoint", ["Stale timeout"]],
-      ["input", ["Stale timeout"]],
-      ["select", ["Stale timeout"]],
     ])("should show the %s rows in order", async (variant, labels) => {
       renderTooltip(schematic.nodeConfigZ.parse({ variant }));
       const tooltip = await findTooltip();
@@ -361,14 +356,28 @@ describe("Tooltip.Panel", () => {
       expect(rendered).toEqual(labels);
     });
 
-    it.each<Node.Variant>(["box", "circle", "group_box"])(
-      "should render nothing for a %s, which has no rows",
+    it.each<Node.Variant>(["button", "setpoint", "input", "select"])(
+      "should show when the state of a %s goes stale",
       async (variant) => {
-        renderTooltip(schematic.nodeConfigZ.parse({ variant }));
-        await sleep.sleep(TimeSpan.milliseconds(DELAY.milliseconds * 3));
-        expect(getTooltip()).toBeNull();
+        const { key: stateChannel } = await createChannel();
+        renderTooltip(schematic.nodeConfigZ.parse({ variant, stateChannel }));
+        const tooltip = await findTooltip();
+        expect(valueOf(labelOf(tooltip, "Stale timeout")).textContent).toBe("30s");
       },
     );
+
+    it.each<Node.Variant>([
+      "setpoint",
+      "input",
+      "select",
+      "box",
+      "circle",
+      "group_box",
+    ])("should render nothing for a %s, which has no rows", async (variant) => {
+      renderTooltip(schematic.nodeConfigZ.parse({ variant }));
+      await sleep.sleep(TimeSpan.milliseconds(DELAY.milliseconds * 3));
+      expect(getTooltip()).toBeNull();
+    });
   });
 
   describe("sample age row", () => {

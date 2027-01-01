@@ -39,8 +39,10 @@ Rules:
 - Not every domain needs every layer.
 - Platform vs feature is decided by fan-in: if other domains depend on it, it's
   platform; if it's a leaf, it's feature.
-- Barrels everywhere: each domain folder in each layer has `index.ts` doing
-  `export * as Domain from "@/<layer>/<domain>/external"`.
+- Barrels everywhere: each domain folder in each layer has an `index.ts` that forms its
+  namespace with `export * as Domain from "..."`. When one file holds all the exports,
+  `index.ts` names that file. A folder has an `external.ts` only when it exports from
+  several files, exports chosen names, or another layer's `external.ts` merges it.
 
 ## Mounting side effects
 

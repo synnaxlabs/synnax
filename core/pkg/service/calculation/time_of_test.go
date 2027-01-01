@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,16 +83,16 @@ var _ = Describe("CreateTimeOf", func() {
 	It("Should name a source in a folder by its path, in quotes when Arc needs "+
 		"them", func(ctx SpecContext) {
 		folder := group.Group{
-			Name: "test stand", Handle: "test_stand", Scope: resource.TypeChannel,
+			Name: "stage", Handle: "stage", Scope: resource.TypeChannel,
 		}
 		Expect(gorp.NewCreate[group.Key, *group.Group]().Entry(&folder).
 			Exec(ctx, db)).To(Succeed())
 		key := MustSucceed(timeOf(
 			ctx,
-			source(ctx, "ai-1", &folder.Key),
+			source(ctx, "ai_1", &folder.Key),
 			channel.Channel{Handle: "stand_time"},
 		))
-		Expect(expression(ctx, key)).To(Equal("return time.of('test_stand.ai-1')"))
+		Expect(expression(ctx, key)).To(Equal("return time.of('stage.ai_1')"))
 	})
 
 	It("Should fail for a source that does not exist", func(ctx SpecContext) {

@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, project as project_, status as status_
+from synnax import channel as channel_, project as project_, resource, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
 from x import filter, handle as handle_
@@ -187,7 +187,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
     handle: handle_.Text | None = None
 
 
@@ -215,7 +215,7 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
     folder: UUID | None = None
     handle: handle_.Text = Field(

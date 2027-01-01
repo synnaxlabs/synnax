@@ -479,6 +479,23 @@ var _ = Describe("ReadTask", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Message).To(Equal("Started task"))
 		})
+
+		It("Should write the last frame when it comes with a warning", func(
+			ctx SpecContext,
+		) {
+			rt := open(breaker.InfiniteRetries)
+			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
+			held := samples(1, 2)
+			held.heldUntilStop = true
+			held.err = errors.Mark(
+				errors.New("dropped 4 messages"), driver.ErrDegraded,
+			)
+			src.results <- held
+			Eventually(src.results).Should(BeEmpty())
+			Expect(rt.Stop(ctx)).To(Succeed())
+			Expect(written(ctx, framerSvc, dataCh)).
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+		})
 	})
 
 	Describe("Scaler", func() {

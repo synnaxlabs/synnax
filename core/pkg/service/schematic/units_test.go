@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,6 +125,24 @@ var _ = Describe("Units", func() {
 		Entry("in place of one of another quantity", "V"),
 	)
 
+	DescribeTable("Should keep the numbers of each item when its channel moves to "+
+		"another unit",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "bar")
+			s := create(ctx, showing(key, unit))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+					Old: "psi", New: "bar",
+				}, nil)
+			})).To(Succeed())
+			res, after := stored(ctx, s.Key), showing(key, expected)
+			Expect(res.Nodes).To(Equal(after.Nodes))
+			Expect(res.Edges).To(Equal(after.Edges))
+		},
+		Entry("with the old unit in place of no text", "", "psi"),
+		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
 	DescribeTable("Should keep a unit that changes no number", func(
 		ctx SpecContext,
 		unit string,
@@ -213,84 +231,90 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, other.Key).Nodes).To(Equal(showing(key, "psi").Nodes))
 	})
 
-	DescribeTableSubtree("A control with a command and a state channel", func(
-		// config is the config of the node, with the command channel, the state
-		// channel, and the unit left open.
+	DescribeTableSubtree("An item with two channels", func(
+		// config is the config of the node, with the channel that the unit goes with
+		// first, the other channel, and the unit left open.
 		config string,
 	) {
-		control := func(command, state channel.Key, unit string) schematic.Schematic {
+		item := func(first, second channel.Key, unit string) schematic.Schematic {
 			GinkgoHelper()
 			return decode(fmt.Sprintf(
-				`{"nodes":[{"key":"n","config":`+config+`}]}`, command, state, unit,
+				`{"nodes":[{"key":"n","config":`+config+`}]}`, first, second, unit,
 			))
 		}
 
-		It("Should take the unit of the command when both channels get one", func(
+		It("Should take the unit of the first when both channels get one", func(
 			ctx SpecContext,
 		) {
-			command, state := createChannel(ctx, ""), createChannel(ctx, "")
-			s := create(ctx, control(command, state, "bar"))
+			first, second := createChannel(ctx, ""), createChannel(ctx, "")
+			s := create(ctx, item(first, second, "bar"))
 			Expect(
-				adopt(ctx, labels{command: {New: "psi"}, state: {New: "kPa"}}),
+				adopt(ctx, labels{first: {New: "psi"}, second: {New: "kPa"}}),
 			).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(control(command, state, "psi").Nodes))
+				To(Equal(item(first, second, "psi").Nodes))
 		})
 
-		It("Should take the unit of the state while the command has none", func(
+		It("Should take the unit of the second while the first has none", func(
 			ctx SpecContext,
 		) {
-			command, state := createChannel(ctx, ""), createChannel(ctx, "")
-			s := create(ctx, control(command, state, "bar"))
-			Expect(adopt(ctx, labels{state: {New: "kPa"}})).To(Succeed())
+			first, second := createChannel(ctx, ""), createChannel(ctx, "")
+			s := create(ctx, item(first, second, "bar"))
+			Expect(adopt(ctx, labels{second: {New: "kPa"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(control(command, state, "kPa").Nodes))
+				To(Equal(item(first, second, "kPa").Nodes))
 		})
 
-		It("Should take the unit of a command that the text does not fit", func(
+		It("Should take the unit of a first channel that the text does not fit", func(
 			ctx SpecContext,
 		) {
-			command, state := createChannel(ctx, ""), createChannel(ctx, "psi")
-			s := create(ctx, control(command, state, "psi"))
-			Expect(adopt(ctx, labels{command: {New: "V"}})).To(Succeed())
+			first, second := createChannel(ctx, ""), createChannel(ctx, "psi")
+			s := create(ctx, item(first, second, "psi"))
+			Expect(adopt(ctx, labels{first: {New: "V"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(control(command, state, "V").Nodes))
+				To(Equal(item(first, second, "V").Nodes))
 		})
 
-		It("Should take the corrected label of the command", func(ctx SpecContext) {
-			command, state := createChannel(ctx, ""), createChannel(ctx, "psi")
-			s := create(ctx, control(command, state, "psi"))
-			Expect(adopt(ctx, labels{command: {Old: "psi", New: "bar"}})).To(Succeed())
+		It("Should take the corrected label of the first", func(ctx SpecContext) {
+			first, second := createChannel(ctx, ""), createChannel(ctx, "psi")
+			s := create(ctx, item(first, second, "psi"))
+			Expect(adopt(ctx, labels{first: {Old: "psi", New: "bar"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(control(command, state, "bar").Nodes))
+				To(Equal(item(first, second, "bar").Nodes))
 		})
 
-		It("Should keep the unit of the command for a corrected state", func(
+		It("Should keep the unit of the first for a corrected second", func(
 			ctx SpecContext,
 		) {
-			command, state := createChannel(ctx, "psi"), createChannel(ctx, "")
-			s := create(ctx, control(command, state, "psi"))
-			Expect(adopt(ctx, labels{state: {Old: "psi", New: "bar"}})).To(Succeed())
+			first, second := createChannel(ctx, "psi"), createChannel(ctx, "")
+			s := create(ctx, item(first, second, "psi"))
+			Expect(adopt(ctx, labels{second: {Old: "psi", New: "bar"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
-		It("Should keep a unit that the command converts into", func(ctx SpecContext) {
-			command, state := createChannel(ctx, "psi"), createChannel(ctx, "")
-			s := create(ctx, control(command, state, "bar"))
-			Expect(adopt(ctx, labels{state: {New: "kPa"}})).To(Succeed())
+		It("Should keep a unit that the first converts into", func(ctx SpecContext) {
+			first, second := createChannel(ctx, "psi"), createChannel(ctx, "")
+			s := create(ctx, item(first, second, "bar"))
+			Expect(adopt(ctx, labels{second: {New: "kPa"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
-		It("Should take the unit of the command after that of the state", func(
+		It("Should take the unit of the first after that of the second", func(
 			ctx SpecContext,
 		) {
-			command, state := createChannel(ctx, ""), createChannel(ctx, "kPa")
-			s := create(ctx, control(command, state, "kPa"))
-			Expect(adopt(ctx, labels{command: {New: "psi"}})).To(Succeed())
+			first, second := createChannel(ctx, ""), createChannel(ctx, "kPa")
+			s := create(ctx, item(first, second, "kPa"))
+			Expect(adopt(ctx, labels{first: {New: "psi"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(control(command, state, "psi").Nodes))
+				To(Equal(item(first, second, "psi").Nodes))
 		})
 	},
+		Entry("in a gauge with a target", `{
+			"variant":"gauge","channel":%d,"target_channel":%d,"units":%q
+		}`),
+		Entry("in a scale with a target", `{
+			"variant":"scale","channel":%d,"target_channel":%d,"units":%q
+		}`),
 		Entry("in a setpoint", `{
 			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q
 		}`),

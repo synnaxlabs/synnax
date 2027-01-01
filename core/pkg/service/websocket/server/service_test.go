@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -58,6 +59,7 @@ var _ = Describe("Service", func() {
 			Secret:      secrets,
 			Certificate: certs,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: env.DB}))
 		tx = DeferClose(env.DB.OpenTx())
 	})
 
@@ -384,6 +386,7 @@ var _ = Describe("Service", func() {
 				Expect(hash(ctx, &s.Key)).To(Equal(before))
 			},
 			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry("a new handle", set([]string{"handle"}, "renamed")),
 		)
 
 		It("Should not change when the server moves to a group", func(ctx SpecContext) {
@@ -401,6 +404,20 @@ var _ = Describe("Service", func() {
 			apply(ctx, s.Key, set([]string{"group"}, g.Key))
 			Expect(hash(ctx, &s.Key)).To(Equal(before))
 		})
+
+		It(
+			"Should not change when the server moves to a project",
+			func(ctx SpecContext) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, s.Key, set([]string{"project"}, p.Key))
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+		)
 
 		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
 			s := create(ctx)

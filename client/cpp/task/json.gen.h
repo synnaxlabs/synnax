@@ -95,6 +95,9 @@ inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
             "accepts",
             std::vector<::x::telem::DataType>{}
         ),
+        .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
+        .unit = parser.field<std::string>("unit", ""),
+        .unit_key = parser.field<std::optional<::synnax::channel::UnitKey>>("unit_key"),
     };
 }
 
@@ -104,6 +107,9 @@ inline x::json::json ChannelSlot::to_json() const {
     j["name"] = this->name;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     j["accepts"] = this->accepts;
+    if (this->channel.has_value()) j["channel"] = *this->channel;
+    j["unit"] = this->unit;
+    if (this->unit_key.has_value()) j["unit_key"] = *this->unit_key;
     return j;
 }
 
@@ -119,6 +125,9 @@ inline Task Task::parse(x::json::Parser parser) {
         .tares = parser.field<std::vector<Tare>>("tares", std::vector<Tare>{}),
         .internal = parser.field<bool>("internal", false),
         .status = parser.field<std::optional<Status>>("status"),
+        .channel_slots = parser.field<std::optional<std::vector<ChannelSlot>>>(
+            "channel_slots"
+        ),
     };
     static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
@@ -146,6 +155,8 @@ inline x::json::json Task::to_json() const {
     j["tares"] = x::json::to_array(this->tares);
     j["internal"] = this->internal;
     if (this->status.has_value()) j["status"] = this->status->to_json();
+    if (this->channel_slots.has_value())
+        j["channel_slots"] = x::json::to_array(*this->channel_slots);
     return j;
 }
 
@@ -348,6 +359,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
+        .include_channel_slots = parser.field<bool>("include_channel_slots", false),
     };
 }
 
@@ -359,6 +371,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
+    j["include_channel_slots"] = this->include_channel_slots;
     return j;
 }
 

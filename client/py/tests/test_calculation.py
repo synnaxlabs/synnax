@@ -321,6 +321,33 @@ class TestCalculationClient:
         )
         assert client.calculations.retrieve(key=created.key).operations == [avg]
 
+    def test_follow_unit(self, client: sy.Synnax) -> None:
+        """Should take the numbers of a calculation to be in the new unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            unit="psi",
+        )
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex}", expression=f"return {pressure.name} * 2"
+        )
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
+        )
+        units = client.calculations.retrieve(key=created.key).units
+        assert [use.channel for use in units] == [pressure.key]
+        client.calculations.dispatch(
+            created.key,
+            [
+                calculation.follow_unit(
+                    calculation.FollowUnitPayload(channel=pressure.key)
+                )
+            ],
+        )
+        assert client.calculations.retrieve(key=created.key).units == []
+
     def test_delete_keeps_output(self, client: sy.Synnax) -> None:
         """Should delete a calculation and keep its output."""
         out = _virtual(client)

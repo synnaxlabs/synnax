@@ -53,20 +53,22 @@ class UnitUse(BaseModel):
     unit: UnitKey = Field(ge=0, le=65535)
 
 
-class UnitChange(BaseModel):
-    """Is one place where a program takes other numbers when the unit of a channel
-    changes.
+class ProgramChange(BaseModel):
+    """Is one place where a program takes other numbers, loses samples, or does not
+    compile, after a change of a channel.
 
     Attributes:
         line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
             a calculation, or the program as a whole.
         message: Is what changes, such as that 50psi is 3.44738 bar.
         refused: Is true when the program does not compile with the change.
+        blocking: Is true when the Core refuses the change because of the program.
     """
 
     line: int = Field(default=0, ge=0, le=4294967295)
     message: str
     refused: bool = False
+    blocking: bool = False
 
 
 class Point(BaseModel):
@@ -237,18 +239,20 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class UnitEffect(BaseModel):
-    """Is a record whose program takes other numbers when the unit of a channel changes.
+class AffectedProgram(BaseModel):
+    """Is a record that takes other numbers, loses samples or commands, or does not
+    compile, after a change of a channel.
 
     Attributes:
-        record: Is the Arc, or the channel that the calculation writes.
+        record: Is the Arc, the channel that the calculation writes, or the task that
+            sends out commands.
         name: Is the name of the record.
         changes: Is each change in the program of the record, in the order of its text.
     """
 
     record: resource.ID
     name: str
-    changes: list[UnitChange] = Field(default_factory=list)
+    changes: list[ProgramChange] = Field(default_factory=list)
 
 
 class Use(BaseModel):

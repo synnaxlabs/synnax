@@ -16,6 +16,7 @@ import {
   location,
   MultiSeries,
   type notation,
+  scale,
   Series,
   type text,
   TimeRange,
@@ -109,6 +110,13 @@ const fillTextAt = (
 };
 
 const TELEM = telem.streamChannelValue({ channel: 0 });
+
+const LAYOUT_CTX: Parameters<value.Value["layout"]>[0] = {
+  region: REGION,
+  canvases: ["upper2d"],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
+};
 
 describe("value/aether/Value", () => {
   describe("schema", () => {
@@ -1132,6 +1140,88 @@ describe("value/aether/Value", () => {
     it("should measure a number at the bottom from the footer", () => {
       const state = { location: { x: "left", y: "bottom" } };
       expect(bottomOf(50, { ...state, footer: 8 })).toBe(bottomOf(50, state) - 8);
+    });
+  });
+
+  describe("asked", () => {
+    interface AskedOptions {
+      asked?: { value: number; sends: number };
+      state?: Record<string, unknown>;
+      reported: number;
+    }
+
+    const setupAsked = ({ asked, state, reported }: AskedOptions) => {
+      const s = setup({ value: reported, state: { asked, precision: 1, ...state } });
+      const setState = (next: Record<string, unknown>): void =>
+        s.h.setChildState("v", value.Value.TYPE, { ...s.component.state, ...next });
+      const layout = () => s.component.layout(LAYOUT_CTX);
+      return { ...s, setState, layout, hasCheck: () => layout()?.check != null };
+    };
+
+    it("should draw no check without a request", () => {
+      expect(setupAsked({ reported: 70 }).hasCheck()).toBe(false);
+    });
+
+    it("should draw a check after a number that is what was asked", () => {
+      const { layout, recorder, draw } = setupAsked({
+        reported: 70,
+        asked: { value: 70, sends: 0 },
+      });
+      const l = layout();
+      if (l?.check == null) throw new Error("expected a check");
+      const text = l.position.x + l.text.length * GLYPH_WIDTH;
+      expect(box.left(l.check)).toBeCloseTo(text + 5);
+      expect(box.right(l.box)).toBe(box.right(l.check));
+      recorder.clear();
+      draw();
+      expect(drawCalls(recorder, "stroke")).toHaveLength(1);
+      expect(drawCalls(recorder, "set:strokeStyle")[0].args[0]).toBe(
+        color.hex(THEME.colors.gray.l8),
+      );
+    });
+
+    it("should compare what shows for a request that was there before it", () => {
+      const s = setupAsked({ reported: 70, asked: { value: 70, sends: 0 } });
+      s.source.setValue(70.04);
+      expect(s.hasCheck()).toBe(true);
+      s.source.setValue(70.2);
+      expect(s.hasCheck()).toBe(false);
+    });
+
+    it("should come within 5% of a change that it saw begin", () => {
+      const s = setupAsked({ reported: 0, asked: { value: 0, sends: 0 } });
+      s.setState({ asked: { value: 100, sends: 1 } });
+      s.source.setValue(94);
+      expect(s.hasCheck()).toBe(false);
+      s.source.setValue(96);
+      expect(s.hasCheck()).toBe(true);
+    });
+
+    it("should measure a second request for the same value from its own start", () => {
+      const s = setupAsked({ reported: 0, asked: { value: 0, sends: 0 } });
+      s.setState({ asked: { value: 100, sends: 1 } });
+      s.source.setValue(90);
+      s.setState({ asked: { value: 100, sends: 2 } });
+      s.source.setValue(96);
+      expect(s.hasCheck()).toBe(false);
+      s.source.setValue(99.6);
+      expect(s.hasCheck()).toBe(true);
+    });
+
+    it("should keep where the change began while a person types another value", () => {
+      const s = setupAsked({ reported: 0, asked: { value: 0, sends: 0 } });
+      s.setState({ asked: { value: 100, sends: 1 } });
+      s.source.setValue(96);
+      s.setState({ asked: undefined });
+      expect(s.hasCheck()).toBe(false);
+      s.setState({ asked: { value: 100, sends: 1 } });
+      expect(s.hasCheck()).toBe(true);
+    });
+
+    it("should draw no check after a stale number", () => {
+      const s = setupAsked({ reported: 70, asked: { value: 70, sends: 0 } });
+      s.setState({ stale: true });
+      expect(s.hasCheck()).toBe(false);
     });
   });
 

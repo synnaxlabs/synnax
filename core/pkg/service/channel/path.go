@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the handles of the
@@ -243,8 +244,11 @@ func splitPath(path string) (parent, name string, nested bool) {
 
 // Place is a place among channels: a folder, nil for the top level, and a handle in it.
 type Place struct {
-	Group  *group.Key
-	Handle Handle
+	Group *group.Key
+	// Missing holds the folders between Group and Handle that do not exist, from the
+	// top down, each with the name and the handle that a create gives it.
+	Missing []group.Group
+	Handle  Handle
 }
 
 // VacantPlace returns the place of a new channel at path in Global, with _2, _3, and so
@@ -255,27 +259,18 @@ func (s *Service) VacantPlace(
 	snap gorp.Snapshot,
 	path string,
 ) (Place, bool, error) {
-	parent, name, nested := splitPath(path)
-	at := group.Sibling{Name: name}
-	if nested {
-		folders, err := s.NewRetrieve().
-			InUnit(uuid.Nil()).
-			foldersAt(ctx, snap, parent, nil)
-		if err != nil || len(folders) == 0 {
-			return Place{}, false, err
-		}
-		at.Parent = folders[0]
+	p, err := s.PlaceAt(ctx, snap, uuid.Nil(), path)
+	if errors.Is(err, validate.ErrValidation) {
+		// PlaceAt refuses only the name of a folder that does not exist.
+		return Place{}, false, nil
 	}
-	held, err := s.placeHeld(ctx, snap, at)
-	if err == nil && held {
-		at.Name, err = s.freeHandle(ctx, snap, at, nil)
-	}
-	if err != nil {
+	if err != nil || len(p.Missing) > 0 {
 		return Place{}, false, err
 	}
-	p := Place{Handle: at.Name}
-	if at.Parent != (group.Key{}) {
-		p.Group = &at.Parent
+	// A record had the handle on path, so it keeps its case.
+	_, p.Handle, _ = splitPath(path)
+	if p.Handle, err = s.FreeHandle(ctx, snap, nil, p, nil); err != nil {
+		return Place{}, false, err
 	}
 	return p, true, nil
 }
@@ -291,6 +286,14 @@ func (s *Service) FreeHandle(
 	p Place,
 	promised set.Set[Handle],
 ) (Handle, error) {
+	if len(p.Missing) > 0 {
+		// Only promised can hold a handle in a folder that does not exist.
+		free := p.Handle
+		for i := 2; promised.Contains(handle.Fold(free)); i++ {
+			free = handle.Numbered(p.Handle, i)
+		}
+		return free, nil
+	}
 	at := placeOf(Channel{Handle: p.Handle, Group: p.Group, Project: project})
 	if !promised.Contains(handle.Fold(p.Handle)) {
 		held, err := s.placeHeld(ctx, snap, at)
@@ -299,6 +302,115 @@ func (s *Service) FreeHandle(
 		}
 	}
 	return s.freeHandle(ctx, snap, at, promised)
+}
+
+// PlaceAt returns the place of a new channel at path for a record of unit, a project or
+// zero for Global. A person types path: folders, then the name of the channel, joined
+// by '.'. Each folder is the one that holds its text as a handle, in any case, or else
+// the handle that handle.From gives the text. The folders that do not exist are in
+// Missing. The name gives the handle of the place, which is empty when path ends in a
+// '.'. PlaceAt returns a validation error when a folder that does not exist has no name
+// or has a name that gives no handle.
+func (s *Service) PlaceAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	unit uuid.UUID,
+	path string,
+) (Place, error) {
+	parents, name, nested := splitPath(path)
+	p := Place{Handle: handle.From(name, "")}
+	if !nested {
+		return p, nil
+	}
+	var (
+		r     = s.NewRetrieve().InUnit(unit)
+		known = make(map[string][]group.Key)
+		at    string
+	)
+	for folder := range strings.SplitSeq(parents, string(PathSeparator)) {
+		made := handle.From(folder, "")
+		if len(p.Missing) == 0 {
+			key, to, err := r.folderNamed(ctx, snap, at, folder, made, known)
+			if err != nil {
+				return Place{}, err
+			}
+			if key != nil {
+				p.Group, at = key, to
+				continue
+			}
+		}
+		if folder == "" {
+			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
+		}
+		if made == "" {
+			return Place{}, validate.Errorf(
+				"the folder name %q has no letter or digit that a handle can hold",
+				folder,
+			)
+		}
+		p.Missing = append(p.Missing, group.Group{
+			Handle: made, Name: folder, Scope: resource.TypeChannel,
+		})
+	}
+	return p, nil
+}
+
+// folderNamed returns the key and the path of the folder in the folder at parent, or at
+// the top for an empty parent, that has the handle text or else the handle made. The
+// key is nil when neither names a folder.
+func (r Retrieve) folderNamed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	parent, text string,
+	made Handle,
+	known map[string][]group.Key,
+) (*group.Key, string, error) {
+	if parent != "" {
+		parent += string(PathSeparator)
+	}
+	for _, h := range []Handle{text, made} {
+		if !handle.Fits(h) {
+			continue
+		}
+		folders, err := r.foldersAt(ctx, snap, parent+h, known)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(folders) > 0 {
+			return &folders[0], parent + h, nil
+		}
+	}
+	return nil, "", nil
+}
+
+// MakeFolders returns the folder of a new channel at path for a record of unit, a
+// project or zero for Global. It creates the folders of path that PlaceAt finds
+// missing: each one below the folder before it, and the first at the top of unit when
+// no folder is above it. It returns an error wrapping validate.ErrValidation when a
+// channel holds the handle of such a folder.
+func (w Writer) MakeFolders(
+	ctx context.Context,
+	unit uuid.UUID,
+	path string,
+) (*group.Key, error) {
+	at, err := w.svc.PlaceAt(ctx, w.tx, unit, path)
+	if err != nil {
+		return nil, err
+	}
+	folders := w.svc.cfg.Group.NewWriter(w.tx)
+	for _, g := range at.Missing {
+		switch {
+		case at.Group != nil:
+			g.Parent = new(group.ResourceID(*at.Group))
+		case unit != uuid.Nil():
+			g.Parent = &resource.ID{Type: resource.TypeProject, Key: unit.String()}
+		}
+		if err := folders.Create(ctx, &g); err != nil {
+			return nil, err
+		}
+		at.Group = &g.Key
+	}
+	return at.Group, nil
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its

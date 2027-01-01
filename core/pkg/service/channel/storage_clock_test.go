@@ -57,7 +57,9 @@ var _ = Describe("The end of a clock", func() {
 	// no index yet.
 	BeforeEach(func(ctx SpecContext) {
 		tsFS = WrapFaultyFS(xfs.NewMem())
-		now = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		now = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		faults = make(chan error, 64)
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.DebugLevel)

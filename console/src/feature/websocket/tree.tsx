@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { websocket } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Server } from "@/feature/websocket/server";
@@ -19,7 +18,6 @@ import type { Tree } from "@/platform/tree";
 const TreeItem = Device.createStatusTreeItem({
   typeName: Server.NETWORK.title,
   icon: <Icon.Network />,
-  resourceID: websocket.server.resourceID,
   retrieve: async (client, key) => await client.websocket.servers.retrieve({ key }),
   useRetrieve: Server.useRetrieve,
   useDelete: Server.useDelete,
