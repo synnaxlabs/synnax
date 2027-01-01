@@ -345,7 +345,7 @@ func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
 	if named.text, err = indent(string(body)); err != nil {
 		return nil, err
 	}
-	named.content, err = contentOf(named.text, named.beside)
+	named.content, err = contentOf(named.typ, named.text, named.beside)
 	return &named, err
 }
 
