@@ -26,6 +26,7 @@ cc_library(
         "//client/cpp/task",
         "//client/cpp/testutil",
         "//driver/bus:receiver",
+        "//driver/bus:scan_task",
         "//driver/bus:sender",
         "//driver/bus:tasks",
         "//driver/common",

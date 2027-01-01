@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,9 +33,10 @@ type LineMove struct {
 // DeclarationHoists returns the moves that put each late declaration of a sequence or
 // stage body above its first step. The comments directly above an item and after it on
 // its last line move with it. Unparsable content yields none, and so does a body whose
-// items share a line with another item or a brace. A variable of a sequence that copies
-// a stage or sequence is a step and stays. imported reports that for a qualified name,
-// and with a nil imported the moves of a sequence stop at such a name.
+// items share a line with another item or a brace. A variable with a body in braces is
+// a step and stays, and so is a variable of a sequence that copies a stage or sequence.
+// imported reports that for a qualified name, and with a nil imported the moves of a
+// sequence stop at such a name.
 func DeclarationHoists(
 	content string,
 	imported func(parser.Name) bool,
@@ -254,11 +255,15 @@ func (h hoister) isStep(item parser.IBodyItemContext) (step, known bool) {
 		return true, true
 	}
 	local := decl.LocalVariable()
-	if local == nil || local.Type_() != nil || !parser.InSequence(decl) {
+	if local == nil || local.Type_() != nil {
 		return false, true
 	}
+	// The lines of a body move with the hoists of that body, so the body stays.
 	if local.VariableBody() != nil {
 		return true, true
+	}
+	if !parser.InSequence(decl) {
+		return false, true
 	}
 	name, call := parser.ExpressionCall(local.Expression())
 	switch {

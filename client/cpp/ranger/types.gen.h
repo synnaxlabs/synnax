@@ -20,6 +20,7 @@
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/label/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
@@ -67,7 +68,7 @@ struct Range {
     /// @brief key is the unique identifier for this range.
     Key key;
     /// @brief name is a human-readable name for the range.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief has_children is true when a range is nested in the range, derived on read
     /// and not persisted.
     bool has_children = false;
@@ -100,7 +101,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the range at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
     /// @brief time_range_start is the time range start of the range at the position,
     /// when the order sorts by it.
     std::optional<::x::telem::Timestamp> time_range_start;

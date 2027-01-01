@@ -765,7 +765,7 @@ const cursorZSchema = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
   /** name is the name of the icd at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -1498,7 +1498,7 @@ const icdZSchema = z.object({
   /** handle names the ICD in files, links, and scripts. It is unique in its project. */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the ICD. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * framing is how a byte stream splits into the ICD's messages, or absent when each
    * message arrives whole.

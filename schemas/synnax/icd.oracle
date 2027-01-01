@@ -718,7 +718,7 @@ ICD struct {
         @index sibling project
         @search
     }
-    name     string         {
+    name     resource.Name  {
         @doc value     "is a human-readable name for the ICD."
         @index sibling project
         @index sorted
