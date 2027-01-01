@@ -275,6 +275,12 @@ var _ = Describe("Payload decoding", func() {
 		Entry("gauge bar width at 0", "gauge", "bar_width", 0,
 			MatchError(ContainSubstring("bar_width"))),
 		Entry("gauge bar width at 1", "gauge", "bar_width", 1, Succeed()),
+		Entry("gauge limits width at 0", "gauge", "limits_width", 0,
+			MatchError(ContainSubstring("limits_width"))),
+		Entry("gauge limits width at 1", "gauge", "limits_width", 1, Succeed()),
+		Entry("scale length at 0", "scale", "length", 0,
+			MatchError(ContainSubstring("length"))),
+		Entry("scale length at 1", "scale", "length", 1, Succeed()),
 	)
 
 	DescribeTable("Should validate a scale above 0",
@@ -540,10 +546,10 @@ var _ = Describe("Path actions on defaulted fields", func() {
 				Direction: spatial.DirectionY,
 				Align:     schematic.SideAlignCenter,
 			}}))),
-		Entry("a dimensions field", "scale", []string{"dimensions", "width"}, 3,
+		Entry("a dimensions field", "box", []string{"dimensions", "width"}, 3,
 			SatisfyAll(
 				HaveField("Dimensions.Width", BeEquivalentTo(3)),
-				HaveField("Dimensions.Height", BeEquivalentTo(160)),
+				HaveField("Dimensions.Height", BeEquivalentTo(200)),
 			)),
 	)
 })

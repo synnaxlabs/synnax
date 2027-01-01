@@ -13,12 +13,14 @@
             {
               "channel": 10110,
               "field": "fixture_http_list_timestamp",
-              "invalid_skipped": false
+              "invalid_skipped": false,
+              "name": ""
             },
             {
               "channel": 10120,
               "field": "fixture_http_list_mode",
-              "invalid_skipped": false
+              "invalid_skipped": false,
+              "name": ""
             }
           ],
           "disabled_bindings": [],
@@ -95,7 +97,8 @@
             {
               "channel": 10140,
               "field": "fixture_http_list_temperature",
-              "invalid_skipped": false
+              "invalid_skipped": false,
+              "name": ""
             }
           ],
           "message": "POST /api/v1/fixtureListQuery response"

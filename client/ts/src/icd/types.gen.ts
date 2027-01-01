@@ -843,6 +843,12 @@ const readBindingZSchema = z.object({
   /** raw says where the task saves the readings, if it does. */
   raw: zod.nullToUndefined(scale.rawReadingsZ),
   /**
+   * name is the path of the channel that a deploy creates for the field, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
+  /**
    * invalidSkipped is true when the task skips a missing or invalid value of the field
    * with no warning. A NaN is invalid too. The task writes nothing for the field, not
    * even its raw reading or a NaN fill, and still writes the other fields of the
@@ -1030,6 +1036,12 @@ const channelWriteBindingZSchema = writeBaseBindingZ.extend({
    * for any other. The Core ignores it once the channel exists.
    */
   dataType: zod.nullToUndefined(z.string()),
+  /**
+   * name is the path of the command channel that a deploy creates for the field, such
+   * as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+   * a dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
 });
 type ChannelWriteBindingZSchema = typeof channelWriteBindingZSchema;
 export interface ChannelWriteBindingZ extends ChannelWriteBindingZSchema {}
