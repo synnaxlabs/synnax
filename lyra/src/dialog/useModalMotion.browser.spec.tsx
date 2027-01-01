@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useState } from "react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
@@ -454,7 +455,7 @@ describe("useModalMotion", () => {
   it("should leave the bottom edge to content that has a transition", async () => {
     await withModal(<Transitioning />, async (moves) => {
       await click("Open");
-      const [transition] = surfaceOf().getAnimations({ subtree: true });
+      const transition = mustAt(surfaceOf().getAnimations({ subtree: true }), 0);
       transition.pause();
       transition.currentTime = 50;
       clickCovered("Mark");

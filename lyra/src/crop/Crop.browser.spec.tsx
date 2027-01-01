@@ -91,13 +91,9 @@ const open = async ({
     if (ctx == null) throw new Error("no 2D canvas");
     const b = canvas.getBoundingClientRect();
     const ratio = canvas.width / b.width;
-    const [r, g, blue] = ctx.getImageData(
-      (x - b.left) * ratio,
-      (y - b.top) * ratio,
-      1,
-      1,
-    ).data;
-    return `#${[r, g, blue].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+    const { data } = ctx.getImageData((x - b.left) * ratio, (y - b.top) * ratio, 1, 1);
+    const hex = Array.from(data.slice(0, 3), (c) => c.toString(16).padStart(2, "0"));
+    return `#${hex.join("")}`;
   };
   return {
     stage,
