@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1052,7 +1052,9 @@ describe("table queries", () => {
 
       const renderSetpoint = async (size: number) => {
         const { key } = await createTable();
-        await client.tables.dispatch(key, [
+        // An edit of this client would join the undo step under test.
+        await remote.tables.retrieve({ key });
+        await remote.tables.dispatch(key, [
           table.setCell({ cell: { key: "a", config: setpoint() } }),
           table.resizeCol({ key: "c0", size }),
         ]);
