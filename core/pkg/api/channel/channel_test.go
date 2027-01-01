@@ -910,6 +910,52 @@ var _ = Describe("Service", func() {
 				To(Equal(apichannel.CountLimitedResponse{Count: before.Count + 1}))
 		})
 	})
+	Describe("CountWithin", func() {
+		It("Should count what the subject can retrieve in each group", func(
+			ctx SpecContext,
+		) {
+			open := createChannelGroup(ctx, "count_open")
+			closed := createChannelGroup(ctx, "count_closed")
+			var chs []channel.Channel
+			for i, g := range []group.Group{open, open, closed} {
+				chs = append(chs, channel.Channel{
+					Name:     fmt.Sprintf("count_within_%d", i),
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    &g.Key,
+				})
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			req := apichannel.CountWithinRequest{
+				Within: []group.Key{closed.Key, open.Key},
+			}
+			all := CreateUser(ctx, db, layer)
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				all,
+				resource.ID{Type: resource.TypeGroup},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			Expect(countWithin(AuthedCtx(ctx, all), req)).
+				To(Equal(apichannel.CountWithinResponse{Counts: []uint32{1, 2}}))
+			u := CreateUser(ctx, db, layer)
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				u,
+				group.ResourceID(open.Key),
+				channel.ResourceID(chs[0].Key()),
+				channel.ResourceID(chs[2].Key()),
+			)
+			Expect(countWithin(AuthedCtx(ctx, u), req)).
+				To(Equal(apichannel.CountWithinResponse{Counts: []uint32{0, 1}}))
+		})
+	})
 	Describe("RetrieveDataTypes", func() {
 		It(
 			"Should resolve the data types of the channels in key order",
