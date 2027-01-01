@@ -90,7 +90,8 @@ read = "free-space"
 name = "C"
 minimum = "100 GB"
 
-# It starts `.github/scripts/clean_caches.py`. Cron starts the same file in WSL.
+# It starts `scripts/clean_caches.py C:\ --cap-gb 20` each day as a normal user, and cron
+# starts it with `--cap-gb 120` in WSL. Neither starts while CI owns the hardware.
 # The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
 [items.cache-cleaner]
 read = "task"

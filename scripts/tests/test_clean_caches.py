@@ -305,6 +305,15 @@ class TestBases:
 
 
 class TestFind:
+    def test_checkout(self, home: Path) -> None:
+        """Should not search a source checkout, which has thousands of folders."""
+        folder = home / "synnax" / "go-build1"
+        folder.mkdir(parents=True)
+        (home / "synnax" / ".git").write_text("gitdir: x")
+        age(folder, DAY)
+        run(home)
+        assert folder.exists()
+
     def test_unreadable(self, home: Path) -> None:
         """Should go past a folder that the user may not read."""
         private = home / "private"
@@ -337,6 +346,22 @@ def start(home: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
 
 
 class TestMain:
+    def test_default_folders(self, tmp_path: Path) -> None:
+        """Should look in the home folder and the temp folder by default."""
+        folders = [tmp_path / name / "go-build1" for name in ("home/me", "temp")]
+        old = time.time() - DAY
+        for folder in folders:
+            folder.mkdir(parents=True)
+            os.utime(folder, (old, old))
+        home, temp = (str(folder.parent) for folder in folders)
+        names = {"HOME": home, "USERPROFILE": home, "TMPDIR": temp, "TEMP": temp}
+        subprocess.run(
+            [sys.executable, SCRIPT, "--cap-gb", "1"],
+            env={**os.environ, **names},
+            check=True,
+        )
+        assert not any(folder.exists() for folder in folders)
+
     def test_folder_missing(self, home: Path) -> None:
         """Should fail when a folder to look in does not exist."""
         result = start(home, home / "no")

@@ -7,10 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Keeps build caches from filling the disk of a hardware test station.
+"""Keeps build caches from filling the disk of a machine that many sessions share.
 
-Each session on a station puts its caches where it likes, so this finds them by the
-files that the tools write into them:
+Each session puts its caches where it likes, so this finds them by the files that the
+tools write into them:
 
 - Go and golangci-lint caches: together they stay under `--cap-gb`. The entries used
   last stay. Go itself deletes only entries unused for 5 days, and has no size limit.
@@ -21,7 +21,9 @@ files that the tools write into them:
 It leaves the home folders of other users alone, and the output bases of the workspaces
 in them.
 
-Usage: clean_caches.py <folder>... --cap-gb <size> [--dry-run]
+It looks in the home folder and the temp folder unless it gets other folders.
+
+Usage: clean_caches.py [<folder>...] --cap-gb <size> [--dry-run]
 """
 
 import argparse
@@ -31,6 +33,7 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -39,7 +42,7 @@ from pathlib import Path
 _HOUR = 3600
 _DAY = 24 * _HOUR
 _GB = 1024**3
-# No go command on a station takes longer than this.
+# No go command takes longer than this.
 _SCRATCH_KEEP = 5 * _HOUR
 # A go command can read an entry until it ends, and Go marks a used one at most once an
 # hour.
@@ -122,7 +125,8 @@ def find(roots: list[Path], home: Path) -> Found:
             found.bases.add(path)
         elif {"trim.txt", "00"} <= names:
             found.caches.add(path)
-        elif depth < _DEPTH:
+        # A source checkout holds no cache, but thousands of folders.
+        elif ".git" not in names and depth < _DEPTH:
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
@@ -285,11 +289,12 @@ def clean(roots: list[Path], cap: int, home: Path, now: float, dry_run: bool) ->
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Limits the build caches.")
-    parser.add_argument("folders", nargs="+", type=Path, help="where to look")
+    parser.add_argument("folders", nargs="*", type=Path, help="where to look")
     parser.add_argument("--cap-gb", type=int, required=True, help="size of all caches")
     parser.add_argument("--dry-run", action="store_true", help="only print")
     args = parser.parse_args()
-    for folder in args.folders:
+    folders = args.folders or [Path.home(), Path(tempfile.gettempdir())]
+    for folder in folders:
         if not folder.is_dir():
             sys.exit(f"{folder} is not a folder")
     home = Path.home().resolve()
@@ -297,7 +302,7 @@ def main() -> None:
     if home.is_relative_to(os.environ.get("SYSTEMROOT", "/root")):
         sys.exit("start it as a user, not as a system account")
     print(time.strftime("%Y-%m-%d %H:%M"))
-    roots = [folder.resolve() for folder in args.folders]
+    roots = [folder.resolve() for folder in folders]
     clean(roots, args.cap_gb * _GB, home, time.time(), args.dry_run)
 
 

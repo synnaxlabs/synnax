@@ -174,6 +174,14 @@ worktree guard accepts them:
 - `agent/gh-thread-reply <pr> <thread id> <body file>` — replies to a review thread of
   that PR with the file's text. `agent/gh-thread-resolve <thread id>` resolves one.
 
+## Disk space
+
+- `python3 scripts/clean_caches.py --cap-gb <size> [--dry-run]`: keeps all the Go and
+  golangci-lint caches of a machine under one size together, and deletes stale Go
+  scratch folders and Bazel output bases. It finds them by the files the tools write,
+  wherever a session put them. Start it with `--dry-run` first. The shared machines
+  start it on a schedule. CI runners have their own cleanup.
+
 ## Toolchain bootstrap
 
 - `install_antlr4.sh` — installs a pinned, checksum-verified antlr4 4.13.2 onto PATH,
