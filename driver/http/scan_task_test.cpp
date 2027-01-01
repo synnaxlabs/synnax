@@ -1337,6 +1337,27 @@ TEST(HTTPScanTask, CheckDigestLogin) {
     }
 }
 
+/// @brief it should pass a POST health check of a path that needs no login on a server
+/// with a Digest login.
+TEST(HTTPScanTask, CheckOpenPOSTOfDigestServer) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.method = Method::POST, .path = "/health", .open = true}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    server.health_check.method = "POST";
+    server.health_check.body = "{}";
+    const auto status = check(server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const auto received = mock.received_requests();
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received.at(0).body, "{}");
+}
+
 /// @brief it should say why it cannot log in to a server that wants a Basic login.
 TEST(HTTPScanTask, CheckDigestLoginOfBasicServer) {
     const auto mock = start_server("unauthorized", 401);
