@@ -73,22 +73,7 @@ func compileCalculationFunction(
 	if c.Type.IsUnsignedInteger() {
 		middle = 1 << 63
 	}
-	// The estimate of the larger operand in the smaller unit.
-	w.WriteLocalGet(larger)
-	w.WriteOpcode(ops.toFloat)
-	w.WriteLocalGet(factor)
-	w.WriteOpcode(wasm.OpF64Mul)
-	if c.Whole {
-		w.WriteLocalSet(estimate)
-		w.WriteLocalGet(larger)
-		w.WriteLocalGet(factor - 1)
-		w.WriteOpcode(wasm.OpI64Mul)
-	} else {
-		w.WriteOpcode(wasm.OpF64Trunc)
-		w.WriteLocalSet(estimate)
-		writeLowBits(w, estimate)
-	}
-	w.WriteLocalSet(larger)
+	writeSmallerUnit(w, ops, c.Whole, larger, factor, estimate)
 
 	writeFloat := func(operand int) {
 		w.WriteLocalGet(operand)
@@ -120,6 +105,32 @@ func compileCalculationFunction(
 		locals: []wasm.ValueType{wasm.F64, wasm.I64},
 		writer: w,
 	}
+}
+
+// writeSmallerUnit converts the local operand to the smaller unit, where it can wrap,
+// and sets the f64 local estimate to the converted value. The local factor is an f64,
+// and a whole factor is also in the i64 local before it.
+func writeSmallerUnit(
+	w *wasm.Writer,
+	ops orderOpcodes,
+	whole bool,
+	operand, factor, estimate int,
+) {
+	w.WriteLocalGet(operand)
+	w.WriteOpcode(ops.toFloat)
+	w.WriteLocalGet(factor)
+	w.WriteOpcode(wasm.OpF64Mul)
+	if whole {
+		w.WriteLocalSet(estimate)
+		w.WriteLocalGet(operand)
+		w.WriteLocalGet(factor - 1)
+		w.WriteOpcode(wasm.OpI64Mul)
+	} else {
+		w.WriteOpcode(wasm.OpF64Trunc)
+		w.WriteLocalSet(estimate)
+		writeLowBits(w, estimate)
+	}
+	w.WriteLocalSet(operand)
 }
 
 // boundedResult holds the locals of a calculation: the f64 estimate, the i64 result
