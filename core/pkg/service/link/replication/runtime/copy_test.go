@@ -177,6 +177,7 @@ func (s *sender) awaitPolicies(ctx context.Context) {
 	}).WithTimeout(10 * time.Second).Should(Succeed())
 	s.apply(ctx, policies{Link: spare})
 	s.loseStatus(ctx, spare)
+	s.deleteLink(ctx, spare)
 }
 
 // stopCopies stores to, deletes the policies of its link, and waits until nothing
