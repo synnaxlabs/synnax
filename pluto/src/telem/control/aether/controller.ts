@@ -71,6 +71,10 @@ const ACQUIRE_FAILED = "Failed to acquire control";
 const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
+const COMMAND_FAILED = "Failed to command channel";
+
+/** Says that a command was not sent. The cause says why, and a status shows both. */
+class UnsentError extends Error {}
 
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
@@ -168,6 +172,13 @@ export class Controller
    */
   private tenure: symbol | null = Symbol("tenure");
   private acquirePromise?: Promise<void>;
+  /**
+   * What the status says when the writer that opens now fails to. Undefined while only
+   * commands wait for it, as each command shows its own status.
+   */
+  private openMessage?: string;
+  /** Why the newest open gave no writer, or left out a channel it was asked for. */
+  private openErr?: Error;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
@@ -250,16 +261,16 @@ export class Controller
   /**
    * Collects the channels the registered telemetry writes. A channel deleted from the
    * Core is left out, so one stale symbol does not block control of the rest.
-   * @returns The errors for the channels that no longer exist.
+   * @returns The error for each channel that no longer exists.
    */
-  private async doUpdateNeedsControlOf(): Promise<Error[]> {
+  private async doUpdateNeedsControlOf(): Promise<Map<channel.Key, Error>> {
+    const missing = new Map<channel.Key, Error>();
     const { client } = this.internal;
-    if (client == null) return [];
+    if (client == null) return missing;
 
     const asked = this.commanded();
     const chans = await client.channels.retrieve(Array.from(asked));
     const found = new Set(chans.map(({ key }) => key));
-    const missing: Error[] = [];
     for (const key of asked) {
       if (found.has(key)) continue;
       try {
@@ -267,7 +278,7 @@ export class Controller
         found.add(key);
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-        missing.push(errors.fromUnknown(e));
+        missing.set(key, errors.fromUnknown(e));
       }
     }
     // Telemetry can come and go during the lookup. A channel that this pass did not ask
@@ -367,10 +378,14 @@ export class Controller
     this.wantAll();
     // The end of an earlier request can have cleared it.
     this.acquireExplicit = !this.hasWriter;
-    if (!this.hasWriter) await this.doAcquire();
+    if (!this.hasWriter) await this.doAcquire(ACQUIRE_FAILED);
     if (!widens || !this.hasWriter) return;
     const { needsControlOf, authority } = this.state;
-    const change = await this.changeAuthority(needsControlOf, authority);
+    const change = await this.changeAuthority(
+      needsControlOf,
+      authority,
+      ACQUIRE_FAILED,
+    );
     if (change.failed.length === 0) return;
     this.restore(before, wasPartial);
     this.settle(needsControlOf, before);
@@ -451,11 +466,26 @@ export class Controller
   ): Promise<void> {
     if (err == null) return;
     if (changed.length === 0) throw err;
-    this.addPartStatus(await this.unchangedText(failed), err, message);
+    this.addPartStatus(await this.failedText(failed), err, message);
   }
 
-  private async unchangedText(keys: channel.Key[]): Promise<string> {
-    return `Control of ${await this.namesOf(keys)} did not change.`;
+  /** Says what a request that failed left behind on its channels. */
+  private async failedText(keys: channel.Key[]): Promise<string> {
+    const { held = [], free = [] } = Object.groupBy(keys, (key) =>
+      this.writers.has(key) ? "held" : "free",
+    );
+    const texts: string[] = [];
+    if (held.length > 0)
+      texts.push(`Control of ${await this.namesOf(held)} did not change.`);
+    if (free.length > 0)
+      texts.push(`This view has no control of ${await this.namesOf(free)}.`);
+    return texts.join(" ");
+  }
+
+  private async unsent(keys: channel.Key[], cause?: Error): Promise<UnsentError> {
+    return new UnsentError(`The command to ${await this.namesOf(keys)} was not sent`, {
+      cause,
+    });
   }
 
   private async namesOf(keys: channel.Key[]): Promise<string> {
@@ -536,7 +566,10 @@ export class Controller
     this.checkTenure(tenure);
     this.wanted.set(key, this.state.authority);
     // A writer that opens for the channel opens with the wanted authority.
-    if (this.writers.has(key)) await this.setAuthority([key], this.state.authority);
+    if (!this.writers.has(key)) return;
+    const { err } = await this.changeAuthority([key], this.state.authority);
+    if (err != null)
+      throw err instanceof UnsentError ? err : await this.unsent([key], err);
   }
 
   /**
@@ -628,66 +661,63 @@ export class Controller
    */
   private channelsToOpen(asked: channel.Key[]): channel.Key[] {
     const { needsControlOf } = this.state;
-    const commanded = this.commanded();
     const keys = new Set([
       ...needsControlOf.filter((key) => !this.hasWriter || this.lost.has(key)),
-      // The lookup leaves a deleted channel out of needsControlOf.
-      ...asked.filter((key) => needsControlOf.includes(key) || !commanded.has(key)),
+      ...asked,
     ]);
     return Array.from(keys).filter((key) => !this.writers.has(key));
   }
 
   /**
-   * Opens a writer on the channels that {@link channelsToOpen} gives. A failure shows a
-   * status with the message, and throws nothing.
+   * Opens a writer on the channels that {@link channelsToOpen} gives, or waits for the
+   * one that opens now. It throws nothing. A failure shows a status with the message,
+   * or none without one, and {@link openErr} says why.
    */
   private async doAcquire(
-    message: string = ACQUIRE_FAILED,
+    message: string | undefined,
     asked: channel.Key[] = [],
   ): Promise<void> {
+    // With a writer open, a request that waits here tries again on its own.
+    if (this.acquirePromise == null || !this.hasWriter) this.openMessage ??= message;
     if (this.acquirePromise != null) return await this.acquirePromise;
-    this.acquirePromise = this.doAcquireImpl(message, asked);
+    this.acquirePromise = this.doAcquireImpl(asked);
     try {
       await this.acquirePromise;
     } finally {
       this.acquirePromise = undefined;
+      this.openMessage = undefined;
       this.acquireExplicit = false;
       this.holdsObs.notify();
     }
   }
 
-  private async doAcquireImpl(message: string, asked: channel.Key[]): Promise<void> {
+  private async doAcquireImpl(asked: channel.Key[]): Promise<void> {
     const { client, addStatus } = this.internal;
     const { name } = this.state;
-    if (client == null)
-      return addStatus({
-        variant: "warning",
-        name,
-        message,
-        description: "No Core is connected.",
-      });
+    const warn = (description: string): void => {
+      this.openErr = new ValidationError(description);
+      const message = this.openMessage;
+      if (message != null)
+        addStatus({ variant: "warning", name, message, description });
+    };
+    if (client == null) return warn("No Core is connected.");
 
     try {
       const missing = await this.doUpdateNeedsControlOf();
-      if (missing.length > 0)
+      if (missing.size > 0 && !this.hasWriter)
         addStatus({
           variant: "warning",
           name,
           message: "Skipped deleted channels",
           description: [
             "Some symbols use channels that no longer exist.",
-            ...missing.map((e) => e.message),
+            ...Array.from(missing.values(), (e) => e.message),
           ].join("\n"),
         });
-      const keys = this.channelsToOpen(asked);
+      asked.forEach((key) => (this.openErr = missing.get(key) ?? this.openErr));
+      const keys = this.channelsToOpen(asked.filter((key) => !missing.has(key)));
       if (keys.length === 0 && this.hasWriter) return;
-      if (keys.length === 0)
-        return addStatus({
-          variant: "warning",
-          name,
-          message,
-          description: "No symbols control any channels.",
-        });
+      if (keys.length === 0) return warn("No symbols control any channels.");
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
@@ -722,15 +752,13 @@ export class Controller
       this.setState((p) => ({ ...p, status: "acquired" }));
       writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
-      if (!this.hasWriter) {
-        this.setState((p) => ({ ...p, status: "failed" }));
-        return addStatus(cstatus.fromException(err, { message, name }));
-      }
-      this.addPartStatus(
-        await this.unchangedText(asked.filter((key) => !this.writers.has(key))),
-        err,
-        message,
-      );
+      this.openErr = errors.fromUnknown(err);
+      const { hasWriter, openMessage: message } = this;
+      if (!hasWriter) this.setState((p) => ({ ...p, status: "failed" }));
+      if (message == null) return;
+      if (!hasWriter) return addStatus(cstatus.fromException(err, { message, name }));
+      const failed = asked.filter((key) => !this.writers.has(key));
+      this.addPartStatus(await this.failedText(failed), err, message);
     }
   }
 
@@ -754,8 +782,8 @@ export class Controller
     this.addPartStatus(text, err, "Lost control of some channels");
   }
 
-  /** Shows an error that touches only some of the channels, which the text names. */
-  private addPartStatus(text: string, err: unknown, message: string): void {
+  /** Shows an error. The text names its channels when it touches only some of them. */
+  private addPartStatus(text: string | undefined, err: unknown, message: string): void {
     const { name } = this.state;
     this.internal.addStatus(
       cstatus.fromException(err, { message, name, description: text }),
@@ -772,26 +800,34 @@ export class Controller
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
     this.tenure = null;
-    const closes = await Promise.allSettled(
-      Array.from(
-        new Set(this.writers.values()),
-        async (writer) => await writer.close(),
-      ),
+    const byWriter = Map.groupBy(
+      this.writers.keys(),
+      (key) => this.writers.get(key) as framer.Writer,
     );
-    for (const close of closes) {
-      if (close.status === "fulfilled") continue;
-      const err: unknown = close.reason;
-      // The Core frees a writer's control when its session or its connection ends.
-      if (SessionEndedError.matches(err) || Controller.isConnectionLost(err)) continue;
-      this.internal.addStatus(
-        cstatus.fromException(err, { message, name: this.state.name }),
-      );
-    }
+    const failures: [channel.Key[], unknown][] = [];
+    await Promise.all(
+      Array.from(byWriter, async ([writer, keys]) => {
+        try {
+          await writer.close();
+        } catch (err) {
+          // The Core frees a writer's control when its session or its connection ends.
+          if (!SessionEndedError.matches(err) && !Controller.isConnectionLost(err))
+            failures.push([keys, err]);
+        }
+      }),
+    );
     this.wantAll();
     this.setState((p) => ({ ...p, status: "released" }));
     this.writers.clear();
     this.lost.clear();
     this.tenure = Symbol("tenure");
+    for (const [keys, err] of failures) {
+      const text =
+        byWriter.size > 1
+          ? `The writer of ${await this.namesOf(keys)} did not close.`
+          : undefined;
+      this.addPartStatus(text, err, message);
+    }
   }
 
   private static isConnectionLost(e: unknown): boolean {
@@ -826,6 +862,11 @@ export class Controller
     );
   }
 
+  /**
+   * Opens a writer of the channels when there is none.
+   * @param message - What the status says when none opens.
+   * @throws {UnsentError} if none opens and there is no message.
+   */
   private async ensureWriter(
     keys: channel.Key[],
     tenure: symbol | null,
@@ -833,13 +874,15 @@ export class Controller
   ): Promise<void> {
     this.checkTenure(tenure);
     while (!this.covers(keys)) {
-      const opening = this.acquirePromise;
-      await (opening ?? this.doAcquire(message, keys));
+      const joined = this.acquirePromise != null;
+      await this.doAcquire(message, keys);
       // A disabled controller drops the request without an error.
       if (!this.state.disabled) this.checkTenure(tenure);
       // A writer that opened for another request can leave out some of the channels.
-      if (opening == null || !this.hasWriter) return;
+      if (!joined || !this.hasWriter) break;
     }
+    if (message == null && !this.state.disabled && !this.covers(keys))
+      throw await this.unsent(keys, this.openErr);
   }
 
   /** The writer of the channels, or any writer when the caller names none. */
@@ -849,9 +892,11 @@ export class Controller
 
   /**
    * Calls fn with the writer of the channels, which it opens first when there is none.
-   * It calls nothing when no writer opens, as the open showed why.
+   * It calls nothing when no writer opens and the open showed why.
    * @param keys - Channels that share one writer. Empty lets fn use any writer.
+   * @param message - What the status says when no writer opens.
    * @returns whether a call of fn ended with no error.
+   * @throws {UnsentError} if no writer opens and there is no message.
    */
   private async withRetry(
     keys: channel.Key[],
@@ -895,6 +940,7 @@ export class Controller
     await this.withRetry(
       keys,
       async (writer) => await writer.write(channelsOrData, series),
+      ACQUIRE_FAILED,
     );
   }
 
@@ -906,9 +952,10 @@ export class Controller
   async setAuthority(
     channels: channel.Key[],
     value: control.Authority,
-    message?: string,
+    message: string = ACQUIRE_FAILED,
   ): Promise<void> {
     const { err } = await this.changeAuthority(channels, value, message);
+    this.settle(channels, this.wanted);
     if (err != null) throw err;
   }
 
@@ -1022,13 +1069,17 @@ export class SetChannelValue
   }
 
   set(...values: CommandValue[]): void {
-    this.runAsync(async () => {
-      const { client } = this.controller.internal;
-      if (client == null) throw new DisconnectedError("No Core connected");
-      if (this.channel === 0)
-        throw new ValidationError("No command channel specified for actuator");
-      await this.controller.command(this.channel, values, this.props.units);
-    }, "Failed to command channel");
+    const { name } = this.controller.state;
+    this.runAsync(
+      async () => {
+        const { client } = this.controller.internal;
+        if (client == null) throw new DisconnectedError("No Core connected");
+        if (this.channel === 0)
+          throw new ValidationError("No command channel specified for actuator");
+        await this.controller.command(this.channel, values, this.props.units);
+      },
+      { message: COMMAND_FAILED, name },
+    );
   }
 }
 

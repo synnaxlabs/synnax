@@ -861,6 +861,52 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
   });
 
+  it.each([
+    ["no Core is connected", null, 1, "No Core connected"],
+    ["it has no channel", {}, 0, "No command channel specified for actuator"],
+  ])("should refuse a command when %s", async (_, props, channel, description) => {
+    const { controller, statuses } = await setup([], undefined, props);
+    commandOn(controller, channel).set(1);
+    await expect
+      .poll(statuses)
+      .toEqual([text("Failed to command channel", description)]);
+  });
+
+  describe("a command whose first writer does not open", () => {
+    const notSent = ({ name }: channel.Channel) =>
+      text(
+        "Failed to command channel",
+        `The command to ${name} was not sent: no writer`,
+      );
+
+    it("should say that it was not sent", async () => {
+      const { command, ch, status, statuses } = await setupCommand(
+        async () => await Promise.reject(new Error("no writer")),
+      );
+      command.set(1);
+      await expect.poll(statuses).toEqual([notSent(ch)]);
+      expect(status()).toEqual("failed");
+    });
+
+    it("should also answer the person who asked for control meanwhile", async () => {
+      const opened = Promise.withResolvers<framer.Writer>();
+      const openWriter = vi.fn<control.OpenWriter>(async () => await opened.promise);
+      const { controller, command, ch, statuses } = await setupCommand(openWriter);
+      command.set(1);
+      await expect.poll(() => openWriter).toHaveBeenCalledOnce();
+      controller.acquire();
+      opened.reject(new Error("no writer"));
+      await expect.poll(statuses).toHaveLength(2);
+      expect(statuses()).toEqual(
+        expect.arrayContaining([
+          notSent(ch),
+          text("Failed to acquire control", "No writer"),
+        ]),
+      );
+      expect(openWriter).toHaveBeenCalledOnce();
+    });
+  });
+
   // Another session can add a symbol to a schematic while this one holds control.
   describe("a channel added while control is held", () => {
     const setupAdded = async (
@@ -952,16 +998,69 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(authorities).toEqual([null, null]);
     });
 
-    it("should close the other writer when one does not close", async () => {
-      const { controller, addedCommand, addedStored, authorities, statuses } =
-        await setupAdded(failClose(() => new Error("close failed")));
+    it("should close the other writer when one does not close, and name its channel", async () => {
+      let opened = 0;
+      const { controller, added, addedCommand, addedStored, authorities, statuses } =
+        await setupAdded(async (client, config) =>
+          ++opened === 1
+            ? await client.openWriter(config)
+            : await failClose(() => new Error("close failed"))(client, config),
+        );
       addedCommand.set(1);
       await expect.poll(addedStored).toEqual([1]);
       controller.release();
       await expect.poll(authorities).toEqual([null, null]);
-      expect(statuses()).toContainEqual(
-        text("Failed to release control", "Close failed"),
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text(
+            "Failed to release control",
+            `The writer of ${added.name} did not close. Close failed`,
+          ),
+        ]);
+    });
+
+    it("should say that a command was not sent when its writer does not open", async () => {
+      const openWriter = vi
+        .fn<control.OpenWriter>(async (_, config) => await client.openWriter(config))
+        .mockImplementationOnce(async (_, config) => await client.openWriter(config))
+        .mockRejectedValueOnce(new Error("no writer"));
+      const { added, addedCommand, addedStored, authorities, status, statuses } =
+        await setupAdded(openWriter);
+      addedCommand.set(1);
+      const reported = [
+        text(
+          "Failed to command channel",
+          `The command to ${added.name} was not sent: no writer`,
+        ),
+      ];
+      await expect.poll(statuses).toEqual(reported);
+      expect(await authorities()).toEqual([5, null]);
+      expect(status()).toEqual("acquired");
+      addedCommand.set(2);
+      await expect.poll(addedStored).toEqual([2]);
+      expect(statuses()).toEqual(reported);
+    });
+
+    it("should name a channel by its key when its name cannot be read", async () => {
+      const { ends, openWriter } = captureEnds();
+      const { controller, added, addedCommand, addedStored, statuses } =
+        await setupAdded(openWriter);
+      addedCommand.set(1);
+      await expect.poll(addedStored).toEqual([1]);
+      assert(controller.client != null);
+      vi.spyOn(controller.client.channels, "retrieve").mockRejectedValueOnce(
+        new StreamClosed(),
       );
+      ends[1](new ValidationError("refused"));
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text(
+            "Lost control of some channels",
+            `This view no longer has control of ${added.key}. Refused`,
+          ),
+        ]);
     });
 
     it("should be taken and returned with no change of the others", async () => {
@@ -987,7 +1086,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .toEqual([
           text(
             "Failed to take control",
-            `Control of ${added.name} did not change. No writer`,
+            `This view has no control of ${added.name}. No writer`,
           ),
         ]);
       await expect.poll(() => controller.authorityOf(added.key)).toEqual(5);
@@ -1012,9 +1111,56 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .toEqual([
           text(
             "Failed to take control",
-            `Control of ${added.name} did not change. No writer`,
+            `This view has no control of ${added.name}. No writer`,
           ),
         ]);
+    });
+
+    it("should say which channels a take left unchanged and which it has no control of", async () => {
+      let opened = 0;
+      const { controller, ch, added, addedCommand, addedStored, statuses } =
+        await setupAdded(async (client, config) => {
+          if (++opened > 2) throw new Error("no writer");
+          if (opened === 1) return await client.openWriter(config);
+          return await openWrapped(client, config, () => ({
+            setAuthority: async () => await Promise.reject(new Error("refused")),
+          }));
+        });
+      addedCommand.set(1);
+      await expect.poll(addedStored).toEqual([1]);
+      const third = await createStored();
+      controller.takeChannels({
+        channels: [ch.key, added.key, third.key],
+        absolute: true,
+      });
+      const free = `This view has no control of ${third.name}.`;
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text("Failed to take control", `${free} No writer`),
+          text(
+            "Failed to take control",
+            `Control of ${added.name} did not change. ${free} Refused`,
+          ),
+        ]);
+      expect([ch, added, third].map(({ key }) => controller.authorityOf(key))).toEqual([
+        255, 5, 5,
+      ]);
+    });
+
+    it("should be commanded at its own authority after a take of another", async () => {
+      const { controller, ch, addedCommand, addedStored, authorities, status } =
+        await setupAdded();
+      controller.release();
+      await expect.poll(status).toEqual("released");
+      const late = await createStored();
+      controller.takeChannels({ channels: [ch.key] });
+      await expect.poll(authorities).toEqual([5, 0]);
+      addedCommand.set(1);
+      await expect.poll(addedStored).toEqual([1]);
+      commandOn(controller, late.key).set(2);
+      await expect.poll(async () => await valuesOf(late.key)).toEqual([2]);
+      expect(controller.authorityOf(late.key)).toEqual(5);
     });
 
     describe("when the Core refuses a change on one of two writers", () => {
@@ -1071,6 +1217,12 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
               `Control of ${added.name} did not change. Refused`,
             ),
           ]);
+      });
+
+      it("should reject a direct change, and record it on the other one only", async () => {
+        const { controller, keys, wanted } = await setupRefused();
+        await expect(controller.setAuthority(keys, 50)).rejects.toThrow("refused");
+        expect(wanted()).toEqual([50, 5]);
       });
 
       it("should record a return on the other one only", async () => {
@@ -1177,15 +1329,20 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(authorities).toEqual([null, null]);
     });
 
-    it("should warn when it was deleted, and keep the others", async () => {
+    it("should say that a command to a deleted channel was not sent", async () => {
       const { controller, addedCommand, authorities, statuses, status } =
         await setupAdded();
       const deleted = await createStored();
       await client.channels.delete(deleted.key);
       commandOn(controller, deleted.key).set(1);
       await expect
-        .poll(() => statuses().map(({ message }) => message))
-        .toEqual(["Skipped deleted channels"]);
+        .poll(statuses)
+        .toEqual([
+          text(
+            "Failed to command channel",
+            `The command to ${deleted.key} was not sent: Found no channel where key = ${deleted.key}`,
+          ),
+        ]);
       addedCommand.set(1);
       await expect.poll(authorities).toEqual([5, 5]);
       expect(status()).toEqual("acquired");
@@ -1660,6 +1817,28 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(authorities).toEqual([5, 5]);
       await expect.poll(async () => await valuesOf(b.key)).toEqual([3]);
       expect(controller.authorityOf(b.key)).toEqual(5);
+    });
+
+    it("should say that a command was not sent when the Core refuses its channel", async () => {
+      const { controller, a, b, command, setAuthority, status, statuses } =
+        await setupPair(
+          async (client, config) =>
+            await openWrapped(client, config, () => ({
+              setAuthority: async () => await Promise.reject(new Error("refused")),
+            })),
+        );
+      setAuthority(5);
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(status).toEqual("acquired");
+      command.set(3);
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text(
+            "Failed to command channel",
+            `The command to ${b.name} was not sent: refused`,
+          ),
+        ]);
     });
 
     it("should leave a channel to the writer that holds it when it commands it", async () => {
