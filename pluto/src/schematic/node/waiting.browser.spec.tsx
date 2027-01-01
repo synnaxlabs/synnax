@@ -381,9 +381,13 @@ describe("the wait of a control for its device", () => {
     await click(s.find("button") as HTMLElement);
     await s.advance(200);
     const head = box.construct(s.find(`${LIGHT} .pluto--head`));
-    const track = box.construct(s.find(".pluto-switch-symbol__track"));
+    const track = s.find(".pluto-switch-symbol__track");
     for (const side of [box.left, box.top, box.right, box.bottom])
-      expect(Math.abs(side(head) - side(track))).toBeLessThan(1);
+      expect(Math.abs(side(head) - side(box.construct(track)))).toBeLessThan(1);
+    const lines = track.parentElement!.querySelectorAll("rect");
+    expect([...lines].map((line) => computed(line, "stroke"))).toEqual([
+      resolve("var(--pluto-gray-l6)"),
+    ]);
   });
 
   it("should wait for the option that a person set", async () => {
