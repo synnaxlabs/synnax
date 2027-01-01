@@ -60,9 +60,9 @@ type PendingDrop = versions.PendingDrop
 // users has a record.
 type RetiredClock = versions.RetiredClock
 
-// UnitChange is one place where a program takes other numbers when the unit of a
-// channel changes.
-type UnitChange struct {
+// ProgramChange is one place where a program takes other numbers, loses samples, or
+// does not compile, after a change of a channel.
+type ProgramChange struct {
 	// Line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
 	// calculation, or the program as a whole.
 	Line uint32 `json:"line" msgpack:"line"`
@@ -70,24 +70,27 @@ type UnitChange struct {
 	Message string `json:"message" msgpack:"message"`
 	// Refused is true when the program does not compile with the change.
 	Refused bool `json:"refused" msgpack:"refused"`
+	// Blocking is true when the Core refuses the change because of the program.
+	Blocking bool `json:"blocking" msgpack:"blocking"`
 }
 
-// UnitEffect is a record whose program takes other numbers when the unit of a channel
-// changes.
-type UnitEffect struct {
-	// Record is the Arc, or the channel that the calculation writes.
+// AffectedProgram is a record that takes other numbers, loses samples or commands, or
+// does not compile, after a change of a channel.
+type AffectedProgram struct {
+	// Record is the Arc, the channel that the calculation writes, or the task that
+	// sends out commands.
 	Record resource.ID `json:"record" msgpack:"record"`
 	// Name is the name of the record.
 	Name string `json:"name" msgpack:"name"`
 	// Changes is each change in the program of the record, in the order of its text.
-	Changes []UnitChange `json:"changes" msgpack:"changes"`
+	Changes []ProgramChange `json:"changes" msgpack:"changes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (u UnitEffect) Validate() error {
+func (a AffectedProgram) Validate() error {
 	v := validate.New()
-	v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
+	v.Exec(func() error { return validate.PathedError(a.Record.Validate(), "record") })
 	return v.Error()
 }
 

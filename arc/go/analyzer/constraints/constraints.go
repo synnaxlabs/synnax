@@ -209,7 +209,22 @@ func (s *System) applySubstitutionsToParams(
 	return t2
 }
 
+// applyUnitOf returns the number type of t in the unit that its variable has, or t
+// when nothing binds the variable yet.
+func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
+	variable := t
+	variable.Elem = nil
+	bound := s.applySubstitutions(variable, visited)
+	if bound.Kind == types.KindVariable && bound.Unit == nil {
+		return t
+	}
+	return types.WithUnit(*t.Elem, bound.Unwrap().Unit)
+}
+
 func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types.Type {
+	if types.HasUnitOf(t) {
+		return s.applyUnitOf(t, visited)
+	}
 	if t.Kind == types.KindVariable {
 		if visited.Contains(t.Name) {
 			return t

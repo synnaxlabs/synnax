@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -38,7 +38,8 @@ def _utc_day(value: date | telem.CrudeTimestamp | None) -> telem.Timestamp | Non
     if value is None:
         return None
     if not isinstance(value, date):
-        value = telem.Timestamp(value).datetime(UTC)
+        ns = int(telem.Timestamp(value))
+        return telem.Timestamp(ns - ns % int(telem.TimeSpan.DAY))
     return telem.Timestamp(datetime(value.year, value.month, value.day, tzinfo=UTC))
 
 
@@ -150,6 +151,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -166,6 +168,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -182,6 +185,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Scale: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -200,6 +221,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -233,9 +255,11 @@ class Client:
         """Retrieves scales from the Core. With no arguments, retrieves every scale.
 
         Each filter field takes a value, a list of values, or an operator, and a scale
-        must match every field. A plain ``key`` or ``name`` returns one scale.
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        scale.
 
         :param key: Keeps scales with this key.
+        :param handle: Keeps scales with this handle.
         :param name: Keeps scales with this name.
         :param projects: Keeps the scales of any of these projects.
         :param and_: Keeps scales that match every filter in the list.
@@ -254,8 +278,9 @@ class Client:
             the resources that use it and that the caller can read. Scales come back
             with no uses when false.
         :param one: Returns one scale for any filter.
-        :returns: One scale for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of them. The list leaves out keys that do not exist.
+        :returns: One scale for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of them. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one scale is wanted and none matches.
         :raises MultipleFoundError: If one scale is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one scale is wanted

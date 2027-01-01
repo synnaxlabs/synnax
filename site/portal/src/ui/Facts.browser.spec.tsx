@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,8 +11,15 @@ import "@/styles/main.css";
 import "@/styles/portal.css";
 
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Fact, Facts } from "@/ui/Facts";
@@ -51,14 +58,22 @@ const copyButton = (): HTMLElement =>
   screen.getByRole("button", { name: "Copy license key" });
 
 describe("Facts", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   describe("on a computer", () => {
     it("should show a cut value in full on hover", async () => {
       await renderFacts(1000);
       expect(isCut(NAME)).toBe(true);
-      await userEvent.hover(screen.getByText(NAME));
-      expect((await screen.findByRole("tooltip")).textContent).toBe(NAME);
+      vi.useFakeTimers();
+      fireEvent.pointerOver(screen.getByText(NAME));
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
+      expect(screen.getByRole("tooltip").textContent).toBe(NAME);
     });
 
     it("should keep a value with a copy button in line with the others", async () => {

@@ -69,7 +69,7 @@ list(const std::filesystem::path &sys);
 
 /// @brief LINK_PERIOD is how often a port reads the state and the error counters of its
 /// interface.
-const x::telem::TimeSpan LINK_PERIOD = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan LINK_PERIOD = x::telem::SECOND;
 
 /// @brief Calls are the kernel calls that a Backend and its sockets make. Specs replace
 /// them to reach failures that a working interface does not give.
@@ -113,6 +113,11 @@ public:
     /// @brief lists the CAN network interfaces of the host, up or down, as list does
     /// on /sys.
     Listing list() override;
+
+    /// @brief passes an interface that Setups allows, whatever its settings, since
+    /// open sets it up.
+    /// @returns the errors of check.
+    x::errors::Error verify(const synnax::can::bus::Bus &bus) override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. First gives an interface that Setups allows the settings of bus and

@@ -14,7 +14,7 @@
 #include "driver/ni/syscfg/nisyscfg_errors.h"
 
 namespace driver::ni::syscfg {
-const LibraryInfo LIBRARY_INFO = {
+inline const LibraryInfo LIBRARY_INFO = {
     .name = "National Instruments System Configuration",
     .url = "https://www.ni.com/en/support/downloads/drivers/"
            "download.system-configuration.html",

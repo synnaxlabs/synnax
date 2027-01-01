@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,8 @@
 package common_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
@@ -87,6 +89,55 @@ var _ = Describe("Common", func() {
 		It("Should return an error when an action fails to encode", func() {
 			Expect(common.EncodeActions([]any{action{Name: "start"}, make(chan int)})).
 				Error().To(MatchError(ContainSubstring("failed to encode")))
+		})
+	})
+	Describe("ParseKeys", func() {
+		It("Should parse each key", func() {
+			key := uuid.New()
+			Expect(common.ParseKeys([]string{key.String()})).
+				To(Equal([]uuid.UUID{key}))
+		})
+
+		It("Should return a validation error at keys for a bad key", func() {
+			keys, err := common.ParseKeys([]string{"bad"})
+			Expect(keys).To(BeNil())
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"keys"}))
+		})
+	})
+
+	Describe("DecodeDispatch", func() {
+		It("Should parse the key and decode each action", func() {
+			key := uuid.New()
+			req := MustSucceed(common.DecodeDispatch[action](
+				key.String(),
+				"batch",
+				[][]byte{[]byte(`{"name":"start"}`)},
+			))
+			Expect(req.Key).To(Equal(key))
+			Expect(req.DispatchKey).To(Equal("batch"))
+			Expect(req.Actions).To(Equal([]action{{Name: "start"}}))
+		})
+
+		It("Should return a validation error at key for a bad key", func() {
+			req, err := common.DecodeDispatch[action]("bad", "", nil)
+			Expect(req).To(BeZero())
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"key"}))
+		})
+
+		It("Should return a validation error at the path of a bad action", func() {
+			req, err := common.DecodeDispatch[action](
+				uuid.New().String(),
+				"batch",
+				[][]byte{[]byte(`{"name":`)},
+			)
+			Expect(req).To(BeZero())
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"actions", "0"}))
 		})
 	})
 })

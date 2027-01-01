@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,10 +40,65 @@ const createFrames = () => {
   const reads: Array<() => void> = [];
   return {
     frame: (read: () => void) => reads.push(read),
-    run: () => reads.splice(0).forEach((r) => r()),
+    run: () => {
+      for (const r of reads.splice(0)) r();
+    },
     count: () => reads.length,
   };
 };
+
+describe("Keepout.extentOf", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("should read how far a wide name reaches past each side", () => {
+    const { el, name } = createNode();
+    name.style.left = "-30px";
+    name.style.width = "110px";
+    expect(Keepout.extentOf(el)).toEqual({ above: 20, below: 0, left: 30, right: 30 });
+  });
+
+  it("should not widen a node for a badge, which comes and goes with live data", () => {
+    const { el } = createNode();
+    expect(Keepout.extentOf(el)).toMatchObject({ left: 0, right: 0 });
+  });
+
+  it("should read how far the frame of a group reaches past each side", () => {
+    const { el } = createNode();
+    const frame = document.createElement("div");
+    frame.className = Keepout.FRAME_CLASS;
+    frame.style.cssText = "position: absolute; inset: -25px -7px 0 -12px";
+    el.append(frame);
+    expect(Keepout.extentOf(el)).toEqual({ above: 25, below: 0, left: 12, right: 7 });
+  });
+
+  it("should read how far the name of a container reaches past each side", () => {
+    const { el } = createNode();
+    const name = document.createElement("div");
+    name.className = Keepout.NAME_CLASS;
+    name.style.cssText = "position: absolute; left: 0; top: -28px; width: 70px";
+    name.style.height = "20px";
+    el.append(name);
+    expect(Keepout.extentOf(el)).toEqual({ above: 28, below: 0, left: 0, right: 20 });
+  });
+
+  it.each([1, 1.8])(
+    "should keep the same room for a placed control icon at a scale of %s",
+    (scale) => {
+      const { el } = createNode();
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const icon = document.createElement("div");
+      icon.className = "pluto-control-icon";
+      icon.style.cssText =
+        "position: absolute; left: 54px; top: 32px; width: 20px; height: 20px;" +
+        `transform-origin: center left; scale: ${scale}`;
+      slot.append(icon);
+      el.append(slot);
+      const room = { above: 20, below: 2, left: 0, right: 24 };
+      expect(Keepout.extentOf(el)).toEqual(room);
+    },
+  );
+});
 
 const NAME = box.construct({ x: 0, y: -20 }, { width: 40, height: 16 });
 

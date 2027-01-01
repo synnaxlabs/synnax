@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/curve"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -30,7 +31,15 @@ Scale struct {
         @doc value "is the key of the scale."
         @key
     }
-    name          string           {
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the scale in files, links, and scripts. It is unique in its project.
+        """
+        @index sibling project
+        @patch
+        @search
+    }
+    name          resource.Name    {
         @doc value     "is the name of the scale."
         @index sibling project
         @index sorted
@@ -113,6 +122,7 @@ Scale struct {
 
 Where filter Scale {
     key
+    handle
     name
     projects project.Key[] {
         @cpp omit

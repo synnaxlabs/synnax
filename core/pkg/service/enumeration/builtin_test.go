@@ -60,7 +60,12 @@ var _ = Describe("Built-in enumerations", func() {
 	}
 
 	It("Should list the values that a new Core stores", func(ctx SpecContext) {
-		Expect(enumeration.Builtins()).To(ConsistOf(stored(ctx, open(ctx))))
+		created := stored(ctx, open(ctx))
+		for i := range created {
+			Expect(created[i].Handle).ToNot(BeEmpty())
+			created[i].Handle = ""
+		}
+		Expect(enumeration.Builtins()).To(ConsistOf(created))
 	})
 
 	It("Should not let a change to one list reach the next", func() {

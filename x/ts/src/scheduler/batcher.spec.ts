@@ -13,8 +13,9 @@ import { scheduler } from "@/scheduler";
 import { TimeSpan } from "@/telem";
 import { assertDefined } from "@/testutil";
 
-const resolveAll = (entries: Array<scheduler.BatcherEntry<number, number>>): void =>
-  entries.forEach(({ req, resolve }) => resolve(req * 2));
+const resolveAll = (entries: Array<scheduler.BatcherEntry<number, number>>): void => {
+  for (const { req, resolve } of entries) resolve(req * 2);
+};
 
 const createBatcher = () => {
   const exec = vi.fn(resolveAll);

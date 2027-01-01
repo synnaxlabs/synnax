@@ -33,27 +33,8 @@ func NewCmd() *cobra.Command {
 			"starts when the computer boots, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
-	installCmd := &cobra.Command{
-		Use:   "install [flags]",
-		Short: "Install the Core as a systemd service",
-		Long: "Installs the Core as a systemd service. Run it as root. The command " +
-			"creates the synnax system user and writes the start flags to " +
-			"/etc/synnax/config.yaml, where you can change them later. It keeps " +
-			"a config file that exists.",
-		Example: "sudo synnax service install --listen synnax.example.com:9090 " +
-			"--auto-cert --license-file /etc/synnax/license.lic",
-		Args:    cobra.NoArgs,
-		PreRunE: syncFlagsToViper,
-		RunE:    runInstall,
-	}
-	installCmd.Flags().Bool(
-		flagAutoStart,
-		true,
-		"Start the service when the computer boots",
-	)
-	cmdstart.AddFlags(installCmd)
 	group.AddCommand(
-		installCmd,
+		newInstallCmd(),
 		&cobra.Command{
 			Use:   "uninstall",
 			Short: "Uninstall the systemd service",
@@ -94,6 +75,29 @@ func NewCmd() *cobra.Command {
 		newSupportFileCmd(),
 	)
 	return group
+}
+
+func newInstallCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "install [flags]",
+		Short: "Install the Core as a systemd service",
+		Long: "Installs the Core as a systemd service. Run it as root. The command " +
+			"creates the synnax system user and writes the start flags to " +
+			"/etc/synnax/config.yaml, where you can change them later. It keeps " +
+			"a config file that exists.",
+		Example: "sudo synnax service install --listen synnax.example.com:9090 " +
+			"--auto-cert --license-file /etc/synnax/license.lic",
+		Args:    cobra.NoArgs,
+		PreRunE: syncFlagsToViper,
+		RunE:    runInstall,
+	}
+	cmd.Flags().Bool(
+		flagAutoStart,
+		true,
+		"Start the service when the computer boots",
+	)
+	cmdstart.AddFlags(cmd)
+	return cmd
 }
 
 func runInstall(c *cobra.Command, _ []string) error {

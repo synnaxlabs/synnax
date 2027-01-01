@@ -110,10 +110,9 @@ export class Client {
         failure ??= e;
       }
     };
-    requests.forEach(({ apply }) => attempt(() => apply?.()));
-    requests.forEach(({ applyResponse }, i) =>
-      attempt(() => applyResponse?.(res.responses[i])),
-    );
+    for (const { apply } of requests) attempt(() => apply?.());
+    for (const [i, { applyResponse }] of requests.entries())
+      attempt(() => applyResponse?.(res.responses[i]));
     if (failure != null) throw errors.fromUnknown(failure);
     return res.responses;
   }

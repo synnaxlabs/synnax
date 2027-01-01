@@ -10,41 +10,43 @@
 import { schematic } from "@synnaxlabs/client";
 import { color } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
-import { assert, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Scale } from "@/schematic/node/general/scale";
 
-const renderPreview = (levelHidden: boolean): SVGSVGElement => {
-  const config = schematic.scaleNodeConfigZ.parse({
-    variant: "scale",
-    levelHidden,
-    axisColor: { type: "fixed", value: color.construct("#FF0000") },
-  });
-  const { container } = render(<Scale.spec.Preview {...config} />);
-  const svg = container.querySelector("svg");
-  assert(svg != null);
-  return svg;
+const BLUE: schematic.ScaleNodeConfig["barColor"] = {
+  type: "fixed",
+  value: color.construct("#0000ff"),
 };
 
-const axisLines = (svg: SVGSVGElement): Element[] =>
-  [...svg.querySelectorAll("line")].filter(
-    (l) => l.getAttribute("x1") === l.getAttribute("x2"),
-  );
+const renderPreview = (config: Partial<schematic.ScaleNodeConfig>): HTMLElement =>
+  render(
+    <Scale.spec.Preview
+      {...schematic.scaleNodeConfigZ.parse({ variant: "scale", ...config })}
+    />,
+  ).container;
+
+const fills = (container: HTMLElement): (string | null)[] =>
+  [...container.querySelectorAll("rect")].map((r) => r.getAttribute("fill"));
 
 describe("Scale.spec.Preview", () => {
-  it("should draw the bar and its level when the level shows", () => {
-    const svg = renderPreview(false);
-    expect(svg.querySelectorAll("rect")).toHaveLength(2);
-    expect(axisLines(svg)).toHaveLength(0);
+  it("should fill the bar in gray without a color", () => {
+    expect(fills(renderPreview({}))).toEqual([
+      "var(--pluto-gray-l4)",
+      "var(--pluto-gray-l9)",
+    ]);
   });
 
-  it("should draw only an axis line in the axis color when the level is hidden", () => {
-    const svg = renderPreview(true);
-    expect(svg.querySelectorAll("rect")).toHaveLength(0);
-    const axis = axisLines(svg);
-    expect(axis).toHaveLength(1);
-    expect(axis[0].getAttribute("y1")).toBe("3");
-    expect(axis[0].getAttribute("y2")).toBe("45");
-    expect(axis[0].getAttribute("stroke")).toBe("#ff0000");
+  it("should fill the bar in the color of the scale", () => {
+    expect(fills(renderPreview({ barColor: BLUE }))[1]).toBe(
+      color.cssString(color.construct("#0000ff")),
+    );
+  });
+
+  it("should draw ticks unless the scale hides them", () => {
+    expect(renderPreview({}).querySelectorAll("line")).toHaveLength(3);
+    expect(renderPreview({ scaleHidden: true }).querySelectorAll("line")).toHaveLength(
+      0,
+    );
   });
 });
