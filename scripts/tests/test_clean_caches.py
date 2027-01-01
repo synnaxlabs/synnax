@@ -170,6 +170,11 @@ class TestEntryKeep:
         """Should keep entries for an hour more than the oldest go command is up."""
         assert entry_keep(processes) == hours * HOUR
 
+    def test_no_ps(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should list nothing on a system without ps."""
+        monkeypatch.setenv("PATH", "")
+        assert list_processes() is None
+
     @pytest.mark.skipif(os.name == "nt", reason="Windows has no ps")
     def test_processes(self) -> None:
         """Should list the time up and the name of each process."""

@@ -197,7 +197,8 @@ def entry_keep(processes: str | None) -> float:
 
 def list_processes() -> str | None:
     """Returns the time up and the name of each process, or None without `ps`."""
-    if os.name == "nt":
+    # The ps of Git Bash on Windows has other options.
+    if os.name == "nt" or shutil.which("ps") is None:
         return None
     # One -o for each field: macOS reads the text after the first = as a header.
     command = ["ps", "-A", "-o", "etime=", "-o", "comm="]
