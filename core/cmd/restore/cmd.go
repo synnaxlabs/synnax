@@ -166,17 +166,40 @@ type restore struct {
 }
 
 func (r *restore) run(ctx context.Context) error {
-	var asked error
 	keyPath := filepath.Join(r.dir, start.SecretsKeyFilename)
-	if r.keyFile == "" {
-		var err error
-		if r.key, err = secret.ReadEncryptionKey(keyPath); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			r.isKeyLost, r.keyText = true, lostKeyText
-		}
+	if err := r.findKey(keyPath); err != nil {
+		return err
 	}
+	done, err := r.rebuild(ctx, keyPath)
+	if err != nil {
+		return err
+	}
+	if !done {
+		_, err = fmt.Fprintln(r.out, "\nChanged nothing.")
+		return err
+	}
+	return r.sayRestored(keyPath)
+}
+
+// findKey reads the key at keyPath when a person gave none. With no file there, the key
+// of the backup is lost.
+func (r *restore) findKey(keyPath string) error {
+	if r.keyFile != "" {
+		return nil
+	}
+	var err error
+	r.key, err = secret.ReadEncryptionKey(keyPath)
+	if errors.Is(err, os.ErrNotExist) {
+		r.isKeyLost, r.keyText = true, lostKeyText
+		return nil
+	}
+	return err
+}
+
+// rebuild asks the person, and puts the backup into the data folder after a yes. It
+// returns whether it did.
+func (r *restore) rebuild(ctx context.Context, keyPath string) (bool, error) {
+	var asked error
 	done, err := storage.Rebuild(ctx, storage.RebuildConfig{
 		Backup: r.backup,
 		Confirm: func() (agreed bool) {
@@ -207,15 +230,13 @@ func (r *restore) run(ctx context.Context) error {
 			r.backup.Name(),
 		)
 	}
-	if err = errors.Join(err, asked); err != nil {
-		return err
-	}
-	if !done {
-		_, err = fmt.Fprintln(r.out, "\nChanged nothing.")
-		return err
-	}
+	return done, errors.Join(err, asked)
+}
+
+// sayRestored says which secrets key the Core that starts next needs.
+func (r *restore) sayRestored(keyPath string) error {
 	if r.isKeyLost {
-		_, err = fmt.Fprintf(
+		_, err := fmt.Fprintf(
 			r.out,
 			"\nRestored the backup. The Core can start.\nUnless the settings of this "+
 				"Core give the secrets key of the old Core, its first start clears the "+
@@ -226,7 +247,7 @@ func (r *restore) run(ctx context.Context) error {
 		)
 		return err
 	}
-	if _, err = fmt.Fprintf(
+	if _, err := fmt.Fprintf(
 		r.out,
 		"\nRestored the backup. The Core can start.\nThe secrets key is in %s. If the "+
 			"configuration of this Core sets --%s or --%s, the Core uses that key "+
@@ -237,7 +258,7 @@ func (r *restore) run(ctx context.Context) error {
 	); err != nil || r.keyFile == "" {
 		return err
 	}
-	_, err = fmt.Fprintf(r.out, "The file %s is still there.\n", r.keyFile)
+	_, err := fmt.Fprintf(r.out, "The file %s is still there.\n", r.keyFile)
 	return err
 }
 

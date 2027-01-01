@@ -912,10 +912,11 @@ func endConnection(name string) OmegaMatcher {
 	return beDown("The connection to " + name + " ended")
 }
 
-// beWaiting matches the status of a link that the Core with the given name opens, and
-// has not opened since this Core started.
-func beWaiting(name string) OmegaMatcher {
-	return beDown(name + " has not connected yet. " + openedBy(name))
+// beWaiting matches the status of a link that Core B opens, and has not opened since
+// this
+// Core started.
+func beWaiting() OmegaMatcher {
+	return beDown("Core B has not connected yet. " + openedBy("Core B"))
 }
 
 // endAnswered matches the status of a link that the Core with the given name opens, and
@@ -996,7 +997,7 @@ var _ = Describe("Connections", func() {
 		It("Should let both Cores call when the Core that dials serves its API",
 			func(ctx SpecContext) {
 				toB := a.keepAnswering(ctx)
-				Expect(a.statusOf(ctx, toB)).To(beWaiting("Core B"))
+				Expect(a.statusOf(ctx, toB)).To(beWaiting())
 				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, toA).
@@ -1455,7 +1456,7 @@ var _ = Describe("Connections", func() {
 			Expect(a.statusOf(ctx, key)).To(beDown(""))
 			a.keep()
 			Eventually(a.statusOf).WithArguments(ctx, key).
-				Should(beWaiting("Core B"))
+				Should(beWaiting())
 		})
 
 		It("Should say at which address this Core cannot reach the other one", func(
@@ -2019,7 +2020,7 @@ var _ = Describe("Connections", func() {
 			key := a.answer(ctx)
 			a.keep()
 			Eventually(a.statusOf).WithArguments(ctx, key).
-				Should(beWaiting("Core B"))
+				Should(beWaiting())
 			a.disk.isFull.Store(true)
 			b.dial(ctx, a, "Core A", true)
 			b.keep()
@@ -2054,7 +2055,7 @@ var _ = Describe("Connections", func() {
 				a.store(ctx, stored)
 				a.keep()
 				Eventually(a.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
-					beWaiting("Core B"),
+					beWaiting(),
 					HaveField("Time", stored.Time),
 				))
 			})
