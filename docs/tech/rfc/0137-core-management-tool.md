@@ -365,8 +365,8 @@ names what it interrupts and the system asks for an administrator.
   version of the Core. The window then shows the recordings, the address, the
   certificate code, and the data: its size, the free space, and its folder. Actions that
   a person rarely uses, such as a copy button, show on hover and keep their space.
-- "Remove from Menu Bar" in the menu, and "Remove from system tray" in the panel,
-  remove the icon. Each system uses those names.
+- "Remove from Menu Bar" in the menu, and "Remove from system tray" in the panel, remove
+  the icon. Each system uses those names.
 - A stop or restart names what it interrupts. It also names the tasks that will not
   start again by themselves, which are those with **Auto start** off.
 - The icon can be hidden by the user or the system, so the window also opens from the
