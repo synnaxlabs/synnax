@@ -647,7 +647,6 @@ func (p *peer) explain(err error) error {
 
 // reportUp tells that the link of p came up.
 func (s *Service) reportUp(p *peer) {
-	s.connected.Notify(p.ctx, p.link.Load().Key)
 	s.report(p, nil)
 }
 
