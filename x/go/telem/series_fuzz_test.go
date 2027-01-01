@@ -28,9 +28,8 @@ var fuzzDataTypes = []telem.DataType{
 const maxAtSamples = 1024
 
 // FuzzSeries asserts that no data makes a read of the samples or a downsample of a
-// series
-// panic, and that a valid series prints, splits, and has samples that hold all of its
-// data.
+// series panic, and that a valid series prints, splits, and has samples that hold all
+// of its data.
 func FuzzSeries(f *testing.F) {
 	for i, dt := range fuzzDataTypes {
 		if dt.IsVariable() {
