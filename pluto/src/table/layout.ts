@@ -116,13 +116,12 @@ export const coverageOf = (rows: RowLayout[], cellKeys: string[]): Coverage => {
     coverage.touched[axis].push(index);
     if (count === cells.length) coverage.whole[axis].push(index);
   };
-  rows.forEach(({ cells }, y) => add("rows", y, cells));
-  rows[0]?.cells.forEach((_, x) =>
+  for (const [y, { cells }] of rows.entries()) add("rows", y, cells);
+  for (const x of rows[0]?.cells.keys() ?? [])
     add(
       "columns",
       x,
       rows.map(({ cells }) => cells[x]),
-    ),
-  );
+    );
   return coverage;
 };

@@ -297,7 +297,7 @@ const cursorZSchema = z.object({
   /** key is the key of the table at the position. */
   key: keyZ,
   /** name is the name of the table at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -370,7 +370,7 @@ const tableZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the table. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** gridlines is when the table shows the thin lines between its cells. */
   gridlines: gridlinesZ.default("always"),
   /**

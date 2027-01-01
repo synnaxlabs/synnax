@@ -76,13 +76,16 @@ const clampNudge = ({ x, y }: xy.XY): xy.XY => ({
 
 const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
   const located = new Map<string, box.Box>();
-  Object.values(sides).forEach((side) => {
+  for (const side of Object.values(sides)) {
     const boxes = Schematic.Node.Places.locate(side, { box: body }, SIZES, SPACING);
-    side.items.forEach(({ item: { itemKey }, nudge }) => {
+    for (const {
+      item: { itemKey },
+      nudge,
+    } of side.items) {
       const at = boxes.get(itemKey);
       if (at != null) located.set(itemKey, box.translate(at, clampNudge(nudge)));
-    });
-  });
+    }
+  }
   return located;
 };
 
@@ -90,9 +93,9 @@ const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
 // body, as the schematic does when nothing is in the way.
 const locateAll = (items: Items, sides: Sides, body: box.Box): Map<string, box.Box> => {
   const next = locatePlaced(sides, body);
-  items.forEach(({ itemKey, floating }) => {
+  for (const { itemKey, floating } of items) {
     const size = SIZES.get(itemKey);
-    if (floating !== true || size == null || next.has(itemKey)) return;
+    if (floating !== true || size == null || next.has(itemKey)) continue;
     const readout = next.get("readout");
     const by = readout ?? body;
     const center = box.center(by);
@@ -106,7 +109,7 @@ const locateAll = (items: Items, sides: Sides, body: box.Box): Map<string, box.B
           : box.right(readout) + SPACING.gap;
     }
     next.set(itemKey, box.construct({ x: left, y: top }, size));
-  });
+  }
   return next;
 };
 
@@ -363,11 +366,11 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     );
   const update = (next: (symbol: (typeof symbols)[number]) => Labeled): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    symbols.forEach((symbol) => {
+    for (const symbol of symbols) {
       const { key, base } = symbol;
       const changed = next(symbol);
       if (!deep.equal(changed, base)) updates.push({ key, base, next: changed });
-    });
+    }
     change(updates);
   };
   const withSide = (base: Labeled, side: Side): Labeled => ({

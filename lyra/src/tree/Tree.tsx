@@ -155,7 +155,7 @@ export const use = <K extends record.Key = string>({
   const handleContract = (...keys: K[]): void => {
     const current = expandedRef.current.filter((k) => !keys.includes(k));
     updateExpanded(current);
-    keys.forEach((key) => onExpand?.({ current, action: "contract", clicked: key }));
+    for (const key of keys) onExpand?.({ current, action: "contract", clicked: key });
   };
 
   const clearExpanded = () => updateExpanded([]);
@@ -260,22 +260,26 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   const { keys, nodes } = shape;
   // Reads keys at click time, so an expand keeps unchanged items cached.
   const keysRef = useSyncedRef(keys);
-  const toggleAt = (index: number) => toggle(keysRef.current[index]);
+  const toggleAt = (index: number) => {
+    const key = keysRef.current[index];
+    if (key != null) toggle(key);
+  };
   const contextValue = { nodes, toggle: toggleOn === "caret" ? toggleAt : undefined };
   const moveX = (key: K, direction: location.X): K | undefined => {
     const at = keys.indexOf(key);
-    if (at === -1) return undefined;
-    const { depth, expanded, hasChildren } = nodes[at];
+    const node = nodes[at];
+    if (node == null) return undefined;
+    const { depth, expanded, hasChildren } = node;
     const opens = direction === "right";
     if (hasChildren && expanded !== opens) {
       toggle(key);
       return undefined;
     }
-    if (opens)
-      return at < keys.length - 1 && nodes[at + 1].depth > depth
-        ? keys[at + 1]
-        : undefined;
-    for (let i = at - 1; i >= 0; i--) if (nodes[i].depth < depth) return keys[i];
+    if (opens) return (nodes[at + 1]?.depth ?? 0) > depth ? keys[at + 1] : undefined;
+    for (let i = at - 1; i >= 0; i--) {
+      const above = nodes[i];
+      if (above != null && above.depth < depth) return keys[i];
+    }
     return undefined;
   };
   return (

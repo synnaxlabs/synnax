@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -83,7 +84,7 @@ describe("HexText", () => {
     });
     fireEvent.keyDown(textOf(c), { key: "Enter" });
     expect(onChange).toHaveBeenCalledOnce();
-    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
+    expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual("#0000ff");
   });
 
   it("should keep a held opaque paste opaque when alpha changes before Enter", () => {
@@ -98,7 +99,7 @@ describe("HexText", () => {
     );
     fireEvent.keyDown(textOf(c), { key: "Enter" });
     expect(onChange).toHaveBeenCalledOnce();
-    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
+    expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual("#0000ff");
   });
 
   it("should commit typed text, not a held paste, after the user types", () => {
@@ -111,7 +112,7 @@ describe("HexText", () => {
     fireEvent.change(textOf(c), { target: { value: "00ff00" } });
     fireEvent.blur(textOf(c));
     expect(onChange).toHaveBeenCalledOnce();
-    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#00ff00");
+    expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual("#00ff00");
   });
 
   it("should discard a held paste on Escape", () => {
