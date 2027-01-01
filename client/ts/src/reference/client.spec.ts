@@ -138,12 +138,12 @@ describe("references", () => {
 
   beforeAll(async () => {
     ({ clusterKey } = (await client.connect()).details);
-    [project, elsewhere] = (
-      await client.projects.create([
-        { name: uniqueName("project") },
-        { name: uniqueName("elsewhere") },
-      ])
-    ).map(({ key }) => key);
+    const projects = await client.projects.create([
+      { name: uniqueName("project") },
+      { name: uniqueName("elsewhere") },
+    ]);
+    project = mustAt(projects, 0).key;
+    elsewhere = mustAt(projects, 1).key;
   });
 
   // Pastes the nodes, and creates a schematic of the project with the result.

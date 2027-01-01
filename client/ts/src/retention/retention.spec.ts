@@ -182,7 +182,7 @@ describe("retention", () => {
   describe("applied", () => {
     it("should return the nearest rule of each channel that stores data", async () => {
       const target = await createFolder();
-      const [own, inside, virtual] = await client.channels.create(
+      const channels = await client.channels.create(
         [false, false, true].map((virtual) => ({
           name: `retention_${id.create()}`,
           dataType: "float32",
@@ -190,6 +190,9 @@ describe("retention", () => {
           virtual,
         })),
       );
+      const own = mustAt(channels, 0);
+      const inside = mustAt(channels, 1);
+      const virtual = mustAt(channels, 2);
       const near = await client.retentionRules.create({ target });
       const nearest = await client.retentionRules.create({
         target: channel.resourceID(own.key),
