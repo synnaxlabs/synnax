@@ -97,7 +97,7 @@ const settle = (
       while (r < values.length - 1 && values[r + 1] == null) r++;
       const placed = fit(lowOf(l), highOf(r), r - l + 1);
       if (placed != null) {
-        placed.forEach((v, i) => (values[l + i] = v));
+        for (const [i, v] of placed.entries()) values[l + i] = v;
         break;
       }
       const n = r - l + 2;
@@ -112,11 +112,11 @@ const settle = (
     start = r;
   }
   const out = new Map<string, number>();
-  levels.forEach(({ keys }, i) => {
+  for (const [i, { keys }] of levels.entries()) {
     const value = values[i];
-    if (value == null) return;
+    if (value == null) continue;
     for (const key of keys) if (current.get(key) !== value) out.set(key, value);
-  });
+  }
   return out;
 };
 
@@ -320,10 +320,10 @@ const lineActions = (
   for (let s = 0; s <= ranks.length; s++) {
     // Selected lines keep their order, and selected lines of one rank stay tied.
     const tied = new Map<number, string[]>();
-    moving
+    const inSlot = moving
       .filter((e) => slotOf(e.zIndex) === s)
-      .sort((a, b) => a.zIndex - b.zIndex)
-      .forEach((e) => map.getOrInsert(tied, e.zIndex, () => []).push(e.key));
+      .sort((a, b) => a.zIndex - b.zIndex);
+    for (const e of inSlot) map.getOrInsert(tied, e.zIndex, () => []).push(e.key);
     for (const [rank, tiedKeys] of tied) {
       const stays = !ranks.includes(rank) && below(rank) === s;
       levels.push({ keys: tiedKeys, value: stays ? rank : null });

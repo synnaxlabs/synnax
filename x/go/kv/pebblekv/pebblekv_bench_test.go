@@ -16,10 +16,11 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 )
 
 func BenchmarkCommit(b *testing.B) {
-	logger := pebblekv.NewNoopLogger()
+	logger := NewNoopLogger()
 	base, err := pebble.Open("", &pebble.Options{FS: vfs.NewMem(), Logger: logger})
 	if err != nil {
 		b.Fatal(err)
