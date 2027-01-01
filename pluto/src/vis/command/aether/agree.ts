@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import * as z from "zod";
+
 /** What a field asked its target for last. */
 export interface Asked<V> {
   value: V;
   /** How many values the field has sent. A rise marks a new request for one value. */
   sends: number;
 }
+
+/** @returns the schema of an {@link Asked} that holds a value of the given schema. */
+export const askedZ = <V extends z.ZodType>(value: V) =>
+  z.object({ value, sends: z.number() });
 
 // How far a measured number can be from what was asked, as a share of the change.
 const TOLERANCE = 0.05;
