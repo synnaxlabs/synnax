@@ -23,6 +23,7 @@ import {
   DisconnectedError,
   ExpiredLicenseError,
   InternalError,
+  LinkReleaseError,
   MissingLicenseError,
   NotFoundError,
 } from "@/errors";
@@ -170,8 +171,9 @@ export const reportsFailedRefetch = (
 
 /**
  * Opens change delivery in the background, since a streaming failure must never block
- * a read. Never rejects. A rejected login or session, a denial, or a missing license
- * belongs to the connection, which reports it once. Only other failures go to report.
+ * a read. Never rejects. A rejected login or session, a denial, a missing license, or a
+ * linked Core on another release belongs to the connection, which reports it once. Only
+ * other failures go to report.
  */
 export const startStreaming = async (
   hooks: Hooks,
@@ -181,9 +183,10 @@ export const startStreaming = async (
     await hooks.ensureStreaming?.();
   } catch (exc) {
     if (AuthError.matches(exc)) return;
-    // The connection opens the stream once a login succeeds or a license applies, and
-    // the epoch bump that follows refetches maintained answers.
+    // The connection opens the stream once a login succeeds, a license applies, or an
+    // update ends, and the epoch bump that follows refetches maintained answers.
     if (MissingLicenseError.matches(exc) || ExpiredLicenseError.matches(exc)) return;
+    if (LinkReleaseError.matches(exc)) return;
     report(exc);
   }
 };

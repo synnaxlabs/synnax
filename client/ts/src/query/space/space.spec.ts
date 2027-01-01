@@ -15,6 +15,7 @@ import {
   AccessDeniedError,
   AuthError,
   ExpiredLicenseError,
+  LinkReleaseError,
   MissingLicenseError,
   NotFoundError,
 } from "@/index";
@@ -304,11 +305,12 @@ describe("Answers", () => {
     });
 
     it.each([
-      ["missing", MissingLicenseError],
-      ["expired", ExpiredLicenseError],
+      ["with a missing license", MissingLicenseError],
+      ["with an expired license", ExpiredLicenseError],
+      ["on another release", LinkReleaseError],
     ])(
-      "should stay silent when a Core with a %s license refuses the change stream",
-      async (_, LicenseError) => {
+      "should stay silent when a Core %s refuses the change stream",
+      async (_, RefusalError) => {
         const table = newTable();
         const onError = vi.fn();
         const answers = singleSpace(
@@ -319,7 +321,7 @@ describe("Answers", () => {
           },
           {
             ensureStreaming: async () => {
-              throw new LicenseError("no license");
+              throw new RefusalError("no license");
             },
             onError,
           },
