@@ -547,6 +547,8 @@ var _ = Describe("Units", func() {
 						Expect(got.Get(pt1).Series).To(Equal(
 							[]telem.Series{seriesIn(first, 2500)},
 						))
+						Expect(reader.Selection().Keys).
+							To(Equal(map[channel.Key]uint16{pt1: first}))
 					}
 				},
 				Entry("when samples from before the unit keep none",
