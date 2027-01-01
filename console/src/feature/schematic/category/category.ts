@@ -111,8 +111,11 @@ export type DataTypeOf = (key: channel.Key) => DataType | undefined;
 /** Reads the records that a config names by key. */
 export interface Lookup {
   dataTypeOf: DataTypeOf;
-  /** Reads the unit of a channel. Returns empty text when it has none. */
-  unitOf: (key: channel.Key) => string;
+  /**
+   * Reads the unit of a channel. Returns empty text when it has none, and undefined
+   * when the channel is deleted.
+   */
+  unitOf: (key: channel.Key) => string | undefined;
   specOf: Schematic.Node.SpecOf;
 }
 
@@ -225,7 +228,8 @@ const writes = (
     const src = rateOf(source, lookup.dataTypeOf);
     const dst = rateOf(target, lookup.dataTypeOf);
     if (src != null && src.key === dst?.key) {
-      const recordedOf = ({ channel = 0 }: typeof src) => lookup.unitOf(channel);
+      // rateOf returns no rate for a deleted channel, so the unit is known here.
+      const recordedOf = ({ channel = 0 }: typeof src) => lookup.unitOf(channel) ?? "";
       const { bounds } = Unit.carry(src, recordedOf(src), {
         recorded: recordedOf(dst),
         units: dst.units,
