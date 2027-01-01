@@ -331,6 +331,7 @@ var _ = Describe("ImEx", func() {
 				env := export(ctx, line)
 				c := MustSucceed(env.Decode[carried]())
 				Expect(c.EnumerationVersion).To(Equal(enumerationversions.Latest))
+				pump.Handle, breaker.Handle = "", ""
 				Expect(
 					c.Enumerations,
 				).To(Equal([]enumeration.Enumeration{pump, breaker}))
@@ -391,6 +392,7 @@ var _ = Describe("ImEx", func() {
 				Expect(count(ctx)).To(Equal(before + 1))
 				copied := retrieveEnumeration(ctx, states.Enumeration)
 				Expect(copied.Name).To(Equal("Breaker (1)"))
+				Expect(copied.Handle).To(Equal("breaker_2"))
 				Expect(copied.Entries).To(Equal(breaker.Entries))
 			},
 			Entry("when the importer can retrieve no record", nil, nil),
@@ -432,6 +434,19 @@ var _ = Describe("ImEx", func() {
 			Expect(second.Enumeration).To(Equal(breaker.Key))
 			Expect(count(ctx)).To(Equal(before + 1))
 		})
+
+		DescribeTable("Should clean the name of a carried enumeration",
+			func(ctx SpecContext, name, expected string) {
+				env := rewrite(export(ctx, plant), func(c *carried) {
+					c.Enumerations[0].Name = name
+				})
+				made := statesOf(importFile(ctx, env, imex.ImportOptions{}), 0)
+				Expect(retrieveEnumeration(ctx, made.Enumeration).Name).
+					To(Equal(expected))
+			},
+			Entry("whitespace at the ends", " Vent mode\t", "Vent mode"),
+			Entry("only whitespace", "  ", "Enumeration"),
+		)
 
 		// intoProject moves plant and breaker into a new project and returns its key.
 		intoProject := func(ctx SpecContext) project.Key {

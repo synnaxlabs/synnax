@@ -276,9 +276,9 @@ TEST(RequestConfigTest, FillsSharedVectors) {
             message("GET", c["path"].get<std::string>(), parameters),
             bindings
         ));
-        std::map<std::string, std::string> query;
+        QueryParams query;
         for (const auto &q: c["expected"]["query"])
-            query.emplace(
+            query.emplace_back(
                 q["parameter"].get<std::string>(),
                 q["value"].get<std::string>()
             );
@@ -299,10 +299,7 @@ TEST(RequestConfigTest, SkipsParameterBindingThatIsNotString) {
     ch.field = limit.key;
     ch.channel = 5;
     const auto req = ASSERT_NIL_P(request_config(message("GET", "/a", {limit}), {ch}));
-    EXPECT_EQ(
-        req.config.query_params,
-        (std::map<std::string, std::string>{{"limit", "10"}})
-    );
+    EXPECT_EQ(req.config.query_params, (QueryParams{{"limit", "10"}}));
     EXPECT_TRUE(req.payload.empty());
 }
 
@@ -318,10 +315,7 @@ TEST(RequestConfigTest, FillsEachLocation) {
     ));
     EXPECT_EQ(req.config.path, "/devices/pump/status");
     EXPECT_EQ(req.config.headers, (std::map<std::string, std::string>{{"X-Key", "k"}}));
-    EXPECT_EQ(
-        req.config.query_params,
-        (std::map<std::string, std::string>{{"limit", "10"}})
-    );
+    EXPECT_EQ(req.config.query_params, (QueryParams{{"limit", "10"}}));
     EXPECT_TRUE(req.payload.empty());
 }
 
@@ -465,7 +459,7 @@ TEST(RequestConfigTest, AllowsSameNameInTwoLocations) {
     );
     EXPECT_EQ(req.config.path, "/3");
     EXPECT_EQ(req.config.headers.at("p"), "1");
-    EXPECT_EQ(req.config.query_params.at("p"), "2");
+    EXPECT_EQ(req.config.query_params, (QueryParams{{"p", "2"}}));
 }
 
 /// @brief it should refuse an empty path value, which would send the request to
@@ -501,8 +495,5 @@ TEST(RequestConfigTest, LeavesOutOpenHeaderAndQueryParameter) {
         {text(unit.key, "c")}
     ));
     EXPECT_TRUE(req.config.headers.empty());
-    EXPECT_EQ(
-        req.config.query_params,
-        (std::map<std::string, std::string>{{"unit", "c"}})
-    );
+    EXPECT_EQ(req.config.query_params, (QueryParams{{"unit", "c"}}));
 }

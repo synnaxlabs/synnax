@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,8 +28,11 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -97,15 +101,14 @@ var _ = Describe("Units on screens", func() {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
 	}
-	// pickBar gives each number on the schematic and the table the unit bar, as a pick
-	// by a person does.
-	pickBar := func(ctx context.Context) {
+	// pick gives each number on the schematic and the table a unit, as a person does.
+	pick := func(ctx context.Context, unit string) {
 		GinkgoHelper()
 		inTx(ctx, func(tx gorp.Tx) error {
 			set := func(path ...string) schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
 					Path:  append([]string{"nodes"}, append(path, "units")...),
-					Value: "bar",
+					Value: unit,
 				})
 			}
 			if _, err := l.Schematic.NewWriter(tx).Apply(ctx, sch.Key,
@@ -118,7 +121,7 @@ var _ = Describe("Units on screens", func() {
 			cell := func(key string) table.Action {
 				return table.NewSetAction(table.SetPayload{
 					Path:  []string{"rows", "r", "cells", key, "config", "units"},
-					Value: "bar",
+					Value: unit,
 				})
 			}
 			_, err := l.Table.NewWriter(tx).
@@ -190,20 +193,27 @@ var _ = Describe("Units on screens", func() {
 			Where(table.MatchKeys(tbl.Key)).
 			Entry(&t).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(s.Nodes).To(Equal(nodes(unit)))
-		Expect(t.Rows).To(Equal(cells(unit)))
+		// JSON holds an absent list, as nodes gives it, and an empty one the same way.
+		Expect(MustSucceed(json.Marshal(s.Nodes))).
+			To(MatchJSON(MustSucceed(json.Marshal(nodes(unit)))))
+		Expect(MustSucceed(json.Marshal(t.Rows))).
+			To(MatchJSON(MustSucceed(json.Marshal(cells(unit)))))
 	}
-	// expectAxis expects the plot to change only in the unit of its axis.
-	expectAxis := func(ctx context.Context, unit string) {
+	storedPlot := func(ctx context.Context) lineplot.LinePlot {
 		GinkgoHelper()
 		var p lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().
 			Where(lineplot.MatchKeys(plot.Key)).
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
+		return p
+	}
+	// expectAxis expects the plot to change only in the unit of its axis.
+	expectAxis := func(ctx context.Context, unit string) {
+		GinkgoHelper()
 		expected := plot
 		expected.Axes.Y1.Units = unit
-		Expect(p).To(Equal(expected))
+		Expect(storedPlot(ctx)).To(Equal(expected))
 	}
 	units := func(ctx context.Context) map[channel.Key]string {
 		GinkgoHelper()
@@ -227,7 +237,10 @@ var _ = Describe("Units on screens", func() {
 			channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
 		)
 	}
-	setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+	set := func(text string) channel.Action {
+		return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
+	}
+	setPSI := set("psi")
 
 	DescribeTable("Should keep each number when its channel gets its first unit",
 		func(ctx SpecContext, act channel.Action, unit string) {
@@ -239,6 +252,59 @@ var _ = Describe("Units on screens", func() {
 		Entry("from a label", label("psi"), "psi"),
 		Entry("of another quantity than the screens name", label("V"), "V"),
 		Entry("that Synnax does not know", label("widgets"), "widgets"),
+	)
+
+	DescribeTable("Should keep the numbers of files with no typed unit",
+		func(ctx SpecContext, before, after []channel.Action, unit string) {
+			if len(before) > 0 {
+				Expect(dispatch(ctx, before...)).To(Succeed())
+			}
+			pick(ctx, "")
+			setAxisUnits(ctx, "")
+			ids := []resource.ID{
+				schematic.ResourceID(sch.Key),
+				table.ResourceID(tbl.Key),
+				lineplot.ResourceID(plot.Key),
+			}
+			files := make([]imex.Envelope, len(ids))
+			for i, id := range ids {
+				files[i] = WireRoundTrip(MustSucceed(l.ImEx.Export(ctx, node.DB, id)))
+			}
+			if len(after) > 0 {
+				Expect(dispatch(ctx, after...)).To(Succeed())
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				for i, file := range files {
+					var err error
+					if ids[i], err = l.ImEx.Import(ctx, tx, file, imex.ImportOptions{
+						Parent:        project.ResourceID(*sch.Project),
+						RenameIfTaken: true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			sch.Key = MustSucceed(uuid.Parse(ids[0].Key))
+			tbl.Key = MustSucceed(uuid.Parse(ids[1].Key))
+			expectScreens(ctx, unit)
+			var p lineplot.LinePlot
+			Expect(l.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(ids[2].Key)))).
+				Entry(&p).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(p.Axes.Y1.Units).To(Equal(unit))
+			Expect(p.Rules).To(Equal(plot.Rules))
+		},
+		Entry("from before the channel moved",
+			[]channel.Action{setPSI}, []channel.Action{set("bar")}, "psi"),
+		Entry("from before the channel had a unit",
+			nil, []channel.Action{setPSI, set("bar")}, "psi"),
+		Entry("from between two moves",
+			[]channel.Action{setPSI, set("bar")}, []channel.Action{set("kPa")}, "bar"),
+		Entry("from after the channel moved",
+			[]channel.Action{setPSI, set("bar")}, nil, "bar"),
+		Entry("of a channel with no unit", nil, nil, ""),
 	)
 
 	It("Should keep each number when a writer names the first unit", func(
@@ -277,12 +343,15 @@ var _ = Describe("Units on screens", func() {
 		})).To(Succeed())
 	})
 
-	It("Should keep what each program does when its channel gets its first unit", func(
+	DescribeTable("Should keep what each program does when its channel gets", func(
 		ctx SpecContext,
+		before []channel.Action,
+		act channel.Action,
+		unit channel.UnitKey,
 	) {
-		ignored := []channel.UnitUse{{
-			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
-		}}
+		if len(before) > 0 {
+			Expect(dispatch(ctx, before...)).To(Succeed())
+		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "over",
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
@@ -323,16 +392,40 @@ var _ = Describe("Units on screens", func() {
 		Eventually(func() []channel.Key { return automation().Reads }).
 			WithTimeout(10 * time.Second).
 			Should(ConsistOf(key))
-		before := hash()
-		Expect(dispatch(ctx, label("K"))).To(Succeed())
-		Expect(automation().Units).To(Equal(ignored))
-		Expect(hash()).To(Equal(before))
+		old := hash()
+		Expect(dispatch(ctx, act)).To(Succeed())
+		kept := []channel.UnitUse{{Channel: key, Unit: unit}}
+		Expect(automation().Units).To(Equal(kept))
+		Expect(hash()).To(Equal(old))
 		Expect(l.Calculation.NewRetrieve().
 			Where(calculation.MatchKeys(calc.Key)).
 			Entry(&calc).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(calc.Units).To(Equal(ignored))
-	})
+		Expect(calc.Units).To(Equal(kept))
+	},
+		Entry("its first unit", nil, label("K"), channel.UnitKey(telem.UnknownUnit)),
+		Entry("another unit", []channel.Action{label("psi")}, set("bar"),
+			channel.UnlabeledUnit),
+		Entry("a unit of another quantity", []channel.Action{label("psi")}, set("V"),
+			channel.UnlabeledUnit),
+	)
+
+	DescribeTable("Should keep each number when its channel gets another unit",
+		func(ctx SpecContext, picked, expected string, acts ...channel.Action) {
+			Expect(dispatch(ctx, label("psi"))).To(Succeed())
+			setAxisUnits(ctx, picked)
+			Expect(dispatch(ctx, acts...)).To(Succeed())
+			expectScreens(ctx, expected)
+			expectAxis(ctx, expected)
+		},
+		Entry("that converts", "psi", "psi", set("bar")),
+		Entry("on a plot that names no unit", "", "psi", set("bar")),
+		Entry("of another quantity", "psi", "psi", set("V")),
+		Entry("and then none", "psi", "psi", set("bar"), set("")),
+		Entry("and the old one back", "", "psi", set("bar"), set("psi")),
+		Entry("after a corrected label in one change", "psi", "kPa",
+			label("kPa"), set("bar")),
+	)
 
 	It("Should change neither the channel nor the screens when the change fails", func(
 		ctx SpecContext,
@@ -362,7 +455,7 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		pickBar(ctx)
+		pick(ctx, "bar")
 		setAxisUnits(ctx, "bar")
 		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
 		expectScreens(ctx, "bar")
@@ -403,10 +496,12 @@ var _ = Describe("Units on screens", func() {
 
 	DescribeTable("Should keep each number when a channel with a unit takes the path "+
 		"of a deleted one",
-		func(ctx SpecContext, before, expected string) {
+		func(ctx SpecContext, before, expected, axis string) {
 			if before != "" {
 				Expect(dispatch(ctx, label(before))).To(Succeed())
-				pickBar(ctx)
+			}
+			if expected == "bar" {
+				pick(ctx, "bar")
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
@@ -421,10 +516,101 @@ var _ = Describe("Units on screens", func() {
 			// No heal moves a command to a channel that no person picked.
 			key = ch.Key()
 			expectScreens(ctx, expected)
+			p := storedPlot(ctx)
+			Expect(p.Channels.Y1).To(Equal([]channel.Key{key}))
+			Expect(p.Axes.Y1.Units).To(Equal(axis))
 		},
-		Entry("that never had a unit", "", "psi"),
-		Entry("whose number a typed unit converted", "kPa", "bar"),
+		Entry("that never had a unit", "", "psi", ""),
+		Entry("whose number a typed unit converted", "kPa", "bar", "kPa"),
+		Entry("whose number showed in its own unit", "kPa", "kPa", "kPa"),
 	)
+
+	It("Should keep the unit of each program when a channel in another unit takes the "+
+		"path of its deleted one",
+		func(ctx SpecContext) {
+			StartRun(l.Arc.Run)
+			retrieve := func(key arc.Key) arc.Base {
+				GinkgoHelper()
+				var stored arc.Arc
+				Expect(l.Arc.NewRetrieve().
+					Where(arc.MatchKeys(key)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				return stored.Base()
+			}
+			create := func(automation, raw string) arc.Key {
+				GinkgoHelper()
+				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name: automation,
+					Source: arc.Source{
+						Variant: arc.TextSource{Text: text.Text{Raw: raw}},
+					},
+				}}}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return l.Arc.NewWriter(tx).Create(ctx, &a)
+				})
+				Eventually(
+					func() []channel.Key { return retrieve(a.Base().Key).Reads },
+				).
+					WithTimeout(10 * time.Second).
+					Should(ConsistOf(key))
+				return a.Base().Key
+			}
+			calculate := func(output string) calculation.Key {
+				GinkgoHelper()
+				c := calculation.Calculation{Expression: "return " + name}
+				inTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Calculation.NewWriter(tx).
+						CreateOutput(ctx, &c, channel.Channel{Name: output})
+					return err
+				})
+				return c.Key
+			}
+			Create(ctx, node.DB, l.Channel, &channel.Channel{
+				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+			})
+			Expect(dispatch(ctx, label("psi"))).To(Succeed())
+			inPSI := create("in_psi", name+" > 50psi -> over_out")
+			calculatedInPSI := calculate("calculated_in_psi")
+			Expect(dispatch(ctx, set("bar"))).To(Succeed())
+			inBar := create("in_bar", name+" > 3bar -> over_out")
+			calculatedInBar := calculate("calculated_in_bar")
+			Expect(retrieve(inBar).Units).To(BeEmpty())
+
+			By("Deleting the channel and making one in kPa at its path")
+			inTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+			}
+			Create(ctx, node.DB, l.Channel, &ch)
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(ch.UnitText()).To(Equal("kPa"))
+			expect := func(uses []channel.UnitUse, unit string) {
+				GinkgoHelper()
+				Expect(uses).To(HaveLen(1))
+				Expect(uses[0].Channel).To(Equal(ch.Key()))
+				Expect(ch.Units).To(HaveKeyWithValue(uses[0].Unit, unit))
+			}
+			expect(retrieve(inPSI).Units, "psi")
+			expect(retrieve(inBar).Units, "bar")
+			for key, unit := range map[calculation.Key]string{
+				calculatedInPSI: "psi", calculatedInBar: "bar",
+			} {
+				var c calculation.Calculation
+				Expect(l.Calculation.NewRetrieve().
+					Where(calculation.MatchKeys(key)).
+					Entry(&c).
+					Exec(ctx, node.DB)).To(Succeed())
+				expect(c.Units, unit)
+			}
+		})
 
 	It("Should keep each number once at the first start with units on screens", func(
 		ctx SpecContext,
@@ -436,12 +622,12 @@ var _ = Describe("Units on screens", func() {
 		}
 		Expect(dispatch(ctx, setPSI)).To(Succeed())
 		// The unit came while a unit on a screen was only text.
-		pickBar(ctx)
-		forgetApplied(ctx, node.DB, "v63_adopt_channel_units")
+		pick(ctx, "bar")
+		forgetApplied(ctx, node.DB, "Composition", "v63_adopt_channel_units")
 		reopen()
 		expectScreens(ctx, "psi")
 		By("Picking another unit, which converts from now on")
-		pickBar(ctx)
+		pick(ctx, "bar")
 		reopen()
 		expectScreens(ctx, "bar")
 	})
@@ -473,5 +659,59 @@ var _ = Describe("Units of programs", func() {
 		Expect(
 			MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM,
 		).To(Equal(before))
+	})
+
+	It("Should compile a program in its own unit after the Core opens again", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		l := MustSucceed(layer.Open(ctx, n))
+		stop := StartRun(l.Arc.Run)
+		pt := channel.Channel{
+			Name:     "pt",
+			DataType: telem.Float64T,
+			Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
+		}
+		Create(ctx, n.DB, l.Channel, &pt)
+		Create(ctx, n.DB, l.Channel, &channel.Channel{
+			Name: "high", DataType: telem.BooleanT, Virtual: true,
+		})
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "abort",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "pt > 50 -> high"}},
+			},
+		}}}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		retrieve := func() arc.Base {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(l.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, n.DB)).To(Succeed())
+			return stored.Base()
+		}
+		Eventually(func() []channel.Key { return retrieve().Reads }).
+			WithTimeout(10 * time.Second).
+			Should(ConsistOf(pt.Key()))
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Channel.NewWriter(tx).Apply(ctx, pt.Key(),
+				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			return err
+		})).To(Succeed())
+		before := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+
+		l = MustOpenContext(layer.Open(ctx, n))
+		Expect(retrieve().Units).To(Equal([]channel.UnitUse{{Channel: pt.Key()}}))
+		after := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+		Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+		Expect(
+			after.ProgramUnits,
+		).To(ContainElement(channel.UnitUse{Channel: pt.Key()}))
 	})
 })

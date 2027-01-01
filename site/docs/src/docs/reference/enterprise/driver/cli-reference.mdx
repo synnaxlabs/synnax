@@ -6,6 +6,7 @@ description: "The commands and flags of the synnax-driver program."
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 The service commands are `install`, `uninstall`, `start` without `--standalone`, `stop`,
@@ -311,7 +312,8 @@ synnax-driver status
 
 ## logs
 
-Shows the logs of the service, and the new logs as they come, until you press Ctrl+C.
+Shows the logs of the service, and the new logs as they come, until you press <Keys
+keys="Control+C" />.
 
 ```bash
 synnax-driver logs

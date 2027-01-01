@@ -11,7 +11,9 @@ import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @go output "core/pkg/service/video"
@@ -27,22 +29,29 @@ Video struct {
         @doc value "is the unique identifier for this video view."
         @key
     }
-    name    string       {
-        @doc value         "is a human-readable name for the video view."
-        @index sibling     group project
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the video in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name    resource.Name {
+        @doc value     "is a human-readable name for the video view."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
     }
-    channel channel.Key? {
+    channel channel.Key?  {
         @doc value     "is the channel whose video the view shows, if any."
         @patch
         @ref direction read
         @ref kind      use
         @ref on_delete weak
     }
-    range   ranger.Key?  {
+    range   ranger.Key?   {
         @doc value     """
             is the range that the view opens at. Absent opens at live video.
         """
@@ -51,14 +60,14 @@ Video struct {
         @ref kind      use
         @ref on_delete weak
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @doc value     "is the group the video view sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value     "is the project that holds the video view."
         @patch
         @ref kind      place
@@ -103,6 +112,7 @@ Video struct {
 
 Where filter Video {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the video views in any of the given groups."
     }

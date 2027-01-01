@@ -106,6 +106,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Environment: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -142,8 +153,8 @@ class Client:
     ) -> Environment | list[Environment]:
         """Retrieves Sift environments. With no arguments, retrieves every environment.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and an environment must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and an environment must match every field.
 
         :param key: Retrieves the one environment with this key.
         :param where: A filter tree that the environments must also match.
@@ -155,8 +166,8 @@ class Client:
             field.
         :param include_status: Whether to populate the status of each environment.
         :param one: Returns one environment for any filter.
-        :returns: One environment for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of environments.
+        :returns: One environment for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of environments.
         :raises NotFoundError: If one environment is wanted and none matches.
         :raises MultipleFoundError: If one environment is wanted and more than one
             matches.

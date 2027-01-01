@@ -59,8 +59,8 @@ export interface Tree {
 }
 
 /** Puts one folder of each circle at the top. An old Core could store such folders. */
-const cutCircles = (nodes: Map<string, Node>): void =>
-  nodes.forEach((node, id) => {
+const cutCircles = (nodes: Map<string, Node>): void => {
+  for (const [id, node] of nodes) {
     const passed = new Set<string>();
     let at: string | undefined = node.parent;
     while (at != null && at !== id && !passed.has(at)) {
@@ -68,7 +68,8 @@ const cutCircles = (nodes: Map<string, Node>): void =>
       at = nodes.get(at)?.parent;
     }
     if (at === id) nodes.set(id, { ...node, parent: CORE });
-  });
+  }
+};
 
 const createTree = (
   rules: readonly retention.Rule[],
@@ -80,15 +81,15 @@ const createTree = (
   const add = (id: resource.ID, name: string, parent?: resource.ID): void => {
     nodes.set(hash(id), { id, name, parent: hash(parent) });
   };
-  folders.forEach(({ key, name, parent }) => add(group.resourceID(key), name, parent));
+  for (const { key, name, parent } of folders) add(group.resourceID(key), name, parent);
   cutCircles(nodes);
-  projects.forEach(({ key, name }) => add(project.resourceID(key), name));
-  channels.forEach(({ key, name, group: folder, project: owner }) => {
+  for (const { key, name } of projects) add(project.resourceID(key), name);
+  for (const { key, name, group: folder, project: owner } of channels) {
     let parent: resource.ID | undefined;
     if (folder != null) parent = group.resourceID(folder);
     else if (owner != null) parent = project.resourceID(owner);
     add({ type: "channel", key: key.toString() }, name, parent);
-  });
+  }
   return {
     channels,
     nodes,

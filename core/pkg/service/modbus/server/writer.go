@@ -69,6 +69,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Server]
 	named      group.NamedTable[Key, *Server]
+	handled    group.HandledTable[Key, *Server]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -83,6 +84,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a server whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -115,6 +124,9 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 		return err
 	}
 	if err := w.checkGroup(ctx, *s); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
@@ -162,6 +174,9 @@ func (w Writer) update(
 			prev = *s
 			updated, err := change(*s)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

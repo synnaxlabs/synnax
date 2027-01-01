@@ -417,7 +417,9 @@ func (w Writer) hash(
 	hashes := drift.Hashes{Text: text, Modules: modules}
 	var hash string
 	if b.err == nil {
-		hash, err = HashProgram(b.program)
+		if hash, err = HashProgram(b.program); err == nil {
+			hash, err = hashUnits(hash, b.units.later)
+		}
 	} else {
 		hash, err = HashContent(hashes)
 	}
@@ -471,7 +473,7 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 // the channels that it then no longer holds.
 func (w Writer) withKeys(b Base, reads, writes []channel.Key) Base {
 	b.Reads, b.Writes = reads, writes
-	b.Units = channel.KeepUnits(b.Units, w.held.all(b))
+	b.Units = channel.UsedUnits(b.Units, w.held.all(b))
 	return b
 }
 

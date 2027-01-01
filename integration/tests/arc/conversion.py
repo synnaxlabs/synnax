@@ -451,6 +451,20 @@ func unit_stateful_float(x f64 kPa) f64 bar {
     return held
 }
 flow_trigger -> unit_stateful_float(x=unit_kpa) -> unit_fn_stateful_float
+// Each element of a series converts.
+func unit_series() i64 {
+    xs := [1s, 2s]
+    ys series i64 ms := xs * 2
+    return i64(ys[1])
+}
+flow_trigger -> unit_series() -> unit_fn_series
+// So does an integer series by a factor that is not whole.
+func unit_series_scale() i64 {
+    xs := [1psi, 5psi]
+    ys series i64 Pa := xs
+    return i64(ys[1])
+}
+flow_trigger -> unit_series_scale() -> unit_fn_series_scale
 """
 
 # Every line with a comment is an error or a warning that the compiler gives in one
@@ -524,12 +538,12 @@ func body(x i64 s) i64 {
     acc i64 min := 0min
     acc += x                                      // [2 fix] truncation, compound
     w := to_min(x)                                // warning, truncation, argument
-    xs := [1s, 2s]
+    xs := [10hz, 20hz]
     ys := [1ms, 2ms]
-    ys = xs                                       // error, series in another unit
+    ys = xs                                       // error, series of rates
     zs := [1s, 5psi]                              // error, elements of two dimensions
     ps := [5psi]
-    qs := ps + 1Pa                                // error, series factor not whole
+    qs := ps + 1kPa                               // warning, series factor not whole
     ms := [1min]
     ms[0] = x                                     // warning, truncation, element
     ls series i64 s := [1500ms]                   // warning, truncation, series literal
@@ -593,10 +607,9 @@ UNIT_ERRORS = [
     "unit conversion from psi to Pa truncates an integer toward zero",
     "the cast to i64 removes the unit s, so 'g' takes the number in ms",
     "'total' has no unit and cannot take a value in ms",
-    "'ys' is a series in ms and cannot take a series in s",
+    "incompatible dimensions: cannot write hz to 'ys' (ms)",
     "series element 2 has incompatible type",
-    "a series of i64 in psi does not convert to Pa, use a float series or the "
-    "same unit",
+    "unit conversion from psi to kPa truncates an integer toward zero",
     "unit conversion from ms to s truncates an integer toward zero",
     "unit conversion from bar to psi truncates an integer toward zero",
     "incompatible dimensions: cannot write psi to 'r' (s)",
@@ -1116,6 +1129,8 @@ OUTPUT_CHANNELS: list[tuple[str, sy.DataType]] = [
     ("unit_fn_bare", sy.DataType.INT64),
     ("unit_fn_stateful", sy.DataType.INT64),
     ("unit_fn_stateful_float", sy.DataType.FLOAT64),
+    ("unit_fn_series", sy.DataType.INT64),
+    ("unit_fn_series_scale", sy.DataType.INT64),
     ("unit_fold_bare", sy.DataType.INT64),
     ("unit_fold_unit", sy.DataType.INT64),
     ("unit_log", sy.DataType.STRING),
@@ -1322,6 +1337,8 @@ class Conversion(ArcCase):
         self.wait_for_eq("unit_fn_bare", 2000)
         self.wait_for_eq("unit_fn_stateful", 2000)
         self.wait_for_near("unit_fn_stateful_float", 2.5, tolerance=1e-9)
+        self.wait_for_eq("unit_fn_series", 4000)
+        self.wait_for_eq("unit_fn_series_scale", 34_473)
 
     def _test_unit_errors(self) -> None:
         self.log("=== Unit conversion errors ===")

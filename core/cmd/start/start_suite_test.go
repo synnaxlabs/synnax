@@ -77,7 +77,7 @@ func TestMain(m *testing.M) {
 		cmd.RunMain(opts)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
