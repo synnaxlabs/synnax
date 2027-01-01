@@ -65,7 +65,12 @@ describe("Results", () => {
     render(<Search.Search />);
     fireEvent.click(screen.getByRole("button", { name: /Search/ }));
     const list = screen.getByRole("listbox", { name: "Results" });
-    expect(within(list).getAllByRole("option")).not.toEqual([]);
+    const options = within(list).getAllByRole("option");
+    expect(options).not.toEqual([]);
+    for (const option of options)
+      expect(option.getAttribute("aria-description")).toBe("Suggested");
+    const heading = within(list).getByText("Suggested");
+    expect(heading.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("should have no list when nothing matches", async () => {

@@ -65,14 +65,16 @@ const Item = (props: List.ItemRenderProps<string>) => {
   const icon = ancestors.findLast((key) => key in ICONS);
   return (
     <>
+      {/* A list of options may hold only options, so each one names its section. */}
       {first && (
-        <Text.Text className="search-results__section" level="small">
+        <Text.Text className="search-results__section" level="small" aria-hidden>
           {section}
         </Text.Text>
       )}
       <Select.Item<string, "a">
         className="search-result"
         id={itemKey}
+        aria-description={section}
         el="a"
         href={href}
         propagateClick
