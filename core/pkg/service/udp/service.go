@@ -32,8 +32,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// scanTaskType is the type of the task that tests a UDP socket.
-const scanTaskType = "udp_scan"
+// ScanTaskType is the type of the task that tests a UDP socket.
+const ScanTaskType = "udp_scan"
 
 // ServiceConfig is the configuration for opening the UDP service.
 type ServiceConfig struct {
@@ -159,7 +159,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            scanTaskType,
+			Type:            ScanTaskType,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,

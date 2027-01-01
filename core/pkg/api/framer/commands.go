@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/file"
@@ -25,7 +26,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/serial"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/udp"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -43,6 +48,10 @@ type probe struct {
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
+	can.ScanTaskType: {
+		target:   resource.TypeCANBus,
+		fromArgs: isType("test_connection"),
+	},
 	ethercat.ScanTaskType: {
 		target:   resource.TypeEtherCATMaster,
 		fromArgs: isType("test_interface"),
@@ -61,6 +70,22 @@ var probes = map[string]probe{
 		fromArgs: isType("test_connection"),
 	},
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
+	serial.ScanTaskType: {
+		target:   resource.TypeSerialPort,
+		fromArgs: isType("test_connection"),
+	},
+	tcp.ScanTaskType: {
+		target:   resource.TypeTCPServer,
+		fromArgs: isType("test_connection"),
+	},
+	udp.ScanTaskType: {
+		target:   resource.TypeUDPSocket,
+		fromArgs: isType("test_connection"),
+	},
+	websocket.ScanTaskType: {
+		target:   resource.TypeWebsocketServer,
+		fromArgs: websocketFromArgs,
+	},
 }
 
 // actsOn maps each task type to its commands that change, or read files from, something
@@ -127,6 +152,12 @@ func hasGrant(cmd task.Command) bool {
 // body.
 func httpFromArgs(cmd task.Command) bool {
 	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
+}
+
+// websocketFromArgs returns whether a WebSocket scan command connects to the server in
+// its arguments or in its grant.
+func websocketFromArgs(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection"
 }
 
 // mayNeedAccess returns whether cmd needs an access check on a task of some type.
