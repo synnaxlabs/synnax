@@ -177,6 +177,66 @@ var _ = Describe("Registry", func() {
 		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
 	)
 
+	DescribeTable("Should keep the size of each name that v0.62 has",
+		func(d types.Dimensions, sizes map[string]float64) {
+			for name, size := range sizes {
+				u := MustBeOK(units.Resolve(name))
+				Expect(u.Name).To(Equal(name))
+				Expect(u.Dimensions).To(Equal(d), name)
+				// v0.62 has some sizes to six digits only.
+				Expect(u.Scale).To(BeNumerically("~", size, 1e-5*size), name)
+			}
+		},
+		Entry("times", types.DimTime, map[string]float64{
+			"ns": 1, "us": 1e3, "ms": 1e6, "s": 1e9, "min": 60e9, "h": 3600e9,
+			"d": 86400e9,
+		}),
+		Entry("lengths", types.DimLength, map[string]float64{
+			"fm": 1e-15, "pm": 1e-12, "nm": 1e-9, "um": 1e-6, "mm": 1e-3, "cm": 1e-2,
+			"dm": 1e-1, "m": 1, "km": 1e3, "in": 0.0254, "ft": 0.3048, "yd": 0.9144,
+			"mi": 1609.344, "nmi": 1852, "meter": 1,
+		}),
+		Entry("masses", types.DimMass, map[string]float64{
+			"fg": 1e-18, "pg": 1e-15, "ng": 1e-12, "ug": 1e-9, "mg": 1e-6, "g": 1e-3,
+			"kg": 1, "lb": 0.453592, "oz": 0.0283495, "ton": 1000,
+		}),
+		Entry("pressures", types.DimPressure, map[string]float64{
+			"pPa": 1e-12, "nPa": 1e-9, "uPa": 1e-6, "mPa": 1e-3, "Pa": 1, "kPa": 1e3,
+			"MPa": 1e6, "GPa": 1e9, "bar": 1e5, "mbar": 100, "psi": 6894.76,
+			"atm": 101325, "torr": 133.322,
+		}),
+		Entry("frequencies", types.DimFrequency, map[string]float64{
+			"Hz": 1, "hz": 1, "kHz": 1e3, "khz": 1e3, "MHz": 1e6, "mhz": 1e6,
+			"GHz": 1e9,
+		}),
+		Entry("voltages", types.DimVoltage, map[string]float64{
+			"fV": 1e-15, "pV": 1e-12, "nV": 1e-9, "uV": 1e-6, "mV": 1e-3, "V": 1,
+			"kV": 1e3, "MV": 1e6,
+		}),
+		Entry("currents", types.DimCurrent, map[string]float64{
+			"fA": 1e-15, "pA": 1e-12, "nA": 1e-9, "uA": 1e-6, "mA": 1e-3, "A": 1,
+			"kA": 1e3, "MA": 1e6,
+		}),
+		Entry("temperatures", types.DimTemperature, map[string]float64{
+			"fK": 1e-15, "pK": 1e-12, "nK": 1e-9, "uK": 1e-6, "mK": 1e-3, "K": 1,
+			"kK": 1e3,
+		}),
+		Entry("angles", types.DimAngle, map[string]float64{
+			"rad": 1, "deg": 0.0174533, "rev": 6.28319,
+		}),
+		Entry("amounts of data", types.DimData, map[string]float64{
+			"bit": 1, "byte": 8, "KB": 8 * 1024, "MB": 8 * 1024 * 1024,
+			"GB": 8 * 1024 * 1024 * 1024, "KiB": 8 * 1024, "MiB": 8 * 1024 * 1024,
+			"GiB": 8 * 1024 * 1024 * 1024,
+		}),
+		Entry("counts", types.DimCount, map[string]float64{
+			"count": 1, "samples": 1,
+		}),
+		Entry("ratios", types.DimNone, map[string]float64{
+			"pct": 0.01, "percent": 0.01,
+		}),
+	)
+
 	It("Should hold each name that the shared list leaves out", func() {
 		for _, name := range ambiguous {
 			MustBeOK(units.Resolve(name))
