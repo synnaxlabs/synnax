@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -98,6 +98,13 @@ private:
         bool logged_in = false;
         /// @brief why the transfer cannot log in to the device with Digest.
         x::errors::Error login_error;
+        /// @brief bytes of requests sent before the latest request.
+        long request_size = 0;
+        /// @brief responses that led to another request before the latest request.
+        long follows = 0;
+        /// @brief true when the transfer refused to send a request that is not
+        /// idempotent again.
+        bool refused_repeat = false;
     };
 
     /// @brief a pending request waiting to be picked up by the event loop.
@@ -141,11 +148,18 @@ private:
     /// address or a name that curl has in its cache.
     static int sockopt_callback(void *data, curl_socket_t, curlsocktype);
 
+    /// @brief notes in t what it sent and received so far. Call it once before each
+    /// request.
+    /// @returns whether curl is about to send the last request again, as it does when a
+    /// connection that it reuses ends with no response.
+    static bool repeats_request(ActiveTransfer &t);
+
     /// @brief curl callback before each request is sent. Ends the transfer on a
     /// redirect to another origin that has an open connection, as curl sends custom
     /// headers, such as an API key, to any redirect target. Also ends a request that is
-    /// not idempotent on a 301, unless an earlier 302 or 303 turned it into a GET.
-    /// Notes in the transfer when the request goes out.
+    /// not idempotent on a 301, or when curl is about to send it again, unless an
+    /// earlier 302 or 303 turned it into a GET. Notes in the transfer when the request
+    /// goes out.
     static int prereq_callback(void *data, char *, char *, int, int);
 
     /// @brief curl callback for each line of the response headers. Notes in the

@@ -23,8 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -59,6 +62,12 @@ var probes = map[string]probe{
 	modbus.ScanTaskType: {
 		target:   resource.TypeModbusServer,
 		fromArgs: isType("test_connection"),
+	},
+	mqtt.ScanTaskType: {target: resource.TypeMqttBroker, fromArgs: testOrGrant},
+	rtsp.ScanTaskType: {target: resource.TypeRTSPCamera, fromArgs: testOrGrant},
+	sift.ScanTaskType: {
+		target:   resource.TypeSiftEnvironment,
+		fromArgs: testOrGrant,
 	},
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
@@ -120,6 +129,12 @@ func isType(t string) func(task.Command) bool {
 func hasGrant(cmd task.Command) bool {
 	_, ok := cmd.Args["grant"]
 	return ok
+}
+
+// testOrGrant returns whether cmd is a connection test or carries a grant. The other
+// commands of its scan tasks name a stored record.
+func testOrGrant(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection"
 }
 
 // httpFromArgs returns whether an HTTP scan command sends a request that its arguments

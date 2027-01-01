@@ -21,4 +21,8 @@ Policy struct extends v2.Policy {
             names the policy in files, links, and scripts. It is unique in the Core.
         """
     }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the policy."
+        @validate min_length 1
+    }
 }

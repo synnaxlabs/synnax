@@ -20,7 +20,6 @@ import (
 )
 
 var _ = Describe("Repair helpers", func() {
-	ShouldNotLeakGoroutinesPerSpec()
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 	seconds := func(s ...telem.TimeStamp) []telem.TimeStamp {

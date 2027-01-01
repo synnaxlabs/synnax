@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,10 +24,19 @@ import { useAction } from "@/ui/useAction";
 export interface MachineMenuProps {
   activation: schema.Activation;
   label: string;
+  /**
+   * enterprise is false on a Desktop license, whose keys and seats only the Desktop
+   * app manages.
+   */
+  enterprise: boolean;
 }
 
 /** MachineMenu holds the actions on a machine that holds a seat. */
-export const MachineMenu = ({ activation, label }: MachineMenuProps): ReactElement => {
+export const MachineMenu = ({
+  activation,
+  label,
+  enterprise,
+}: MachineMenuProps): ReactElement => {
   const [releasing, setReleasing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const download = useAction(async () => {
@@ -64,18 +73,22 @@ export const MachineMenu = ({ activation, label }: MachineMenuProps): ReactEleme
             level="small"
             onChange={{ download: download.run, rename, release }}
           >
-            <Menu.Item itemKey="download">
-              <Icon.Download />
-              Download license key
-            </Menu.Item>
+            {enterprise && (
+              <Menu.Item itemKey="download">
+                <Icon.Download />
+                Download license key
+              </Menu.Item>
+            )}
             <Menu.Item itemKey="rename">
               <Icon.Rename />
               Rename
             </Menu.Item>
-            <Menu.Item itemKey="release" status="error">
-              <Icon.Release />
-              Release seat
-            </Menu.Item>
+            {enterprise && (
+              <Menu.Item itemKey="release" status="error">
+                <Icon.Release />
+                Release seat
+              </Menu.Item>
+            )}
           </Menu.Menu>
         </Dialog.Dialog>
       </Dialog.Frame>
