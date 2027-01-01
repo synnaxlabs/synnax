@@ -57,7 +57,8 @@ export const TAB_EXTEND = 6;
 const PADDING = TAB_EXTEND + 2;
 const COLUMN_GAP = 72;
 const MIN_COLUMN_GAP = 40;
-// The widest flow to the right whose captions stay at 10 px or more in an article.
+// A flow to the right this wide draws its captions at 10 px in the article column of a
+// computer. A wider flow, or a narrower column, makes them smaller.
 const WIDE_WIDTH = 760;
 export const ROW_GAP = 20;
 const RANK_GAP = 40;
