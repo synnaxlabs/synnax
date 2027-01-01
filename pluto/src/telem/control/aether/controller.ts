@@ -17,6 +17,7 @@ import {
   SessionEndedError,
   status as cstatus,
   type Synnax,
+  UnauthorizedError,
   ValidationError,
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
@@ -486,12 +487,18 @@ export class Controller
     if (client == null || units === "") return values;
     const ch = await client.channels.retrieve(key);
     if (!unit.measures(ch.dataType)) return values;
-    const written = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const named = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const written = named === "" ? ch.unit : named;
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
         `${ch.name} takes ${written}, and ${units} does not convert to it.`,
       );
     const { conversion } = unit.show(units, written);
+    // The writer opened before the channel had a unit, so its numbers are in the first
+    // unit of the channel. Only a new writer can name another one.
+    const isFirst = Object.keys(ch.units ?? {}).length === 1;
+    if (named !== written && (conversion != null || !isFirst))
+      throw new framer.WriterClosedError();
     if (conversion == null) return values;
     return values.map((value) => {
       const converted = conversion.value(Number(value));
@@ -694,6 +701,13 @@ export class Controller
       if (writer != null && this.writer === writer) await this.closeWriter(writer);
       await this.ensureWriter(tenure, message);
       await fn();
+      // Another writer can take control while none is open here, and the Core then drops
+      // the write with no error.
+      const res = await this.writer?.commitResult();
+      if (res?.authorized === false)
+        throw new UnauthorizedError(
+          "Another writer took control before the command was sent. Take control back, then send the command again.",
+        );
     }
   }
 
