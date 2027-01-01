@@ -17,7 +17,7 @@ import { Range } from "@/platform/range";
 
 export interface RangeMenuProps extends Pick<
   Range.ContextMenuProps,
-  "primaryMenuItems"
+  "primaryMenuItems" | "editName"
 > {
   rangeKey: ranger.Key;
 }
@@ -26,6 +26,7 @@ export interface RangeMenuProps extends Pick<
 export const RangeMenu = ({
   rangeKey,
   primaryMenuItems,
+  editName,
 }: RangeMenuProps): ReactElement => {
   const range = Ranger.useResult({ key: rangeKey }).data;
   const lines = Download.useLines(LinePlot.useKey());
@@ -34,6 +35,7 @@ export const RangeMenu = ({
     <Range.ContextMenu
       keys={[rangeKey]}
       primaryMenuItems={primaryMenuItems}
+      editName={editName}
       onDownload={(ranges) =>
         download({ ranges: ranges.map((r) => r.key), lines, name: ranges[0].name })
       }
