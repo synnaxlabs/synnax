@@ -26,7 +26,7 @@ import { join } from "@/framer/cache/join";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { addTime } from "@/framer/testutil";
-import { NotFoundError, UnexpectedError } from "@/index";
+import { LinkReleaseError, NotFoundError, UnexpectedError } from "@/index";
 
 /** Gives its frames, then ends once it closes. */
 class FakeStream implements framer.Streamer {
@@ -64,7 +64,9 @@ class FakeStream implements framer.Streamer {
   }
 
   async read(): Promise<framer.Frame> {
-    throw new Error("the streamer iterates, it never reads");
+    const { done, value } = await this.next();
+    if (done) throw new EOF();
+    return value;
   }
 
   [Symbol.asyncIterator](): AsyncIterator<framer.Frame> {
@@ -416,6 +418,38 @@ describe("Multiplexed", () => {
       ending.close();
       await pass(1000);
       expect(onDrop).toHaveBeenCalledTimes(1);
+      expect(next.reading).toBe(true);
+      expect(sub.status(1).variant).toEqual("success");
+    });
+
+    it("should stream again after an update of a linked Core refuses its opens", async () => {
+      const [ending, next] = [new FakeStream(), new FakeStream()];
+      const opens = vi
+        .fn<() => Promise<FakeStream>>()
+        .mockResolvedValueOnce(ending)
+        .mockRejectedValueOnce(new LinkReleaseError("Turbines runs 0.63.0"))
+        .mockRejectedValueOnce(new LinkReleaseError("Turbines runs 0.63.0"))
+        .mockResolvedValue(next);
+      await using h = createStreamer({
+        openStreamer: async (config, { onReopen, onDrop, signal }) => {
+          const hardened = new framer.HardenedStreamer(opens, config, {
+            onReopen,
+            onDrop,
+            onRetry: () => {},
+          });
+          signal.addEventListener("abort", () => hardened.close());
+          await hardened.start();
+          return hardened;
+        },
+      });
+      const sub = h.demand([1]);
+      await pass(200);
+      expect(sub.status(1).variant).toEqual("success");
+      ending.close();
+      await pass(500);
+      expect(sub.status(1).variant).toEqual("warning");
+      await pass(60_000);
+      expect(opens).toHaveBeenCalledTimes(4);
       expect(next.reading).toBe(true);
       expect(sub.status(1).variant).toEqual("success");
     });
