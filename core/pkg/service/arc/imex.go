@@ -205,7 +205,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			}
 			a.SetBase(b)
 		} else {
-			uses, err := s.unitsOfFile(ctx, tx, a, fields.units, Base{})
+			uses, err := s.unitsOfFile(ctx, tx, a, fields.units, nil)
 			if err != nil {
 				return resource.ID{}, err
 			}
