@@ -456,8 +456,9 @@
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
   beside them. Both widths follow the size of its text. Its step buttons go first, so a
-  new step never hides the state. A change of type, and each edit that sets a step,
-  widen a column that is too narrow.
+  new step never hides the state. A change of type, and an edit or a paste that sets a
+  step, widen a column that is too narrow. A fill widens it at most to the width of the
+  column that it repeats.
 - A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
 - The light of a wait goes round the control, as on a schematic, and "Not applied" shows

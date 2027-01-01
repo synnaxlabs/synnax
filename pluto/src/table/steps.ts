@@ -14,6 +14,15 @@ import { Cell } from "@/table/cells";
 import { Merge } from "@/table/merge";
 import { widen } from "@/table/sizing";
 
+const stepOf = (config: Cell.Config): number | undefined =>
+  "step" in config ? config.step : undefined;
+
+/** @returns whether a cell with a config gets a step, or another one, from the next. */
+export const getsStep = (config: Cell.Config, next: Cell.Config): boolean => {
+  const step = stepOf(next);
+  return step != null && step !== stepOf(config);
+};
+
 // steppedIn returns the cells that get a step. One that loses its step needs less room.
 const steppedIn = (actions: table.Action[]): Set<string> =>
   new Set(
