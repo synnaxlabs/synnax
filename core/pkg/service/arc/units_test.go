@@ -859,6 +859,25 @@ var _ = Describe("Units", func() {
 			Expect(units(ctx, key)).To(ConsistOf(kept()))
 		})
 
+		DescribeTable(
+			"Should follow the imports of a text that does not parse",
+			func(ctx SpecContext, raw string) {
+				module := create(ctx, arc.TypeModule, "au_limits",
+					"export limit := au_bar")
+				used(ctx, module, bar.Key())
+				key := create(ctx, arc.TypeAutomation, "au_unparsed", raw)
+				moved(ctx)
+				Expect(units(ctx, key)).To(ConsistOf(kept()))
+			},
+			Entry("one import", "import au_limits\n\nau_limits.limit > "),
+			Entry("an alias", "import au_limits as l\n\nl.limit > "),
+			Entry("a block", "import (\n\ttime\n\tau_limits as l\n)\n\nl.limit > "),
+			Entry(
+				"a path with no head",
+				"import (.time au_limits)\n\nau_limits.limit > ",
+			),
+		)
+
 		It(
 			"Should keep the unit for the importer when a module renames a channel",
 			func(

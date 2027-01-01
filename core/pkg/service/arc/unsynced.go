@@ -12,7 +12,6 @@ package arc
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/samber/lo"
@@ -99,6 +98,11 @@ func (s *Service) unitUsers(
 	if err != nil {
 		return nil, err
 	}
+	// A module can give a channel a name that the source of an importer uses.
+	var (
+		modules  []modulePath
+		exported []channel.Key
+	)
 	use := func(a Arc, named []channel.Key) {
 		b := a.Base()
 		i := slices.IndexFunc(
@@ -123,21 +127,32 @@ func (s *Service) unitUsers(
 		if a.Type() != TypeModule {
 			continue
 		}
-		// The module can give the channel a name that the source of an importer uses.
-		importers, err := s.retrieveImporters(ctx, snap, a)
+		path, err := s.pathOf(ctx, snap, a)
 		if err != nil {
 			return nil, err
 		}
-		for _, importer := range importers {
-			use(importer, named)
-		}
+		modules = append(modules, modulePath{project: a.Base().Project, path: path})
+		exported = append(exported, named...)
+	}
+	if len(modules) == 0 {
+		return users, nil
+	}
+	importers, err := s.importersOf(ctx, snap, modules...)
+	if err != nil {
+		return nil, err
+	}
+	if arcs, err = s.retrieveExisting(ctx, snap, importers); err != nil {
+		return nil, err
+	}
+	for _, a := range arcs {
+		use(a, exported)
 	}
 	return users, nil
 }
 
 // namedBy returns the channels that the names in the source of a can be, and those of
 // each module that it imports, at any depth. It skips the Arcs of seen, and adds to it
-// each one that it reads. Of a text that does not parse, it reads no import.
+// each one that it reads.
 func (s *Service) namedBy(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -151,13 +166,11 @@ func (s *Service) namedBy(
 	seen.Add(b.Key)
 	var (
 		keys     []channel.Key
-		imports  bool
 		channels = resolver.NewConsistent(
 			resolver.New(s.cfg.Channel, snap, b.Project),
 		)
 	)
 	for _, src := range Texts(a.Type(), b.Source) {
-		imports = imports || strings.Contains(src.Text, "import")
 		for _, ref := range arctext.References(src.Text, parser.Config{}) {
 			sym, err := channels.Resolve(ctx, ref.Name.String())
 			if errors.Is(err, query.ErrNotFound) {
@@ -168,9 +181,6 @@ func (s *Service) namedBy(
 			}
 			keys = append(keys, channel.Key(sym.ID))
 		}
-	}
-	if !imports {
-		return keys, nil
 	}
 	for _, path := range s.importsOf(a) {
 		module, err := s.retrieveArc(ctx, snap, b.Project, path)
@@ -187,26 +197,6 @@ func (s *Service) namedBy(
 		keys = append(keys, named...)
 	}
 	return keys, nil
-}
-
-// retrieveImporters returns each Arc in snap that imports module, as importersOf finds
-// them.
-func (s *Service) retrieveImporters(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	module Arc,
-) ([]Arc, error) {
-	path, err := s.pathOf(ctx, snap, module)
-	if err != nil {
-		return nil, err
-	}
-	keys, err := s.importersOf(
-		ctx, snap, modulePath{project: module.Base().Project, path: path},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return s.retrieveExisting(ctx, snap, keys)
 }
 
 // retrieveExisting returns the Arcs of keys that snap holds.
