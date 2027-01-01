@@ -23,12 +23,11 @@ describe("zod", () => {
         { input: 1, expected: 1 },
         { input: 2 ** 12 - 1, expected: 2 ** 12 - 1 },
       ];
-      specs.forEach(({ input, expected }) => {
+      for (const { input, expected } of specs)
         it(`should parse ${input} as ${expected}`, () => {
           const result = zod.uint12.parse(input);
           expect(result).toBe(expected);
         });
-      });
     });
     describe("failure", () => {
       interface Spec {
@@ -41,11 +40,10 @@ describe("zod", () => {
         { input: "1", expected: "Invalid input: expected number, received string" },
         { input: 1.5, expected: "Invalid input: expected int, received number" },
       ];
-      specs.forEach(({ input, expected }) => {
+      for (const { input, expected } of specs)
         it(`should throw for ${String(input)}`, () => {
           expect(() => zod.uint12.parse(input)).toThrow(expected);
         });
-      });
     });
   });
 });

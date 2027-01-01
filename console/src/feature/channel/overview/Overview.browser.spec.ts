@@ -796,7 +796,8 @@ describe("Channel.Overview", () => {
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
       await screen.findByText(/These automations and calculations change:$/);
-      await screen.findByText(a.name);
+      // The "Used by" section names the automation too.
+      await within(await findSection("Details")).findByText(a.name);
       await screen.findByText("Line 1: 50psi is 3.44738 bar");
     });
 

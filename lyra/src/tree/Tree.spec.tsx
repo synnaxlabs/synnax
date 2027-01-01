@@ -106,7 +106,8 @@ describe("Tree", () => {
     const rows = Array.from(
       container.querySelectorAll<HTMLElement>(".lyra-tree__item"),
     );
-    rows.forEach((row, index) => expect(row.style.top).toBe(`${index * 27}px`));
+    for (const [index, row] of rows.entries())
+      expect(row.style.top).toBe(`${index * 27}px`);
   });
 
   it("should reserve scroll height for every node", () => {

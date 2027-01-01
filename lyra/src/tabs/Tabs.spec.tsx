@@ -785,9 +785,8 @@ describe("Tabs", () => {
     };
 
     const stubStripRects = (tablist: HTMLElement): void => {
-      tablist
-        .querySelectorAll<HTMLElement>("[data-tab-key]")
-        .forEach((t, i) => stubRect(t, i * 100, 100));
+      const tabs = tablist.querySelectorAll<HTMLElement>("[data-tab-key]");
+      for (const [i, t] of tabs.entries()) stubRect(t, i * 100, 100);
     };
 
     const DragSource = ({ items }: { items: Haul.Item[] }): ReactElement => {
@@ -960,16 +959,16 @@ describe("Tabs", () => {
       // matching the stubbed strip rects.
       const beginReorder = (): void => {
         beginDrag();
-        screen
+        const tabs = screen
           .getByRole("tablist")
-          .querySelectorAll<HTMLElement>("[data-tab-key]")
-          .forEach((t, i) => {
-            Object.defineProperty(t, "offsetWidth", { configurable: true, value: 100 });
-            Object.defineProperty(t, "offsetLeft", {
-              configurable: true,
-              value: i * 100,
-            });
+          .querySelectorAll<HTMLElement>("[data-tab-key]");
+        for (const [i, t] of tabs.entries()) {
+          Object.defineProperty(t, "offsetWidth", { configurable: true, value: 100 });
+          Object.defineProperty(t, "offsetLeft", {
+            configurable: true,
+            value: i * 100,
           });
+        }
       };
 
       const fireDragLeave = (relatedTarget: Node | null): void => {

@@ -69,7 +69,8 @@ describe("Nebula", () => {
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] >= 64) solid.push(i);
     expect(solid.length).toBeGreaterThan(0);
     for (const i of solid)
-      LIGHT_INK.forEach((channel, c) => expect(pixels[i + c]).toBeCloseTo(channel, -1));
+      for (const [c, channel] of LIGHT_INK.entries())
+        expect(pixels[i + c]).toBeCloseTo(channel, -1);
   });
 
   it("should draw the same dots for the same size", async () => {

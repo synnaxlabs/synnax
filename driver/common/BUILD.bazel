@@ -148,6 +148,20 @@ cc_binary(
 )
 
 cc_binary(
+    name = "read_task_bench",
+    srcs = ["read_task_bench.cpp"],
+    deps = [
+        ":input",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "write_task_bench",
     srcs = ["write_task_bench.cpp"],
     deps = [

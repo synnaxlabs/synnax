@@ -261,7 +261,7 @@ class Synnax(framer.Client):
         this computer, comes before the default. The credentials and the TLS options
         (insecure, ca_cert) each come whole from the first source that sets one of them.
 
-        :param host: Hostname of a Core in the Synnax cluster.
+        :param host: Hostname of the Core.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
@@ -599,7 +599,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:

@@ -21,13 +21,13 @@ const ICON = <Icon.LinePlot />;
 /** What tells two plots apart: the lines they draw, the ranges, and the project. */
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const plot = LinePlot.use({ key: resourceKey });
-  const resolve = Color.useResolve();
+  const values = Color.useValues(plot.lines.map((l) => l.color));
   const ys =
     plot.lines.length > 0
       ? plot.lines.map((l) => l.yChannel)
       : lineplot.Y_AXIS_KEYS.flatMap((axis) => plot.channels[axis]);
   const colors = new Map<channel.Key, color.Color | undefined>(
-    plot.lines.map((l) => [l.yChannel, resolve(l.color)]),
+    plot.lines.map((l, i) => [l.yChannel, values[i]]),
   );
   return (
     <Search.Fields

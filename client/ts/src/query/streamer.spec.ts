@@ -124,7 +124,7 @@ const createCacheArgs = (overrides?: Partial<CacheArgs>): CacheArgs => ({
 
 const createCache = ({ listeners, ...params }: CacheArgs): query.Cache => {
   const cache = new query.Cache(params);
-  listeners.forEach((listener) => cache.listen(listener));
+  for (const listener of listeners) cache.listen(listener);
   return cache;
 };
 
@@ -931,7 +931,7 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const channelListeners: query.Listener[] = [];
 
-      channels.forEach((channel) => {
+      for (const channel of channels) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
@@ -942,7 +942,7 @@ describe("openStreamer", () => {
           schema,
           onChange: listener,
         });
-      });
+      }
 
       const frames = [
         new framer.Frame(
@@ -1032,12 +1032,12 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const listeners: query.Listener[] = [];
 
-      ["user_delete", "role_delete", "permission_delete"].forEach((channel) => {
+      for (const channel of ["user_delete", "role_delete", "permission_delete"]) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame({
@@ -1069,12 +1069,12 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const listeners: query.Listener[] = [];
 
-      ["user_create", "role_update", "permission_grant"].forEach((channel) => {
+      for (const channel of ["user_create", "role_update", "permission_grant"]) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame({
@@ -1114,12 +1114,12 @@ describe("openStreamer", () => {
       ];
 
       const listeners: query.Listener[] = [];
-      channels.forEach((channel) => {
+      for (const channel of channels) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame(
