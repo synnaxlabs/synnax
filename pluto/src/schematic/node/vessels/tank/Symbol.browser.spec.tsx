@@ -10,10 +10,10 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type color, type dimensions, type location, xy } from "@synnaxlabs/x";
+import { box, type dimensions, type location, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeTypes,
@@ -516,7 +516,7 @@ describe("Tank supports", () => {
 });
 
 describe("Tank number", () => {
-  const LIMITS: color.Scale = {
+  const LIMITS: Input["redline"] = {
     bands: [
       { key: "ok", threshold: 0, color: [48, 164, 108, 255], normal: true },
       { key: "high", threshold: 80, color: [229, 72, 77, 255] },
@@ -550,21 +550,12 @@ describe("Tank number", () => {
     aether.render({ worker: workerSide, registry });
     const change: {
       name: (name: string) => void;
-      config: (config: Partial<schematic.TankNodeConfig>) => void;
+      config: (config: Input) => void;
     } = { name: NOOP, config: NOOP };
     const Tank = Node.REGISTRY.tank.Node;
     const Host = (): ReactElement => {
       const [name, setName] = useState("TK-1");
-      const [config, setConfig] = useState(() =>
-        schematic.tankNodeConfigZ.parse({
-          variant: "tank",
-          channel: 7,
-          units: "psi",
-          dimensions: SIZE,
-          valueVisible: true,
-          ...input,
-        }),
-      );
+      const [config, setConfig] = useState(input);
       change.name = setName;
       change.config = (next) => setConfig((prev) => ({ ...prev, ...next }));
       return (
@@ -575,7 +566,14 @@ describe("Tank number", () => {
           <Tank
             nodeKey="tank"
             selected={false}
-            config={config}
+            config={Node.createConfig({
+              variant: "tank",
+              channel: 7,
+              units: "psi",
+              dimensions: SIZE,
+              valueVisible: true,
+              ...config,
+            })}
             name={name}
             onNameChange={NOOP}
             onConfigChange={NOOP}

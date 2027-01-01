@@ -86,8 +86,8 @@ export const useCanvasBox = <E extends HTMLElement>(
       setOffset((prev) => (box.equals(prev, next) ? prev : next));
     };
     const observer = new ResizeObserver(update);
-    // A sibling that grows moves the element without resizing it, but resizes what holds
-    // both, such as a slot or the root.
+    // A sibling that grows moves the element without resizing it, but resizes what
+    // holds both, such as a slot or the root.
     for (let at: HTMLElement | null = el; at != null; at = at.parentElement) {
       observer.observe(at);
       if (at === root) break;

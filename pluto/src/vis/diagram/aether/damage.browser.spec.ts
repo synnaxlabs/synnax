@@ -48,7 +48,10 @@ interface Child {
 }
 
 interface Mounted {
+  /** The canvas that most elements draw on. */
   surface: OffscreenCanvas;
+  /** The canvas under it, for what the page paints over. */
+  lower: OffscreenCanvas;
   find: (key: string) => aether.Component;
   unmount: () => void;
 }
@@ -66,10 +69,11 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
   const stack = buildStack({ registry: REGISTRY });
   const canvasPath = [...stack.basePath, "canvas"];
   const surface = new OffscreenCanvas(0, 0);
+  const lower = new OffscreenCanvas(0, 0);
   stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
     bootstrap: true,
     glCanvas: new OffscreenCanvas(0, 0),
-    lower2dCanvas: new OffscreenCanvas(0, 0),
+    lower2dCanvas: lower,
     upper2dCanvas: surface,
     region: REGION,
     dpr,
@@ -86,6 +90,7 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     stack.driver.update([...diagramPath, key], type, state);
   const m: Mounted = {
     surface,
+    lower,
     find: (key) => stack.driver.find([...diagramPath, key]),
     unmount: () => stack.driver.delete([aetherTest.ROOT_KEY]),
   };
@@ -149,6 +154,8 @@ interface Alone {
   name: string;
   // Builds the element for one spec, as each spec's unmount releases its sources.
   child: () => Child;
+  /** The canvas that the element draws on. Defaults to the upper one. */
+  canvas?: "lower2d" | "upper2d";
 }
 
 const NARROW = box.construct(20, 16, 40, 20);
@@ -239,6 +246,7 @@ const ALONE: Alone[] = [
   ...GAUGES,
   {
     name: "a level",
+    canvas: "lower2d",
     child: () => ({
       key: "level",
       type: level.Level.TYPE,
@@ -255,7 +263,7 @@ const ALONE: Alone[] = [
 describe("Diagram damage", () => {
   describe("an element alone", () => {
     for (const dpr of [1, 2])
-      for (const { name, child: createChild } of ALONE)
+      for (const { name, canvas = "upper2d", child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -267,14 +275,15 @@ describe("Diagram damage", () => {
             throw new Error(`${child.type} is not an element`);
           const layout = el.layout({
             region: REGION,
-            canvases: ["upper2d"],
+            canvases: [canvas],
             pointer: null,
             viewportScale: scale.XY.magnify(xy.construct(zoom)).translate(pan),
           });
           if (layout == null) throw new Error(`${name} laid out nothing`);
-          expect(inked(pixels(m.surface))).toBeGreaterThan(20);
+          const surface = canvas === "lower2d" ? m.lower : m.surface;
+          expect(inked(pixels(surface))).toBeGreaterThan(20);
           // The box holds every pixel the element draws, rounded out to device pixels.
-          const ink = inkBound(m.surface);
+          const ink = inkBound(surface);
           expect(box.left(ink)).toBeGreaterThanOrEqual(
             Math.floor(box.left(layout.box) * dpr),
           );
