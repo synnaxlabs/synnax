@@ -809,6 +809,15 @@ describe("channel explorer", () => {
       expect(listed().slice(0, 3)).toEqual([none, small, large].map((ch) => ch.name));
     });
 
+    it("should list channels whose sizes read the same in order of name", async () => {
+      const [small, first, second] = await createSized([2_510, 2_550, 2_551]);
+      await renderExplorer(await createSizedView("none", [small, first, second]));
+      await findSize(small, "20.1 KB");
+      await findSize(first, "20.4 KB");
+      await findSize(second, "20.4 KB");
+      expect(listed()).toEqual([first, second, small].map(({ name }) => name));
+    });
+
     it("should put the folder that holds the most first, with its total", async () => {
       const first = await createChannelGroup(client);
       const second = await createChannelGroup(client);
