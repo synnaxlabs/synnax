@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { z } from "zod";
-import { type $ZodType, type $ZodTypeDef, getDiscriminatedOption } from "zod/v4/core";
+import {
+  type $ZodDiscriminatedUnion,
+  type $ZodType,
+  type $ZodTypes,
+  getDiscriminatedOption,
+} from "zod/v4/core";
 
 import { deep } from "@/deep";
 import { narrow } from "@/narrow";
@@ -27,49 +32,44 @@ export interface GetFieldSchemaOptions<
   values?: unknown;
 }
 
-export interface GetFieldSchema {
-  (
-    schema: z.ZodType,
-    path: string | string[],
-    options?: GetFieldSchemaOptions<false>,
-  ): z.ZodType;
-  (
-    schema: z.ZodType,
-    path: string | string[],
-    options?: GetFieldSchemaOptions<boolean | undefined>,
-  ): z.ZodType | null;
-}
-
 const NOT_FOUND = Symbol("notFound");
 type NotFound = typeof NOT_FOUND;
 
+type TypeName = $ZodTypes["_zod"]["def"]["type"];
+
+// These guards read a property, because instanceof on a Zod class is several times
+// slower.
+const is = <T extends TypeName>(
+  schema: $ZodType,
+  type: T,
+): schema is Extract<$ZodTypes, { _zod: { def: { type: T } } }> =>
+  schema._zod.def.type === type;
+
+const isDiscriminated = (schema: $ZodType): schema is $ZodDiscriminatedUnion =>
+  "discriminator" in schema._zod.def;
+
+// Schemas of zod/v4/core and zod/mini have no such method.
+const isClassic = (schema: $ZodType): schema is z.ZodType => "optional" in schema;
+
 /** Resolves an optional, default, nullable, pipe, or lazy wrapper to what it wraps. */
 export const unwrap = (schema: $ZodType): $ZodType => {
-  for (;;) {
-    const def = schema._zod.def as $ZodTypeDef & Record<string, unknown>;
-    switch (def.type) {
-      case "optional":
-      case "default":
-      case "prefault":
-      case "nullable":
-      case "readonly":
-      case "catch":
-      case "nonoptional":
-        schema = def.innerType as $ZodType;
-        break;
-      case "pipe": {
-        // A preprocess pipes a transform into the schema; a transform pipes out of it.
-        const input = def.in as $ZodType;
-        schema = input._zod.def.type === "transform" ? (def.out as $ZodType) : input;
-        break;
-      }
-      case "lazy":
-        schema = (def.getter as () => $ZodType)();
-        break;
-      default:
-        return schema;
-    }
-  }
+  for (;;)
+    if (
+      is(schema, "optional") ||
+      is(schema, "default") ||
+      is(schema, "prefault") ||
+      is(schema, "nullable") ||
+      is(schema, "readonly") ||
+      is(schema, "catch") ||
+      is(schema, "nonoptional")
+    )
+      schema = schema._zod.def.innerType;
+    else if (is(schema, "pipe")) {
+      // A preprocess pipes a transform into the schema; a transform pipes out of it.
+      const { in: input, out } = schema._zod.def;
+      schema = is(input, "transform") ? out : input;
+    } else if (is(schema, "lazy")) schema = schema._zod.def.getter();
+    else return schema;
 };
 
 /** A discriminated union that a path goes into. */
@@ -90,6 +90,14 @@ const child = (values: unknown, part: string): unknown => {
   return narrow.isObject(values) ? values[part] : undefined;
 };
 
+// Zod types the value by the outputs of the options, which are not known here. Its type
+// also leaves out that no option can match.
+const findOption = (
+  union: $ZodDiscriminatedUnion,
+  value: unknown,
+): $ZodType | undefined =>
+  getDiscriminatedOption<ReadonlyArray<$ZodType<any>>, string, any>(union, value);
+
 /**
  * Finds the schema at parts[index:] below schema, where values is the document at the
  * same place. Pushes each discriminated union that the path goes into onto found.
@@ -104,73 +112,54 @@ const walk = (
   const part = parts[index];
   if (part == null) return schema;
   schema = unwrap(schema);
-  const def = schema._zod.def as $ZodTypeDef & Record<string, unknown>;
-  switch (def.type) {
-    case "unknown":
-    case "any":
-      return schema;
-    case "object": {
-      const shape = def.shape as Record<string, $ZodType>;
-      const best = deep.step(shape, parts, index);
-      if (best != null) {
-        const value = child(values, String(best.key));
-        return walk(best.value as $ZodType, parts, best.end, value, found);
-      }
-      if (def.catchall == null) return NOT_FOUND;
-      const catchall = def.catchall as $ZodType;
-      return walk(catchall, parts, index + 1, child(values, part), found);
+  if (is(schema, "unknown") || is(schema, "any")) return schema;
+  if (is(schema, "object")) {
+    const { shape, catchall } = schema._zod.def;
+    const best = deep.step(shape, parts, index);
+    const field = best == null ? null : shape[best.key];
+    if (best != null && field != null) {
+      const value = child(values, String(best.key));
+      return walk(field, parts, best.end, value, found);
     }
-    case "array":
-      return walk(
-        def.element as $ZodType,
-        parts,
-        index + 1,
-        child(values, part),
-        found,
-      );
-    case "tuple": {
-      const i = deep.getIndex(part);
-      if (i == null) return NOT_FOUND;
-      const items = def.items as $ZodType[];
-      const item = i < items.length ? items[i] : (def.rest as $ZodType | null);
-      if (item == null) return NOT_FOUND;
-      const value = Array.isArray(values) ? values[i] : undefined;
-      return walk(item, parts, index + 1, value, found);
-    }
-    case "record":
-    case "map":
-      return walk(
-        def.valueType as $ZodType,
-        parts,
-        index + 1,
-        child(values, part),
-        found,
-      );
-    case "union": {
-      if (def.discriminator == null) {
-        // A plain union is a migration or a loose alternative: the first member that
-        // contains the path serves it.
-        const length = found.length;
-        for (const option of def.options as $ZodType[]) {
-          const res = walk(option, parts, index, values, found);
-          if (res !== NOT_FOUND) return res;
-          found.length = length;
-        }
-        return NOT_FOUND;
-      }
-      const discriminator = def.discriminator as string;
+    if (catchall == null) return NOT_FOUND;
+    return walk(catchall, parts, index + 1, child(values, part), found);
+  }
+  if (is(schema, "array")) {
+    const { element } = schema._zod.def;
+    return walk(element, parts, index + 1, child(values, part), found);
+  }
+  if (is(schema, "tuple")) {
+    const i = deep.getIndex(part);
+    if (i == null) return NOT_FOUND;
+    const { items, rest } = schema._zod.def;
+    const item = items[i] ?? rest;
+    if (item == null) return NOT_FOUND;
+    const value = Array.isArray(values) ? values[i] : undefined;
+    return walk(item, parts, index + 1, value, found);
+  }
+  if (is(schema, "record") || is(schema, "map")) {
+    const { valueType } = schema._zod.def;
+    return walk(valueType, parts, index + 1, child(values, part), found);
+  }
+  if (is(schema, "union")) {
+    if (isDiscriminated(schema)) {
+      const { discriminator } = schema._zod.def;
       const value = narrow.isObject(values) ? values[discriminator] : undefined;
-      const option = getDiscriminatedOption(
-        schema as z.ZodDiscriminatedUnion,
-        value as never,
-      ) as $ZodType | undefined;
+      const option = findOption(schema, value);
       if (option == null) return NOT_FOUND;
       found.push({ path: [...parts.slice(0, index), discriminator], value });
       return walk(option, parts, index, values, found);
     }
-    default:
-      return NOT_FOUND;
+    // A plain union is a migration or a loose alternative: the first member that
+    // contains the path serves it.
+    const length = found.length;
+    for (const option of schema._zod.def.options) {
+      const res = walk(option, parts, index, values, found);
+      if (res !== NOT_FOUND) return res;
+      found.length = length;
+    }
   }
+  return NOT_FOUND;
 };
 
 /**
@@ -186,22 +175,31 @@ const walk = (
  * @throws {Error} if the schema does not contain the path and `optional` is not set. A
  * discriminated union with no discriminator in `values` contains no path.
  */
-export const getFieldSchema: GetFieldSchema = ((
+export function getFieldSchema(
+  schema: z.ZodType,
+  path: string | string[],
+  options?: GetFieldSchemaOptions<false>,
+): z.ZodType;
+export function getFieldSchema(
+  schema: z.ZodType,
+  path: string | string[],
+  options?: GetFieldSchemaOptions,
+): z.ZodType | null;
+export function getFieldSchema(
   schema: z.ZodType,
   path: string | string[],
   { optional = false, values }: GetFieldSchemaOptions = {},
-): z.ZodType | null => {
+): z.ZodType | null {
   const parts = Array.isArray(path)
     ? path
     : path === ""
       ? []
       : path.split(deep.SEPARATOR);
-  if (parts.length === 0) return schema;
   const res = walk(schema, parts, 0, values, []);
-  if (res !== NOT_FOUND) return res as z.ZodType;
+  if (res !== NOT_FOUND && isClassic(res)) return res;
   if (optional) return null;
   throw new Error(`Schema does not contain the path ${parts.join(deep.SEPARATOR)}`);
-}) as GetFieldSchema;
+}
 
 /**
  * Lists the discriminated unions that a path goes into, from the root down, with the

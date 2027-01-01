@@ -54,6 +54,30 @@ var _ = Describe("Analyzer", func() {
 		loader = NewMockFileLoader()
 	})
 
+	It(
+		"Should remove the shared indent and outer blank lines of a triple string",
+		func() {
+			source := `
+User struct {
+    key uint32
+
+    @doc value """
+        names a person.
+
+        It holds:
+            an indented line.
+    """
+}
+`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			user := MustBeOK(table.Get("test.User"))
+			Expect(doc.Get(user.Domains)).To(Equal(
+				"names a person.\n\nIt holds:\n    an indented line.",
+			))
+		},
+	)
+
 	Describe("Qualified type references", func() {
 		It("Should reject a namespace the file does not import", func() {
 			source := `
