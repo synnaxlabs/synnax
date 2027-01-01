@@ -10,6 +10,7 @@
 package v1
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -83,7 +84,8 @@ const (
 
 // DashRename returns how text that a v0.62 Core stored reads each channel name, for
 // NewDashes. channels holds each channel as it is now, by key, and each staged rename
-// of r is put back. A name reads the channel with the highest key that held it.
+// of r is put back, as is each TextChannel.OldName. A name reads the channel with the
+// highest key that held it.
 func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	from, err := stagedNames(r, channels)
 	if err != nil {
@@ -92,10 +94,11 @@ func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	t := &Renames{
 		bound:    make(map[string]binding, len(channels)),
 		channels: make(map[Key]TextChannel, len(channels)),
+		given:    make(map[Key]string, len(from)),
 	}
 	for key, ch := range channels {
-		if before, ok := from[key]; ok {
-			t.given = append(t.given, ch.Name)
+		if before := cmp.Or(from[key], ch.OldName); before != "" {
+			t.given[key] = ch.Name
 			ch.Name = before
 		}
 		t.channels[key] = ch
@@ -103,6 +106,7 @@ func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 			t.bound[ch.Name] = binding{key: key, renamed: isDashed(ch.Name)}
 		}
 	}
+	bindNewNames(t.bound, channels)
 	return t, nil
 }
 
@@ -132,7 +136,7 @@ func NewDashes(
 		rewriter: Rewriter{Renames: renames, Config: dashedNames, Ambient: ambient},
 		locals:   make(map[string]string),
 	}
-	taken, declared := set.New(renames.given...), make(set.Set[string])
+	taken, declared := set.New(lo.Values(renames.given)...), make(set.Set[string])
 	for _, c := range renames.channels {
 		taken.Add(c.Name)
 	}
@@ -178,8 +182,21 @@ func (d Dashes) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error)
 // declaration of a dashed name shows that the Core joined dashes. With none, the text
 // is a subtraction when some dashed name names nothing and the parts of each one do.
 // The References of the result are each channel name that the rewrite could not put in
-// quotes, and the first use of each name with a Dash.
+// quotes, and the first use of each name with a Dash. The NewName of each is the name
+// of its channel after the upgrade.
 func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
+	res, err := d.rewrite(ctx, src)
+	for i := range res.References {
+		ref := &res.References[i]
+		if key, ok := d.rewriter.Renames.Bound(ref.Name); ok && ref.Dash != DashGraph {
+			ref.NewName = cmp.Or(d.rewriter.Renames.given[key], ref.NewName)
+		}
+	}
+	return res, err
+}
+
+// rewrite is Rewrite with the old name of a channel as its NewName.
+func (d Dashes) rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text, Parsed: true}
 	names := bareDashed(src.Text)
 	if len(names) == 0 {

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -65,8 +66,9 @@ var _ = Describe("Dispatch", func() {
 	It("Should store the edited name", func(ctx SpecContext) {
 		name := uuid.New().String()
 		Expect(apply(ctx, set("name", name))).To(Succeed())
-		Expect(retrieve(ctx)).
-			To(Equal(project.Project{Key: p.Key, Handle: p.Handle, Name: name}))
+		Expect(retrieve(ctx)).To(Equal(project.Project{
+			Key: p.Key, Handle: handle.From(name, ""), Name: name,
+		}))
 	})
 
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {
@@ -113,6 +115,12 @@ var _ = Describe("Dispatch", func() {
 				ID:          frames[1].ID,
 				Actions:     []project.Action{set("name", name)},
 			},
+			{
+				Key:     p.Key,
+				Seq:     frames[2].Seq,
+				ID:      frames[2].ID,
+				Actions: []project.Action{set("handle", handle.From(name, ""))},
+			},
 		}))
 	})
 
@@ -123,7 +131,9 @@ var _ = Describe("Dispatch", func() {
 			return w.Rename(ctx, p.Key, name)
 		})).To(Succeed())
 		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
+		Expect(frames).To(HaveLen(2))
 		Expect(frames[0].Actions).To(Equal([]project.Action{set("name", name)}))
+		Expect(frames[1].Actions).
+			To(Equal([]project.Action{set("handle", handle.From(name, ""))}))
 	})
 })

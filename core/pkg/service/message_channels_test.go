@@ -714,7 +714,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			Expect(ok).To(BeTrue())
 			return retrieve(ctx, bound.Channel).Handle
 		})).To(Equal([]string{
-			"Site_line_2_temp_cmd", "Site_line_2_mode_cmd", "Site_line_2_text_cmd",
+			"site_line_2_temp_cmd", "site_line_2_mode_cmd", "site_line_2_text_cmd",
 		}))
 		speed, ok := stored.Targets[1].Variant.(mqtt.SparkplugWriteTarget)
 		Expect(ok).To(BeTrue())
@@ -992,9 +992,9 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 					Expect(ok).To(BeTrue())
 					return retrieve(ctx, bound.Channel).Handle
 				})).To(Equal([]string{
-					"Weather_API_setpoint_temp_cmd",
-					"Weather_API_setpoint_mode_cmd",
-					"Weather_API_setpoint_text_cmd",
+					"weather_api_setpoint_temp_cmd",
+					"weather_api_setpoint_mode_cmd",
+					"weather_api_setpoint_text_cmd",
 				}))
 			},
 		)

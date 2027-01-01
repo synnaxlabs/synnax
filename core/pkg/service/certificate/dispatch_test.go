@@ -238,6 +238,11 @@ var _ = Describe("Dispatch", func() {
 				Seq:         frames[0].Seq,
 				ID:          frames[0].ID,
 				Actions:     []certificate.Action{set("name", "After")},
+			}, {
+				Key:     c.Base().Key,
+				Seq:     frames[1].Seq,
+				ID:      frames[1].ID,
+				Actions: []certificate.Action{set("handle", "after")},
 			}}))
 		},
 	)
@@ -248,7 +253,10 @@ var _ = Describe("Dispatch", func() {
 			return w.Rename(ctx, c.Base().Key, "After")
 		})).To(Succeed())
 		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
+		Expect(frames).To(HaveLen(2))
 		Expect(frames[0].Actions).To(Equal([]certificate.Action{set("name", "After")}))
+		Expect(
+			frames[1].Actions,
+		).To(Equal([]certificate.Action{set("handle", "after")}))
 	})
 })

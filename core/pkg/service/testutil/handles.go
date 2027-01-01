@@ -233,9 +233,28 @@ func (s *handleSpecs[K, E]) describeChanges() {
 			gomega.Expect(s.stored(ctx, first.GorpKey())).To(gomega.Equal(s.made))
 		})
 
+		// scanned skips a spec of a service whose handles do not come from the names.
+		scanned := func() {
+			if s.made != handle.From(s.name, "") {
+				ginkgo.Skip("the handles of the service come from another text")
+			}
+		}
+
+		ginkgo.It("Should keep a handle that comes from another text", func(
+			ctx ginkgo.SpecContext,
+		) {
+			if s.made == handle.From(s.name, "") {
+				ginkgo.Skip("the handles of the service come from the names")
+			}
+			gomega.Expect(s.Set(ctx, first.GorpKey(), "name", "New "+s.name)).
+				To(gomega.Succeed())
+			gomega.Expect(s.stored(ctx, first.GorpKey())).To(gomega.Equal(s.made))
+		})
+
 		ginkgo.It("Should move a handle that comes from the name with a new name", func(
 			ctx ginkgo.SpecContext,
 		) {
+			scanned()
 			name := "New " + s.name
 			gomega.Expect(s.Set(ctx, first.GorpKey(), "name", name)).
 				To(gomega.Succeed())
@@ -246,6 +265,7 @@ func (s *handleSpecs[K, E]) describeChanges() {
 		ginkgo.It("Should number the handle of a new name when it is taken", func(
 			ctx ginkgo.SpecContext,
 		) {
+			scanned()
 			gomega.Expect(s.Set(ctx, second.GorpKey(), "name", s.name+".")).
 				To(gomega.Succeed())
 			gomega.Expect(s.stored(ctx, second.GorpKey())).

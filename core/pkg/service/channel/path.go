@@ -10,6 +10,7 @@
 package channel
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -388,13 +389,27 @@ func PathRename(
 	return pathRename(ctx, snap, texts, folded)
 }
 
+// ImportText returns c as the text of a v0.62 file reads it. The upgrade gave a channel
+// such as pt-01 the handle pt_01 and kept the old name as its name, but such a file
+// still holds pt-01. So a name that is a handle but for its dashes is the old name of
+// c.
+func ImportText(c Channel) channelv1.TextChannel {
+	text := channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
+	joined := strings.ReplaceAll(c.Name, "-", "_")
+	if joined != c.Name && handle.Fits(joined) {
+		text.OldName = c.Name
+	}
+	return text
+}
+
 // ImportRename returns how text in a file from a Core that read a bare name as a
 // channel in any folder reads each channel name of channels. channels holds each
 // channel that snap holds, in key order. The keys of such a file are another Core's, so
 // they cannot pick between channels of one name. A name that one channel holds reads
 // it, and a rewrite writes its path as PathRename does. A name that several channels
 // hold keeps its text: it binds the top-level channel of the name, or else one of its
-// channels in folders only so that the text analyzes, and gets no path.
+// channels in folders only so that the text analyzes, and gets no path. A channel with
+// an old name (ImportText) holds that name, and its handle when no other channel does.
 func ImportRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -402,7 +417,9 @@ func ImportRename(
 ) (*channelv1.Renames, error) {
 	holders := make(map[string][]Channel)
 	for _, c := range channels {
-		holders[c.Handle] = append(holders[c.Handle], c)
+		text := ImportText(c)
+		name := cmp.Or(text.OldName, text.Name)
+		holders[name] = append(holders[name], c)
 	}
 	texts := make(map[Key]channelv1.TextChannel, len(holders))
 	var folded []Channel
@@ -411,7 +428,7 @@ func ImportRename(
 		if !ok {
 			c = hs[len(hs)-1]
 		}
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
+		texts[c.Key()] = ImportText(c)
 		if len(hs) == 1 && c.Group != nil {
 			folded = append(folded, c)
 		}

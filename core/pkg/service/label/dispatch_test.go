@@ -83,7 +83,7 @@ var _ = Describe("Dispatch", func() {
 		})).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(label.Label{
 			Key:    nominal.Key,
-			Handle: nominal.Handle,
+			Handle: "anomaly",
 			Name:   "Anomaly",
 			Color:  fixed("#ff0000"),
 		}))
@@ -94,12 +94,15 @@ var _ = Describe("Dispatch", func() {
 		acts := []label.Action{set([]string{"name"}, "Anomaly")}
 		Expect(dispatch(ctx, nominal.Key, "dk-1", acts)).To(Succeed())
 		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
+		Expect(frames).To(HaveLen(2))
 		f := frames[0]
 		Expect(f.Key).To(Equal(nominal.Key))
 		Expect(f.DispatchKey).To(Equal("dk-1"))
 		Expect(f.Seq).To(BeNumerically(">", 0))
 		Expect(f.Actions).To(Equal(acts))
+		Expect(frames[1].DispatchKey).To(BeEmpty())
+		Expect(frames[1].Actions).
+			To(Equal([]label.Action{set([]string{"handle"}, "anomaly")}))
 	})
 
 	It("Should apply none of the actions when one fails", func(ctx SpecContext) {

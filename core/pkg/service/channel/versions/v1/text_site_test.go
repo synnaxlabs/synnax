@@ -79,7 +79,7 @@ var _ = Describe("Text sites", func() {
 				Holder:   resource.ID{Type: resource.TypeArc, Key: "a"},
 				Function: "f",
 				Name:     "pt-01",
-				NewName:  "pt-01",
+				NewName:  "pt_01",
 				Line:     2,
 				Column:   4,
 				Dash:     dash,
@@ -91,10 +91,12 @@ var _ = Describe("Text sites", func() {
 		},
 		Entry("a channel", v1.DashName,
 			"Read a name with a dash as a channel",
-			"If you meant to subtract, write pt - 01 there."),
+			`The upgrade read it as the channel, which now has the handle "pt_01". It `+
+				"could also be a subtraction, because each part of it names something. "+
+				"If you meant to subtract, write pt - 01 there."),
 		Entry("a subtraction", v1.DashMinus,
 			"Read a name with a dash as a subtraction",
-			"To use the channel, write 'pt-01' there"),
+			"To use the channel, write pt_01 there"),
 		Entry("a name that the graph holds", v1.DashGraph,
 			"Kept a name with a dash in text",
 			"Rename it in the graph without the dash"),

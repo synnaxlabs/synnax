@@ -801,7 +801,7 @@ var _ = Describe("Service", func() {
 				id := newIdentifier()
 				rig := createDevice(ctx, id)
 				t := readTask(rig, analog("a", "AIN0"), analog("a", "AIN2"))
-				text := "AIN0 (" + id + "_AIN0) and AIN2 (" + id + "_AIN2) have the same key"
+				text := "AIN0 (" + id + "_ain0) and AIN2 (" + id + "_ain2) have the same key"
 				Expect(create(ctx, &t)).
 					To(SatisfyAll(sameKey, MatchError(ContainSubstring(text))))
 				Expect(countNamed(ctx, id+"_ain0", id+"_ain2")).To(BeZero())

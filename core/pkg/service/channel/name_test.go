@@ -264,7 +264,6 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
 				return w.ChangeHandle(ctx, g.Key, UniqueChannelName())
 			})).To(Succeed())
-			x.createIn(ctx, strings.ReplaceAll(g.Name, " ", "_"), nil)
 			x.createIn(ctx, g.Handle, nil)
 		})
 
@@ -463,13 +462,13 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("Case", func() {
-		It("Should refuse a handle that differs only in case, as stored", func(
+		It("Should refuse a handle that differs only in case", func(
 			ctx SpecContext,
 		) {
 			g := x.folder(ctx, UniqueChannelName(), nil)
 			x.createIn(ctx, "Ox_Tank_PT", g)
 			ch := virtualIn("ox_tank_pt", g)
-			Expect(x.create(ctx, &ch)).To(taken("Ox_Tank_PT"))
+			Expect(x.create(ctx, &ch)).To(taken("ox_tank_pt"))
 			Expect(x.createMany(ctx, virtualIn("tc_1", g), virtualIn("TC_1", g))).
 				To(refusedAt(1))
 		})
@@ -596,7 +595,7 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			})).To(Succeed())
 			required := SatisfyAll(
 				refusedAt(0),
-				MatchError(ContainSubstring("handle: required")),
+				MatchError(ContainSubstring("it cannot be empty")),
 			)
 			Expect(x.rename(ctx, live.Key(), "")).To(required)
 			Expect(x.svc.CheckHandle(ctx, x.db, live.Key(), "", nil)).To(required)
@@ -717,8 +716,12 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("The rename action", func() {
-		It("Should change the name, and keep the handle", func(ctx SpecContext) {
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
+		It("Should change the name, and keep a handle set by hand", func(
+			ctx SpecContext,
+		) {
+			ch := virtualIn(UniqueChannelName(), nil)
+			ch.Name = "Ox Tank"
+			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.apply(ctx, ch.Key(), channel.NewRenameAction(
 				channel.RenamePayload{Name: "Tank Pressure"},
 			))).To(Succeed())

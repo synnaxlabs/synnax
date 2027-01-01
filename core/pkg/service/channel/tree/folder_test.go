@@ -111,7 +111,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Entry(
 				"a handle that breaks the format",
 				func(SpecContext, group.Group) string { return "a.b" },
-				"^handle: Handle must hold only lowercase letters",
+				"^handle: Handle must hold only letters",
 			),
 		)
 

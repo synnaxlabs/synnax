@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(c *Camera) {
-			c.Name, c.Status, c.Group, c.Project = "", nil, nil, nil
+			c.Handle, c.Name, c.Status, c.Group, c.Project = "", "", nil, nil, nil
 		},
 	)
 }

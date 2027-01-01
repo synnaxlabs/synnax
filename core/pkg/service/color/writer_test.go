@@ -215,7 +215,7 @@ var _ = Describe("Writer", func() {
 			green := MustSucceed(xcolor.Parse("#00ff00"))
 			Expect(retrieve(ctx, n.Key)).To(Equal(color.Named{
 				Key:    n.Key,
-				Handle: "breaker",
+				Handle: "valve",
 				Name:   "Valve",
 				Light:  red,
 				Dark:   &green,

@@ -234,7 +234,7 @@ func (s *Service) quoteDashes(
 ) error {
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
+		texts[c.Key()] = channel.ImportText(c)
 	}
 	renames, err := channelv1.DashRename(tx, texts)
 	if err != nil {

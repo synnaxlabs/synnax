@@ -831,7 +831,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should refuse a rename and a move onto a taken name",
 			func(ctx SpecContext, d typedDevice) {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand3}))
+				Expect(d.set(ctx, tx, "handle", "fridge_a")).To(Succeed())
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
+				Expect(d.set(ctx, tx, "handle", "fridge_a")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
 				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(SatisfyAll(

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -604,6 +605,21 @@ var _ = Describe("Stored namesakes", func() {
 	})
 })
 
+var _ = Describe("ImportText", func() {
+	DescribeTable("Should return the names by which an old file reads a channel",
+		func(name, oldName string) {
+			c := channel.Channel{Handle: "pt_01", Name: name, DataType: telem.Float32T}
+			Expect(channel.ImportText(c)).To(Equal(channelv1.TextChannel{
+				Name: "pt_01", OldName: oldName, DataType: telem.Float32T,
+			}))
+		},
+		Entry("with no name", "", ""),
+		Entry("with the old name that the upgrade kept", "pt-01", "pt-01"),
+		Entry("with a name that an old file reads by no text", "PT 01 - outlet", ""),
+		Entry("with a name that is a handle", "tank_pt", ""),
+	)
+})
+
 var _ = Describe("ImportRename", func() {
 	var (
 		x            fixture
@@ -635,6 +651,17 @@ var _ = Describe("ImportRename", func() {
 			[]channel.Channel{inFolder},
 		))
 		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+	})
+
+	It("Should write the path of a channel for its old name and for its handle", func(
+		ctx SpecContext,
+	) {
+		ch := namesake(7, stand)
+		ch.Name = "pt-01"
+		createStored(ctx, x.db, ch)
+		renames := MustSucceed(channel.ImportRename(ctx, x.db, []channel.Channel{ch}))
+		Expect(MustBeOK(renames.Bound("pt-01"))).To(Equal(ch.Key()))
 		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
 	})
 

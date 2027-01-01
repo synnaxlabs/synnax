@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(b *Broker) {
-			b.Name, b.Status, b.Group, b.Project = "", nil, nil, nil
+			b.Handle, b.Name, b.Status, b.Group, b.Project = "", "", nil, nil, nil
 			b.ClientID, b.KeepAlive, b.Sparkplug = nil, 0, Sparkplug{}
 		},
 	)

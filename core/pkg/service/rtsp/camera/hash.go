@@ -32,7 +32,7 @@ func (s *Service) Hash(
 	key *Key,
 ) error {
 	c, err := s.table.HashEntry(ctx, snap, h, key, func(c *Camera) {
-		c.Name, c.Status, c.Group = "", nil, nil
+		c.Handle, c.Name, c.Status, c.Group = "", "", nil, nil
 	})
 	if err != nil || c == nil {
 		return err

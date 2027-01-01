@@ -111,12 +111,21 @@ var _ = Describe("Broadcasts", func() {
 			acts := []enumeration.Action{rename("Vent")}
 			Expect(apply(ctx, acts...)).To(Succeed())
 			frames := rec.Snapshot()
-			Expect(frames).To(ConsistOf(frame{
+			Expect(frames).To(HaveExactElements(frame{
 				Key:         e.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
 				ID:          frames[0].ID,
 				Actions:     acts,
+			}, frame{
+				Key: e.Key,
+				Seq: frames[1].Seq,
+				ID:  frames[1].ID,
+				Actions: []enumeration.Action{
+					enumeration.NewSetAction(
+						enumeration.SetPayload{Path: []string{"handle"}, Value: "vent"},
+					),
+				},
 			}))
 		})
 

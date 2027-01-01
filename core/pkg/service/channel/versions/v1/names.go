@@ -30,9 +30,11 @@ import (
 // holds in any case, and stages each rename (StageRename). Built-ins come first and
 // keep their names, then the rest from the highest key down, so the channel with the
 // highest key keeps a repeated name: a v0.62 Core read any one of them, in no fixed
-// order, and the text passes read that one. A new name is what handle.From makes of the
-// old one, or "channel_<key>" when that is empty, with the first suffix (_2, _3) that
-// no other channel holds. It runs after the step that names each unnamed channel.
+// order, and the text passes read that one. A repeated name keeps its case and gets the
+// first suffix (_2, _3) that no other channel holds. Any other new name is what
+// handle.From makes of the old one, or "channel_<key>" when that is empty, with such a
+// suffix when a channel holds it. It runs after the step that names each unnamed
+// channel.
 var HandleMigration = migrate.New("v63_channel_handles", migrateHandles)
 
 // sibling is a handle, in the form of handle.Fold, in a group, or in no group when
@@ -55,14 +57,14 @@ func migrateHandles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) e
 		if !moves[i] {
 			continue
 		}
-		reason := ReasonRepeat
+		reason, base := ReasonRepeat, c.Name
 		if !handle.Fits(c.Name) {
-			reason = ReasonFormat
+			reason, base = ReasonFormat, channelHandle(c)
 		}
 		if err := StageRename(ctx, tx, c.ResourceID(), c.Name, reason); err != nil {
 			return err
 		}
-		c.Name = freeHandle(channelHandle(c), taken.Contains)
+		c.Name = freeHandle(base, taken.Contains)
 		taken.Add(handle.Fold(c.Name))
 		changed = append(changed, c)
 	}

@@ -112,8 +112,8 @@ var _ = Describe("NewMemberIndex", func() {
 	It("Should take a member whose handle is only the name of a folder", func(
 		ctx SpecContext,
 	) {
-		stand := folder(ctx, "Stand", nil)
-		Expect(create(ctx, member{Key: "1", Handle: "Stand"})).To(Succeed())
+		stand := folder(ctx, "stand-3", nil)
+		Expect(create(ctx, member{Key: "1", Handle: "stand-3"})).To(Succeed())
 		Expect(create(ctx, member{Key: "2", Handle: stand.Handle})).
 			To(MatchError(query.ErrUniqueViolation))
 	})

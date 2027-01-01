@@ -245,7 +245,7 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	return validate.PathedError(err, "data_type")
 }
 
-// setsDataType reports whether acts hold a set of the data type path.
+// setsField reports whether acts hold a set of field.
 func setsField(acts []Action, field string) bool {
 	return slices.ContainsFunc(acts, func(a Action) bool {
 		return a.Set != nil && slices.Equal(a.Set.Path, []string{field})
@@ -1147,7 +1147,13 @@ func (s *Service) checkHandle(c Channel, next Handle, allowBuiltin bool) error {
 			"cannot change the handle of built-in channel %s", c.Handle,
 		), "handle")
 	}
-	return validate.PathedError(handle.CheckChange(c.Handle, next), "handle")
+	if next == c.Handle {
+		return nil
+	}
+	if err := handle.CheckChange(c.Handle, next); err != nil {
+		return validate.PathedError(err, "handle")
+	}
+	return Channel{Handle: next, DataType: telem.Float64T}.Validate()
 }
 
 // CheckHandle returns the error that Writer.ChangeHandle of the channel key to next
