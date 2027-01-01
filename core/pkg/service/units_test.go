@@ -611,26 +611,6 @@ var _ = Describe("Units on screens", func() {
 				expect(c.Units, unit)
 			}
 		})
-
-	It("Should keep each number once at the first start with units on screens", func(
-		ctx SpecContext,
-	) {
-		reopen := func() {
-			GinkgoHelper()
-			Expect(l.Close(ctx)).To(Succeed())
-			l = MustSucceed(layer.Open(ctx, node))
-		}
-		Expect(dispatch(ctx, setPSI)).To(Succeed())
-		// The unit came while a unit on a screen was only text.
-		pick(ctx, "bar")
-		forgetApplied(ctx, node.DB, "Composition", "v63_adopt_channel_units")
-		reopen()
-		expectScreens(ctx, "psi")
-		By("Picking another unit, which converts from now on")
-		pick(ctx, "bar")
-		reopen()
-		expectScreens(ctx, "bar")
-	})
 })
 
 var _ = Describe("Units of programs", func() {

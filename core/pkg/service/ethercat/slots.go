@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -184,7 +185,7 @@ func (s *Service) readSlots(
 			return nil, err
 		}
 		slot.Scale = v.Scale
-		if v.Calibrated && config.IsNumber(slot.DataType) {
+		if v.Calibrated && unit.Measures(slot.DataType) {
 			// The Driver refuses a calibrated channel that is no float.
 			slot.DataType = telem.Float64T
 		}

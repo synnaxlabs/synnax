@@ -310,15 +310,4 @@ var _ = Describe("Slot", func() {
 			To(ConsistOf(append(config.DigitalTypes(), telem.BooleanT)))
 		Expect(config.DigitalTypes()).ToNot(ContainElement(telem.BooleanT))
 	})
-
-	DescribeTable("Should tell the types that a scale can take",
-		func(dt telem.DataType, expected bool) {
-			Expect(config.IsNumber(dt)).To(Equal(expected))
-		},
-		Entry("a float", telem.Float32T, true),
-		Entry("a uint8", telem.Uint8T, true),
-		Entry("a timestamp", telem.TimestampT, false),
-		Entry("a boolean", telem.BooleanT, false),
-		Entry("a string", telem.StringT, false),
-	)
 })

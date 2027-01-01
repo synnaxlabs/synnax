@@ -311,17 +311,17 @@ func (s *Service) UnitTexts(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
-}
-
-// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
-func (s *Service) AllUnitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.Match(
-		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
-	))
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	units := make(map[Key]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[c.Key()] = text
+		}
+	}
+	return units, nil
 }
 
 // UnitMoves returns the move of each channel of keys from its first unit to the one of
@@ -333,11 +333,8 @@ func (s *Service) UnitMoves(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]UnitMove, error) {
-	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys(), &channels).
-		Exec(ctx, snap); err != nil {
+	channels, err := s.existing(ctx, snap, keys)
+	if err != nil {
 		return nil, err
 	}
 	moves := make(map[Key]UnitMove)
@@ -351,25 +348,18 @@ func (s *Service) UnitMoves(
 	return moves, nil
 }
 
-func (s *Service) unitTexts(
+// existing returns the channels of keys that snap holds.
+func (s *Service) existing(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	filter gorp.Filter[Key, *Channel],
-) (map[Key]string, error) {
+	keys []Key,
+) ([]Channel, error) {
 	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(filter).
+	err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		SkipMissingKeys(), &channels).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	units := make(map[Key]string)
-	for _, c := range channels {
-		if text := unitText(c); text != "" {
-			units[c.Key()] = text
-		}
-	}
-	return units, nil
+		Exec(ctx, snap)
+	return channels, err
 }
 
 // unitText returns the text of the unitEntry of c, or empty text for none.

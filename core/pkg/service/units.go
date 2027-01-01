@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -224,24 +223,6 @@ func newArcListMigration(arcs *arc.Service) gorp.Migration {
 		"v63_list_arc_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			return arcs.StoreLists(ctx, tx)
-		},
-	)
-}
-
-// newUnitMigration returns the migration that keeps the numbers of adopters as they
-// were for each channel that got its unit before a typed unit converted the number.
-func newUnitMigration(
-	channels *channel.Service,
-	adopters ...unitAdopter,
-) gorp.Migration {
-	return migrate.New(
-		"v63_adopt_channel_units",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			units, err := channels.AllUnitTexts(ctx, tx)
-			if err != nil {
-				return err
-			}
-			return adoptUnits(ctx, tx, vis.FirstLabels(units), nil, adopters...)
 		},
 	)
 }
