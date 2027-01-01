@@ -26,13 +26,13 @@
 
 namespace driver::file {
 /// @brief the name of the integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_FILE;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_FILE;
 /// @brief the name of the task that the integration adds to each rack.
-const std::string TASK_NAME = "File Browser";
+inline const std::string TASK_NAME = "File Browser";
 /// @brief the type of the task that the integration adds to each rack.
-const std::string TASK_TYPE = "file_browser";
+inline const std::string TASK_TYPE = "file_browser";
 /// @brief the command that lists a folder.
-const std::string LIST_CMD_TYPE = "list";
+inline const std::string LIST_CMD_TYPE = "list";
 /// @brief the most entries that one reply holds.
 constexpr std::size_t MAX_ENTRIES = 1000;
 /// @brief the largest file that the browser reads as a certificate.

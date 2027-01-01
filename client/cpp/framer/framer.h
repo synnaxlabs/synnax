@@ -421,6 +421,9 @@ struct IteratorConfig {
     /// over many channels reads fewer, and any step reads more to keep samples with
     /// equal timestamps together.
     std::int64_t chunk_size = 100000;
+    /// @brief the unit to get the samples of each channel in. A channel that it does
+    /// not name comes in the unit that it has when the iterator opens.
+    Units units;
 };
 
 /// @brief iterates over the stored telemetry of a set of channels in time order.
@@ -588,10 +591,10 @@ struct WriterConfig {
     /// channels that it does not control.
     bool err_on_unauthorized = false;
 
-    /// @brief sets the interval at which commits will be flushed to disk and
-    /// durable when auto commit is enabled. Setting this value to zero will make
-    /// all writes durable immediately. Lower values will decrease write throughput.
-    /// Defaults to 1s when auto-commit is enabled.
+    /// @brief sets the least time between two saves of auto commits to the disk of the
+    /// Core. When the Core stops without warning, it can lose the samples of the last
+    /// interval. -1 saves every auto commit. Zero gives the default of 1s. The interval
+    /// has no effect when auto commit is off.
     x::telem::TimeSpan auto_index_persist_interval = 1 * x::telem::SECOND;
 
     /// @brief splits the channels of the writer into groups that each take one time.
@@ -744,6 +747,7 @@ public:
 
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
+    /// Samples that no commit stored are lost, with no error.
     /// Later calls to write, commit, and set_authority return the close error, or
     /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();

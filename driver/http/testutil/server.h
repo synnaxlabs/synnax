@@ -11,8 +11,10 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +53,9 @@ struct Route {
     /// @brief when set, the status code of each response in place of status_code, which
     /// a test can change while the server runs.
     std::shared_ptr<std::atomic<int>> live_status_code;
+    /// @brief true when the route accepts a request with no login, on a server that has
+    /// a digest login.
+    bool open = false;
 };
 
 /// @brief a received request logged by the mock server.
@@ -68,6 +73,23 @@ struct ReceivedRequest {
     /// @brief port of the client end of the connection. Requests on the same port came
     /// on the same connection.
     int remote_port = 0;
+    /// @brief false when the server refused the login of the request with a 401.
+    bool accepted = true;
+};
+
+/// @brief the hash of an HTTP Digest login (RFC 7616).
+enum class DigestAlgorithm { MD5, SHA256 };
+
+/// @brief the HTTP Digest login that a mock server requires.
+struct DigestLogin {
+    std::string username;
+    std::string password;
+    std::string realm = "device";
+    /// @brief the algorithm of each challenge in a 401, in order.
+    std::vector<DigestAlgorithm> algorithms = {DigestAlgorithm::SHA256};
+    /// @brief the number of requests that each nonce is good for. The next request gets
+    /// a 401 with a new nonce that says the old one is stale. Zero sets no limit.
+    std::uint32_t nonce_uses = 0;
 };
 
 /// @brief configuration for the mock HTTP server.
@@ -88,6 +110,9 @@ struct ServerConfig {
     /// @brief the only TLS key exchange groups to accept (when secure), as OpenSSL
     /// names with colons between them. Empty accepts the defaults of OpenSSL.
     std::string key_exchange_groups;
+    /// @brief the login that each route requires, except an open one. Absent requires
+    /// none.
+    std::optional<DigestLogin> digest;
 };
 
 /// @brief a mock HTTP server for testing, backed by cpp-httplib.

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type rack, status, task } from "@synnaxlabs/client";
+import { arc, type rack, resource, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -120,7 +120,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
 export const formSchema = z
   .object({
     key: arc.keyZ.optional(),
-    name: z.string().min(1, "Name is required"),
+    name: resource.nameZ,
     mode: arc.modeZ,
     type: arc.typeZ,
   })

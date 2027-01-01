@@ -179,7 +179,7 @@ func (s *Service) writePaths(
 		return c.Project == nil
 	})
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+	if err = s.upgradeText(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -221,10 +221,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
-// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
-// second reading.
-func (s *Service) quoteDashes(
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
+// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
+// status for each name that it kept or that has a second reading.
+func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
@@ -239,17 +239,12 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	b := a.Base()
-	ambient := standardSymbols()
-	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
-	if err != nil {
-		return err
-	}
+	name, ambient := a.Base().Name, standardSymbols()
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
-			message, description := site.Report(b.Name)
+			message, description := site.Report(name)
 			st := status.Status[any]{
-				Name:        b.Name,
+				Name:        name,
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
@@ -259,6 +254,21 @@ func (s *Service) quoteDashes(
 			}
 		}
 		return nil
+	}
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
+	)
+	if _, err = NameStructs(ctx, structs, a, report); err != nil {
+		return err
+	}
+	b := a.Base()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
 	}
 	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
 		return err

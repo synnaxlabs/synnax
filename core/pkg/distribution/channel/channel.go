@@ -131,6 +131,22 @@ type Channel struct {
 	Units map[uint16]string
 }
 
+// FirstUnit returns the lowest key with text in units, the text of each unit of a
+// channel by its key, or 0 for none. The first unit that a channel gets says what its
+// numbers already were.
+func FirstUnit[K ~uint16](units map[K]string) K {
+	var (
+		first K
+		ok    bool
+	)
+	for key, text := range units {
+		if text != "" && (!ok || key < first) {
+			first, ok = key, true
+		}
+	}
+	return first
+}
+
 // FindUnit returns the key of the unit that text names: the unit of new samples when
 // that has the text, and otherwise the highest key that does. It returns false when the
 // channel never had the unit.

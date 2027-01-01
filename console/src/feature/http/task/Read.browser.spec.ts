@@ -1148,6 +1148,24 @@ describe("Read", () => {
     expect(created.config.endpoints[0].messages[0].bindings[0].channel).toBe(0);
   });
 
+  it("should show under the body why it does not parse", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      method: "POST",
+      body: '{"query": "latest"}',
+    });
+    await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const body = await screen.findByDisplayValue('{"query":"latest"}');
+    fireEvent.change(body, { target: { value: "{" } });
+    fireEvent.blur(body);
+    await waitFor(() => expect(body.getAttribute("aria-invalid")).toBe("true"));
+    const id = body.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(id)?.textContent).not.toBe("");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("should drop a request body left over from POST when the method switches to GET", async () => {
     const switched = await createEndpoint({
       key: "ep1",

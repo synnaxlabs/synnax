@@ -14,9 +14,11 @@ import {
   DataType,
   framer,
   group,
+  PathError,
   project,
   type Synnax,
   user,
+  ValidationError,
 } from "@synnaxlabs/client";
 import {
   builtinsFetches,
@@ -35,7 +37,7 @@ import {
 import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -663,6 +665,114 @@ describe("queries", () => {
       act(() => result.current.form.set(cpath.expression, edited));
       expect(await save(result)).toBe(true);
       expect((await storedOf(calc.key)).expression).toEqual(edited);
+    });
+
+    /**
+     * Creates a calculation that adds two new source channels, with the first as its
+     * primary input. Opens the form of its output.
+     */
+    const openSum = async () => {
+      const first = await newVirtualChannel(client);
+      const second = await newVirtualChannel(client);
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: first.key,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      return { first, second, calc, result };
+    };
+
+    const createdKeyOf = (result: Result): calculation.Key => {
+      const { calculation: key } = result.current.form.value();
+      if (key == null) throw new Error("the form holds no calculation key");
+      return key;
+    };
+
+    const errorOf = (result: Result) => {
+      const { status } = result.current;
+      if (status.variant !== "error") throw new Error("expected an error status");
+      return { description: status.description, error: status.details.error };
+    };
+
+    it("should create a calculation with the primary input of the form", async () => {
+      const first = await newVirtualChannel(client);
+      const second = await newVirtualChannel(client);
+      const result = openNew({ expression: `return ${first.name} + ${second.name}` });
+      act(() => result.current.form.set(cpath.primary, second.key));
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(createdKeyOf(result))).primary).toEqual(second.key);
+    });
+
+    it("should load and save the primary input of a calculation", async () => {
+      const { first, second, calc, result } = await openSum();
+      expect(result.current.form.value().primary).toEqual(first.key);
+      expect(result.current.form.value().reads).toEqual([first.key, second.key]);
+      act(() => result.current.form.set(cpath.primary, second.key));
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(calc.key)).primary).toEqual(second.key);
+    });
+
+    it("should remove the primary input when the form clears it", async () => {
+      const { first, calc, result } = await openSum();
+      expect(result.current.form.value().primary).toEqual(first.key);
+      act(() => result.current.form.set(cpath.primary, 0));
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
+    });
+
+    it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
+      const source = await newVirtualChannel(client);
+      const other = await newVirtualChannel(client);
+      const result = openNew({ expression: `return ${source.name}` });
+      act(() => {
+        result.current.form.set(cpath.primary, other.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(true);
+      expect((await storedOf(createdKeyOf(result))).primary).toBeUndefined();
+      expect(result.current.form.value().primary).toEqual(other.key);
+    });
+
+    it("should refuse to create a calculation with a primary input it does not read", async () => {
+      const source = await newVirtualChannel(client);
+      const other = await newVirtualChannel(client);
+      const result = openNew({ expression: `return ${source.name}` });
+      act(() => result.current.form.set(cpath.primary, other.key));
+      expect(await save(result)).toBe(false);
+      const { description, error } = errorOf(result);
+      if (!PathError.matchExact(error)) throw error;
+      expect(error.path).toEqual(["calculations", "0", "primary"]);
+      // The status shows the refusal once.
+      expect(description).toEqual(
+        `Field "calculations.0.primary": ${error.error.message}`,
+      );
+    });
+
+    it("should report a refused create with no field path as the refusal", async () => {
+      const local = createTestClient();
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      // The Core names no field when it denies an input.
+      const refusal = new ValidationError("the calculation reads itself");
+      vi.spyOn(local.calculations, "create").mockRejectedValueOnce(
+        new PathError(["calculations", "0"], refusal),
+      );
+      const result = openNew({ expression: "return 2" }, localWrapper);
+      expect(await save(result)).toBe(false);
+      expect(errorOf(result).description).toEqual("The calculation reads itself");
+    });
+
+    it("should refuse a primary input that the expression does not read", async () => {
+      const other = await newVirtualChannel(client);
+      const { calc, result } = await openCalculation();
+      act(() => result.current.form.set(cpath.primary, other.key));
+      expect(await save(result)).toBe(false);
+      expect(result.current.variant).toEqual("error");
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
     it("should save new operations of a calculated channel and leave its name", async () => {

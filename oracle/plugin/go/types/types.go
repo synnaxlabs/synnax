@@ -890,14 +890,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		}
 	}
 	if genMethods {
-		sd.SamplesPerRead = goSamplesPerRead(entry, data)
-		saved := validation.AtMosts(entry, data.table)
-		if len(embeds) > 0 {
-			saved = validation.OwnAtMosts(entry, data.table)
-		}
-		sd.SaveChecks = goAtMosts(entry, saved, data)
-		sd.DefaultGroups = goDefaultGroups(fields, data)
-		sd.SetSteps = setDefaultsSteps(embeds, fields, data)
+		addStructMethods(&sd, entry, embeds, fields, data)
 	}
 	sd.DecodeHooks = sd.SetDefaultsView().Sets() &&
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
@@ -905,18 +898,42 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		sd.AtMosts = goAtMosts(entry, validation.AtMosts(entry, data.table), data)
 	}
 	addMethodImports(&sd, data)
-	if len(sd.Name) > 0 {
-		indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
-		if sd.SamplesPerRead != nil {
-			indexes = append(indexes, "i")
-		}
-		sd.Receiver = receiverName(sd.Name, indexes)
+	if sd.Name != "" {
+		setReceiver(&sd)
 	}
-
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
 		return structData{}, err
 	}
 	return sd, nil
+}
+
+// addStructMethods adds to sd what its generated methods need from entry as a whole,
+// not from one field: the samples per read, the save checks, and the defaults.
+func addStructMethods(
+	sd *structData,
+	entry resolution.Type,
+	embeds []embeddedType,
+	fields []resolution.Field,
+	data *templateData,
+) {
+	sd.SamplesPerRead = goSamplesPerRead(entry, data)
+	saved := validation.AtMosts(entry, data.table)
+	if len(embeds) > 0 {
+		saved = validation.OwnAtMosts(entry, data.table)
+	}
+	sd.SaveChecks = goAtMosts(entry, saved, data)
+	sd.DefaultGroups = goDefaultGroups(fields, data)
+	sd.SetSteps = setDefaultsSteps(embeds, fields, data)
+}
+
+// setReceiver sets the receiver name of the methods of sd to one that no loop index in
+// their bodies uses.
+func setReceiver(sd *structData) {
+	indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
+	if sd.SamplesPerRead != nil {
+		indexes = append(indexes, "i")
+	}
+	sd.Receiver = receiverName(sd.Name, indexes)
 }
 
 // structMembers returns the fields a struct declares, the parents it embeds, and the

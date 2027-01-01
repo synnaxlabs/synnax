@@ -55,11 +55,10 @@ export const symbols: ShikiTransformer = {
     const raw: string = this.options.meta?.__raw ?? "";
     const declared = new Map<string, string>();
     for (const [, role, names] of raw.matchAll(ROLES_META))
-      names
-        .split(",")
-        .map((name) => name.trim())
-        .filter(Boolean)
-        .forEach((name) => declared.set(name, ROLES[role as keyof typeof ROLES]));
+      for (const part of names.split(",")) {
+        const name = part.trim();
+        if (name !== "") declared.set(name, ROLES[role as keyof typeof ROLES]);
+      }
     if (declared.size === 0) return;
     // Shiki merges runs of same-colored tokens, so `a=pressure_1` arrives whole. Split
     // it at every declared name.
@@ -69,14 +68,13 @@ export const symbols: ShikiTransformer = {
       index + name.length,
     ]);
     const split = splitTokens(lines, breaks);
-    split.forEach((line) =>
-      line.forEach((token) => {
+    for (const line of split)
+      for (const token of line) {
         // A name inside a string or comment keeps that color.
-        if (token.color !== VARIABLE_COLOR) return;
+        if (token.color !== VARIABLE_COLOR) continue;
         const role = declared.get(token.content);
         if (role != null) token.color = role;
-      }),
-    );
+      }
     return split;
   },
 };

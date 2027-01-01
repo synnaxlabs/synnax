@@ -18,15 +18,15 @@ import (
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // serveConnections serves the connections of Connections on the Branches that set
 // ServesConnections. The multiplexer waits for each connection that has sent no request
 // yet, and only Close of Connections ends one, so the run does not wait for the
 // multiplexer. closeConnections does.
-func (s *Server) serveConnections(sCtx signal.Context) {
+func (s *Server) serveConnections(ctx context.Context, g *errgroup.Group) {
 	lis := &drainedListener{
 		Listener: s.Connections,
 		ins:      s.Instrumentation,
@@ -41,38 +41,22 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
 		return b.Routing().ServesConnections
 	})
-	s.startBranches(sCtx, branches, s.Listeners[0], mux, kind)
-	given, cancel := signal.WithCancel(
-		context.WithoutCancel(sCtx),
-		signal.WithInstrumentation(s.Instrumentation),
-	)
+	s.startBranches(ctx, g, branches, s.Listeners[0], mux, kind)
+	given, failed := errgroup.WithContext(context.WithoutCancel(ctx))
 	s.given = given
-	given.Go(func(context.Context) error {
-		return filterCloserError(lis.serve())
-	},
-		signal.WithKey("connections"),
-		signal.RecoverWithErrOnPanic(),
-		signal.CancelOnFail(),
-	)
-	given.Go(func(context.Context) error {
-		return filterCloserError(mux.Serve())
-	},
-		signal.WithKey("connections_mux"),
-		signal.RecoverWithErrOnPanic(),
-		signal.CancelOnFail(),
-	)
-	sCtx.Go(func(ctx context.Context) error {
-		defer cancel()
+	given.Go(func() error { return filterCloserError(lis.serve()) })
+	serveMux(given, mux)
+	g.Go(func() error {
 		select {
 		case <-ctx.Done():
 			return lis.Close()
-		case <-given.Done():
+		case <-failed.Done():
 			// The run returns this failure, so Close must not return it again.
 			err := given.Wait()
 			s.given = nil
 			return err
 		}
-	}, signal.WithKey("connections_run"), signal.CancelOnFail())
+	})
 }
 
 // closeConnections ends each connection that Connections gave, and waits until the

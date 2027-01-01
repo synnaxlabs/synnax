@@ -18,9 +18,8 @@ describe("Direction", () => {
       ["from location", "top"],
       ["from literal", "y"],
     ];
-    TESTS.forEach(([name, arg]) =>
-      test(name, () => expect(direction.construct(arg)).toEqual("y")),
-    );
+    for (const [name, arg] of TESTS)
+      test(name, () => expect(direction.construct(arg)).toEqual("y"));
   });
 
   describe("isX", () => {
@@ -33,11 +32,10 @@ describe("Direction", () => {
       ["bottom", false],
       ["center", false],
     ];
-    TESTS.forEach(([arg, expected]) => {
+    for (const [arg, expected] of TESTS)
       it(`should return ${expected} for ${arg}`, () => {
         expect(direction.isX(arg)).toBe(expected);
       });
-    });
   });
 
   describe("isY", () => {
@@ -50,10 +48,9 @@ describe("Direction", () => {
       ["bottom", true],
       ["center", false],
     ];
-    TESTS.forEach(([arg, expected]) => {
+    for (const [arg, expected] of TESTS)
       it(`should return ${expected} for ${arg}`, () => {
         expect(direction.isY(arg)).toBe(expected);
       });
-    });
   });
 });

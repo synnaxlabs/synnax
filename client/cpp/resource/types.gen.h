@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace synnax::resource {
 
 constexpr const char *TYPE_ARC = "arc";
@@ -70,4 +72,6 @@ constexpr const char *TYPE_ARC_FOLDER = "arc_folder";
 constexpr const char *TYPE_CORE_LINK = "core_link";
 constexpr const char *TYPE_REPLICATION_RULE = "replication_rule";
 constexpr const char *TYPE_REPLICATION_DESTINATION = "replication_destination";
+
+using Name = std::string;
 }

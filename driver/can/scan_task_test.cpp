@@ -64,7 +64,7 @@ struct Fixture {
             .key = "cmd",
         };
         this->scan.exec(cmd, this->breaker);
-        return this->ctx->statuses.back();
+        return this->ctx->last_status();
     }
 };
 }

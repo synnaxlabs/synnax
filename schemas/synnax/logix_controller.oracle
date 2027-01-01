@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -48,7 +49,17 @@ Controller struct {
         @doc value "uniquely identifies the controller."
         @key
     }
-    rack    rack.Key     {
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the controller in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack    rack.Key      {
         @doc value         """
             is the key of the rack whose Driver connects to the controller.
         """
@@ -57,7 +68,7 @@ Controller struct {
         @ref on_delete     restrict
         @validate required
     }
-    name    string       {
+    name    string        {
         @doc value         "is a human-readable name for the controller."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
@@ -68,7 +79,7 @@ Controller struct {
         @search
         @validate required
     }
-    address net.Address  {
+    address net.Address   {
         @doc value """
             is the address of the controller, or of the Ethernet module in its chassis.
             An absent port takes 44818.
@@ -83,12 +94,12 @@ Controller struct {
         @patch
         @validate pattern "^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$" "Path must be pairs of a port and an address separated by commas, such as 1,0"
     }
-    status  Status?      {
+    status  Status?       {
         @doc value  "is the current connection status of the controller."
         @go marshal omit
         @include
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @cpp omit
         @doc value     "is the group the controller sits in, if any."
         @group pinned
@@ -97,7 +108,7 @@ Controller struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the controller. Absent when the controller is
@@ -141,6 +152,7 @@ Controller struct {
 
 Where filter Controller {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

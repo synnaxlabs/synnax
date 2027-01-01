@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 TYPE_ARC: Literal["arc"] = "arc"
 
@@ -189,3 +189,5 @@ Type = Literal[
     "replication_rule",
     "replication_destination",
 ]
+
+Name: TypeAlias = str

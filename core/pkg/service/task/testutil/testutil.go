@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -53,6 +54,10 @@ type TasksConfig struct {
 	//
 	// [REQUIRED]
 	Stores []config.Store
+	// Channel holds the channels that the configs use, as in task.ServiceConfig.
+	//
+	// [OPTIONAL]
+	Channel *channel.Service
 	// MatchArcs filters tasks by the Arcs they run.
 	//
 	// [OPTIONAL]
@@ -113,6 +118,7 @@ func (t *Tasks) open(ctx context.Context, cfg TasksConfig) (err error) {
 		Status:    cfg.Status,
 		ImEx:      imex.NewService(),
 		Configs:   configs,
+		Channel:   cfg.Channel,
 		MatchArcs: cfg.MatchArcs,
 	}); err != nil {
 		return err

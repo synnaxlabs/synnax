@@ -260,6 +260,7 @@ func (m *move) run(ctx context.Context) error {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
 			err = m.svc.Brokers.NewWriter(m.tx).
 				WithRenameIfTaken(true).
+				WithHandlesLater().
 				Create(ctx, &next)
 		}
 	}

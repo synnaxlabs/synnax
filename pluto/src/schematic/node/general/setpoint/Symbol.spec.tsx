@@ -9,7 +9,6 @@
 
 import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, SyntheticCore } from "@synnaxlabs/client/testutil";
-import type { Component } from "@synnaxlabs/lyra/component";
 import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -37,7 +36,9 @@ const Wrapper = createSynnaxWrapper({
   renderContext: canvasTest.record(),
 });
 
-const createNode = (size?: Component.Size): ReactElement => (
+const createNode = (
+  config: Partial<schematic.SetpointNodeConfig> = {},
+): ReactElement => (
   <Setpoint.spec.Node
     nodeKey={NODE_KEY}
     selected={false}
@@ -47,15 +48,15 @@ const createNode = (size?: Component.Size): ReactElement => (
     config={schematic.setpointNodeConfigZ.parse({
       variant: "setpoint",
       stateChannel: 7,
-      size,
+      ...config,
     })}
   />
 );
 
 describe("Setpoint.Symbol", () => {
   it("should size the readout from the field's size", async () => {
-    expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
-    expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
+    expect(await readoutTag(Wrapper, createNode({ size: "medium" }))).toBe("P");
+    expect(await readoutTag(Wrapper, createNode({ size: "large" }))).toBe("H4");
   });
 
   // A setpoint with no data stays blank, as a readout with no data does not.
@@ -79,6 +80,29 @@ describe("Setpoint.Symbol", () => {
     });
     await vi.waitFor(() => expect(placeholders.length).toBeGreaterThan(0));
     expect(new Set(placeholders)).toEqual(new Set([""]));
+  });
+
+  it("should show a float32 command as the number that a person sent", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [{ key: commandChannel }] = core.data;
+    const FeedWrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+      telemFactories: [telemTest.createRemoteFactory(core)],
+      controlled: true,
+      renderContext: canvasTest.record(),
+    });
+    const { getByRole } = renderNode(FeedWrapper, createNode({ commandChannel }));
+    await act(
+      async () =>
+        await vi.waitFor(() => expect(core.streams(commandChannel)).toBe(true)),
+    );
+    await act(async () => core.advance(TimeSpan.SECOND));
+    const [sent] = core.readLatest([commandChannel], 1).get(commandChannel).series;
+    const field = getByRole("textbox");
+    await vi.waitFor(() => expect(field).toHaveProperty("value", sent.asString(-1)));
+    expect(sent.asString(-1)).not.toBe(String(sent.at(-1)));
   });
 
   it.each([
@@ -138,7 +162,9 @@ describe("Setpoint.Symbol", () => {
       expect(field?.sink).toEqual(
         control.setChannelValue({ channel, units: expected }),
       );
-      expect(field?.source).toEqual(source);
+      expect(field?.source).toEqual(
+        telem.streamChannelValue({ channel, units: expected, shortest: true }),
+      );
       expect(readback).toEqual(source);
     });
     expect((await findAllByText(expected)).length).toBeGreaterThan(0);

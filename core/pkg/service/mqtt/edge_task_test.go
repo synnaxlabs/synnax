@@ -234,6 +234,77 @@ var _ = Describe("Edge task", func() {
 		Entry("with a call that blocks", true),
 	)
 
+	Describe("Leaving the broker while the client blocks a publish", func() {
+		var (
+			stall      *publishStall
+			ch         channel.Channel
+			configured driver.Task
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			stall = newPublishStall(true)
+			factory = stall.factory()
+			ch = createVirtual(ctx, telem.Float64T)
+			configured, _ = start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+		})
+
+		// The next publish is the NDEATH unless a spec blocks an NDATA first.
+		blockData := func(ctx context.Context) {
+			GinkgoHelper()
+			stream(ctx, ch, telem.NewSeriesV(1.5), func(
+				g Gomega, _ []telem.TimeStamp,
+			) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+		}
+		// The writer waits for its turn behind a blocked NBIRTH.
+		blockBirth := func(ctx context.Context) {
+			GinkgoHelper()
+			host.sendRebirth()
+			Eventually(stall.stalled.Load).Should(BeTrue())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          nextStamp(1),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
+				To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		blockDeath := func(context.Context) {}
+
+		DescribeTable("Should connect again for an edit of the broker",
+			func(ctx SpecContext, block func(context.Context)) {
+				block(ctx)
+				editBroker(ctx, dev, "keep_alive", 20*telem.Second)
+				Eventually(host.births, 5*time.Second).Should(HaveLen(2))
+				Expect(host.deaths()).To(HaveLen(1))
+				Expect(stall.stalled.Load()).To(BeTrue())
+				Expect(publishWatchers()).To(BeNumerically(">", 0))
+			},
+			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
+			Entry("under the NDEATH", blockDeath),
+		)
+
+		DescribeTable("Should stop",
+			func(ctx SpecContext, block func(context.Context)) {
+				block(ctx)
+				stopped := make(chan error, 1)
+				go func() { stopped <- configured.Stop(ctx) }()
+				Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+				Eventually(host.deaths).Should(HaveLen(1))
+				Expect(stall.stalled.Load()).To(BeTrue())
+				Expect(publishWatchers()).To(BeNumerically(">", 0))
+			},
+			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
+			Entry("under the NDEATH", blockDeath),
+		)
+	})
+
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)

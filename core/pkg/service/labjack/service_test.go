@@ -345,6 +345,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			stand = dev
 			stand.Key = uuid.Nil()
+			stand.Handle = ""
 			stand.Name = "T7 " + uuid.New().String()
 			stand.Serial = rand.Uint32()
 			stand.Identifier = "stand"

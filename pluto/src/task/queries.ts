@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, project, type query, rack, task } from "@synnaxlabs/client";
+import { group, project, type query, rack, resource, task } from "@synnaxlabs/client";
 import { array, errors, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -90,7 +90,7 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
 ): FormSchema<S> =>
   z.object({
     key: task.keyZ.optional(),
-    name: z.string(),
+    name: resource.nameZ,
     rack: rack.keyZ.optional(),
     type: schemas.type,
     config: schemas.config,
@@ -126,7 +126,7 @@ export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash" | "tares"
+  "key" | "handle" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */

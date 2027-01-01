@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { task } from "@synnaxlabs/client";
+import { PathError, task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
 import { errors, verbs } from "@synnaxlabs/x";
 
@@ -34,13 +34,14 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
     });
     await client.tasks.dispatch(key, set);
     if (!wasRunning) return data;
-    // The start sends the cached config hash, which changes only on the Core's echo.
-    await client.tasks.settled(key);
     try {
+      await client.tasks.provision(key);
       await client.tasks.executeCommand({ task: key, type: "start" });
     } catch (e) {
       // The newer command applies the saved setting or stops the task.
-      if (!task.StartSupersededError.matches(e)) throw errors.fromUnknown(e);
+      if (task.StartSupersededError.matches(e)) return data;
+      // The path of a refusal names a field of the config, which no form shows here.
+      throw PathError.matchExact(e) ? e.error : errors.fromUnknown(e);
     }
     return data;
   },

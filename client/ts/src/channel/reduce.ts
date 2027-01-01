@@ -39,6 +39,8 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
       ...stored,
       unit: stored.units[stored.unit],
       unitKey: stored.unit,
+      // A retrieve gives no units for a channel that never had one.
+      units: Object.keys(stored.units).length === 0 ? undefined : stored.units,
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared

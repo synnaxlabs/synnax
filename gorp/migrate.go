@@ -88,6 +88,13 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	return tx.Commit(ctx)
 }
 
+// IsMigrating reports whether tx is the transaction of Migrate. A hook can skip there
+// the work that the caller of Migrate does once after it.
+func IsMigrating(tx Tx) bool {
+	state := tx.txIdentity()
+	return state != nil && state.migrating
+}
+
 // MovedMigration returns m for a namespace other than from, the namespace that ran m
 // before. It skips m on a DB that recorded m as applied in from.
 func MovedMigration(from string, m Migration) Migration {

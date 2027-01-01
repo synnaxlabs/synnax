@@ -160,7 +160,9 @@ const useReport = (word: string): ((name: string, result: SaveResult) => void) =
   const handleError = Status.useErrorHandler();
   return (name, { changes: { stop, deploy, moved }, deployed, deployError }) => {
     if (deployError != null) {
-      handleError(deployError, {
+      // The path of a refusal names a field of the config, which no form shows here.
+      const cause = PathError.matchExact(deployError) ? deployError.error : deployError;
+      handleError(cause, {
         name,
         message: `Failed to deploy the new ${word}`,
         description: `The ${word} changed. Open the task and deploy it again.`,

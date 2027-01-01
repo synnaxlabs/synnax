@@ -20,7 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
@@ -1145,61 +1145,64 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v14.Schematic{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
+				Ends:   new(v14.Ends("plain")),
 				Nodes: []v14.Node{
 					{
-						Key:      "test_4",
-						Position: spatial.XY{X: 6.5, Y: 7.5},
-						ZIndex:   9,
+						Key:      "test_6",
+						Position: spatial.XY{X: 8.5, Y: 9.5},
+						ZIndex:   11,
 						Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
 							LabeledConfig: fullyPopulatedLabeledConfig,
 							StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-							}}),
-							FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 							}}),
-							Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
-							BorderRadius: new(uint16(18)),
-							StrokeWidth:  new(uint8(19)),
+							FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+							}}),
+							Dimensions:   spatial.Dimensions{Width: 17.5, Height: 18.5},
+							BorderRadius: new(uint16(20)),
+							StrokeWidth:  new(uint8(21)),
 						}},
-						Parent: new(string("test_19")),
+						Parent: new(string("test_21")),
 						Locked: false,
-						Name:   "test_21",
+						Name:   "test_23",
 					},
 				},
 				Edges: []v14.Edge{
 					{
-						Key:    "test_23",
-						Source: v14.Handle{Node: "test_25", Param: "test_26"},
-						Target: v14.Handle{Node: "test_28", Param: "test_29"},
-						ZIndex: 31,
-						Name:   "test_31",
+						Key:    "test_25",
+						Source: v14.Handle{Node: "test_27", Param: "test_28"},
+						Target: v14.Handle{Node: "test_30", Param: "test_31"},
+						ZIndex: 33,
+						Name:   "test_33",
 						Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567822"))),
-				Ends:    new(v14.Ends("plain")),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567823"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567824"))),
 			}),
 			Entry("zero values", v14.Schematic{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Name:    "",
+				Ends:    nil,
 				Nodes:   []v14.Node{},
 				Edges:   []v14.Edge{},
 				Group:   nil,
 				Project: nil,
-				Ends:    nil,
 			}),
 			Entry("empty collections", v14.Schematic{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
+				Handle:  "test_2",
+				Name:    "test_3",
+				Ends:    new(v14.Ends("plain")),
 				Nodes:   []v14.Node{},
 				Edges:   []v14.Edge{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Ends:    new(v14.Ends("plain")),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -1842,43 +1845,44 @@ func BenchmarkEncodeDecodeScaleIndicatorConfig(b *testing.B) {
 
 func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 	seed := v14.Schematic{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
+		Ends:   new(v14.Ends("plain")),
 		Nodes: []v14.Node{
 			{
-				Key:      "test_4",
-				Position: spatial.XY{X: 6.5, Y: 7.5},
-				ZIndex:   9,
+				Key:      "test_6",
+				Position: spatial.XY{X: 8.5, Y: 9.5},
+				ZIndex:   11,
 				Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
 					LabeledConfig: fullyPopulatedLabeledConfig,
 					StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-					}}),
-					FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 					}}),
-					Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
-					BorderRadius: new(uint16(18)),
-					StrokeWidth:  new(uint8(19)),
+					FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+					}}),
+					Dimensions:   spatial.Dimensions{Width: 17.5, Height: 18.5},
+					BorderRadius: new(uint16(20)),
+					StrokeWidth:  new(uint8(21)),
 				}},
-				Parent: new(string("test_19")),
+				Parent: new(string("test_21")),
 				Locked: false,
-				Name:   "test_21",
+				Name:   "test_23",
 			},
 		},
 		Edges: []v14.Edge{
 			{
-				Key:    "test_23",
-				Source: v14.Handle{Node: "test_25", Param: "test_26"},
-				Target: v14.Handle{Node: "test_28", Param: "test_29"},
-				ZIndex: 31,
-				Name:   "test_31",
+				Key:    "test_25",
+				Source: v14.Handle{Node: "test_27", Param: "test_28"},
+				Target: v14.Handle{Node: "test_30", Param: "test_31"},
+				ZIndex: 33,
+				Name:   "test_33",
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567822"))),
-		Ends:    new(v14.Ends("plain")),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567823"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567824"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -3431,43 +3435,44 @@ func FuzzDecodeScaleIndicatorConfig(f *testing.F) {
 func FuzzDecodeSchematic(f *testing.F) {
 	{
 		seed := v14.Schematic{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
+			Ends:   new(v14.Ends("plain")),
 			Nodes: []v14.Node{
 				{
-					Key:      "test_4",
-					Position: spatial.XY{X: 6.5, Y: 7.5},
-					ZIndex:   9,
+					Key:      "test_6",
+					Position: spatial.XY{X: 8.5, Y: 9.5},
+					ZIndex:   11,
 					Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
 						LabeledConfig: fullyPopulatedLabeledConfig,
 						StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-						}}),
-						FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 						}}),
-						Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
-						BorderRadius: new(uint16(18)),
-						StrokeWidth:  new(uint8(19)),
+						FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+						}}),
+						Dimensions:   spatial.Dimensions{Width: 17.5, Height: 18.5},
+						BorderRadius: new(uint16(20)),
+						StrokeWidth:  new(uint8(21)),
 					}},
-					Parent: new(string("test_19")),
+					Parent: new(string("test_21")),
 					Locked: false,
-					Name:   "test_21",
+					Name:   "test_23",
 				},
 			},
 			Edges: []v14.Edge{
 				{
-					Key:    "test_23",
-					Source: v14.Handle{Node: "test_25", Param: "test_26"},
-					Target: v14.Handle{Node: "test_28", Param: "test_29"},
-					ZIndex: 31,
-					Name:   "test_31",
+					Key:    "test_25",
+					Source: v14.Handle{Node: "test_27", Param: "test_28"},
+					Target: v14.Handle{Node: "test_30", Param: "test_31"},
+					ZIndex: 33,
+					Name:   "test_33",
 					Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567822"))),
-			Ends:    new(v14.Ends("plain")),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567823"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567824"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3478,12 +3483,13 @@ func FuzzDecodeSchematic(f *testing.F) {
 	{
 		seed := v14.Schematic{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Name:    "",
+			Ends:    nil,
 			Nodes:   []v14.Node{},
 			Edges:   []v14.Edge{},
 			Group:   nil,
 			Project: nil,
-			Ends:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3494,12 +3500,13 @@ func FuzzDecodeSchematic(f *testing.F) {
 	{
 		seed := v14.Schematic{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
+			Handle:  "test_2",
+			Name:    "test_3",
+			Ends:    new(v14.Ends("plain")),
 			Nodes:   []v14.Node{},
 			Edges:   []v14.Edge{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Ends:    new(v14.Ends("plain")),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

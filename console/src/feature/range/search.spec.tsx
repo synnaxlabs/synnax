@@ -9,6 +9,7 @@
 
 import { lineplot, ranger, type resource, type Synnax } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -32,14 +33,6 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
-
-/** Creates a range that starts now, so its start formats as "Today ...". */
-const createTodayRange = async (): Promise<ranger.Range> => {
-  const start = TimeStamp.now();
-  return await createTestRange(client, {
-    timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
-  });
-};
 
 const createHarness = (
   item: resource.Resource,
@@ -65,25 +58,38 @@ const createHarness = (
   return Harness;
 };
 
+/**
+ * Renders the search item of a new range with a clock that stays at the start of the
+ * range, so the start formats as "Today ...", also when midnight passes.
+ */
+const renderToday = async () => {
+  const start = TimeStamp.now();
+  const rng = await createTestRange(client, {
+    timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
+  });
+  const Harness = createHarness(createResource(ranger.resourceID(rng.key), rng.name));
+  const { wrapper, store } = await createConsoleWrapper({ client });
+  await selectTestProject(store, client);
+  const clock = () => start;
+  const { container } = render(
+    <ClockProvider value={clock}>
+      <Harness />
+    </ClockProvider>,
+    { wrapper },
+  );
+  return { rng, container, store };
+};
+
 describe("range/search", () => {
   describe("SearchListItem", () => {
     it("renders the resource name and time range", async () => {
-      const rng = await createTodayRange();
-      const item = createResource(ranger.resourceID(rng.key), rng.name);
-      const Harness = createHarness(item);
-      const { wrapper } = await createConsoleWrapper({ client });
-      const { container } = render(<Harness />, { wrapper });
+      const { rng, container } = await renderToday();
       expect(await screen.findByText(rng.name)).toBeTruthy();
       await waitFor(() => expect(container.textContent).toContain("Today"));
     });
 
     it("opens the range without adding it to the favorites", async () => {
-      const rng = await createTodayRange();
-      const item = createResource(ranger.resourceID(rng.key), rng.name);
-      const Harness = createHarness(item);
-      const { wrapper, store } = await createConsoleWrapper({ client });
-      await selectTestProject(store, client);
-      const { container } = render(<Harness />, { wrapper });
+      const { rng, container, store } = await renderToday();
       await waitFor(() => expect(container.textContent).toContain("Today"));
       fireEvent.click(await screen.findByText(rng.name), { detail: 0 });
       const tab = await resolveFocusedTab(store, client);

@@ -21,6 +21,19 @@ inline synnax::channel::Unit unit_of(const synnax::channel::Channel &ch) {
     return {.key = ch.unit_key, .text = ch.unit};
 }
 
+/// @returns the unit that ch has now, with the first unit it had.
+inline synnax::channel::Unit written_unit_of(const synnax::channel::Channel &ch) {
+    auto unit = unit_of(ch);
+    if (!ch.units.has_value()) return unit;
+    for (const auto &[key, text]: *ch.units) {
+        if (text.empty()) continue;
+        if (!unit.first_text.empty() && unit.first_key < key) continue;
+        unit.first_key = key;
+        unit.first_text = text;
+    }
+    return unit;
+}
+
 /// @brief returns the unit that each of channels has now. A stream that names them
 /// reads the same numbers on every open, after a person changes a unit too.
 inline synnax::framer::Units
@@ -46,6 +59,6 @@ inline void name_units(
     const std::unordered_set keys(cfg.channels.begin(), cfg.channels.end());
     for (const auto &ch: channels)
         if (!ch.unit.empty() && keys.contains(ch.key))
-            cfg.units.try_emplace(ch.key, unit_of(ch));
+            cfg.units.try_emplace(ch.key, written_unit_of(ch));
 }
 }

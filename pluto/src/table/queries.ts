@@ -16,6 +16,7 @@ import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
+import { isWhole } from "@/table/window";
 
 const RESOURCE_NAME = "table";
 const PLURAL_RESOURCE_NAME = "tables";
@@ -72,6 +73,91 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // Value equality keeps the reference stable across edits that change only a cell config
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
+
+export interface CopyParams extends KeyParams {
+  editable: boolean;
+  selected: string[];
+}
+
+export interface CopyRead extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "precision" | "notation" | "units" | "enumeration"
+> {
+  key: string;
+  /** The cells that show the value. */
+  cells: string[];
+}
+
+export interface CopySources {
+  /** The cells that are always on the page, which draw their values. */
+  drawn: string[];
+  /** The values of the cells that can be off the page. */
+  reads: CopyRead[];
+}
+
+const copySourcesIn = (
+  { rows }: table.Table,
+  { editable, selected }: Omit<CopyParams, "key">,
+): CopySources => {
+  if (selected.length === 0) return { drawn: [], reads: [] };
+  const keys = new Set(selected);
+  const isAllDrawn = isWhole(rows);
+  const drawn: string[] = [];
+  const reads = new Map<string, CopyRead>();
+  for (const { cells } of rows)
+    for (const { key: cell, config } of cells) {
+      if (!keys.has(cell) || Cell.textOf(config) != null) continue;
+      if (
+        isAllDrawn ||
+        config.variant !== "readout" ||
+        Cell.staysMounted(config, editable)
+      ) {
+        drawn.push(cell);
+        continue;
+      }
+      const { channel, precision, notation, enumeration } = config;
+      // The name of a value goes by the number that was recorded.
+      const units = enumeration == null ? config.units : "";
+      const key = [channel, precision, notation, enumeration, units].join(" ");
+      const read = reads.get(key);
+      if (read != null) read.cells.push(cell);
+      else
+        reads.set(key, {
+          key,
+          channel,
+          precision,
+          notation,
+          units,
+          enumeration,
+          cells: [cell],
+        });
+    }
+  return { drawn, reads: [...reads.values()] };
+};
+
+/** @returns where a copy gets the values that the configs of its cells do not hold. */
+export const useCopySources = Scope.bindHook(
+  createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
+);
+
+export interface KeptParams extends KeyParams {
+  editable: boolean;
+}
+
+const keptIn = (
+  { rows }: table.Table,
+  { editable }: Omit<KeptParams, "key">,
+): xy.XY[] =>
+  rows.flatMap(({ cells }, y) =>
+    cells.flatMap(({ config }, x) =>
+      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
+    ),
+  );
+
+/** @returns the places of the cells that stay on the page out of view. */
+export const useKept = Scope.bindHook(
+  createSelector<xy.XY[], KeptParams>(keptIn, deep.equal),
+);
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
@@ -136,6 +222,8 @@ const useCellFormBase = (query: CellParams) =>
 /** A form over one cell's config in the cached table. */
 export const useCellForm = Scope.bindHook(useCellFormBase);
 
+const NO_CONFIGS = new Map<string, Cell.Config>();
+
 export interface CellsParams extends KeyParams {
   cellKeys: string[];
 }
@@ -145,6 +233,7 @@ export interface CellsParams extends KeyParams {
 // that need positional iteration should iterate cellKeys and look up via the map.
 export const useCells = Scope.bindHook(
   createSelector<Map<string, Cell.Config>, CellsParams>(({ rows }, { cellKeys }) => {
+    if (cellKeys.length === 0) return NO_CONFIGS;
     const configs = new Map<string, Cell.Config>();
     for (const row of rows) for (const c of row.cells) configs.set(c.key, c.config);
     const result = new Map<string, Cell.Config>();

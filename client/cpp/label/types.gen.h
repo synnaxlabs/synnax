@@ -11,11 +11,11 @@
 
 #pragma once
 
-#include <string>
 #include <utility>
 
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -41,7 +41,7 @@ struct Label {
     /// Core.
     ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the label.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief color is the display color for visual identification of the label, a
     /// named color or a fixed color.
     ::synnax::color::Ref color;

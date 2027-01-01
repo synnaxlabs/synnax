@@ -462,7 +462,7 @@ var _ = Describe("Units on screens", func() {
 		Expect(dispatch(ctx, setPSI)).To(Succeed())
 		// The unit came while a unit on a screen was only text.
 		pickBar(ctx)
-		forgetApplied(ctx, node.DB, "v63_adopt_channel_units")
+		forgetApplied(ctx, node.DB, "Composition", "v63_adopt_channel_units")
 		reopen()
 		expectScreens(ctx, "psi")
 		By("Picking another unit, which converts from now on")

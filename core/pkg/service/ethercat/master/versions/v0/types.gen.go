@@ -15,14 +15,17 @@ import (
 	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$")
 
 // Key uniquely identifies an EtherCAT master.
 type Key = uuid.UUID
@@ -42,6 +45,9 @@ type Status = status.Status[StatusDetails]
 type Master struct {
 	// Key uniquely identifies the master.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the master in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack the master runs on.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the master.
@@ -65,10 +71,12 @@ type Master struct {
 // schema constraints.
 func (m Master) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", m.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(m.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", m.Name)
 	v.NotEmptyString("interface", m.Interface)
 	if m.Interface != "" {
-		v.Ternary("interface", !validatePattern0.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+		v.Ternary("interface", !validatePattern1.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
 	}
 	return v.Error()
 }

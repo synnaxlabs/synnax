@@ -28,6 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Video]
 	named      group.NamedTable[Key, *Video]
+	handled    group.HandledTable[Key, *Video]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -54,19 +55,26 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 		v.Key = uuid.New()
 	}
 	return w.write(ctx, v, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, v, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, v)
 	})
 }
 
-// replace gives v the key of the stored video view id and writes v in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives v the key and the handle of the stored video view id and writes v in
+// its place, by the rules of Create. It returns an error wrapping query.ErrNotFound
+// when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, v *Video) (err error) {
 	if v.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return group.SiblingError(w.write(ctx, v, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Video](v.Key)).
-		Change(func(gorp.Context, *Video) *Video { return v }).
+		Change(func(_ gorp.Context, stored *Video) *Video {
+			v.Handle = stored.Handle
+			return v
+		}).
 		Exec))
 }
 
@@ -159,6 +167,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Video) (*Video, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

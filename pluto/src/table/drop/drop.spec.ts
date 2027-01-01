@@ -163,7 +163,7 @@ describe("a drop of channels on a table", () => {
         [NOTE, TEXT],
         [NOTE, TEXT],
       ]);
-      t.rows[1].cells.forEach((cell) => (cell.borders.bottom = line));
+      for (const cell of t.rows[1].cells) cell.borders.bottom = line;
       const { next } = drop(t, [PRESSURE, FLOW], null);
       const drawn = next.rows.map(({ cells }) =>
         cells.map(({ borders }) => borders.bottom != null),
@@ -189,11 +189,11 @@ describe("a drop of channels on a table", () => {
         drop(t, [VALVE_CMD, VALVE_STATE, PRESSURE], null),
         drop(t, [PRESSURE, HEATER_CMD, HEATER], "b1", ["a1", "b1"]),
       ];
-      plans.forEach(({ grown, next }) => {
+      for (const { grown, next } of plans) {
         const sizesOf = ({ rows, columns }: table.Table) =>
           [rows, columns].map((items) => items.map(({ key, size }) => [key, size]));
         expect(sizesOf(grown)).toEqual(sizesOf(next));
-      });
+      }
     });
 
     it("should clear the units of the cells that it adds and does not fill", () => {
@@ -456,7 +456,7 @@ describe("a drop of channels on a table", () => {
         const t = merged([[NOTE, TEXT, TEXT]], "b1", "c1");
         for (const column of t.columns) column.size = 40;
         const { columns } = drop(t, [VALVE_CMD, VALVE_STATE], "b1").next;
-        const { minWidth = 0 } = Table.Cell.REGISTRY.switch;
+        const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("switch"));
         expect(columns.map(({ size }) => size)).toEqual([40, 40, minWidth - 40]);
       });
     });
@@ -467,7 +467,7 @@ describe("a drop of channels on a table", () => {
       const plan = drop(narrow, [VALVE_CMD, VALVE_STATE], "b1");
       expect(plan.next.columns.map(({ size }) => size)).toEqual([
         40,
-        Table.Cell.REGISTRY.switch.minWidth,
+        Table.Cell.minWidthOf(Table.Cell.defaultConfig("switch")),
       ]);
     });
 

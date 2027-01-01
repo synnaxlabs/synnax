@@ -30,32 +30,28 @@ var _ = svctestutil.DescribeHandles(func(
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	svc := MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+	tx := DeferClose(db.OpenTx())
 	return svctestutil.Handles[label.Key, *label.Label]{
-		DB: db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *label.Label {
 			return &label.Label{
-				Key: uuid.New(), Name: name, Handle: h, Color: fixed("#000000"),
+				Key:    uuid.New(),
+				Name:   name,
+				Handle: h,
+				Color:  fixed("#000000"),
 			}
 		},
 		Handle: func(e *label.Label) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *label.Label) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *label.Label, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key label.Key,
-		) (*label.Label, error) {
-			var e label.Label
-			err := svc.NewRetrieve().
-				Where(label.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		SetHandle: func(ctx context.Context, key label.Key, h handle.Handle) error {
+			return svc.NewWriter(tx).Apply(ctx, key, label.NewSetAction(
+				label.SetPayload{Path: []string{"handle"}, Value: h},
+			))
 		},
 		Matched: func(
 			ctx context.Context,
-			tx gorp.Tx,
 			where filter.String,
 		) ([]*label.Label, error) {
 			match, err := label.MatchWhere(label.Where{Handle: &where})

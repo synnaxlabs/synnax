@@ -80,24 +80,27 @@ message StatusDetails {
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 message Bus {
-  reserved 9;
+  reserved 10;
   // key uniquely identifies the bus.
   string key = 1;
+  // handle names the bus in files, links, and scripts. It is unique among the devices
+  // of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver opens the bus.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the bus.
-  string name = 3;
+  string name = 4;
   // adapter is the CAN adapter that the Driver opens to reach the bus.
-  Adapter adapter = 4;
+  Adapter adapter = 5;
   // bitrate is the nominal bitrate of the bus, in bits/s.
-  uint32 bitrate = 5;
+  uint32 bitrate = 6;
   // fd configures CAN FD. Absent when the bus carries only classic frames.
-  optional FD fd = 6;
+  optional FD fd = 7;
   // listen_only is true when the Driver never sends or acknowledges a frame on the bus.
   // Only read tasks that send no requests can use the bus.
-  bool listen_only = 7;
+  bool listen_only = 8;
   // status is the current status of the bus.
-  optional .service.status.pb.Status status = 8;
+  optional .service.status.pb.Status status = 9;
 }
 message WhereList {
   repeated Where values = 1;
@@ -129,7 +132,7 @@ message RackKeySet {
 
 // Where is a filter that selects CAN buses.
 message Where {
-  reserved 7;
+  reserved 8;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -138,10 +141,12 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
 }
 message AdapterSocketcanPayload {
   // interface is the name of the network interface that the Driver opens, such as can0.

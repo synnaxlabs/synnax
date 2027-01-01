@@ -59,6 +59,23 @@ certificates, or use `--insecure` for a test Core. See
 </Problem.Fix>
 </Problem.Body>
 
+### node private key not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core found its certificate, `node.crt`, but not the private key of the certificate.
+The rest of the message names the file.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put `node.key` back in the certificate folder. If the key is lost, get a new certificate
+and key. See [Set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
 ### serves a certificate that does not cover that host
 
 <Problem.Body>
