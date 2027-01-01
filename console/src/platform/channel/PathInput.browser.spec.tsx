@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -207,6 +207,11 @@ describe("PathInput", () => {
     expect(screen.getByText("daq_AIN0")).toBeTruthy();
     await type(input, "tank");
     expect(screen.queryByText("daq_AIN0")).toBeNull();
+  });
+
+  it("should show the planned name after a folder that the Core makes a handle of", async () => {
+    await renderInput({ initial: "Fuel tank.", planned: "fuel_tank.daq_ain0" });
+    expect(screen.getByText("daq_ain0")).toBeTruthy();
   });
 
   it("should show no planned name of another folder", async () => {

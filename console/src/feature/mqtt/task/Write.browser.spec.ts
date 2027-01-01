@@ -21,6 +21,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -3056,7 +3057,7 @@ describe("MQTT Write form", () => {
         "timestamp",
       ]);
       const cmdName = `${dev.name}_plant_line1_ovenA_zone_1_setpoint_cmd`;
-      expect(channels[0].handle).toBe(cmdName);
+      expect(channels[0].handle).toBe(handleOf(cmdName));
       expect(channels[2].virtual).toBe(true);
     });
 

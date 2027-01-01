@@ -5723,7 +5723,7 @@ describe("MQTT read form", () => {
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);
-      const name = `${dev.name}_plant_line1_ovenA_zone_1_temperature`;
+      const name = handleOf(`${dev.name}_plant_line1_ovenA_zone_1_temperature`);
       expect(dataCh.handle).toBe(name);
       expect(await client.channels.retrieve({ handle: [`${name}_time`] })).toEqual([]);
       expect(flowCh.handle).toBe(handleOf(`${dev.name}_plant_line1_flow`));

@@ -15,6 +15,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
+import { Channel } from "@/platform/channel";
 import { formPath } from "@/platform/task/types";
 import { useKey } from "@/platform/task/useKey";
 
@@ -176,13 +177,15 @@ export const usePlannedChannelName = (
 const NUMBER = /^_\d+$/;
 
 /**
- * @returns the help text of a typed name that a deploy numbers, because another channel
- * has its handle, in any case. A planned name for an earlier text says nothing about
- * this one.
+ * @returns the help text of a typed name that a deploy saves as another handle: text
+ * that is no handle, or a name whose handle another channel has, in any case. A planned
+ * name for an earlier handle says nothing about this one.
  */
-export const numberedHelpText = (typed: string, planned = ""): string | undefined =>
-  typed !== "" &&
-  planned.toLowerCase().startsWith(typed.toLowerCase()) &&
-  NUMBER.test(planned.slice(typed.length))
-    ? `Saves as ${planned}`
-    : undefined;
+export const savedHelpText = (typed: string, planned = ""): string | undefined => {
+  if (typed === "" || planned === "") return undefined;
+  const isOther = Channel.isHandlePath(typed)
+    ? planned.toLowerCase().startsWith(typed.toLowerCase()) &&
+      NUMBER.test(planned.slice(typed.length))
+    : !typed.endsWith(Channel.SEPARATOR);
+  return isOther ? `Saves as ${planned}` : undefined;
+};

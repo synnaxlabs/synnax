@@ -23,6 +23,7 @@ export { ExpressionEditor } from "@/platform/channel/ExpressionEditor";
 export {
   folderPath,
   FOLDERS,
+  isHandlePath,
   newFolder,
   retrieveChain,
   SEPARATOR,

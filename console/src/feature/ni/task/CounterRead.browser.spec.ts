@@ -148,13 +148,13 @@ describe("CounterRead", () => {
     ["ci_edge_count", {}, "", { lower: 0, upper: 10 }],
   ])("should start a new scale of a %s channel", async (type, overrides, unit, raw) => {
     const { draft } = await renderCounterRead(
-      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+      createConfig([createChannel(type, 0, { ...overrides, name: "inlet" })]),
     );
-    fireEvent.click(await findChannelListItem("chan"));
+    fireEvent.click(await findChannelListItem("inlet"));
     await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
-    expect(s.name).toMatch(/^chan/);
+    expect(s.name).toMatch(/^inlet/);
     expect(s.rawUnit).toBe(unit);
     expect(s.curve).toMatchObject({ type: "map", raw });
   });
@@ -432,7 +432,7 @@ describe("CounterRead channel names", () => {
       createConfig([createChannel("ci_frequency", 1, { device: dev.key })]),
     );
     await findChannelListItem(`${dev.identifier}_ctr_1`);
-    const identifier = id.create();
+    const identifier = id.create().toLowerCase();
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({ path: ["identifier"], value: identifier }),
@@ -452,7 +452,7 @@ describe("CounterRead channel names", () => {
     await client.tasks.dispatch(draft.key, task.set({ path, value: second.key }));
     await findChannelListItem(`${second.identifier}_ctr_1`);
     const other = createTestClient();
-    const identifier = id.create();
+    const identifier = id.create().toLowerCase();
     await other.ni.devices.dispatch(
       second.key,
       ni.device.set({ path: ["identifier"], value: identifier }),

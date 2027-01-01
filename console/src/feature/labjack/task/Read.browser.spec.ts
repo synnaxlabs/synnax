@@ -1100,7 +1100,7 @@ describe("Read channel field", () => {
     fireEvent.click(await findChannelListItem(channels[0].port));
     // The field offers channels once the Core says which data types fit.
     const [{ name, port }] = channels;
-    await screen.findByPlaceholderText(name || `${dev.identifier}_${port}`);
+    await screen.findByPlaceholderText(name || handleOf(`${dev.identifier}_${port}`));
     return { dev, draft, container };
   };
 

@@ -223,16 +223,16 @@ describe("AnalogRead", () => {
     ["ai_thermocouple", { units: "DegF" }, "°F"],
     ["ai_temp_builtin", {}, "°C"],
   ])("should start a new scale of an %s channel", async (type, overrides, unit) => {
-    const channel = createChannel(type, 0, { ...overrides, name: "chan" });
+    const channel = createChannel(type, 0, { ...overrides, name: "inlet" });
     const { draft } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [channel],
     });
-    fireEvent.click(await findChannelListItem("chan"));
+    fireEvent.click(await findChannelListItem("inlet"));
     await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
-    expect(s.name).toMatch(/^chan/);
+    expect(s.name).toMatch(/^inlet/);
     expect(s.rawUnit).toBe(unit);
     const raw = "range" in channel ? channel.range : { lower: 0, upper: 10 };
     expect(s.curve).toMatchObject({ type: "map", raw });

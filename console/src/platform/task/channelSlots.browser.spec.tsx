@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,7 +63,7 @@ describe("channelSlots", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      identifier: `lj_${id.create().slice(0, 8)}`,
+      identifier: `lj_${id.create().slice(0, 8).toLowerCase()}`,
     });
     const { key: taskKey } = await rack.createTask({
       name: uniqueName("slots"),

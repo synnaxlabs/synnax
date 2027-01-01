@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -249,7 +249,7 @@ describe("testutil", () => {
 
   describe("uniqueName", () => {
     it("should join the prefix and a unique id with an underscore", () => {
-      expect(uniqueName("ch")).toMatch(/^ch_[a-zA-Z][a-zA-Z0-9]{10}$/);
+      expect(uniqueName("ch")).toMatch(/^ch_[a-z][a-z0-9]{10}$/);
     });
     it("should default the prefix to test", () => {
       expect(uniqueName()).toMatch(/^test_/);

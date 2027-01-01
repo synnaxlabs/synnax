@@ -14,7 +14,7 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/platform/channel";
-import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
+import { savedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
 import { formPath } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
@@ -27,7 +27,7 @@ const useProps = (path: deep.Target<channel.Key>, name: string) => {
   const folders = Channel.useFolders(project ?? undefined);
   const created = Channel.newFolder(folders, name, planned);
   const helpText =
-    created == null ? numberedHelpText(name, planned) : `Creates folder ${created}`;
+    created == null ? savedHelpText(name, planned) : `Creates folder ${created}`;
   return {
     item: { ...LABEL_PROPS, ...(helpText != null && { helpText }) },
     // The task has a Name field too.

@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 
-import { SEPARATOR, splitPath } from "@/platform/channel/folders";
+import { isHandlePath, SEPARATOR, splitPath } from "@/platform/channel/folders";
 import { CSS } from "@/platform/css";
 
 // Picks no folder. No folder has this path.
@@ -31,6 +31,15 @@ const TOP = SEPARATOR;
 
 const startsWith = (path: string, typed: string): boolean =>
   path.toLowerCase().startsWith(typed.toLowerCase());
+
+/**
+ * @returns whether the path that the Core gives can answer for the typed folder. The
+ * Core makes handles of other text, so only the depth of such a folder tells.
+ */
+const isInFolder = (path: string, folder: string): boolean =>
+  isHandlePath(folder.slice(0, -1))
+    ? startsWith(path, folder)
+    : path.split(SEPARATOR).length === folder.split(SEPARATOR).length;
 
 /**
  * @returns the folders that the typed text starts, then those where it starts a name on
@@ -100,7 +109,7 @@ const Field = ({
   const { folder, name } = splitPath(value);
   // The Core names a channel with no name, and answers for the text of a moment ago.
   const isPlanned =
-    value !== "" && name === "" && planned != null && startsWith(planned, folder);
+    value !== "" && name === "" && planned != null && isInFolder(planned, folder);
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (!visible) {
       if (e.key !== "ArrowDown") return;
@@ -163,7 +172,7 @@ const Field = ({
           </span>
           {isPlanned && (
             <span className={CSS.BE("channel-path", "planned")}>
-              {planned.slice(folder.length)}
+              {splitPath(planned).name}
             </span>
           )}
         </Text.Text>

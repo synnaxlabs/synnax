@@ -51,7 +51,7 @@ describe("DataSaving.useSet", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      identifier: `lj_${id.create().slice(0, 8)}`,
+      identifier: `lj_${id.create().slice(0, 8).toLowerCase()}`,
     });
     return await createRunning(LabJack.Task.READ_TYPE, {
       device: device.key,

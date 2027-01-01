@@ -67,10 +67,16 @@ export const useFolders = (projectKey?: project.Key): string[] | undefined => {
 };
 
 /**
+ * @returns whether each name on a path can be a handle as it stands. The Core makes a
+ * handle of other text, such as fuel_tank of "Fuel tank".
+ */
+export const isHandlePath = (path: string): boolean =>
+  path.split(SEPARATOR).every((name) => channel.handleZ.safeParse(name).success);
+
+/**
  * @returns the folder of the path of a new channel that does not exist yet, if any.
  * planned is the path that the Core gives the channel. The Core finds a folder by its
- * handle, in any case, and makes a handle of other text, such as fuel_tank of
- * "Fuel tank".
+ * handle, in any case. Undefined too while only the Core can tell, and has not answered.
  */
 export const newFolder = (
   folders: string[] | undefined,
@@ -80,9 +86,8 @@ export const newFolder = (
   const { folder } = splitPath(path);
   if (folder === "" || folders == null) return undefined;
   const text = folder.slice(0, -1);
-  const isHandles = text
-    .split(SEPARATOR)
-    .every((name) => channel.handleZ.safeParse(name).success);
+  const isHandles = isHandlePath(text);
+  if (!isHandles && planned === "") return undefined;
   const sought = (
     isHandles ? text : splitPath(planned).folder.slice(0, -1)
   ).toLowerCase();

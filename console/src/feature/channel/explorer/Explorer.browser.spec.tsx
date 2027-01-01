@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1087,8 +1087,12 @@ describe("channel explorer", () => {
         .toBe(name);
     });
 
-    it("should rename at once and keep the program that names the channel", async () => {
-      const ch = await createVirtualChannel(client);
+    it("should rename at once and keep a handle that a person set", async () => {
+      const ch = await client.channels.create({
+        handle: uniqueName("set"),
+        dataType: "float64",
+        virtual: true,
+      });
       const program = await createProgram(client, ch.handle);
       await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
       const name = await renameLine(ch);

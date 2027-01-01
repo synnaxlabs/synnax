@@ -63,6 +63,22 @@ describe("NewChannelNameField", () => {
     expect(await screen.findByText("Saves as tank_2")).toBeTruthy();
   });
 
+  it("should say what a deploy saves a name that is no handle as", async () => {
+    const key = planChannelNames(client, [[path.config.channel, "pressure_bar_2"]]);
+    const input = await renderField("Pressure (bar)", { key });
+    expect(await screen.findByText("Saves as pressure_bar_2")).toBeTruthy();
+    type(input, "Pressure (bar).");
+    await waitFor(() => expect(screen.queryByText(/^Saves as/)).toBeNull());
+  });
+
+  it("should name no new folder before the Core says where its text leads", async () => {
+    const input = await renderField("");
+    type(input, "Fuel tank.level");
+    expect(screen.queryByText(/^Creates folder/)).toBeNull();
+    type(input, "fuel.level");
+    expect(await screen.findByText("Creates folder fuel")).toBeTruthy();
+  });
+
   it("should show the default name while the user typed none", async () => {
     const key = planChannelNames(client, [[path.config.channel, "daq_AIN0"]]);
     const input = await renderField("", { key });

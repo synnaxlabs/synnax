@@ -29,6 +29,7 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -1400,7 +1401,7 @@ describe("Kafka Write form", () => {
       const [deployed] = await deployWrite(container, draft.key);
       const keys = boundChannels(deployed);
       const channels = await client.channels.retrieve(keys);
-      const prefix = `${channel.escapeInvalidName(dev.name)}_plant_pumps_Pump_1`;
+      const prefix = handleOf(`${dev.name}_plant_pumps_Pump_1`);
       expect(channels.map(({ handle }) => handle)).toEqual([
         `${prefix}_speed_cmd`,
         `${prefix}_open_cmd`,

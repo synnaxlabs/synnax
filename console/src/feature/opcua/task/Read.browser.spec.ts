@@ -27,6 +27,7 @@ import {
   dragNode,
   ServerBrowser,
 } from "@/feature/opcua/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -406,8 +407,8 @@ describe("Read", () => {
       config.channels.map(({ channel }) => channel),
     );
     expect(created.map(({ handle }) => handle).sort()).toEqual([
-      `${motor}_Position_Y`,
       `${motor}_motor_speed`,
+      handleOf(`${motor}_Position_Y`),
     ]);
   });
 
@@ -875,7 +876,7 @@ describe("Read", () => {
       ]),
     );
     for (const planned of [name, `${name}_2`, `${name}_3`])
-      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
+      expect(await screen.findAllByText(handleOf(planned))).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {

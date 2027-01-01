@@ -17,7 +17,8 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
@@ -49,6 +50,8 @@ import {
 import { Session } from "@/session";
 import {
   awaitTextEditingElement,
+  CaptureStatuses,
+  type CaptureStatusesProps,
   commitTextEdit,
   createTestClientWithGrants,
   resolveFocusedTab,
@@ -105,11 +108,15 @@ const renderCalculationTree = async (output: channel.Channel) =>
     },
   });
 
-const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
+const renderChannelTree = async (
+  host: ReturnType<typeof hostChannels>,
+  onStatuses: CaptureStatusesProps["onStatuses"] = () => {},
+) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
+    extra: createElement(CaptureStatuses, { onStatuses }),
   });
 
 describe("channel/tree", () => {
@@ -281,15 +288,23 @@ describe("channel/tree", () => {
       const other = await createVirtualChannel(client);
       const ch = await createVirtualChannel(client);
       const program = await createProgram(client, ch.handle);
-      await renderChannelTree(hostChannels(ch));
+      const handleStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+      await renderChannelTree(hostChannels(ch), handleStatuses);
       await renameRow(ch.name, other.name);
       await waitFor(async () => {
         const stored = await client.channels.retrieve(ch.key);
         expect(stored.name).toBe(other.name);
         expect(stored.handle).toBe(ch.handle);
       });
-      await screen.findByText(`The handle stays ${ch.handle}`);
-      await screen.findByText(`"${other.name}" has the handle ${other.handle}.`);
+      await waitFor(() =>
+        expect(handleStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            name: other.name,
+            message: `The handle stays ${ch.handle}`,
+            description: `"${other.name}" has the handle ${other.handle}.`,
+          }),
+        ]),
+      );
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
