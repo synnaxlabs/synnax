@@ -105,7 +105,11 @@ export const Symbol = (
   // The field, its last command, and the command it sends are all in this unit.
   const { unit } = Readout.useUnit(commandChannel, units);
   const sink = control.setChannelValue({ channel: commandChannel, units: unit });
-  const source = telem.streamChannelValue({ channel: commandChannel, units: unit });
+  const source = telem.streamChannelValue({
+    channel: commandChannel,
+    units: unit,
+    shortest: true,
+  });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const {
     valueRef,

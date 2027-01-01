@@ -96,10 +96,10 @@ var _ = Describe("Tasks", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statuses}))
 		arcKey = createArc(ctx)
 		svc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
-		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:        db,
 			Status:    statuses,

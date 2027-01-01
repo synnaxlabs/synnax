@@ -10,7 +10,6 @@
 package service_test
 
 import (
-	"bytes"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,29 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Arc folder upgrade", func() {
-	rows := func(ctx SpecContext, db *gorp.DB, prefix string) map[string][]byte {
-		GinkgoHelper()
-		res := make(map[string][]byte)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			itr, err := tx.OpenIterator(kv.IterPrefix([]byte(prefix)))
-			if err != nil {
-				return err
-			}
-			for itr.First(); itr.Valid(); itr.Next() {
-				rest := itr.Key()[len(prefix):]
-				res[string(rest)] = bytes.Clone(itr.Value())
-			}
-			return itr.Close()
-		})).To(Succeed())
-		return res
-	}
-
 	// A v0.62 Core named an Arc folder a directory: in the name of its table, in the
 	// field of an Arc that points at it, and in the channels that announce it.
 	It("Should keep the folders of a v0.62 store, the Arcs in them, and the keys of "+
@@ -71,27 +52,12 @@ var _ = Describe("Arc folder upgrade", func() {
 		)
 		root := folderv0.Directory{Key: uuid.New(), Name: "Arcs"}
 		lib := folderv0.Directory{Key: uuid.New(), Name: "lib", Parent: &root.Key}
-		Expect(gorp.WrapWriter[folderv0.Key, *folderv0.Directory](n.DB).
-			Set(ctx, &root, &lib)).To(Succeed())
-		const from, to = "gorp.Folder", "gorp.Directory"
-		stored := rows(ctx, n.DB, from)
-		Expect(stored).To(HaveLen(2))
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			for k, v := range stored {
-				if err := tx.Delete(ctx, []byte(from+k)); err != nil {
-					return err
-				}
-				if err := tx.Set(ctx, []byte(to+k), v); err != nil {
-					return err
-				}
-			}
-			return nil
-		})).To(Succeed())
+		storeFoldersV062(ctx, n, root, lib)
 		markAppliedBefore(
 			ctx,
 			n.DB,
 			"Arc",
-			arcversions.NewMigrations(root.Key),
+			arcversions.NewMigrations(root.Key, nil),
 			"v63_arc_compile_keys",
 		)
 		a := arcv4.Arc{Variant: arcv4.ModuleArc{Base: arcv4.Base{
@@ -112,7 +78,7 @@ var _ = Describe("Arc folder upgrade", func() {
 			arcfolder.Folder{Key: root.Key, Name: "Arcs"},
 			arcfolder.Folder{Key: lib.Key, Name: "lib", Parent: &root.Key},
 		))
-		Expect(rows(ctx, n.DB, to)).To(BeEmpty())
+		Expect(rowsOf(ctx, n.DB, foldersV062)).To(BeEmpty())
 		var upgraded svcarc.Arc
 		Expect(l.Arc.NewRetrieve().
 			Where(svcarc.MatchFolders(lib.Key)).

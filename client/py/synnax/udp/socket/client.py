@@ -114,6 +114,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -130,6 +131,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -146,6 +148,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Socket: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -163,6 +183,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -191,11 +212,12 @@ class Client:
     ) -> Socket | list[Socket]:
         """Retrieves sockets. With no arguments, retrieves every socket.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        socket must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one socket.
+        Each filter field takes a value, a list of values, or an operator, and a socket
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one socket.
 
         :param key: Keeps sockets with this key.
+        :param handle: Keeps sockets with this handle.
         :param name: Keeps sockets with this name.
         :param rack: Keeps sockets on this rack.
         :param and_: Keeps sockets that match every filter in the list.
@@ -210,8 +232,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each socket.
         :param one: Returns one socket for any filter.
-        :returns: One socket for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of sockets.
+        :returns: One socket for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of sockets.
         :raises NotFoundError: If one socket is wanted and none matches.
         :raises MultipleFoundError: If one socket is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one socket is wanted

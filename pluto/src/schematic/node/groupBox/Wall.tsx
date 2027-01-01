@@ -121,7 +121,7 @@ const NO_READ: Read = { size: { width: 1, height: 1 }, shapes: [] };
 // readFace reads the fill of each shape that svg draws, in the units of its view box,
 // and marks each shape whose fill it reads, so the wall stops drawing that fill.
 const readFace = (svg: SVGSVGElement): Read => {
-  svg.querySelectorAll(`.${BACKED}`).forEach((el) => el.classList.remove(BACKED));
+  for (const el of svg.querySelectorAll(`.${BACKED}`)) el.classList.remove(BACKED);
   const fills = new Map<SVGGeometryElement, color.Color>();
   const keep = (el: SVGGeometryElement): boolean => {
     const fill = fillOf(el);

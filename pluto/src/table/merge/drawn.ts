@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { color } from "@synnaxlabs/client";
-import { type border, deep, type dimensions, direction, xy } from "@synnaxlabs/x";
+import { type border, box, deep, type dimensions, direction, xy } from "@synnaxlabs/x";
 import { useSyncExternalStore } from "react";
 
 import type { Borders } from "@/table/borders";
@@ -215,6 +215,48 @@ export const drawnOf = ({
     });
   }
   return drawn;
+};
+
+/** The merged cells of a table, and what places them. */
+export interface Placed extends Pick<DrawnOfArgs, "merges" | "sizes" | "frozen"> {}
+
+const edgesOf = (sizes: number[]): number[] => {
+  let edge = 0;
+  return [0, ...sizes.map((size) => (edge += size))];
+};
+
+// marksNear returns the marks of the merged cells with a part in the zone.
+const marksNear = ({ merges, sizes, frozen }: Placed, zone: box.Box): Set<string> => {
+  const edges = { x: edgesOf(sizes.x), y: edgesOf(sizes.y) };
+  const from = { x: box.left(zone), y: box.top(zone) };
+  const to = { x: box.right(zone), y: box.bottom(zone) };
+  const near = [...new Set(merges.values())].filter(({ start, end }) =>
+    (["x", "y"] as const).every(
+      (dir) =>
+        start[dir] < frozen.count[dir] ||
+        (edges[dir][start[dir]] < to[dir] && edges[dir][end[dir] + 1] > from[dir]),
+    ),
+  );
+  return new Set(near.map(({ mark }) => mark));
+};
+
+/**
+ * @returns the places of the cells that hold the content of the merged cells with a
+ * part in a zone of the table. The cell itself can be outside of it.
+ * @param zone - The zone, in px from the first cell.
+ * @param landed - The merged cells after the move in progress, if there is one.
+ */
+export const holdersIn = (
+  zone: box.Box,
+  still: Placed,
+  landed: Placed = still,
+): xy.XY[] => {
+  if (still.merges.size === 0) return [];
+  const near = marksNear(still, zone);
+  if (landed !== still) marksNear(landed, zone).forEach((mark) => near.add(mark));
+  return [...new Set(still.merges.values())].flatMap(({ mark, start }) =>
+    near.has(mark) ? [start] : [],
+  );
 };
 
 const noArea = (): null => null;

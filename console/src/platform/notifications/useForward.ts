@@ -297,7 +297,7 @@ const createForwarder = ({
 
   const stop = (): void => {
     replies.clear();
-    problems.forEach(({ timer }) => clearTimeout(timer));
+    for (const { timer } of problems.values()) clearTimeout(timer);
     problems.clear();
   };
 

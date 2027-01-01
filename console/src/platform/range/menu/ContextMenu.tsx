@@ -107,10 +107,13 @@ export const ContextMenu = ({
       icon: <Icon.Range />,
     });
   };
-  // A click on empty space, or ranges that still load, leave nothing to act on.
+  // A click on empty space, or ranges that still load or are deleted, leave only the
+  // items of the surface.
   if (ranges.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );

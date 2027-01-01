@@ -375,16 +375,16 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
 
     read_task->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first_state.message, "Started task");
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     read_task->stop("stop_cmd", true);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -445,8 +445,8 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     const auto stopping = std::chrono::steady_clock::now();
     read_task->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
@@ -482,8 +482,8 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     const auto stopping = std::chrono::steady_clock::now();
     read_task->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
@@ -511,11 +511,11 @@ TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
 
     read_task->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
     read_task->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
 
     slave->stop();
     slave = std::make_unique<testutil::Slave>(slave_cfg);
@@ -523,9 +523,9 @@ TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
     x::defer::defer stop_slave([&slave] { slave->stop(); });
 
     read_task->start("start_cmd_2", this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[2].message, "Started task");
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Started task");
     ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 2);
     read_task->stop("stop_cmd_2", true);
 }
@@ -970,9 +970,9 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
     x::defer::defer stop([&] { configured_task->stop(false); });
 
     // Task should have auto-started - check that a start status was sent
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     bool found_start = false;
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.details.running && s.variant == synnax::status::VARIANT_SUCCESS) {
             found_start = true;
             break;
@@ -1032,16 +1032,16 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
 
     // Task should NOT have auto-started. A successful configure writes no status, and
     // an auto-start would have written its start status before returning.
-    ASSERT_TRUE(ctx->statuses.empty());
+    ASSERT_TRUE(ctx->snapshot().empty());
 
     // Manually start the task
     synnax::task::Command start_cmd{.task = task.key, .type = "start"};
     configured_task->exec(start_cmd, this->cancel);
 
     // Now task should be running
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     bool found_start = false;
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.details.running && s.variant == synnax::status::VARIANT_SUCCESS) {
             found_start = true;
             break;
@@ -1328,7 +1328,7 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
     const auto after_drop = mock_factory->writes->size();
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), after_drop + 5);
     read_task.stop("stop_cmd", true);
-    for (const auto &status: ctx->statuses)
+    for (const auto &status: ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.message;
 }
 

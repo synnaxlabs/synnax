@@ -24,31 +24,110 @@ var _ = Describe("Units of a program", func() {
 	)
 
 	DescribeTable("UnitOf",
-		func(units map[channel.UnitKey]string, uses []channel.UnitUse, want string) {
+		func(
+			units map[channel.UnitKey]string,
+			uses []channel.UnitUse,
+			wantKey channel.UnitKey,
+			wantText string,
+		) {
 			ch := channel.Channel{Virtual: true, RawKey: a, Unit: 1, Units: units}
 			for i := range uses {
 				uses[i].Channel = ch.Key()
 			}
-			Expect(channel.UnitOf(ch, uses)).To(Equal(want))
+			key, text := channel.UnitOf(ch, uses)
+			Expect(key).To(Equal(wantKey))
+			Expect(text).To(Equal(wantText))
 		},
-		Entry("the unit of new samples for a program that names none",
-			map[channel.UnitKey]string{0: "bar", 1: "psi"}, nil, "psi"),
+		Entry(
+			"the unit of new samples for a program that names none",
+			map[channel.UnitKey]string{
+				0: "bar",
+				1: "psi",
+			},
+			nil,
+			channel.UnitKey(1),
+			"psi",
+		),
 		Entry("the first unit when new samples have none",
-			map[channel.UnitKey]string{0: "bar"}, nil, "bar"),
+			map[channel.UnitKey]string{0: "bar"}, nil, channel.UnitKey(0), "bar"),
 		Entry("the unit that the program names",
 			map[channel.UnitKey]string{0: "bar", 1: "psi"},
-			[]channel.UnitUse{{Unit: 0}}, "bar"),
-		Entry("no unit for a program that ignores it",
+			[]channel.UnitUse{{Unit: 0}}, channel.UnitKey(0), "bar"),
+		Entry("the first unit without its text for a program that ignores it",
 			map[channel.UnitKey]string{0: "bar", 1: "psi"},
-			[]channel.UnitUse{{Unit: ignored}}, ""),
-		Entry("no unit for a channel with none", nil, nil, ""),
+			[]channel.UnitUse{{Unit: ignored}}, channel.UnitKey(0), ""),
+		Entry("the stored numbers for a program from when a channel lost its unit",
+			map[channel.UnitKey]string{0: "psi", 1: "", 2: "bar"},
+			[]channel.UnitUse{{Unit: 1}}, channel.UnitKey(1), ""),
+		Entry("the oldest samples for a program in a unit that lost its text",
+			map[channel.UnitKey]string{0: "", 1: "bar"},
+			[]channel.UnitUse{{Unit: 0}}, channel.UnitKey(0), ""),
+		Entry("the first unit without its text for a program from before any unit",
+			map[channel.UnitKey]string{1: "psi", 2: "bar"},
+			[]channel.UnitUse{{Unit: 0}}, channel.UnitKey(1), ""),
+		Entry("no unit for a channel with none", nil, nil, channel.UnitKey(0), ""),
 	)
 
 	It("Should take the unit of its own channel only", func() {
 		ch := channel.Channel{RawKey: a, Units: map[channel.UnitKey]string{0: "psi"}}
-		Expect(channel.UnitOf(ch, []channel.UnitUse{{Channel: b, Unit: ignored}})).
-			To(Equal("psi"))
+		_, text := channel.UnitOf(ch, []channel.UnitUse{{Channel: b, Unit: ignored}})
+		Expect(text).To(Equal("psi"))
 	})
+
+	DescribeTable("IsFirstUnit",
+		func(units map[channel.UnitKey]string, key channel.UnitKey, want bool) {
+			Expect(channel.IsFirstUnit(channel.Channel{Units: units}, key)).
+				To(Equal(want))
+		},
+		Entry("the entry of the samples from before a label",
+			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(0), true),
+		Entry("the first entry with text",
+			map[channel.UnitKey]string{0: "", 1: "psi"}, channel.UnitKey(1), true),
+		Entry("a later unit",
+			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(1), false),
+		Entry("a channel with no unit", nil, channel.UnitKey(0), true),
+	)
+
+	DescribeTable("DataTypeIn",
+		func(ch channel.Channel, key channel.UnitKey, want telem.DataType) {
+			Expect(channel.DataTypeIn(ch, key)).To(Equal(want))
+		},
+		Entry("whole numbers in the unit of new samples",
+			channel.Channel{
+				DataType: telem.Int16T,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}, channel.UnitKey(0), telem.Int16T),
+		Entry("whole numbers in another unit",
+			channel.Channel{
+				DataType: telem.Int16T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+			}, channel.UnitKey(0), telem.Float64T),
+		Entry("whole numbers in another entry with the same text",
+			channel.Channel{
+				DataType: telem.Int16T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "psi"},
+			}, channel.UnitKey(0), telem.Int16T),
+		Entry("whole numbers whose new samples have no unit",
+			channel.Channel{
+				DataType: telem.Int16T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: ""},
+			}, channel.UnitKey(0), telem.Int16T),
+		Entry("float32 in another unit",
+			channel.Channel{
+				DataType: telem.Float32T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+			}, channel.UnitKey(0), telem.Float32T),
+		Entry("times",
+			channel.Channel{
+				DataType: telem.TimestampT,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "s", 1: "ms"},
+			}, channel.UnitKey(0), telem.TimestampT),
+	)
 
 	Describe("FirstUnits", func() {
 		It("Should return the labels with a new unit and no old one", func() {

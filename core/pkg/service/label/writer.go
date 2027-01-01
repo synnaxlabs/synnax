@@ -48,7 +48,7 @@ func (w Writer) Create(ctx context.Context, l *Label) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
-	if err := w.handled.Take(ctx, w.tx, l); err != nil {
+	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := l.Validate(); err != nil {
@@ -86,6 +86,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 		ChangeErr(func(_ gorp.Context, l *Label) (*Label, error) {
 			next, err := Reduce(*l, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(l, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

@@ -125,11 +125,10 @@ describe("Measure", () => {
     expect(rows.map(({ label }) => label.text)).toEqual(
       expect.arrayContaining(["ΔX", "ΔY", "Slope", "X", "Y"]),
     );
-    rows.forEach(({ label, value }) =>
+    for (const { label, value } of rows)
       expect(label.x + width(label.text, label.font)).toBeLessThanOrEqual(
         value.x - width(value.text, value.font),
-      ),
-    );
+      );
   });
 
   it("should label a point with its time from zero on a relative axis", () => {

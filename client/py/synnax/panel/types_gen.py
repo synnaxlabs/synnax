@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from synnax import color as color_, project as project_, resource as resource_, user
 from synnax.resource import ID
-from x import filter, spatial, validate
+from x import filter, handle as handle_, spatial, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -74,6 +74,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         projects: Matches the panels in any of the given projects.
         owners: Matches the drafts of any of the given users.
         owned: Matches the drafts, or the shared panels when false.
@@ -85,6 +86,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     projects: list[project_.Key] | None = None
     owners: list[user.Key] | None = None
     owned: bool | None = None
@@ -104,6 +106,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "projects": project_.Key | list[project_.Key],
         "owners": user.Key | list[user.Key],
         "owned": bool,
@@ -121,7 +124,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource_.Name | None = None
 
 
 class ResourceTab(TabBase):
@@ -204,6 +207,8 @@ class Panel(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this panel.
+        handle: Names the panel in files, links, and scripts. It is unique in its
+            project.
         name: Is a human-readable name for the panel.
         root: Is the root of the panel tree.
         icon: Is the key of the icon that marks the panel in lists. When null, the
@@ -215,7 +220,10 @@ class Panel(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource_.Name = Field(min_length=1)
     root: Node = Field(default_factory=lambda: LeafNode(variant="leaf", tabs=[]))
     icon: str | None = None
     color: color_.Ref | None = None

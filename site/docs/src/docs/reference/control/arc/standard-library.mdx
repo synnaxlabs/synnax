@@ -12,7 +12,7 @@ The Arc standard library has modules and built-in functions. To use a module, im
 at the top of the file, then call its functions by their qualified name. A qualified
 name without an `import` is an error.
 
-```arc channels="heartbeat"
+```arc channels="heartbeat" types="heartbeat u8"
 import time
 
 time.interval(period=1s) -> heartbeat
@@ -60,7 +60,7 @@ The comparison functions take two numeric values, `a` and `b`, of the same type,
 give a `bool`. A flow value fills the trigger `a`, and `()` sets `b`. In this example,
 `tank_high` is a `boolean` channel:
 
-```arc channels="tank_pt, tank_high"
+```arc channels="tank_pt, tank_high" types="tank_high bool"
 tank_pt -> gt(b=300.0) -> tank_high
 ```
 

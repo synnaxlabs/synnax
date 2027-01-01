@@ -63,13 +63,9 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const range = Ranger.useResult({ key: item.id.key }).data;
-  const resolve = Color.useResolve();
+  const [color] = Color.useValues([range?.color]);
   return (
-    <Search.Row
-      {...rest}
-      name={item.name}
-      icon={<Icon.Range {...Icon.tint(resolve(range?.color))} />}
-    >
+    <Search.Row {...rest} name={item.name} icon={<Icon.Range {...Icon.tint(color)} />}>
       {range != null && <Tree.When range={range} />}
     </Search.Row>
   );

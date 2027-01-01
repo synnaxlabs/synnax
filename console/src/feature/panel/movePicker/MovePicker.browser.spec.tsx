@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type project } from "@synnaxlabs/client";
+import { panel, type project, ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -26,6 +26,7 @@ import { describe, expect, it } from "vitest";
 import { MovePicker } from "@/feature/panel/movePicker";
 import { Modals } from "@/platform/modals";
 import { createPanelWrapper } from "@/platform/panel/testutil";
+import { createTestRange } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import type { TestStore } from "@/testutil";
 
@@ -147,6 +148,33 @@ describe("MovePicker.use", () => {
       ]);
       expect(panel.findTab(mintedDoc.root, tab.key)).toEqual(tab);
       expect(panel.findTab(srcDoc.root, tab.key)).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ["without the spaces at its ends", " Hot fire ", "Hot fire"],
+    ["with the default name when the name is blank", "  ", "New panel"],
+  ])("should name the minted panel after the range %s", async (_, name, expected) => {
+    const { key: projectKey } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const range = await createTestRange(client, { name });
+    const tab: panel.Tab = {
+      variant: "resource",
+      key: uuid.create(),
+      resource: ranger.resourceID(range.key),
+    };
+    const source = await createPanel(projectKey, [tab]);
+    const store = await openPicker(source, tab);
+    const item = await screen.findByText("Create panel");
+    await act(async () => {
+      fireEvent.click(item);
+    });
+    await waitFor(async () => {
+      const selected = Session.Panel.selectSelected(store.getState());
+      if (selected == null || selected === source.key)
+        throw new Error("no minted panel selected");
+      expect((await client.panels.retrieve(selected)).name).toEqual(expected);
     });
   });
 

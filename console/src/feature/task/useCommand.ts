@@ -68,7 +68,7 @@ export const useCommand = (): ((
       targets.map(({ key }) => ({ task: key, type: command }));
     const arcTasks = tasks.filter(({ type }) => type === arc.task.TYPE);
     let otherTasks = tasks.filter(({ type }) => type !== arc.task.TYPE);
-    if (command === "stop") otherTasks.forEach(({ key }) => deploys.cancel(key));
+    if (command === "stop") for (const { key } of otherTasks) deploys.cancel(key);
     else if (client != null) {
       const toDeploy = otherTasks.filter(
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
@@ -84,7 +84,7 @@ export const useCommand = (): ((
     if (otherTasks.length > 0)
       void runCommand(commandsOf(otherTasks)).then((ran) => {
         if (ran && command === "start")
-          otherTasks.forEach(({ type }) => capture("task_started", { type }));
+          for (const { type } of otherTasks) capture("task_started", { type });
       });
     if (arcTasks.length > 0) runArcCommand(commandsOf(arcTasks));
   };

@@ -144,15 +144,13 @@ const getGhostOffset = (
   horizontal: boolean,
 ): number => {
   const tabs = selector.querySelectorAll<HTMLElement>(KEY_SELECTOR);
-  if (tabs.length === 0) {
+  const last = tabs[tabs.length - 1];
+  if (last == null) {
     const { paddingLeft, paddingTop } = getComputedStyle(selector);
     return parseFloat(horizontal ? paddingLeft : paddingTop) || 0;
   }
-  if (index < tabs.length) {
-    const tab = tabs[index];
-    return horizontal ? tab.offsetLeft : tab.offsetTop;
-  }
-  const last = tabs[tabs.length - 1];
+  const tab = tabs[index];
+  if (tab != null) return horizontal ? tab.offsetLeft : tab.offsetTop;
   const end = horizontal
     ? last.offsetLeft + last.offsetWidth
     : last.offsetTop + last.offsetHeight;
@@ -214,31 +212,32 @@ const applyReorderPreview = (
 ): Ghost | null => {
   const tabs = Array.from(selector.querySelectorAll<HTMLElement>(KEY_SELECTOR));
   const dragged = tabs.findIndex((t) => t.getAttribute(KEY_ATTRIBUTE) === draggedKey);
-  if (dragged === -1) return null;
+  const draggedTab = tabs[dragged];
+  if (draggedTab == null) return null;
   const start = (tab: HTMLElement): number =>
     horizontal ? tab.offsetLeft : tab.offsetTop;
   const size = (tab: HTMLElement): number =>
     horizontal ? tab.offsetWidth : tab.offsetHeight;
-  const width = size(tabs[dragged]);
+  const width = size(draggedTab);
   const slide = getSlide(selector, width, horizontal);
   const axis = horizontal ? "X" : "Y";
-  tabs.forEach((tab, i) => {
+  let i = -1;
+  for (const tab of tabs) {
+    i++;
     if (i === dragged) {
       tab.classList.add(HAULED_CLASS);
       tab.style.transform = "";
-      return;
+      continue;
     }
     let shift = 0;
     if (dragged < i && i < index) shift = -slide;
     else if (index <= i && i < dragged) shift = slide;
     tab.style.transform = shift === 0 ? "" : `translate${axis}(${shift}px)`;
-  });
+  }
   // Dragging toward the end, the tabs it passed slid back over its slot, so the ghost
   // opens one width short of the last passed tab's trailing edge.
-  const offset =
-    index <= dragged
-      ? start(tabs[index])
-      : start(tabs[index - 1]) + size(tabs[index - 1]) - width;
+  const over = tabs.at(index <= dragged ? index : index - 1)!;
+  const offset = index <= dragged ? start(over) : start(over) + size(over) - width;
   return { offset, size: width };
 };
 
@@ -254,10 +253,12 @@ const applyInsertPreview = (
 ): void => {
   const slide = getSlide(selector, width, horizontal);
   const axis = horizontal ? "X" : "Y";
-  selector.querySelectorAll<HTMLElement>(KEY_SELECTOR).forEach((tab, i) => {
+  let i = 0;
+  for (const tab of selector.querySelectorAll<HTMLElement>(KEY_SELECTOR)) {
     const shift = i < index ? 0 : slide;
     tab.style.transform = shift === 0 ? "" : `translate${axis}(${shift}px)`;
-  });
+    i++;
+  }
 };
 
 /**
@@ -267,17 +268,17 @@ const applyInsertPreview = (
  */
 const resetTabs = (selector: HTMLElement, snap: boolean): void => {
   const tabs = Array.from(selector.querySelectorAll<HTMLElement>(KEY_SELECTOR));
-  if (snap) tabs.forEach((tab) => (tab.style.transition = "none"));
-  tabs.forEach((tab) => {
+  if (snap) for (const tab of tabs) tab.style.transition = "none";
+  for (const tab of tabs) {
     tab.classList.remove(HAULED_CLASS);
     tab.style.transform = "";
-  });
+  }
   if (!snap) return;
   // Reading the offset forces a reflow so the transition reset applies to the new
   // positions.
   // eslint-disable-next-line @typescript-eslint/no-meaningless-void-operator
   void selector.offsetHeight;
-  tabs.forEach((tab) => (tab.style.transition = ""));
+  for (const tab of tabs) tab.style.transition = "";
 };
 
 /**
@@ -522,7 +523,7 @@ export const Selector = ({
       target = current === -1 ? 0 : (current + delta + tabs.length) % tabs.length;
     }
     e.preventDefault();
-    tabs[target].focus();
+    tabs[target]?.focus();
   };
 
   // Kept on the strip rather than on each tab so one selection change schedules one

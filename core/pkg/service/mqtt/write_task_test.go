@@ -779,6 +779,24 @@ var _ = Describe("Write task", func() {
 		}),
 	)
 
+	It("Should stop while the client blocks a publish", func(ctx SpecContext) {
+		stall := newPublishStall(true)
+		factory = stall.factory()
+		ch := createVirtual(ctx, telem.Float64T)
+		_, configured := start(ctx, writeConfig(dev, fieldTarget(
+			ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+		)))
+		DeferCleanup(stall.release)
+		stall.armed.Store(true)
+		command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+			g.Expect(stall.stalled.Load()).To(BeTrue())
+		})
+		stopped := make(chan error, 1)
+		go func() { stopped <- configured.Stop(ctx) }()
+		Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+		Expect(publishWatchers()).To(BeNumerically(">", 0))
+	})
+
 	Describe("Configuration errors", func() {
 		expectRejected := func(ctx context.Context, t task.Task, message string) {
 			GinkgoHelper()

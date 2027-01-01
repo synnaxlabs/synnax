@@ -105,7 +105,7 @@ export class Store {
 
   private emit(next: readonly Entry[]): void {
     this.stack = next;
-    this.listeners.forEach((l) => l());
+    for (const l of this.listeners) l();
   }
 
   /**
@@ -160,11 +160,11 @@ export class Store {
 
   /** clear dismisses every open modal, busy and guarded ones included. */
   clear(): void {
-    this.stack.forEach((e) => {
+    for (const e of this.stack) {
       e.setBusy(false);
       e.setGuard(undefined);
       void e.dismiss();
-    });
+    }
   }
 }
 

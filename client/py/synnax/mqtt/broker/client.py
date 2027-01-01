@@ -94,6 +94,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Broker: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -130,8 +141,8 @@ class Client:
     ) -> Broker | list[Broker]:
         """Retrieves MQTT brokers. With no arguments, retrieves every broker.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and a broker must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and a broker must match every field.
 
         :param key: Retrieves the one broker with this key.
         :param where: A filter tree that the brokers must also match.
@@ -141,8 +152,8 @@ class Client:
         :param after: Retrieves the brokers strictly past this position in their order.
         :param include_status: Whether to populate the status of each broker.
         :param one: Returns one broker for any filter.
-        :returns: One broker for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of brokers.
+        :returns: One broker for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of brokers.
         :raises NotFoundError: If one broker is wanted and none matches.
         :raises MultipleFoundError: If one broker is wanted and more than one matches.
         """

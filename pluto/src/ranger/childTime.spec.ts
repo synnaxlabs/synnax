@@ -178,24 +178,23 @@ const NOT_RUNNING: Case[] = [
 
 describe("childTimeRange", () => {
   describe("planned parent", () => {
-    NOT_RUNNING.forEach(({ name, parent, children, want }) =>
+    for (const { name, parent, children, want } of NOT_RUNNING)
       it(`should suggest ${name}`, () => {
         expect(Ranger.childTimeRange(tr(parent), children.map(tr), at(1))).toEqual(
           tr(want),
         );
-      }),
-    );
+      });
   });
 
   describe("ended parent", () => {
-    NOT_RUNNING.filter(({ parent: [, end] }) => end !== OPEN).forEach(
-      ({ name, parent, children, want }) =>
-        it(`should suggest ${name}`, () => {
-          expect(Ranger.childTimeRange(tr(parent), children.map(tr), at(23))).toEqual(
-            tr(want),
-          );
-        }),
-    );
+    for (const { name, parent, children, want } of NOT_RUNNING.filter(
+      ({ parent: [, end] }) => end !== OPEN,
+    ))
+      it(`should suggest ${name}`, () => {
+        expect(Ranger.childTimeRange(tr(parent), children.map(tr), at(23))).toEqual(
+          tr(want),
+        );
+      });
   });
 
   describe("running parent", () => {

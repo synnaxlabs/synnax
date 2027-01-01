@@ -158,6 +158,25 @@ export const widestOf = (
   return notation.stringifyNumber(whole, precision, n);
 };
 
+/**
+ * @returns a value with all its decimals, or an empty string for NaN. Other programs
+ * read it as a number, so an exponent has a plain E.
+ */
+export const textOf = (
+  value: number,
+  precision?: number,
+  n?: notation.Notation,
+): string =>
+  Number.isNaN(value)
+    ? ""
+    : notation
+        .stringifyNumber(
+          value,
+          precision ?? valueState.shape.precision.parse(undefined),
+          n ?? valueState.shape.notation.parse(undefined),
+        )
+        .replace("ᴇ", "E");
+
 /** What sets the room that {@link groupEdge} returns, in px. */
 export interface GroupEdgeOptions {
   /** The base size of the theme. */
@@ -344,13 +363,11 @@ export class Value
     return this.state.box;
   }
 
-  /**
-   * The last value with all its decimals, or an empty string before one arrives. Other
-   * programs read it as a number, so an exponent has a plain E.
-   */
-  get text(): string {
-    const value = this.internal.live.source.value().data;
-    return Number.isNaN(value) ? "" : this.format(value).replace("ᴇ", "E");
+  /** The last value as {@link textOf} gives it, or null while it loads. */
+  get text(): string | null {
+    const { data: value, status } = this.internal.live.source.value();
+    if (Number.isNaN(value) && status.variant === "loading") return null;
+    return textOf(value, this.state.precision, this.state.notation);
   }
 
   private get missing(): Missing | undefined {

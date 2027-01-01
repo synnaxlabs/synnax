@@ -21,15 +21,7 @@
 
 namespace arc::stl::selector {
 namespace {
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::ChannelInput},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 /// @brief Builds an IR with a source node connected to a select node.
 /// The select node has one input and two outputs ("true" at index 0,

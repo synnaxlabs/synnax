@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 Rename a [channel](/reference/channels) to give it a clearer name. Delete a channel to
@@ -23,9 +24,9 @@ remove it and all of its data.
   <Fragment slot="console">
 
 Right-click the channel in the channels toolbar and select **Rename**. Type the new name
-and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change. You can also
-rename the channel on its page: right-click it and select **Open**.
+and press <Keys keys="Enter" />. When the rename changes other records, such as the text
+of an Arc automation, a dialog lists them. Click **Rename** to apply the change. You can
+also rename the channel on its page: right-click it and select **Open**.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 

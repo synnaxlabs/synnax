@@ -13,7 +13,9 @@ import { GroupBox } from "@/schematic/node/groupBox";
 
 const hosts: HTMLElement[] = [];
 
-afterEach(() => hosts.splice(0).forEach((h) => h.remove()));
+afterEach(() => {
+  for (const h of hosts.splice(0)) h.remove();
+});
 
 /** draw mounts shapes in an svg 300 by 200 pixels that stretches a view box 150 by
  * 100 to fill it, as a container stretches its custom outline, under a zoom. */
@@ -48,10 +50,10 @@ describe("GroupBox.traceOf", () => {
     const near = GroupBox.traceOf(draw(ELLIPSE, 1));
     const far = GroupBox.traceOf(draw(ELLIPSE, 2.5));
     expect(far?.rings[0].points.length).toBeGreaterThan(0);
-    far?.rings[0].points.forEach((p, i) => {
+    for (const [i, p] of far!.rings[0].points.entries()) {
       expect(p.x).toBeCloseTo(near!.rings[0].points[i].x, 0);
       expect(p.y).toBeCloseTo(near!.rings[0].points[i].y, 0);
-    });
+    }
   });
 
   it("should trace each part of a path that jumps as its own ring", () => {

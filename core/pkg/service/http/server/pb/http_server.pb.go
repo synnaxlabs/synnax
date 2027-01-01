@@ -245,29 +245,32 @@ type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the server.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver connects to the server.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the server.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// transport is how the Driver connects to the server: in plain text or over TLS.
-	Transport *pb1.Transport `protobuf:"bytes,4,opt,name=transport,proto3" json:"transport,omitempty"`
+	Transport *pb1.Transport `protobuf:"bytes,5,opt,name=transport,proto3" json:"transport,omitempty"`
 	// address is the address of the server. An absent port takes 443 over TLS and 80 in
 	// plain text.
-	Address *pb2.Address `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`
+	Address *pb2.Address `protobuf:"bytes,6,opt,name=address,proto3" json:"address,omitempty"`
 	// base_path is the path that prefixes the path of every request.
-	BasePath string `protobuf:"bytes,6,opt,name=base_path,json=basePath,proto3" json:"base_path,omitempty"`
+	BasePath string `protobuf:"bytes,7,opt,name=base_path,json=basePath,proto3" json:"base_path,omitempty"`
 	// timeout is the timeout of each request.
-	Timeout int64 `protobuf:"varint,7,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	Timeout int64 `protobuf:"varint,8,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	// max_concurrent_requests is the largest number of requests in flight to the server.
-	MaxConcurrentRequests uint32 `protobuf:"varint,8,opt,name=max_concurrent_requests,json=maxConcurrentRequests,proto3" json:"max_concurrent_requests,omitempty"`
+	MaxConcurrentRequests uint32 `protobuf:"varint,9,opt,name=max_concurrent_requests,json=maxConcurrentRequests,proto3" json:"max_concurrent_requests,omitempty"`
 	// auth holds the credentials that the Driver sends with each request.
-	Auth *pb3.Auth `protobuf:"bytes,9,opt,name=auth,proto3" json:"auth,omitempty"`
+	Auth *pb3.Auth `protobuf:"bytes,10,opt,name=auth,proto3" json:"auth,omitempty"`
 	// health_check is the request that the Driver checks the server with.
-	HealthCheck *HealthCheck `protobuf:"bytes,10,opt,name=health_check,json=healthCheck,proto3" json:"health_check,omitempty"`
+	HealthCheck *HealthCheck `protobuf:"bytes,11,opt,name=health_check,json=healthCheck,proto3" json:"health_check,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb4.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb4.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +308,13 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Server) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -685,14 +695,16 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb5.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb5.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb5.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the servers in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the servers in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -751,6 +763,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb5.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -1095,23 +1114,24 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xfd\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x95\x04\n" +
 	"\x06Server\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x127\n" +
-	"\ttransport\x18\x04 \x01(\v2\x19.service.tls.pb.TransportR\ttransport\x12+\n" +
-	"\aaddress\x18\x05 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x1b\n" +
-	"\tbase_path\x18\x06 \x01(\tR\bbasePath\x12\x18\n" +
-	"\atimeout\x18\a \x01(\x03R\atimeout\x126\n" +
-	"\x17max_concurrent_requests\x18\b \x01(\rR\x15maxConcurrentRequests\x12.\n" +
-	"\x04auth\x18\t \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12F\n" +
-	"\fhealth_check\x18\n" +
-	" \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x126\n" +
-	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\f \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x127\n" +
+	"\ttransport\x18\x05 \x01(\v2\x19.service.tls.pb.TransportR\ttransport\x12+\n" +
+	"\aaddress\x18\x06 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x1b\n" +
+	"\tbase_path\x18\a \x01(\tR\bbasePath\x12\x18\n" +
+	"\atimeout\x18\b \x01(\x03R\atimeout\x126\n" +
+	"\x17max_concurrent_requests\x18\t \x01(\rR\x15maxConcurrentRequests\x12.\n" +
+	"\x04auth\x18\n" +
+	" \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12F\n" +
+	"\fhealth_check\x18\v \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x126\n" +
+	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\r\x10\x0e\"B\n" +
+	"\x06_groupJ\x04\b\x0e\x10\x0f\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.http_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1128,23 +1148,25 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2#.service.http_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xd9\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x96\x04\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.http_server.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.http_server.pb.WhereListR\x02or\x124\n" +
 	"\x03not\x18\x03 \x01(\v2\x1d.service.http_server.pb.WhereH\x00R\x03not\x88\x01\x01\x126\n" +
-	"\x03key\x18\x04 \x01(\v2\x1f.service.http_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12;\n" +
-	"\x04rack\x18\x06 \x01(\v2\".service.http_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12<\n" +
-	"\x06groups\x18\a \x01(\v2$.service.http_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x1f.service.http_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12;\n" +
+	"\x04rack\x18\a \x01(\v2\".service.http_server.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12<\n" +
+	"\x06groups\x18\b \x01(\v2$.service.http_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\t\x10\n" +
-	"\">\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\v\">\n" +
 	"\x15ResponseStringPayload\x12%\n" +
 	"\x0eexpected_value\x18\x01 \x01(\tR\rexpectedValue\">\n" +
 	"\x15ResponseNumberPayload\x12%\n" +
@@ -1217,19 +1239,20 @@ var file_core_pkg_service_http_server_pb_http_server_proto_depIdxs = []int32{
 	4,  // 13: service.http_server.pb.Where.or:type_name -> service.http_server.pb.WhereList
 	10, // 14: service.http_server.pb.Where.not:type_name -> service.http_server.pb.Where
 	6,  // 15: service.http_server.pb.Where.key:type_name -> service.http_server.pb.UuidSet
-	23, // 16: service.http_server.pb.Where.name:type_name -> x.filter.pb.String
-	8,  // 17: service.http_server.pb.Where.rack:type_name -> service.http_server.pb.RackKeySet
-	9,  // 18: service.http_server.pb.Where.groups:type_name -> service.http_server.pb.GroupKeyList
-	0,  // 19: service.http_server.pb.Response.base_response:type_name -> service.http_server.pb.BaseResponse
-	11, // 20: service.http_server.pb.Response.string:type_name -> service.http_server.pb.ResponseStringPayload
-	12, // 21: service.http_server.pb.Response.number:type_name -> service.http_server.pb.ResponseNumberPayload
-	13, // 22: service.http_server.pb.Response.boolean:type_name -> service.http_server.pb.ResponseBooleanPayload
-	14, // 23: service.http_server.pb.Response.null:type_name -> service.http_server.pb.ResponseNullPayload
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	23, // 16: service.http_server.pb.Where.handle:type_name -> x.filter.pb.String
+	23, // 17: service.http_server.pb.Where.name:type_name -> x.filter.pb.String
+	8,  // 18: service.http_server.pb.Where.rack:type_name -> service.http_server.pb.RackKeySet
+	9,  // 19: service.http_server.pb.Where.groups:type_name -> service.http_server.pb.GroupKeyList
+	0,  // 20: service.http_server.pb.Response.base_response:type_name -> service.http_server.pb.BaseResponse
+	11, // 21: service.http_server.pb.Response.string:type_name -> service.http_server.pb.ResponseStringPayload
+	12, // 22: service.http_server.pb.Response.number:type_name -> service.http_server.pb.ResponseNumberPayload
+	13, // 23: service.http_server.pb.Response.boolean:type_name -> service.http_server.pb.ResponseBooleanPayload
+	14, // 24: service.http_server.pb.Response.null:type_name -> service.http_server.pb.ResponseNullPayload
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_http_server_pb_http_server_proto_init() }

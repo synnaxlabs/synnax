@@ -88,9 +88,10 @@ export class StringValue
     return this.state.box;
   }
 
-  /** The last value, or an empty string before one arrives. */
-  get text(): string {
-    return this.internal.live.source.value().data;
+  /** The last value, an empty string when there is none, or null while it loads. */
+  get text(): string | null {
+    const { data, status } = this.internal.live.source.value();
+    return data === "" && status.variant === "loading" ? null : data;
   }
 
   private get textColor(): color.Color {

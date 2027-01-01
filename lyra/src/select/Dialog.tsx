@@ -78,10 +78,17 @@ const subscribe = (): destructor.Destructor => destructor.NOOP;
 const getSnapshot = (): boolean => true;
 const getServerSnapshot = (): boolean => false;
 
-const Closed = ({ children }: PropsWithChildren): ReactNode => {
-  const [detached] = useState(() => document.createElement("div"));
-  return createPortal(<ClosedContext value>{children}</ClosedContext>, detached);
+// React attaches a listener for every event to each new portal container, so all closed
+// dialogs share one. It is made on first use, since the server has no document.
+let detached: HTMLElement | null = null;
+
+const getDetached = (): HTMLElement => {
+  detached ??= document.createElement("div");
+  return detached;
 };
+
+const Closed = ({ children }: PropsWithChildren): ReactNode =>
+  createPortal(<ClosedContext value>{children}</ClosedContext>, getDetached());
 
 // The dialog opens on its first choice, as a native dropdown does. A fetched list can
 // load the choice after the dialog is placed, so the reveal waits for it once, until

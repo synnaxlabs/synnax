@@ -33,11 +33,11 @@ var _ = Describe("Check: a block that WrapBlock wraps", func() {
 		func(body string) {
 			Expect(parser.ParseBlock(parser.WrapBlock(body))).ToNot(BeNil())
 		},
-		Entry("a line comment", "x // c"),
-		Entry("a line comment after a CRLF line end", "a\r\nb // c"),
-		Entry("a line comment and a CRLF line end", "x // c\r\n"),
-		Entry("a line comment and a CR", "x // c\r"),
-		Entry("a closed block comment", "x /* c */"),
+		Entry("a line comment", "x := 1 // c"),
+		Entry("a line comment after a CRLF line end", "a := 1\r\nb := 2 // c"),
+		Entry("a line comment and a CRLF line end", "x := 1 // c\r\n"),
+		Entry("a line comment and a CR", "x := 1 // c\r"),
+		Entry("a closed block comment", "x := 1 /* c */"),
 		Entry("a block comment over two lines", "x := 1 /* a\n b */"),
 		Entry("comments only", "// only\n// comments"),
 		Entry("no text", ""),

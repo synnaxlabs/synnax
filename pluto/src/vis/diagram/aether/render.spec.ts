@@ -151,9 +151,8 @@ describe("diagram render counts", () => {
       ...clears(m.recorder.lower2d.calls),
     ];
     expect(cleared.length).toBeGreaterThan(0);
-    cleared.forEach((c) =>
-      expect(box.areaIsZero(box.intersection(c, other))).toBe(true),
-    );
+    for (const c of cleared)
+      expect(box.areaIsZero(box.intersection(c, other))).toBe(true);
   });
 
   it("should clear the box of a deleted value and draw no other value", () => {

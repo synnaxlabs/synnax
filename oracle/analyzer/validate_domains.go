@@ -83,25 +83,7 @@ func validateOmitRefs(
 		case resolution.DistinctForm:
 			check(form.Base, "its base type")
 		case resolution.StructForm:
-			// A struct with a parent absent from lang declares its inherited fields
-			// itself, so only those fields must exist there.
-			fields := form.Fields
-			if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
-				parent, ok := ref.Resolve(table)
-				return ok && omit.IsAbsent(parent, lang)
-			}) {
-				fields = resolution.UnifiedFields(t, table)
-			} else {
-				for _, ext := range form.Extends {
-					check(ext, "its extends clause")
-				}
-			}
-			for _, f := range fields {
-				if fieldEscapesLang(f, lang) {
-					continue
-				}
-				check(f.Type, "field "+f.Name)
-			}
+			checkStructRefs(table, lang, t, form, check)
 		}
 	}
 	for _, k := range table.Constants {
@@ -110,6 +92,36 @@ func validateOmitRefs(
 				table, lang, diag, k.Namespace, k.QualifiedName, k.Type, "its type",
 			)
 		}
+	}
+}
+
+// checkStructRefs calls check with each type that t, a struct of form, references in
+// lang and with where it does.
+func checkStructRefs(
+	table *resolution.Table,
+	lang string,
+	t resolution.Type,
+	form resolution.StructForm,
+	check func(ref resolution.TypeRef, context string),
+) {
+	// A struct with a parent absent from lang declares its inherited fields itself, so
+	// only those fields must exist there.
+	fields := form.Fields
+	if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
+		parent, ok := ref.Resolve(table)
+		return ok && omit.IsAbsent(parent, lang)
+	}) {
+		fields = resolution.UnifiedFields(t, table)
+	} else {
+		for _, ext := range form.Extends {
+			check(ext, "its extends clause")
+		}
+	}
+	for _, f := range fields {
+		if fieldEscapesLang(f, lang) {
+			continue
+		}
+		check(f.Type, "field "+f.Name)
 	}
 }
 

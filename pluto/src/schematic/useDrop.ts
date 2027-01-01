@@ -135,7 +135,7 @@ export const useDrop = ({
     const position = xy.truncate(screenToFlowPosition(client), 0);
     // A part dropped inside a container joins it.
     const parent = Group.containerAt(read()?.nodes ?? [], position) ?? undefined;
-    symbols.forEach(({ data }) => addNode({ ...data, position, parent }));
+    for (const { data } of symbols) addNode({ ...data, position, parent });
     if (channels.length > 0) {
       const target = event.target instanceof Element ? event.target : null;
       const node =

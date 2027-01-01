@@ -9,6 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
@@ -426,7 +427,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch: async () => ["a"],
-        compose: (records) => records[0].value + (foreign.get("x")?.value ?? 0),
+        compose: (records) => mustAt(records, 0).value + (foreign.get("x")?.value ?? 0),
         keyOf: (q) => q.k,
         triggers: [query.trigger(foreign, () => ["a"])],
         single: true,
@@ -1302,7 +1303,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         single: true,
         triggers: [query.trigger(foreign, () => "refetch")],
       });
@@ -1330,7 +1331,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         keyOf: (q) => q.k,
         single: true,
         triggers: [query.trigger(foreign, () => "refetch")],
@@ -1357,7 +1358,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         matches: (r) => r.value < 100,
         single: true,
         triggers: [query.trigger(foreign, () => "refetch")],
@@ -1371,7 +1372,7 @@ describe("Answers", () => {
       found = false;
       foreign.set("f", rec("f", 1));
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
-      await expect(fetch.mock.results[1].value).rejects.toThrow(NotFoundError);
+      await expect(mustAt(fetch.mock.results, 1).value).rejects.toThrow(NotFoundError);
       await sleep.sleep(TimeSpan.milliseconds(10));
       expect(handler).toHaveBeenCalledTimes(notified);
       expect(expectDeleted(answers.getCached(qA)).corpse).toEqual(6);
@@ -1397,7 +1398,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         matches: (r) => r.value < 100,
         single: true,
         triggers: [query.trigger(foreign, () => "refetch")],
@@ -1429,7 +1430,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         keyOf: (q) => q.k,
         single: true,
       });
@@ -1486,7 +1487,7 @@ describe("Answers", () => {
         name: "thing",
         table,
         fetch,
-        compose: (records) => records[0].value,
+        compose: (records) => mustAt(records, 0).value,
         keyOf: (q) => q.k,
         single: true,
         triggers: [query.trigger(foreign, () => "refetch")],
@@ -1500,7 +1501,7 @@ describe("Answers", () => {
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
       table.delete("a");
       resolve();
-      await fetch.mock.results[1].value;
+      await mustAt(fetch.mock.results, 1).value;
       expect(expectDeleted(answers.getCached(qA)).corpse).toEqual(6);
       expect(expectDeleted(handler.mock.lastCall?.[0]).corpse).toEqual(6);
     });
@@ -2456,10 +2457,10 @@ describe("Answers", () => {
 
       it("refetches after the first fetch settles", async () => {
         const { answers, fetches, handler, pending } = setup();
-        fetches[0].resolve([]);
+        mustAt(fetches, 0).resolve([]);
         expect(await pending).toEqual([rec("a", 5)]);
         await expect.poll(() => fetches.length).toBe(2);
-        fetches[1].resolve(["a"]);
+        mustAt(fetches, 1).resolve(["a"]);
         await expect.poll(() => handler.mock.calls.length).toBe(2);
         expect(handler).toHaveBeenLastCalledWith([rec("a", 5)]);
         expect(answers.getCached({ min: 3 })).toEqual([rec("a", 5)]);
@@ -2467,10 +2468,10 @@ describe("Answers", () => {
 
       it("refetches after the first fetch fails", async () => {
         const { answers, fetches, handler, pending } = setup();
-        fetches[0].reject(new Error("unreachable"));
+        mustAt(fetches, 0).reject(new Error("unreachable"));
         await expect(pending).rejects.toThrow("unreachable");
         await expect.poll(() => fetches.length).toBe(2);
-        fetches[1].resolve(["a"]);
+        mustAt(fetches, 1).resolve(["a"]);
         await expect.poll(() => answers.getCached({ min: 3 })).toEqual([rec("a", 5)]);
         expect(handler).toHaveBeenLastCalledWith([rec("a", 5)]);
       });
@@ -2732,7 +2733,7 @@ describe("Answers", () => {
       const table = newTable();
       let members: string[] = [];
       const fetch = vi.fn(async () => {
-        members.forEach((key) => table.set(key, rec(key, 1)));
+        for (const key of members) table.set(key, rec(key, 1));
         return [...members];
       });
       const answers = searchSpace(table, fetch, { teardownGrace: TimeSpan.ZERO });
@@ -2758,7 +2759,7 @@ describe("Answers", () => {
         const snapshot = [...members];
         if (fetch.mock.calls.length === 1)
           await new Promise<void>((resolve) => (release = resolve));
-        snapshot.forEach((key) => table.set(key, rec(key, 1)));
+        for (const key of snapshot) table.set(key, rec(key, 1));
         return snapshot;
       });
       const answers = searchSpace(table, fetch);
@@ -3374,7 +3375,7 @@ describe("referential stability", () => {
       name: "doc",
       table,
       fetch,
-      compose: (records) => records[0],
+      compose: (records) => mustAt(records, 0),
       keyOf: (query) => query.k,
       single: true,
     });
@@ -3390,7 +3391,10 @@ describe("referential stability", () => {
       name: "doc",
       table,
       fetch,
-      compose: (records) => ({ ...records[0], name: `${records[0].name}${suffix()}` }),
+      compose: (records) => ({
+        ...mustAt(records, 0),
+        name: `${mustAt(records, 0).name}${suffix()}`,
+      }),
       keyOf: (query) => query.k,
       single: true,
     });
@@ -3446,7 +3450,10 @@ describe("referential stability", () => {
         table.set("a", doc("a", "one"));
         return ["a"];
       },
-      compose: (records) => ({ ...records[0], name: `${records[0].name}${suffix}` }),
+      compose: (records) => ({
+        ...mustAt(records, 0),
+        name: `${mustAt(records, 0).name}${suffix}`,
+      }),
       keyOf: (query) => query.k,
       single: true,
       triggers: [query.trigger(foreign, () => ["a"])],

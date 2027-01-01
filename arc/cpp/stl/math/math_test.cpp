@@ -534,6 +534,30 @@ TEST(MathAvgTest, ReadsAVariableBoundDurationOnEachBatch) {
     EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 150.0);
 }
 
+/// @brief it should keep one window for a duration at the maximum.
+TEST(MathAvgTest, KeepsOneWindowForADurationAtTheMaximum) {
+    TestSetup setup(
+        types::Kind::F64,
+        "avg",
+        {var_param("duration", types::Kind::I64)},
+        false,
+        types::Kind::Invalid,
+        {var_node(types::Kind::I64)}
+    );
+    auto node = setup.create_node();
+
+    const auto w = ASSERT_NIL_P(setup.state->node("w"));
+    *w.output(0) = x::telem::Series(
+        std::vector<int64_t>{std::numeric_limits<int64_t>::max()}
+    );
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+}
+
 TEST(MathAvgTest, ResetsWithSignal) {
     TestSetup setup(types::Kind::F64, "avg", {}, true);
     auto node = setup.create_node();

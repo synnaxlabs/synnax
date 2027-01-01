@@ -27,6 +27,7 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/curl/curl.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 #include "driver/websocket/client.h"
@@ -215,6 +216,29 @@ TEST(Client, SendsHeadersAndQuery) {
     cfg.headers = {"X-Token: abc123"};
     auto client = ASSERT_NIL_P(Client::connect(cfg));
     ASSERT_EQ(next(*client), "abc123,temps");
+}
+
+/// @brief it should name the Driver in the User-Agent header of the upgrade request,
+/// unless its headers hold one, in any letter case.
+TEST(Client, SendsUserAgent) {
+    testutil::Server server;
+    server.http().WebSocket(
+        "/ws",
+        [](const httplib::Request &req, httplib::ws::WebSocket &ws) {
+            std::string agents;
+            for (std::size_t i = 0; i < req.get_header_value_count("User-Agent"); i++)
+                agents += req.get_header_value("User-Agent", "", i) + ";";
+            ws.send(agents);
+            ws.close();
+        }
+    );
+    server.start();
+    auto cfg = config(server.url("/ws"));
+    const auto by_default = ASSERT_NIL_P(Client::connect(cfg));
+    EXPECT_EQ(next(*by_default), curl::user_agent() + ";");
+    cfg.headers = {"user-agent: custom/1.0"};
+    const auto by_header = ASSERT_NIL_P(Client::connect(cfg));
+    EXPECT_EQ(next(*by_header), "custom/1.0;");
 }
 
 /// @brief it should offer a subprotocol through a Sec-WebSocket-Protocol header, and

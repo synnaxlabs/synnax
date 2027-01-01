@@ -85,11 +85,10 @@ const isFaded = async (
   const channels = [config.channel, config.stateChannel].filter(
     (key): key is channel.Key => typeof key === "number",
   );
-  await waitFor(() =>
-    channels.forEach((key) =>
-      expect(sources.has(key) || textSources.has(key)).toBe(true),
-    ),
-  );
+  await waitFor(() => {
+    for (const key of channels)
+      expect(sources.has(key) || textSources.has(key)).toBe(true);
+  });
   await settleAfter(() => {
     sources.get(STATE)?.setValue(40);
     textSources.get(STATE)?.setValue("Chilldown");

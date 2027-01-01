@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdint>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -390,7 +391,12 @@ TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
         .method = "POST",
         .path = "/ping",
         .headers = {{.name = "X-Probe", .value = "1"}},
-        .query_params = {{.parameter = "deep", .value = "true"}},
+        .query_params =
+            {
+                {.parameter = "part", .value = "pump"},
+                {.parameter = "deep", .value = "true"},
+                {.parameter = "part", .value = "fan"},
+            },
         .body = R"({"check": "heartbeat"})",
     };
     EXPECT_EQ(check(server).variant, synnax::status::VARIANT_SUCCESS);
@@ -399,7 +405,14 @@ TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
     EXPECT_EQ(received[0].method, Method::POST);
     EXPECT_EQ(received[0].body, R"({"check": "heartbeat"})");
     EXPECT_EQ(received[0].headers.find("X-Probe")->second, "1");
-    EXPECT_EQ(received[0].query_params.find("deep")->second, "true");
+    EXPECT_EQ(
+        received[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"deep", "true"},
+            {"part", "pump"},
+            {"part", "fan"},
+        })
+    );
     mock.stop();
 }
 
@@ -712,8 +725,8 @@ sample_once(const std::shared_ptr<synnax::Synnax> &client, const x::json::json &
     cmd.key = "cmd-1";
     cmd.args = args;
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    return ctx->statuses.back();
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    return ctx->last_status();
 }
 
 /// @returns a draft request message that sends method to path, with no body.
@@ -1063,8 +1076,8 @@ synnax::task::Status exec_once(
     const auto ctx = std::make_shared<task::MockContext>(client);
     Scanner scanner(ctx, task, std::make_shared<Processor>(), reader);
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    return ctx->statuses.back();
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    return ctx->last_status();
 }
 
 /// @brief runs a test connection command with args on a scanner that reaches no Core.

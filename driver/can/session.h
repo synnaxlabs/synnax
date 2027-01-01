@@ -44,7 +44,7 @@ constexpr std::size_t QUEUE_SIZE = 8192;
 
 /// @brief RECEIVE_TIMEOUT is the longest that the receive loop of a session waits on
 /// its port before it sets new filters or stops.
-const x::telem::TimeSpan RECEIVE_TIMEOUT = 20 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan RECEIVE_TIMEOUT = 20 * x::telem::MILLISECOND;
 
 class Session;
 

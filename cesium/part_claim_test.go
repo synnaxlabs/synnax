@@ -290,7 +290,9 @@ var _ = Describe("Claims over parts", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		mem, errs = fstestutil.Intercept(fs.NewMem()), make(chan error, 10)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken = watchHeads()
 		open(ctx)
 		DeferCleanup(func(ctx SpecContext) {
@@ -546,7 +548,9 @@ var _ = Describe("Claims in a stretch over parts", func() {
 	It("Should refuse a writer that starts in the gap after a parted segment of a "+
 		"stretch", func(ctx SpecContext) {
 		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		// A cap of two samples of key 2 seals the segment of each session.
 		db := mustOpenParted(ctx, mem, clock, cesium.WithFileSizeCap(32))
 		awaitSwitchArmed(clock)

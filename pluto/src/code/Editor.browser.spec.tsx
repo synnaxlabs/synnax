@@ -347,7 +347,7 @@ describe("Editor", () => {
         await hoverCode();
         const rows = document.querySelectorAll(".monaco-hover .marker.hover-contents");
         expect(rows).toHaveLength(2);
-        rows.forEach((row) => expectColors(row, "error"));
+        for (const row of rows) expectColors(row, "error");
       },
       MONACO_TIMEOUT,
     );
@@ -565,7 +565,7 @@ describe("Editor", () => {
     const disposables: Code.Monaco.IDisposable[] = [];
 
     afterEach(() => {
-      disposables.splice(0).forEach((d) => d.dispose());
+      for (const d of disposables.splice(0)) d.dispose();
       vi.restoreAllMocks();
     });
 

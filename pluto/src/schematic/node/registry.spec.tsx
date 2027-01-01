@@ -604,10 +604,10 @@ describe("Schematic.Node.changeConfig", () => {
       "should keep the label on its side of the screen, turned to the %s",
       (orientation) => {
         const base = Node.createConfig({ ...from, orientation });
-        location.OUTER_LOCATIONS.forEach((side) => {
+        for (const side of location.OUTER_LOCATIONS) {
           const config = { ...base, places: Node.moveLabel(base, side) };
           expect(Node.labelSide(Node.changeConfig(config, to))).toBe(side);
-        });
+        }
       },
     );
   });

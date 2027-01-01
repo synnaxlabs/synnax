@@ -1707,4 +1707,32 @@ var _ = Describe("Torn records", func() {
 		Entry("torn after 14 bytes", 14),
 		Entry("torn after 20 bytes", 20),
 	)
+
+	DescribeTable(
+		"Should not move the start of a torn last record past one stamp when the "+
+			"unused samples before it took more stamps than one",
+		func(tear int, text bool) {
+			r := tornRoot{
+				index: []record{{10, 81, 0, 8}},
+				// Two unused samples lie between the records, so by the order of the
+				// writes the first sample of the second record takes stamp 50, not the
+				// 40 that one taken sample gives.
+				data:   []record{{10, 21, 0, 2}, {30, 71, 4, 4}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+				text:   text,
+			}
+			moved, n := r.torn(2, 1, tear)
+			Expect(moved.convert()).To(Equal(upTo(0, n+2)))
+		},
+		Entry("torn after 10 bytes, fixed", 10, false),
+		Entry("torn after 12 bytes, fixed", 12, false),
+		Entry("torn after 14 bytes, fixed", 14, false),
+		Entry("torn after 16 bytes, fixed", 16, false),
+		Entry("torn after 18 bytes, fixed", 18, false),
+		Entry("torn after 20 bytes, fixed", 20, false),
+		Entry("torn after 10 bytes, text", 10, true),
+		Entry("torn after 14 bytes, text", 14, true),
+		Entry("torn after 20 bytes, text", 20, true),
+	)
 })
