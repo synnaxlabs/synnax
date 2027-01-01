@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -187,52 +187,17 @@
 }
 
 /* A diagram draws a second, narrow layout that replaces the wide one in a narrow
-   column, so its text keeps a readable size. A block diagram with a wider layout
-   switches sooner, and one too wide for any column has only the narrow layout. */
+   column, so its text keeps a readable size. */
 .block-diagram__svg--narrow {
     display: none;
 }
 
-.block-diagram--narrow > .block-diagram__svg--narrow {
-    display: block;
-}
-
-@container (width <= 560px) {
+@container (max-width: 560px) {
     .block-diagram__svg--wide {
         display: none;
     }
 
     .block-diagram__svg--narrow {
-        display: block;
-    }
-}
-
-@container (width < 600px) {
-    .block-diagram--600 > .block-diagram__svg--wide {
-        display: none;
-    }
-
-    .block-diagram--600 > .block-diagram__svg--narrow {
-        display: block;
-    }
-}
-
-@container (width < 620px) {
-    .block-diagram--620 > .block-diagram__svg--wide {
-        display: none;
-    }
-
-    .block-diagram--620 > .block-diagram__svg--narrow {
-        display: block;
-    }
-}
-
-@container (width < 690px) {
-    .block-diagram--690 > .block-diagram__svg--wide {
-        display: none;
-    }
-
-    .block-diagram--690 > .block-diagram__svg--narrow {
         display: block;
     }
 }

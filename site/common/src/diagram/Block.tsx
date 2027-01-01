@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,27 +101,19 @@ export const Item = ({ node }: NodeProps): ReactElement => (
   </g>
 );
 
-const MIN_TEXT_SIZE = 10;
-// The font sizes in Block.css.
-const LABEL_SIZE = 13;
-const CAPTION_SIZE = 11;
-// The column widths at which Block.css can switch the layout.
-const LIMITS = [560, 600, 620, 690];
-
-// The narrowest column that a layout can shrink to and still have readable text.
-const readableWidth = ({ width, nodes }: layout.Layout): number => {
-  const captioned = nodes.some(({ caption }) => caption != null);
-  return (width * MIN_TEXT_SIZE) / (captioned ? CAPTION_SIZE : LABEL_SIZE);
-};
-
-interface SvgProps {
-  title: string;
-  placed: layout.Layout;
+interface SvgProps extends BlockProps {
   direction: layout.Direction;
 }
 
-const Svg = ({ title, placed: diagram, direction }: SvgProps): ReactElement => {
-  const { width, height, nodes: placed, edges: lines, sources, targets } = diagram;
+const Svg = ({ nodes, edges, title, direction }: SvgProps): ReactElement => {
+  const {
+    width,
+    height,
+    nodes: placed,
+    edges: lines,
+    sources,
+    targets,
+  } = layout.place(nodes, edges, direction);
   const right = direction === "right";
   return (
     <svg
@@ -160,18 +152,12 @@ const Svg = ({ title, placed: diagram, direction }: SvgProps): ReactElement => {
 
 /**
  * Draws a block diagram that flows from left to right, or from top to bottom in a
- * column too narrow for its text. Give each node a column, and the diagram places,
- * sizes, and connects the blocks.
+ * narrow column. Give each node a column, and the diagram places, sizes, and connects
+ * the blocks.
  */
-export const Block = ({ nodes, edges, title }: BlockProps): ReactElement => {
-  const wide = layout.place(nodes, edges, "right");
-  const narrow = layout.place(nodes, edges, "down");
-  const minWidth = readableWidth(wide);
-  const limit = LIMITS.find((l) => l >= minWidth);
-  return (
-    <figure className={`block-diagram block-diagram--${limit ?? "narrow"}`}>
-      {limit != null && <Svg title={title} placed={wide} direction="right" />}
-      <Svg title={title} placed={narrow} direction="down" />
-    </figure>
-  );
-};
+export const Block = (props: BlockProps): ReactElement => (
+  <figure className="block-diagram">
+    <Svg {...props} direction="right" />
+    <Svg {...props} direction="down" />
+  </figure>
+);

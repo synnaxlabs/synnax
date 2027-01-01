@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,6 +56,9 @@ export type Direction = "right" | "down";
 export const TAB_EXTEND = 6;
 const PADDING = TAB_EXTEND + 2;
 const COLUMN_GAP = 72;
+const MIN_COLUMN_GAP = 40;
+// The widest flow to the right whose captions stay at 10 px or more in an article.
+const WIDE_WIDTH = 760;
 export const ROW_GAP = 20;
 const RANK_GAP = 40;
 const SIBLING_GAP = 12;
@@ -175,12 +178,21 @@ interface Placement {
   path: (from: PlacedNode, to: PlacedNode) => string;
 }
 
+// The gap between columns, smaller in a diagram that must shrink to fit an article, so
+// its text shrinks less.
+const columnGap = (columnWidths: number[]): number => {
+  const space = WIDE_WIDTH - 2 * PADDING - math.sum(columnWidths);
+  const gap = Math.floor(space / Math.max(1, columnWidths.length - 1));
+  return Math.min(COLUMN_GAP, Math.max(MIN_COLUMN_GAP, gap));
+};
+
 // Each column is as wide as its widest block and is centered vertically. Lines bend at
 // right angles in the gap before their target column.
 const placeRight = (columns: Node[][]): Placement => {
   const columnWidths = columns.map((col) => Math.max(0, ...col.map(nodeWidth)));
   const columnHeights = columns.map((col) => span(col.map(nodeHeight), ROW_GAP));
   const contentHeight = Math.max(...columnHeights);
+  const gap = columnGap(columnWidths);
   const nodes = new Map<string, PlacedNode>();
   let x = PADDING;
   for (const [i, col] of columns.entries()) {
@@ -191,10 +203,10 @@ const placeRight = (columns: Node[][]): Placement => {
       nodes.set(node.key, { ...node, x, y, width, height });
       y += height + ROW_GAP;
     }
-    x += columnWidths[i] + COLUMN_GAP;
+    x += columnWidths[i] + gap;
   }
   return {
-    width: x - COLUMN_GAP + PADDING,
+    width: x - gap + PADDING,
     height: contentHeight + 2 * PADDING,
     nodes,
     path: (from, to) =>
@@ -203,7 +215,7 @@ const placeRight = (columns: Node[][]): Placement => {
         from.y + from.height / 2,
         to.x - TAB_EXTEND,
         to.y + to.height / 2,
-        to.x - COLUMN_GAP / 2,
+        to.x - gap / 2,
       ),
   };
 };

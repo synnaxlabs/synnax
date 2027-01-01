@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,6 +81,36 @@ describe("place", () => {
       expect(node.x + node.width).toBeLessThan(width);
       expect(node.y + node.height).toBeLessThan(height);
     }
+  });
+
+  describe("column gap", () => {
+    const chain = (labelLength: number): layout.Node[] =>
+      [0, 1, 2, 3].map((column) => ({
+        key: `${column}`,
+        label: "m".repeat(labelLength),
+        column,
+      }));
+
+    const gaps = (labelLength: number): number[] => {
+      const { nodes } = layout.place(chain(labelLength), []);
+      return nodes.slice(1).map(({ x }, i) => x - nodes[i].x - nodes[i].width);
+    };
+
+    it("should be full in a diagram that fits an article", () => {
+      expect(gaps(10)).toEqual([72, 72, 72]);
+    });
+
+    it("should shrink only as much as a wider diagram needs", () => {
+      const { width } = layout.place(chain(17), []);
+      expect(gaps(17)[0]).toBeLessThan(72);
+      expect(gaps(17)[0]).toBeGreaterThan(40);
+      expect(width).toBeLessThanOrEqual(760);
+      expect(width).toBeGreaterThan(755);
+    });
+
+    it("should keep room for the lines in a diagram of any width", () => {
+      expect(gaps(40)).toEqual([40, 40, 40]);
+    });
   });
 
   describe("down", () => {
