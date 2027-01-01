@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import { extent } from "@/vis/bandStrip/aether/extent";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = live.stateZ.extend(bands.stateZ.shape).extend({
   // box is the track that the value moves along.
@@ -182,7 +181,6 @@ export class BandStrip
 
   private drawPointer({ track, pointer, overhang }: Layout): void {
     const { live } = this.internal;
-    const { stale, faded } = this.state;
     const { gray } = live.theme.colors;
     const canvas = live.renderCtx.upper2d;
     const left = box.left(track) + POINTER_INSET;
@@ -208,10 +206,9 @@ export class BandStrip
       canvas.fill();
     };
     const drawShape = pointer.pastEnd == null ? drawBar : drawArrow;
-    const ink = stale ? bands.weaken(gray.l11, gray.l1, staleness.OPACITY) : gray.l11;
     canvas.fillStyle = color.hex(gray.l1);
     drawShape(POINTER_GAP);
-    canvas.fillStyle = color.hex(fade.ink(ink, faded));
+    canvas.fillStyle = color.hex(fade.ink(gray.l11, this.state.faded));
     drawShape(0);
   }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,6 +55,9 @@ export const playbackStateZ = z.object({
   age: z.string().default(""),
 });
 export type PlaybackState = z.infer<typeof playbackStateZ>;
+
+/** The opacity of a picture that is not the one of its time. */
+const DIM_OPACITY = 0.4;
 
 export const videoStateZ = staleness.stateZ.extend({
   region: box.box,
@@ -416,7 +419,7 @@ export class Video
     const canvas = ctx[CANVAS];
     canvas.save();
     try {
-      if (dim) canvas.globalAlpha = staleness.OPACITY;
+      if (dim) canvas.globalAlpha = DIM_OPACITY;
       const { displayWidth: width, displayHeight: height } = picture;
       canvas.image(picture, fit({ width, height }, region));
     } catch (e) {

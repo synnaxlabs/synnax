@@ -41,7 +41,6 @@ import { Straight } from "@/vis/gauge/aether/straight";
 import type { Lane, Place, Tick, Track } from "@/vis/gauge/aether/track";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 import { value } from "@/vis/value/aether";
 
 const trackZ = z.object({
@@ -382,7 +381,7 @@ export class Gauge
         ...place.value,
         text,
         font: i.valueFont,
-        color: state.stale ? gray.l8 : gray.l11,
+        color: gray.l11,
         align: "center",
         useAtlas: true,
       },
@@ -482,7 +481,7 @@ export class Gauge
       return;
     }
     const faint = (c: color.Color): color.Color =>
-      bands.weaken(b.paint(c, null), gray.l1, bands.ZONE_OPACITY);
+      bands.weaken(c, gray.l1, bands.ZONE_OPACITY);
     zones.forEach((zone) => {
       const { band, blend } = zone;
       if (blend != null)
@@ -516,8 +515,7 @@ export class Gauge
       lower: Math.min(zero, layout.at),
       upper: Math.max(zero, layout.at),
     };
-    const opacity = this.state.stale ? staleness.OPACITY : 1;
-    this.fillPart(layout, part, lane, bands.weaken(c, gray.l4, opacity));
+    this.fillPart(layout, part, lane, bands.weaken(c, gray.l4, 1));
   }
 
   // stroke draws a line between two points, or along a part of the track.
@@ -582,16 +580,9 @@ export class Gauge
     ]);
   }
 
-  // ink is the color of the pointer and the arrow.
-  private get ink(): color.Color {
-    const { gray } = this.internal.live.theme.colors;
-    return this.state.stale
-      ? bands.weaken(gray.l11, gray.l1, staleness.OPACITY)
-      : gray.l11;
-  }
-
   private drawPointer(at: number): void {
     const { live, track } = this.internal;
+    const { gray } = live.theme.colors;
     const { pointer } = this.look;
     const line = (width: number, c: color.Color): void =>
       this.stroke(width, c, () =>
@@ -600,17 +591,17 @@ export class Gauge
           track.point(at, -track.lanes.width - OVERHANG),
         ),
       );
-    line(pointer + 2 * POINTER_GAP, live.theme.colors.gray.l1);
-    line(pointer, this.ink);
+    line(pointer + 2 * POINTER_GAP, gray.l1);
+    line(pointer, gray.l11);
   }
 
   private drawArrow(pastEnd: bands.End): void {
-    const { track } = this.internal;
+    const { live, track } = this.internal;
     const { height, length } = this.arrow;
     const middle = -track.lanes.width / 2;
     const long = track.partOf(length, middle);
     const [tip, back] = pastEnd === "lower" ? [0, long] : [1, 1 - long];
-    this.fillShape(this.ink, [
+    this.fillShape(live.theme.colors.gray.l11, [
       track.point(tip, middle),
       track.point(back, middle + height / 2),
       track.point(back, middle - height / 2),
