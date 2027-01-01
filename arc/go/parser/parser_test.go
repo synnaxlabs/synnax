@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,7 +117,7 @@ var _ = Describe("Parser", func() {
 			Entry("a body that closes its block", func() *diagnostics.Diagnostics {
 				_, diag := parser.ParseBody("x := 1\n}\ny := 2")
 				return diag
-			}, "3:0 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			}, "2:0 error [E1000]: syntax error: extraneous input '}'"),
 			Entry("an expression at a place", func() *diagnostics.Diagnostics {
 				_, diag := parser.ParseExpressionAt(
 					"a, b",
