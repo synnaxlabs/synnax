@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -24,9 +24,13 @@ import trustme
 
 import freighter
 import synnax as sy
+from alamos import NOOP
+from freighter import URL, Empty
 from synnax import config
 from synnax.config import Cluster, Clusters, File, config_dirs
+from synnax.exceptions import create_registry
 from synnax.options import Options
+from synnax.transport import Transport
 from tests.memory_keyring import MemoryKeyring
 
 
@@ -198,6 +202,21 @@ class TestRequiresTLS:
             max_retries=max_retries,
         )
         assert fix == "leave insecure out"
+
+    @pytest.mark.parametrize("max_retries", [0, 3])
+    def test_no_read_timeout(self, tls_core: tuple[str, int], max_retries: int) -> None:
+        """Should find a Core with TLS on the requests that have no read timeout, which
+        export, plan, and apply a tree."""
+        host, port = tls_core
+        client = Transport(
+            url=URL(host=host, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            max_retries=max_retries,
+        ).no_read_timeout
+        with pytest.raises(sy.Unreachable) as e:
+            client.send("/tree/export", Empty(), Empty)
+        assert isinstance(e.value.__cause__, sy.RequiresTLS)
 
     def test_plaintext_after_the_redirect(self) -> None:
         """Should not say that the Core has no TLS when the reply to the TLS handshake
