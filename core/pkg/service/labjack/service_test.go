@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -512,6 +512,12 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
+			Expect(found).To(HaveExactElements(
+				HaveField("Command", BeTrue()),
+				HaveField("Command", BeFalse()),
+				HaveField("Command", BeTrue()),
+				HaveField("Command", BeFalse()),
+			))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))
 			Expect(found[2].DataType).To(Equal(telem.Float32T))
 		})
