@@ -10,7 +10,6 @@
 package opcua
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -58,11 +57,11 @@ func slot(
 	}
 	s := config.EntrySlot(ch.Key, i, field, "name")
 	s.Channel, s.Entry, s.Disabled = held, entry, ch.Disabled
-	s.Name = cmp.Or(ch.Name, name)
+	s.Name, s.Default = ch.Name, name
 	s.DataType, s.Accepts = dataType, nodeTypes(dataType)
 	s.Converts = config.IsNumber(dataType)
-	if ch.Name == "" && ch.NodeName == "" {
-		s.Name = ""
+	if ch.NodeName == "" {
+		s.Default = ""
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(
 				validate.ErrValidation,

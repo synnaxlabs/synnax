@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -906,7 +906,7 @@ describe("queries", () => {
 
     it("should keep the operations after one that a save took out", async () => {
       const max = { type: "max", duration: TimeSpan.seconds(10) } as const;
-      const { calc, result } = await openCalculation([
+      const { source, calc, result } = await openCalculation([
         { type: "avg", duration: TimeSpan.seconds(5) },
         max,
       ]);
@@ -915,7 +915,9 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).operations).toEqual([max]);
       expect(typesOf(result)).toEqual(["none", "max"]);
 
-      act(() => result.current.form.set(cpath.name, "The peak"));
+      act(() =>
+        result.current.form.set(cpath.expression, `return ${source.handle} * 2`),
+      );
       expect(await save(result)).toBe(true);
       expect((await storedOf(calc.key)).operations).toEqual([max]);
 
@@ -1084,27 +1086,18 @@ describe("queries", () => {
       );
     });
 
-    it("should save an edited description of a calculated channel", async () => {
-      const { calc, result } = await openCalculation();
-      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
-      expect(await save(result)).toBe(true);
-      expect(result.current.variant).toEqual("success");
-      expect((await client.channels.retrieve(calc.output)).description).toEqual(
-        "Twice the source",
-      );
-    });
-
-    it("should save an expression edited with the name, and leave the name", async () => {
+    it("should leave the name and the description of an existing calculated channel", async () => {
       const { source, calc, result } = await openCalculation();
-      const { name, handle } = await client.channels.retrieve(calc.output);
+      const { name, handle, description } = await client.channels.retrieve(calc.output);
       const edited = `return ${source.handle} * 3`;
       act(() => {
         result.current.form.set(cpath.name, "Three times the source");
+        result.current.form.set(cpath.description, "Three times the source");
         result.current.form.set(cpath.expression, edited);
       });
       expect(await save(result)).toBe(true);
       const stored = await createTestClient().channels.retrieve(calc.output);
-      expect(stored).toMatchObject({ name, handle });
+      expect(stored).toMatchObject({ name, handle, description });
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 

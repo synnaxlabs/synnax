@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,7 +152,7 @@ describe("Logix write task form", () => {
     await renderWrite(draft.key);
     dragOnto(await screen.findByText("Main"), screen.getByText(/^No channels in task/));
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
-    await screen.findByText("Main_Rate_cmd");
+    await screen.findByText("main_rate_cmd");
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({
         key: draft.key,

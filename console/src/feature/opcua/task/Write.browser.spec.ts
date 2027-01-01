@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { handleOf } from "@/platform/channel/testutil";
 import { OPCUA } from "@/feature/opcua";
 import {
   createMember,
@@ -120,7 +121,7 @@ describe("Write", () => {
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
-    expect(cmd.handle).toBe(`${chA.nodeName}_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${chA.nodeName}_cmd`));
     expect(cmd.dataType.toString()).toBe("float32");
   });
 

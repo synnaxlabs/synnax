@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -507,6 +507,27 @@ describe("Logix read task form", () => {
           { tag: "", dataType: "int32" },
         ]),
       );
+    });
+
+    it("should put the channel of a dropped tag in the folder of the last one", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("Speed", { name: "engine.speed" }),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Rate"), await screen.findByLabelText("Tag"));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Logix.Task.READ_SCHEMAS,
+        });
+        expect(config.channels.map(({ name }) => name)).toEqual([
+          "engine.speed",
+          "engine.",
+        ]);
+      });
     });
 
     it("should take nothing from the browser of another controller", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,16 +12,13 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
-import { type DialogParams, useDialog } from "@/platform/impact/Dialog";
+import { useDialog } from "@/platform/impact/Dialog";
 
 /** A rename through the change dialog, in the form of an update hook. */
 export interface UseRenameReturn<K extends record.Key> {
   update: (params: record.KeyedNamed<K>) => void;
   /** Resolves true when the rename applied, and false on a cancel or a failure. */
-  updateAsync: (
-    params: record.KeyedNamed<K>,
-    options?: Pick<DialogParams, "beforeApply">,
-  ) => Promise<boolean>;
+  updateAsync: (params: record.KeyedNamed<K>) => Promise<boolean>;
 }
 
 /**
@@ -40,10 +37,10 @@ export const useRenameChannel = (): UseRenameReturn<channel.Key> => {
     return (await client.resources.retrieve([holder])).at(0)?.name;
   };
 
-  const updateAsync: UseRenameReturn<channel.Key>["updateAsync"] = async (
-    { key, name },
-    options,
-  ) => {
+  const updateAsync: UseRenameReturn<channel.Key>["updateAsync"] = async ({
+    key,
+    name,
+  }) => {
     if (client == null) return false;
     const cached = client.channels.watch(key).getCached();
     const ch = query.isLive(cached) ? cached : await client.channels.retrieve(key);
@@ -51,7 +48,6 @@ export const useRenameChannel = (): UseRenameReturn<channel.Key> => {
     const applied = await plan({
       change: impact.editChannel(key, { name }),
       names: [channel.displayName(ch)],
-      ...options,
     });
     if (applied == null) return false;
     const { follow } = applied;

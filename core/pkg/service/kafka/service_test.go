@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1500,7 +1500,9 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(svc.Read.Slots(ctx, db, key)).To(
-					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+					HaveExactElements(
+						HaveField("Default", "Plant_press_line_left_level"),
+					),
 				)
 			})
 

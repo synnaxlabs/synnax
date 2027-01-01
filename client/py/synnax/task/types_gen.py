@@ -91,9 +91,10 @@ class ChannelSlot(BaseModel):
             action: a segment into a list names the key of the entry, or its position
             when the entry has no key, such as a message of an ICD. The path of a
             validation error always names the position.
-        name: Is the name of the channel that a deploy creates for the slot. A slot that
-            the task skips has the name that it gets once it is enabled. Empty when the
-            slot holds a channel, or when the name is not known yet.
+        name: Is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
         data_type: Is the data type of the channel of the slot after the next deploy.
             Absent when the slot then has no channel.
         accepts: Holds the data types that a channel of the slot may have.

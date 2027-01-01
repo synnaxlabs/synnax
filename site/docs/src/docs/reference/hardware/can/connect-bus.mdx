@@ -62,8 +62,9 @@ You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 3. In **Connect from**, select the Driver on the computer that has the interface. If
    only one running Driver has CAN enabled, the Console selects it for you.
 4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
-   interface that the Driver found. You can also type the name of a Linux interface,
-   such as `can0`.
+   interface that the Driver found. The Console sets its **Backend** for you. With the
+   **SocketCAN** backend, you can also type the name of a Linux interface, such as
+   `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
@@ -74,6 +75,10 @@ Kvaser driver. A Kvaser or gs_usb adapter shows its serial number (SN). An adapt
 more than one interface also shows the number of each one, such as CH 1. When the list
 does not show an adapter, select its **Backend**, then click <Icon.Search /> again to
 see why. When <Icon.Search /> is off, hover over it for the reason.
+
+Before it saves, the Console has the Driver check that it can open the interface. The
+check never joins the bus. If it fails, the dialog shows the reason and keeps your
+entries. To save a bus whose adapter is not plugged in, click **Save anyway**.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 

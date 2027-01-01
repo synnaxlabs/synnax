@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -177,9 +177,12 @@ const NUMBER = /^_\d+$/;
 
 /**
  * @returns the help text of a typed name that a deploy numbers, because another channel
- * has it. A planned name for an earlier text says nothing about this one.
+ * has its handle, in any case. A planned name for an earlier text says nothing about
+ * this one.
  */
 export const numberedHelpText = (typed: string, planned = ""): string | undefined =>
-  typed !== "" && planned.startsWith(typed) && NUMBER.test(planned.slice(typed.length))
+  typed !== "" &&
+  planned.toLowerCase().startsWith(typed.toLowerCase()) &&
+  NUMBER.test(planned.slice(typed.length))
     ? `Saves as ${planned}`
     : undefined;

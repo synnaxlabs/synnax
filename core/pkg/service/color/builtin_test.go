@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -86,6 +87,12 @@ var _ = Describe("Built-in named colors", func() {
 			stored[i].Handle = ""
 		}
 		Expect(color.Builtins()).To(ConsistOf(stored))
+	})
+
+	It("Should list the color of an old gauge with no color first", func() {
+		first := color.Builtins()[0]
+		Expect(first.Key).To(Equal(v0.Series1))
+		Expect(first.Name).To(Equal("Series 1"))
 	})
 
 	It("Should not let a change to one list reach the next", func() {

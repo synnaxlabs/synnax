@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { handleOf } from "@/platform/channel/testutil";
 import { NI } from "@/feature/ni";
 import {
   createHardware,
@@ -267,7 +268,7 @@ describe("CounterRead", () => {
 
     const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
-    expect(defaultNamed.handle).toBe(`${identifier}_ctr_0`);
+    expect(defaultNamed.handle).toBe(handleOf(`${identifier}_ctr_0`));
     const named = await client.channels.retrieve(c1.channel);
     expect(named.handle).toBe(namedChannel);
   });

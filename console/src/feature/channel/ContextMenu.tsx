@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,7 @@ import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "openCalculated" | "plot" | "rename";
+export type MenuItemKey = "open" | "plot" | "rename";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -74,7 +74,6 @@ export const ContextMenu = ({
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const { rename: renameCommand } = Tree.useMenuCommands();
-  const openCalculated = Channel.useCalculatedModal();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const plan = Impact.useDialog();
@@ -137,17 +136,6 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null &&
-            channel.isCalculationReadable(single.payload) &&
-            !replacedItems.includes("openCalculated") && (
-              <Menu.Item
-                itemKey="openCalculated"
-                onClick={() => openCalculated({ channelKey: single.key })}
-              >
-                <Icon.Edit />
-                Edit calculation
-              </Menu.Item>
-            )}
           {single != null && !single.builtin && !replacedItems.includes("rename") && (
             <Base.RenameItem
               onClick={() => handleRename(single)}
