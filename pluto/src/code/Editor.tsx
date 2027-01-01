@@ -532,9 +532,16 @@ const use = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
-  const { codeFamily } = Theming.use().typography;
+  const { sizes, typography } = Theming.use();
   const plainOptionsRef = useSyncedRef(
-    plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : null,
+    plain
+      ? {
+          ...PLAIN_OPTIONS,
+          fontFamily: typography.codeFamily,
+          // Monaco's own size differs by operating system.
+          fontSize: typography.small.size * sizes.base,
+        }
+      : null,
   );
   const placeholderRef = useSyncedRef(placeholder);
   const openContextMenuRef = useSyncedRef(openContextMenu);
