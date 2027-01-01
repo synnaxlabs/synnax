@@ -237,9 +237,6 @@ func in(node antlr.ParserRuleContext, r result, target types.Type) result {
 		if fits(out.values[i], target) {
 			continue
 		}
-		if from == nil {
-			return out.overflow(node, v.String())
-		}
 		d := codes.UnitPrecisionLoss.Atf(
 			node, "%s is %s, which overflows %s",
 			quantity(v.String(), from),
@@ -559,15 +556,11 @@ func (e evaluator) variable(node parser.IPrimaryExpressionContext) result {
 	if !ok || e.values.Assigned.Contains(sym) || !isInteger(sym.Type) {
 		return result{}
 	}
-	decl, ok := sym.AST.(parser.ILocalVariableContext)
-	if !ok || decl.Expression() == nil {
-		return result{}
+	r := e.eval(sym.AST.(parser.ILocalVariableContext).Expression())
+	if r.scalar() {
+		r = in(node, r, sym.Type)
 	}
-	r := e.eval(decl.Expression())
 	if !r.scalar() {
-		return result{}
-	}
-	if r = in(node, r, sym.Type); r.failed {
 		return result{}
 	}
 	r.variable = true

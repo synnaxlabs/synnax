@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/analyzer/constant"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/parser"
@@ -289,6 +290,9 @@ ch -> g(a=%s)`),
 		Entry("an assignment of a series that is not known",
 			"y series i8 K := [1]\nx series i8 pK := [1]\nx = y",
 			"each value in K except 0 overflows i8 in pK"),
+		Entry("a variable whose own value does not fit",
+			"y i8 s := 1min + 2min\nx i8 s := y + 1s",
+			"3 min is 180 s, which overflows i8"),
 		Entry("a write to a channel", "y i8 min := 3\nsch = y",
 			"3 min is 180 s, which overflows i8"),
 		Entry("a write to a channel of a value that is not known",
@@ -303,6 +307,55 @@ ch -> g(a=%s)`),
 				"unit precision loss: 17280000000000000001 ns overflows i64",
 			)),
 		)
+	})
+
+	It("Should warn for a value in a larger unit", func(bCtx SpecContext) {
+		// The write to the larger unit also truncates.
+		Expect(analyze(bCtx, inFunc("y i32 s := 60000\nx i8 min := y"))).To(
+			ContainElement(HaveField("Message",
+				"unit precision loss: 60000 s is 1000 min, which overflows i8",
+			)),
+		)
+	})
+
+	DescribeTable("only the error of a value with the wrong type",
+		func(bCtx SpecContext, body string) {
+			diags := analyze(bCtx, inFunc(body))
+			Expect(diags).To(HaveLen(1), diags.String())
+			Expect(diags[0].Code).To(Equal(codes.TypeMismatch.Code))
+		},
+		Entry("a variable", "z i64 := 200\ny i8 := z\nx i8 := y + 1"),
+		Entry("a number with a fraction", "x i64 ms := 1.5s"),
+	)
+
+	Describe("Check", func() {
+		var ctx context.Context[parser.IProgramContext]
+		BeforeEach(func(bCtx SpecContext) {
+			prog := MustSucceed(parser.Parse(inFunc("x := 1")))
+			ctx = context.NewRoot(bCtx, prog, NewRoot(nil))
+		})
+		write := func(expr parser.IExpressionContext) context.UnitWrite {
+			return context.UnitWrite{
+				AST:    ctx.AST,
+				Expr:   expr,
+				Source: types.WithUnit(types.I8(), lo.Must(units.Resolve("K"))),
+				Target: types.WithUnit(types.I8(), lo.Must(units.Resolve("pK"))),
+			}
+		}
+
+		It("Should warn once for a write that analysis records two times", func() {
+			ctx.Values.Writes = []context.UnitWrite{write(nil), write(nil)}
+			constant.Check(ctx, ctx.AST)
+			expectDiagnostic(*ctx.Diagnostics, codes.UnitPrecisionLoss.Code,
+				"unit precision loss: each value in K except 0 overflows i8 in pK")
+		})
+
+		It("Should leave a literal to analysis", func() {
+			literal := MustSucceed(parser.ParseExpression("3K"))
+			ctx.Values.Writes = []context.UnitWrite{write(literal)}
+			constant.Check(ctx, ctx.AST)
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
 	})
 
 	It("Should leave a negated literal to the compiler", func(bCtx SpecContext) {
@@ -372,6 +425,7 @@ ch -> g(a=%s)`),
 		Entry("a product of two units", "x := 100m * 100s"),
 		Entry("a power", "x := (2m) ^ 2"),
 		Entry("a float", "x f32 s := 1min + 100s"),
+		Entry("a float that converts", "y f32 min := 3\nx f32 s := y"),
 	)
 
 	DescribeTable("elements of a series",
@@ -422,6 +476,9 @@ ch -> g(a=%s)`),
 		Entry("a negated series in range", "s series i8 := -[127, 0]"),
 		Entry("a series with an element that is not constant",
 			"x i8 := 100\ns series i8 := [x] + 100"),
+		Entry("a series with an element that an assignment writes",
+			"x i8 := 100\nx = 1\ns series i8 := [x] + 100"),
+		Entry("a variable that holds a channel read", "y := ich\nx := y + 1"),
 		Entry("an empty series", "y := []\nz := y + 1"),
 		Entry("a float series divided by zero", "s series f32 := [1] / 0"),
 		Entry("a series of a cast", "s series i8 := [i8(100)] + 1"),

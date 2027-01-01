@@ -849,11 +849,9 @@ func inDeclaredFunction(scope *symbol.Symbol) bool {
 	if err != nil {
 		return false
 	}
-	switch fn.AST.(type) {
-	case parser.IFunctionDeclarationContext, parser.IBlockContext:
-		return true
-	}
-	return false
+	_, declared := fn.AST.(parser.IFunctionDeclarationContext)
+	_, block := fn.AST.(parser.IBlockContext)
+	return declared || block
 }
 
 func analyzeNamedPrimary(

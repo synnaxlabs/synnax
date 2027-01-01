@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/analyzer/constraints"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -488,6 +489,48 @@ var _ = Describe("Analyzer Integration", func() {
 				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
+	})
+
+	Describe("AnalyzeFunctionBody", func() {
+		parse := func(
+			bCtx SpecContext,
+			source string,
+		) context.Context[parser.IBlockContext] {
+			GinkgoHelper()
+			body := MustSucceed(parser.ParseBody(source))
+			return context.NewRoot(bCtx, body, nil)
+		}
+
+		It("Should warn for a known value that does not fit", func(bCtx SpecContext) {
+			ctx := parse(bCtx, "y i8 min := 3\nx i8 s := y\nreturn x")
+			analyzer.AnalyzeFunctionBody(ctx)
+			Expect(*ctx.Diagnostics).To(ConsistOf(HaveField("Message",
+				"unit precision loss: 3 min is 180 s, which overflows i8",
+			)))
+		})
+
+		It("Should report only the errors of the statements", func(bCtx SpecContext) {
+			ctx := parse(bCtx, "x i8 := 100 + 28\nreturn missing")
+			analyzer.AnalyzeFunctionBody(ctx)
+			Expect(*ctx.Diagnostics).ToNot(BeEmpty())
+			Expect(*ctx.Diagnostics).To(HaveEach(
+				HaveField("Message", ContainSubstring("undefined symbol: missing")),
+			))
+		})
+
+		It("Should report types that do not unify", func(bCtx SpecContext) {
+			ctx := parse(bCtx, "return 1")
+			ctx.Constraints.Constraints = append(
+				ctx.Constraints.Constraints,
+				constraints.Constraint{
+					Left: types.I32(), Right: types.String(), Source: ctx.AST,
+				},
+			)
+			analyzer.AnalyzeFunctionBody(ctx)
+			Expect(*ctx.Diagnostics).To(ConsistOf(
+				HaveField("Message", ContainSubstring("failed to unify")),
+			))
+		})
 	})
 
 	Describe("Top-Level Variables", func() {
