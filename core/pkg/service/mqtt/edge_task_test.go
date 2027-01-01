@@ -1173,7 +1173,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stat.Description).To(SatisfyAll(
 						ContainSubstring("Channel %q: ", cmdData[0].Name),
 						ContainSubstring("unauthorized"),
-						Not(MatchRegexp("[Cc]hannel <")),
+						Not(MatchRegexp("(?i)channel <")),
 					))
 				}, 10*time.Second).Should(Succeed())
 			},
