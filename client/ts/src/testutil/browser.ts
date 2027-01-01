@@ -9,7 +9,7 @@
 
 import "zod/compile";
 
-import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { failOnConsoleOutput, reportBigInts } from "@synnaxlabs/x/testutil";
 import { beforeAll } from "vitest";
 import { commands, server } from "vitest/browser";
 
@@ -20,6 +20,7 @@ declare module "vitest/browser" {
 }
 
 failOnConsoleOutput();
+reportBigInts();
 
 // Firefox can free the pages of past spec files in one pause of many seconds.
 if (server.browser === "firefox")

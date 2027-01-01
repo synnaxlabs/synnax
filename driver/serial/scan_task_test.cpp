@@ -57,7 +57,7 @@ struct Fixture {
             .key = "cmd",
         };
         this->scan.exec(cmd, this->breaker);
-        return this->ctx->statuses.back();
+        return this->ctx->last_status();
     }
 };
 }
@@ -146,8 +146,8 @@ TEST(SerialFactory, ConfiguresScanTaskThatListsHostPorts) {
     ASSERT_EQ(scan->name(), SCAN_TASK_NAME);
     synnax::task::Command cmd{.type = LIST_PORTS_CMD_TYPE, .key = "cmd"};
     scan->exec(cmd, breaker);
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &status = ctx->statuses.back();
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto status = ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
     ASSERT_TRUE(x::json::json(status.details.data.value()).at("ports").is_array());
 }

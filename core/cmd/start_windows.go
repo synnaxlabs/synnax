@@ -12,6 +12,8 @@
 package cmd
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
@@ -26,7 +28,7 @@ func RunMain(opts start.Options) {
 	isService, err := service.Is()
 	cobra.CheckErr(err)
 	if isService {
-		cobra.CheckErr(service.Run())
+		cobra.CheckErr(service.Run(context.Background()))
 		return
 	}
 	execute(opts)

@@ -82,10 +82,10 @@ describe("card", () => {
         width: 50,
         bound,
       });
-      boxes.forEach((b) => {
+      for (const b of boxes) {
         expect(box.right(b)).toBeLessThanOrEqual(box.right(bound));
         expect(box.bottom(b)).toBeLessThanOrEqual(box.bottom(bound));
-      });
+      }
     });
 
     it("should start a list taller than its bound at the bound's top", () => {
