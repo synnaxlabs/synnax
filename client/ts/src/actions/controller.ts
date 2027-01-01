@@ -17,6 +17,7 @@ import {
   id,
   map,
   narrow,
+  observe,
   type record,
   scheduler,
   TimeSpan,
@@ -598,6 +599,7 @@ export interface Listener<Key extends record.Key, Action> extends query.Listener
 export class Controller<Key extends record.Key, State extends query.Data, Action> {
   private readonly docs: query.Table<Key, State>;
   private readonly undos: query.Table<Key, UndoState<Action>>;
+  private readonly edits = new observe.Observer<{ key: Key; actions: Action[] }>();
   /** What the frames that apply next reduce to. */
   private slices: Array<Slices<State, Action>> = [];
   private readonly params: Required<
@@ -1391,13 +1393,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const commit: Prepared<Action>["commit"] = unrecorded
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
-    return await this.applySend(key, (current) => ({
+    let made: Action[] = [];
+    const sent = this.applySend(key, (current) => ({
       actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commit,
+      commit: (applied) => {
+        made = applied.processed;
+        return commit(applied);
+      },
     }));
+    if (!unrecorded && made.length > 0) this.edits.notify({ key, actions: made });
+    return await sent;
   }
 
   private cached(key: Key): State {
@@ -1633,6 +1641,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
+        this.edits.notify({ key, actions: arr });
       },
       commit: async ({ gathers = false } = {}) => {
         if (finalized) return false;
@@ -2175,6 +2184,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
     return this.undos.subscribe(() => callback(), key);
+  }
+
+  /** See {@link Retriever.onEdit}. */
+  onEdit(callback: (actions: Action[]) => void, key: Key): destructor.Destructor {
+    return this.edits.onChange((edit) => {
+      if (edit.key === key) callback(edit.actions);
+    });
   }
 
   /**

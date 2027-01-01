@@ -383,6 +383,37 @@ Double-click a symbol in a group to select it alone. A dashed outline shows the 
 you are in. A drag then moves only that symbol, and the group box changes size to fit.
 Press **Esc** to select the group again.
 
+When you select a whole group, the **Properties** tab shows the settings of the group,
+not of its symbols:
+
+- **Label** -> type a **Name**, and the group shows it as a heading over its symbols.
+  Double-click the heading to edit it. A group with no name has no heading.
+- **Style** -> set a **Fill**, a **Border**, and a **Border radius** to draw the group
+  as a panel. The fill and the border start transparent.
+- **Arrange** -> set how the group places its symbols, and the **Padding** around them.
+  The button next to **Padding** gives each side its own field.
+
+**Layout** keeps the symbols of a group in line:
+
+| Layout     | Description                                                    |
+| ---------- | -------------------------------------------------------------- |
+| **Free**   | The symbols stay where you put them. This is the default.      |
+| **Row**    | The symbols are side by side.                                  |
+| **Column** | The symbols are one below the other.                           |
+| **Grid**   | The symbols fill rows that have the number of **Columns** set. |
+
+In a row, a column, or a grid, **Gap** sets the space between the symbols, and **Align**
+lines them up. Drag a symbol onto the group to add it, and the others make room for it.
+Double-click a symbol, then drag it to change the order, or drag it out of the group. A
+layout moves symbols only while you edit. It never moves a symbol outside the group, so
+a group that grows can cover a symbol next to it.
+
+You can also set the space on the schematic. Select the group, then drag a blue bar
+between two symbols to change the gap. Point to the group to show a bar on each side for
+the padding. Hold **Alt** (**Option** on macOS) to change the opposite side too, and
+**Alt+Shift** to change all four. **Shift** moves in steps of 10. Click a bar to type a
+number.
+
 ### Lock symbols
 
 Lock a symbol or a group so that it does not move by accident. Right-click it and select
@@ -427,7 +458,8 @@ groups or are in no group. Click <Icon.Sidebar /> to hide or show the panel. Dra
 right edge to change its width.
 
 - Click an item to select it. A click on a group or a **Lines** item selects all that it
-  holds and opens it. Click the arrow to only open or close it.
+  holds and opens it, and shows what it holds in a fainter color. Click the arrow to
+  only open or close it.
 - Hold **Ctrl** (**Cmd** on macOS) and click to add an item to the selection or remove
   it. Hold **Shift** and click to add all the items between two items.
 - Double-click an item to open the **Properties** tab.
@@ -564,6 +596,7 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
+| Arrange, Style, Label            | Groups                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Style tab
@@ -634,7 +667,7 @@ puts it back on a side.
 A button and an **Off page** symbol have no **Show**, because the label is the text on
 them. The size of a button sets the size of its label, so a button has no **Style** or
 **Color**. A line has only **Name**, **Text**, **Show**, **Style**, and **Color**. A
-drawn line, a text box, and a group have **Name** beside their other fields.
+drawn line, a text box, and a container have **Name** beside their other fields.
 
 ### Telemetry tab
 

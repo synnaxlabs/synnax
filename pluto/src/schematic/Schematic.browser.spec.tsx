@@ -761,9 +761,17 @@ describe("Schematic", () => {
     });
   });
 
-  it("should size a group box from the nodes it holds", async () => {
+  it("should size a group box of 0.62 from the nodes it holds", async () => {
     const { utils } = await renderSchematic([
-      { key: "g1", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+      {
+        key: "g1",
+        position: { x: -20, y: -40 },
+        config: {
+          variant: "group_box",
+          label: { hidden: true },
+          padding: { top: 40, right: 20, bottom: 20, left: 20 },
+        },
+      },
       {
         key: "n1",
         position: { x: 0, y: 0 },
