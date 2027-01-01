@@ -456,10 +456,15 @@ def assert_configure_rejected(
 
 
 def assert_create_refused(
-    case: TestCase, task: sy.task.Protocol, label: str, *parts: str
+    case: TestCase,
+    task: sy.task.Protocol,
+    label: str,
+    *parts: str,
+    exact: str | None = None,
 ) -> str:
     """Save a task, assert the Core refuses it with a validation error that holds each
-    of parts, and log the refusal. Returns the refusal message."""
+    of parts, or is exact when given, and log the refusal. Returns the refusal
+    message."""
     try:
         case.client.tasks.configure(task)
     except sy.ValidationError as e:
@@ -467,6 +472,8 @@ def assert_create_refused(
     else:
         cleanup_task(case.client, task)
         raise AssertionError(f"Core did not refuse {label}")
+    if exact is not None and message != exact:
+        raise AssertionError(f"Refusal of {label} is {message!r}, expected {exact!r}")
     _assert_holds(label, message, parts)
     case.log(f"  Correctly refused ({label}): {message}")
     return message

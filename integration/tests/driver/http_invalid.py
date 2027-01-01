@@ -65,9 +65,12 @@ class HTTPInvalidConfig(SimulatorCase):
             self._float_channel("http_inv_dev_ch"),
             device=server,
         )
-        message = assert_create_refused(self, task, "a nonexistent server")
-        expected = f"config.device: http_server {server} does not exist"
-        assert message == expected, f"Expected {expected!r}, got {message!r}"
+        assert_create_refused(
+            self,
+            task,
+            "a nonexistent server",
+            exact=f"config.device: http_server {server} does not exist",
+        )
 
     def test_no_messages(self) -> None:
         """Start a read task whose endpoint reads no ICD messages."""
