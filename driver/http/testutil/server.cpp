@@ -534,6 +534,10 @@ struct HangupServer::Impl {
             std::this_thread::sleep_for(delay.chrono());
             if (bytes.empty()) return;
             conn.write(bytes);
+            if (this->config.single_use) {
+                read_request(conn);
+                return;
+            }
         }
     }
 

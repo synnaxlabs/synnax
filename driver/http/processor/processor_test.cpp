@@ -1969,6 +1969,49 @@ TEST(DigestTest, SampleTimeExcludesChallenge) {
     EXPECT_LE(resp.sample_time, resp.time_range.end - answer_delay / 4);
 }
 
+/// @returns the keep-alive response of a device that asks for a Digest login.
+testutil::RawResponse challenge_answer() {
+    return {
+        .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                 "WWW-Authenticate: Digest realm=\"d\", nonce=\"n\", "
+                 "algorithm=SHA-256, qop=\"auth\"\r\n"
+                 "Content-Length: 0\r\n\r\n",
+    };
+}
+
+/// @brief it should send a command with its login once when the connection ends with no
+/// response, since the device may have run it.
+TEST_P(ReusedHangupTest, SendsCommandWithDigestLoginOnce) {
+    const auto server = serve({challenge_answer()});
+    Processor proc;
+    auto req = request(*server, Method::POST);
+    req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should log in to a device that closes the connection after its challenge
+/// with no notice, for a command and for an idempotent request.
+TEST(DigestTest, LoginAfterUnannouncedClose) {
+    for (const bool idempotent: {false, true}) {
+        testutil::HangupServer server(
+            testutil::Hangup::CLOSE,
+            {
+                .answers = {challenge_answer(), testutil::OK_ANSWER},
+                .single_use = true,
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto req = make_request(server.base_url(), "/r", Method::POST);
+        req.idempotent = idempotent;
+        req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+        Processor proc;
+        EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+        EXPECT_EQ(server.requests(), 2);
+    }
+}
+
 /// @brief it should count the timeout of a request from its first try.
 TEST(DigestTest, TimeoutCoversBothTries) {
     auto route = run_route(Method::GET);
