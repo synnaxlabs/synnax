@@ -33,9 +33,12 @@ interface Press {
   value: number | null;
 }
 
-// Drops binary float error, such as in 0.1 + 0.2.
-const addStep = (value: number, step: number): number =>
-  Number((value + step).toPrecision(12));
+// Drops binary float error, such as in 0.1 + 0.2. An integer has none, and a trim would
+// drop its digits past the twelfth.
+const addStep = (value: number, step: number): number => {
+  const sum = value + step;
+  return Number.isInteger(sum) ? sum : Number(sum.toPrecision(12));
+};
 
 interface StepButtonProps extends Pick<
   Button.ButtonProps,

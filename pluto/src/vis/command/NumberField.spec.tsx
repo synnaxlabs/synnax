@@ -252,6 +252,12 @@ describe("Command.NumberField", () => {
       expect(f.input.value).toBe("0.3");
     });
 
+    it("should keep every digit of a large integer", () => {
+      const f = setup({ step: 1, target: 1234567890123 });
+      fireEvent.click(f.step("Increase by 1"));
+      expect(f.input.value).toBe("1234567890124");
+    });
+
     const expectDimmed = (f: ReturnType<typeof setup>, dimmed: boolean): void => {
       for (const name of ["Decrease by 5", "Increase by 5"])
         expect(f.step(name).getAttribute("aria-disabled") === "true").toBe(dimmed);

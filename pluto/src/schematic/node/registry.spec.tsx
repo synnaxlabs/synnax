@@ -300,6 +300,22 @@ describe("Schematic.Node.itemsOf", () => {
     expect(keysOf({ commandChannel }, { name: "" })).toEqual(["control"]);
   });
 
+  it.each([
+    ["button", "state", ["control"]],
+    ["button", "command", []],
+    ["setpoint", "state", []],
+  ] as const)(
+    "should give the control icon of a %s whose %s was deleted only if it works",
+    (variant, slot, expected) => {
+      const channels = { state: 4, command: 5 };
+      const config = Node.bind(Node.createConfig({ variant }), channels);
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      const deleted = new Set([channels[slot]]);
+      const items = Node.itemsOf(config, context({ name: "", deleted }));
+      expect(items.map((i) => i.itemKey)).toEqual(expected);
+    },
+  );
+
   it.each(["button", "off_page_reference", "text_box"] as const)(
     "should leave out the label of a %s, which is its face",
     (variant) => {

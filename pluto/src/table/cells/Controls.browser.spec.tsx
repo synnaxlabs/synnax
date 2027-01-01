@@ -592,6 +592,27 @@ describe("Cell.Setpoint", () => {
     },
   );
 
+  it.each(LEVELS.flatMap((level) => [5, 888, 12.5].map((step) => ({ level, step }))))(
+    "should show a typed number whole beside steps of $step in size $level",
+    async ({ level, step }) => {
+      const config = { ...SETPOINT, level, step } as const;
+      const { number, state } = Cell.SETPOINT_WIDTHS[level];
+      const width = Cell.setpointWidth(config);
+      // The narrowest cell with the state, and the narrowest one with the steps alone.
+      for (const narrowest of [width, width - state + number]) {
+        const s = await setup(config, {
+          values: { [COMMAND]: 70, [STATE]: 68 },
+          width: narrowest,
+        });
+        await typeAndPressSet(s, "1000.5");
+        const { scrollWidth, clientWidth } = s.getByRole("textbox");
+        expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+        expect(s.getByRole("button", { name: `Increase by ${step}` })).toBeDefined();
+        await s.unmount();
+      }
+    },
+  );
+
   it("should step the field, and give a press to Set to send it", async () => {
     const s = await setup(
       { ...SETPOINT, step: 5 },

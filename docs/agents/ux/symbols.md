@@ -379,12 +379,13 @@
   converts a step by the ratio alone: a step of 5 °C is a step of 9 °F, never 41 °F.
 - A button or a select with a state channel has the strip of a readout under it: 9 px
   under a 1 px line, in the color of the entry that the device reports. The body keeps
-  the color that a person picked. An entry with no color leaves the strip empty. A
-  select whose enumeration has no colors has no strip. Rejected: the asked state in the
-  strip, because it shows a command as a fact.
+  the color that a person picked. In a select, an entry with no color leaves the strip
+  empty, and an enumeration with no colors gives no strip. Rejected: the asked state in
+  the strip, because it shows a command as a fact.
 - A button with a state always has its strip. With no enumeration, zero is Off and every
-  other value is On. An On with no color takes the primary color, because the built-in
-  On has none. A button with no state channel has no strip.
+  other value is On. Of a button, an entry other than zero with no color takes the
+  primary color, because the built-in On has none. A button with no state channel has no
+  strip.
 - A switch has no strip. Its track takes the color of On.
 - A color tints each surface of a field and colors each of its lines. The field and the
   reported value take 8% of it, over gray l1 and l0. A step button takes 20%, 30% under
