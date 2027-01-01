@@ -20,7 +20,7 @@ kind stay under the pointer when the kind changes. */
     takes 98rem. */
     .console-channel-create__expression {
         flex-shrink: 0;
-        height: clamp(20rem, 100vh - 98rem, 30rem);
+        height: clamp(18rem, 100vh - 98rem, 30rem);
     }
 
     /* A help text that always shows fills the gap below its field. This adds 2rem between
