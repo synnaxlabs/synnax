@@ -21,7 +21,7 @@ const HUES: readonly number[] = [15, 60, 105, 150, 195, 240, 285, 330];
 const hueOf = (name: string): number => {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return HUES[hash % HUES.length];
+  return HUES.at(hash % HUES.length)!;
 };
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -35,12 +35,14 @@ const initialsOf = (name: string): string => {
     .split(/[\s\-_]+/)
     .filter(Boolean)
     .map((w) => Array.from(GRAPHEMES.segment(w), (s) => s.segment));
-  if (words.length === 0) return "?";
-  const first = words[0][0];
+  const [firstWord, secondWord] = words;
+  const first = firstWord?.[0];
+  if (firstWord == null || first == null) return "?";
   const digit = trimmed.match(/(\d)$/)?.[1];
   if (digit != null && digit !== first) return (first + digit).toUpperCase();
-  if (words.length === 1) return words[0].slice(0, 2).join("").toUpperCase();
-  return (first + words[1][0]).toUpperCase();
+  const second = secondWord?.[0];
+  if (second == null) return firstWord.slice(0, 2).join("").toUpperCase();
+  return (first + second).toUpperCase();
 };
 
 export interface AvatarProps {

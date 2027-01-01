@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { mustAt, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
@@ -108,7 +108,9 @@ export const describeCompareCursors = <R>(
   record: (key: string, name: string) => R,
 ): void => {
   describe("compareCursors", () => {
-    const [low, high] = [uuid.create(), uuid.create()].sort(compare.uuids);
+    const keys = [uuid.create(), uuid.create()].sort(compare.uuids);
+    const low = mustAt(keys, 0);
+    const high = mustAt(keys, 1);
 
     it("should order names by lower case, then by key", () => {
       const order: NameOrder = { field: "name", descending: false };

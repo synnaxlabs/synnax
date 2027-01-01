@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, Synnax, task } from "@synnaxlabs/client";
+import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -48,18 +48,6 @@ const scannedNodeZ = scannedNodeFieldsZ.transform(withKey);
 
 export interface ScannedNode extends z.infer<typeof scannedNodeZ> {}
 
-// A variable that a search under a folder found, with its browse path below it.
-const foundNodeZ = scannedNodeFieldsZ
-  .extend({ path: z.array(z.string()) })
-  .transform(withKey);
-
-export const browseVariablesResponseZ = z.object({
-  channels: z.array(foundNodeZ),
-  truncated: z.boolean(),
-  /** Why variables are missing, for each object that did not list all its nodes. */
-  skipped: z.array(z.string()),
-});
-
 export const nodeDetailsZ = z.object({
   node: scannedNodeZ,
   nodeClass: z.string(),
@@ -92,10 +80,16 @@ const certificateInfoZ = z.object({
 
 export interface CertificateInfo extends z.infer<typeof certificateInfoZ> {}
 
-export const browseResponseZ = z.object({
-  channels: z.array(scannedNodeZ),
-  /** Whether the Driver stopped at a limit before it returned every child. */
-  truncated: z.boolean().default(false),
+/** @returns the node that a browse found, as the browser and the task forms hold it. */
+export const toScannedNode = ({
+  nodeID,
+  dataType,
+  ...rest
+}: opcua.server.Node): ScannedNode => ({
+  ...rest,
+  key: nodeID,
+  nodeId: nodeID,
+  dataType: dataType?.toString() ?? "",
 });
 
 export const certificatesResponseZ = z.object({
@@ -124,10 +118,6 @@ export interface Endpoint extends z.infer<typeof endpointZ> {}
 export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
 
 export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
-export const BROWSE_COMMAND_TYPE = "browse";
-
-export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
 
 export const READ_NODE_COMMAND_TYPE = "read_node";
 

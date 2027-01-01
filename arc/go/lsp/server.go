@@ -190,11 +190,10 @@ type Server struct {
 	mu           sync.RWMutex
 	// generation counts external changes. An analysis that read an older generation
 	// used old external state, and the republish of the newer generation replaces it.
-	generation               uint64
-	republishMu              sync.Mutex
-	cancelRepublish          context.CancelFunc
+	generation uint64
+	// externalChanges holds a value while an external change waits for a republish.
+	externalChanges          chan struct{}
 	externalChangeDisconnect observe.Disconnect
-	republishWG              sync.WaitGroup
 	// semanticTokensRefreshable is whether the client declared in initialize that it
 	// takes a semantic tokens refresh request.
 	semanticTokensRefreshable atomic.Bool
@@ -214,9 +213,10 @@ func New(cfgs ...Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		cfg:       cfg,
-		documents: make(map[uri.URI]*document),
-		refreshes: make(chan struct{}, 1),
+		cfg:             cfg,
+		documents:       make(map[uri.URI]*document),
+		refreshes:       make(chan struct{}, 1),
+		externalChanges: make(chan struct{}, 1),
 		capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
 				OpenClose: new(true),
@@ -260,9 +260,9 @@ func New(cfgs ...Config) (*Server, error) {
 	return s, nil
 }
 
-// Run analyzes changed documents until ctx ends. A change before Run starts is analyzed
-// when Run starts, and one after Run returns is not analyzed. A second Run returns an
-// error.
+// Run analyzes changed documents, and republishes the diagnostics of each open document
+// after an external change, until ctx ends. A change before Run starts is analyzed when
+// Run starts, and one after Run returns is not analyzed. A second Run returns an error.
 func (s *Server) Run(ctx context.Context) error {
 	if err := s.guard.Begin(); err != nil {
 		return err
@@ -271,7 +271,36 @@ func (s *Server) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { s.sendRefreshes(ctx) })
+	wg.Go(func() { s.republishChanges(ctx) })
 	return s.analyses.Run(ctx)
+}
+
+// republishChanges republishes diagnostics after each external change until ctx ends. A
+// new change cancels the republish before it.
+func (s *Server) republishChanges(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	cancel := func() {}
+	defer func() { cancel() }()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.externalChanges:
+			cancel()
+			cancel = s.startRepublish(ctx, &wg)
+		}
+	}
+}
+
+// startRepublish starts a republish in wg and returns the function that cancels it.
+func (s *Server) startRepublish(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+) context.CancelFunc {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RepublishTimeout)
+	wg.Go(func() { s.republishAllDiagnostics(ctx) })
+	return cancel
 }
 
 // sendRefreshes sends the refreshes that analyses ask for until ctx ends. A refresh
@@ -303,23 +332,14 @@ func (s *Server) SetClient(client protocol.Client) {
 	s.client = client
 	if s.cfg.OnExternalChange != nil {
 		s.externalChangeDisconnect = s.cfg.OnExternalChange.OnChange(
-			func(ctx context.Context, _ struct{}) {
-				s.republishMu.Lock()
-				if s.cancelRepublish != nil {
-					s.cancelRepublish()
-				}
-				// The change can come from a commit whose context ends when the commit
-				// returns.
-				ctx, cancel := context.WithTimeout(
-					context.WithoutCancel(ctx),
-					s.cfg.RepublishTimeout,
-				)
-				s.cancelRepublish = cancel
-				s.republishMu.Unlock()
+			func(context.Context, struct{}) {
 				s.mu.Lock()
 				s.generation++
 				s.mu.Unlock()
-				s.republishWG.Go(func() { s.republishAllDiagnostics(ctx) })
+				select {
+				case s.externalChanges <- struct{}{}:
+				default:
+				}
 			},
 		)
 	}
@@ -387,12 +407,6 @@ func (s *Server) Shutdown(context.Context) error {
 	if s.externalChangeDisconnect != nil {
 		s.externalChangeDisconnect()
 	}
-	s.republishMu.Lock()
-	if s.cancelRepublish != nil {
-		s.cancelRepublish()
-	}
-	s.republishMu.Unlock()
-	s.republishWG.Wait()
 	return nil
 }
 

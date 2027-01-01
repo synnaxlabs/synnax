@@ -162,7 +162,7 @@ class IndexedDBKV implements SugaredKV {
       const entries = await build(
         async (key) => (await this.settle<unknown>(store.get(key))) ?? null,
       );
-      entries.forEach(({ key, value }) => store.put(value, key));
+      for (const { key, value } of entries) store.put(value, key);
     } catch (err) {
       // The abort rejects this too, and the caller gets the first error.
       committed.catch(() => {});
@@ -181,7 +181,7 @@ class IndexedDBKV implements SugaredKV {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OBJECT_STORE, "readwrite");
       const store = tx.objectStore(OBJECT_STORE);
-      keys.forEach((key) => store.delete(key));
+      for (const key of keys) store.delete(key);
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () =>
         reject(new Error(`${this.name} delete failed`, { cause: tx.error }));
