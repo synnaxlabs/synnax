@@ -93,7 +93,7 @@ const CHANGED_PLAN = JSON.stringify({
   records: [{ type: "channel", key: "1048577" }],
 });
 
-describe("impact breaker", () => {
+describe("impact requests", () => {
   it("should resolve an apply with no options after the Core applies it", async () => {
     const { client } = fakeCore({ status: 200, body: EMPTY_APPLIED_PLAN });
     const plan = await client.apply(change);
