@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,6 +131,21 @@ func (r *reporter) end() {
 	}
 }
 
+// compare shows that the worker does not know yet what the other Core misses, as when a
+// copy starts. A problem that shows stays until the worker knows more.
+func (r *reporter) compare(ctx context.Context) {
+	r.mu.Lock()
+	before := r.shown.variant
+	r.mu.Unlock()
+	if before == status.VariantWarning || before == status.VariantError {
+		return
+	}
+	r.stop(ctx, status.VariantSuccess, problem{
+		"Comparing with the other Core",
+		"This Core does not know yet which samples are missing there.",
+	})
+}
+
 // fail shows err, which ended the worker's last try.
 func (r *reporter) fail(ctx context.Context, err error) {
 	var f failure
@@ -191,7 +206,7 @@ func (r *reporter) show(
 		r.set(ctx, variant, p, details)
 		return
 	}
-	p := problem{message: "Every sample is copied"}
+	p := problem{message: "Nothing waits to be copied"}
 	switch {
 	case !to.hasRules:
 		p.message = "Reading samples back"
