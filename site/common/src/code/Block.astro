@@ -137,6 +137,8 @@ if (wrap) className += " wrap";
         margin: 0;
 
         .astro-code {
+            --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
             padding: 0.5rem 1rem;
             border-radius: var(--pluto-border-radius);
         }
@@ -153,7 +155,10 @@ if (wrap) className += " wrap";
 
         margin: var(--band) calc(-1 * var(--band));
 
+        /* The pane would clip a ring around the block. */
         .astro-code {
+            --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
             border: none;
             border-block: 1px solid var(--pluto-gray-l3);
             border-radius: 0;
