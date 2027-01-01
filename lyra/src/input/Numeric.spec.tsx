@@ -396,7 +396,7 @@ describe("Input.Numeric", () => {
       const c = render(
         <Input.Numeric value={10} onChange={onChange} onKeyDown={onKeyDown} />,
       );
-      const input = c.getByRole<HTMLInputElement>("textbox");
+      const input = c.getByRole("textbox") as HTMLInputElement;
       act(() => input.focus());
       fireEvent.change(input, { target: { value: "25" } });
       fireEvent.keyDown(input, { key: "Escape" });
