@@ -37,11 +37,23 @@ Listing Backends::list() {
     return all;
 }
 
-std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backends::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
+std::pair<std::shared_ptr<Backend>, x::errors::Error>
+Backends::find(const synnax::can::bus::Bus &bus) const {
     const auto backend = this->backends.find(backend_of(bus.adapter));
     if (backend == this->backends.end())
         return {nullptr, wrong_backend(bus, this->opens)};
-    return backend->second->open(bus, filters);
+    return {backend->second, x::errors::NIL};
+}
+
+x::errors::Error Backends::verify(const synnax::can::bus::Bus &bus) {
+    const auto [backend, err] = this->find(bus);
+    return err ? err : backend->verify(bus);
+}
+
+std::pair<std::unique_ptr<Port>, x::errors::Error>
+Backends::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
+    const auto [backend, err] = this->find(bus);
+    if (err) return {nullptr, err};
+    return backend->open(bus, filters);
 }
 }

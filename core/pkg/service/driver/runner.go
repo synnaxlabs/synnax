@@ -11,7 +11,6 @@ package driver
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"uuid"
 
@@ -237,7 +236,7 @@ func (r *Runner) claim(ctx context.Context) (*activeRun, context.Context) {
 // execute runs a on ctx and records its error. A run that ctx cancels returns no
 // error.
 func (r *Runner) execute(ctx context.Context, a *activeRun) {
-	err := r.runRecovered(ctx, a.run)
+	err := r.RunRecovered(ctx, a.run)
 	if ctx.Err() != nil {
 		err = errors.Skip(err, context.Canceled)
 	}
@@ -398,11 +397,12 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 func (r *Runner) runEnded(ctx context.Context, run func(context.Context) error) error {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	cancel(errRunStopped)
-	return errors.Skip(r.runRecovered(runCtx, run), context.Canceled)
+	return errors.Skip(r.RunRecovered(runCtx, run), context.Canceled)
 }
 
-// runRecovered returns the error of run, or an error for its panic.
-func (r *Runner) runRecovered(
+// RunRecovered returns the error of run, or an error for its panic. Use it for each
+// goroutine that a run starts, since only the goroutine of the run itself recovers.
+func (r *Runner) RunRecovered(
 	ctx context.Context,
 	run func(context.Context) error,
 ) (err error) {
@@ -490,15 +490,10 @@ func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
 	)
 }
 
-// ShowUnseen names fields, which the task skips and which had no valid value yet, in
-// the status of a task that runs well. No fields clears the text. Any goroutine of a
-// run can call it.
-func (r *Runner) ShowUnseen(ctx context.Context, fields []string) {
-	var note string
-	if len(fields) > 0 {
-		note = "Waiting for the first valid value of " + strings.Join(fields, ", ")
-	}
-	if err := r.status.SetNote(ctx, note); err != nil {
+// ShowNote sets note, a fact that needs no action, as the description of the status of
+// a task that runs well. An empty note clears it. Any goroutine of a run can call it.
+func (r *Runner) ShowNote(ctx context.Context, note string) {
+	if err := r.status.setNote(ctx, note); err != nil {
 		r.cfg.L.Error("failed to write task status note", zap.Error(err))
 	}
 }

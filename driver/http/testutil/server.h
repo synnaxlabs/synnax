@@ -11,8 +11,10 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +53,9 @@ struct Route {
     /// @brief when set, the status code of each response in place of status_code, which
     /// a test can change while the server runs.
     std::shared_ptr<std::atomic<int>> live_status_code;
+    /// @brief true when the route accepts a request with no login, on a server that has
+    /// a digest login.
+    bool open = false;
 };
 
 /// @brief a received request logged by the mock server.
@@ -68,6 +73,23 @@ struct ReceivedRequest {
     /// @brief port of the client end of the connection. Requests on the same port came
     /// on the same connection.
     int remote_port = 0;
+    /// @brief false when the server refused the login of the request with a 401.
+    bool accepted = true;
+};
+
+/// @brief the hash of an HTTP Digest login (RFC 7616).
+enum class DigestAlgorithm { MD5, SHA256 };
+
+/// @brief the HTTP Digest login that a mock server requires.
+struct DigestLogin {
+    std::string username;
+    std::string password;
+    std::string realm = "device";
+    /// @brief the algorithm of each challenge in a 401, in order.
+    std::vector<DigestAlgorithm> algorithms = {DigestAlgorithm::SHA256};
+    /// @brief the number of requests that each nonce is good for. The next request gets
+    /// a 401 with a new nonce that says the old one is stale. Zero sets no limit.
+    std::uint32_t nonce_uses = 0;
 };
 
 /// @brief configuration for the mock HTTP server.
@@ -85,6 +107,11 @@ struct ServerConfig {
     /// @brief path to the CA that client certificates must chain to (when secure).
     /// Empty accepts clients without a certificate.
     std::string client_ca_path;
+    /// @brief delay before the server answers a TLS handshake (when secure).
+    x::telem::TimeSpan handshake_delay;
+    /// @brief the login that each route requires, except an open one. Absent requires
+    /// none.
+    std::optional<DigestLogin> digest;
 };
 
 /// @brief a mock HTTP server for testing, backed by cpp-httplib.
@@ -124,11 +151,45 @@ enum class Hangup {
     RESET,
 };
 
-/// @brief a TCP server that reads each request and then ends the connection with no
-/// response, like a device that reboots.
+/// @brief the exact bytes of a response, such as a status line that httplib cannot
+/// send.
+struct RawResponse {
+    /// @brief status line, headers, and body. Empty ends the connection instead.
+    std::string bytes;
+    /// @brief delay before the bytes are sent, or before the connection ends.
+    x::telem::TimeSpan delay;
+};
+
+/// @brief a keep-alive response with no body, for HangupConfig::answers.
+inline const RawResponse OK_ANSWER{
+    .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+};
+
+/// @brief what a HangupServer does before it hangs up, and its TLS settings.
+struct HangupConfig {
+    /// @brief the responses to the first requests. The connection stays open after each
+    /// one that is not empty, so stop the client before the server.
+    std::vector<RawResponse> answers;
+    /// @brief the raw bytes sent for each later request before the hangup, such as a
+    /// part of a response. Empty sends nothing.
+    std::string cut_answer;
+    /// @brief path to the TLS certificate. Empty serves plain HTTP.
+    std::string cert_path;
+    /// @brief path to the TLS private key.
+    std::string key_path;
+    /// @brief when true, each TLS connection ends with a TLS close. Otherwise it just
+    /// ends, as when a device loses power.
+    bool tls_close = false;
+    /// @brief when true, each connection starts with a CONNECT request, as if the
+    /// server were its own HTTP proxy. The server answers it and does not count it.
+    bool tunnel = false;
+};
+
+/// @brief a server that reads each request and then ends the connection with no
+/// response or a part of one, like a device that reboots.
 class HangupServer {
 public:
-    explicit HangupServer(Hangup hangup);
+    explicit HangupServer(Hangup hangup, HangupConfig config = {});
     ~HangupServer();
 
     HangupServer(const HangupServer &) = delete;

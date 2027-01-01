@@ -46,8 +46,7 @@ type StatusHandler struct {
 	db  *gorp.DB
 	svc *status.Service
 	// mu guards stat, prior, background, and note. Every write holds it, so writes land
-	// in
-	// the order of the transitions they carry. A write must not call back into the
+	// in the order of the transitions they carry. A write must not call back into the
 	// handler.
 	mu sync.Mutex
 	// stat is the last status sent, seeded at construction before any send.
@@ -103,12 +102,12 @@ func (h *StatusHandler) Send(
 	return h.write(ctx, h.stamp())
 }
 
-// SetNote sets a fact that needs no action. It shows as the description of the status
+// setNote sets a fact that needs no action. It shows as the description of the status
 // while the instance runs with no warning, error, or description of its own. An empty
 // note clears it. It does nothing while the instance does not run, or when note is the
 // current one. A failed write leaves the current one, so the next call writes note
 // again.
-func (h *StatusHandler) SetNote(ctx context.Context, note string) error {
+func (h *StatusHandler) setNote(ctx context.Context, note string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.stat.Details.Running || h.note == note {

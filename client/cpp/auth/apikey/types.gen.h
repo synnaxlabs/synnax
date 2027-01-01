@@ -12,9 +12,9 @@
 #pragma once
 
 #include <optional>
-#include <string>
 
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
@@ -33,7 +33,7 @@ struct APIKey {
     /// @brief subject is the user or rack the key logs in as.
     ::synnax::resource::ID subject;
     /// @brief name is a label that tells the subject's keys apart.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief created is when the key was created.
     ::x::telem::Timestamp created = x::telem::Timestamp(0);
     /// @brief expires is when the key stops logging in. TimeStamp max means never.

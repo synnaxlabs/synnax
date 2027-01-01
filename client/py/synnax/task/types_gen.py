@@ -33,7 +33,7 @@ from synnax import (
 )
 from synnax.exceptions import ValidationError
 from synnax.resource import ID
-from x import filter, telem
+from x import filter, handle as handle_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -139,6 +139,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         type: Selects by type.
         rack: Selects by rack.
@@ -156,6 +157,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
@@ -181,6 +183,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
@@ -296,6 +299,8 @@ class Payload(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this task.
+        handle: Names the task in files, links, and scripts. It is unique in its
+            project.
         rack: Is the key of the rack this task deploys to. Absent for a draft that has
             not been assigned a rack; required to start.
         name: Is a human-readable name for the task.
@@ -321,6 +326,9 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
     name: str = Field(min_length=1)
     type: str

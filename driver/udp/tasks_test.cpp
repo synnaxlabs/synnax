@@ -24,6 +24,9 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/task/types.gen.h"
+#include "client/cpp/udp/socket/json.gen.h"
+#include "client/cpp/udp/socket/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/net/types.gen.h"
@@ -161,9 +164,25 @@ TEST_F(UDPTasks, NotesSkippedFieldWithNoValidValueYet) {
     this->peer.send("T,off\n", this->port);
     ASSERT_EVENTUALLY_EQ(
         this->ctx->last_status().description,
-        "Waiting for the first valid value of v"
+        "Waiting for the first valid value of v."
     );
     ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
+}
+
+/// @brief it should note a field with no valid value in this run, though it had one in
+/// the run before.
+TEST_F(UDPTasks, NotesSkippedFieldAgainAfterRestart) {
+    this->create_read(true);
+    ASSERT_TRUE(this->reader->start("start", this->cancel));
+    this->peer.send("T,1\n", this->port);
+    ASSERT_EVENTUALLY_EQ(this->writes->writes->size(), 1);
+    ASSERT_TRUE(this->reader->stop("stop", true));
+    ASSERT_TRUE(this->reader->start("start again", this->cancel));
+    this->peer.send("T,off\n", this->port);
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().description,
+        "Waiting for the first valid value of v."
+    );
 }
 
 /// @brief it should send the message of a command to the remote.
@@ -266,6 +285,54 @@ TEST(Devices, AcquiresDeviceWhoseRemoteDoesNotResolve) {
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_TRUE(err.data().starts_with("failed to resolve nonexistent.invalid: "))
         << err.data();
+}
+
+namespace {
+/// @returns the reply to a connection test of a socket that binds local, through
+/// factory.
+synnax::task::Status test_socket(
+    task::Factory &factory,
+    const x::net::BindAddress &local,
+    const std::optional<x::net::Endpoint> &remote = std::nullopt
+) {
+    const synnax::udp::socket::Socket socket{
+        .rack = 1,
+        .name = "gyro",
+        .local = local,
+        .remote = remote,
+    };
+    return bus::testutil::test_connection(factory, SCAN_TASK_TYPE, socket.to_json());
+}
+}
+
+/// @brief it should pass a connection test of a socket whose local port is free, and
+/// release the port again.
+TEST(UDPFactory, TestsSocket) {
+    const auto factory = create_factory();
+    const auto port = free_port();
+    for (int i = 0; i < 2; i++)
+        bus::testutil::expect_passed(
+            test_socket(*factory, {.host = "127.0.0.1", .port = port})
+        );
+}
+
+/// @brief it should fail a connection test of a socket whose local port another program
+/// holds, and of one whose remote does not resolve.
+TEST(UDPFactory, TestDescribesFailure) {
+    const auto factory = create_factory();
+    const Peer holder;
+    bus::testutil::expect_failed(
+        test_socket(*factory, {.host = "127.0.0.1", .port = holder.port()}),
+        "failed to bind UDP port 127.0.0.1:" + std::to_string(holder.port()) + ": "
+    );
+    bus::testutil::expect_failed(
+        test_socket(
+            *factory,
+            {.host = "127.0.0.1", .port = free_port()},
+            x::net::Endpoint{.host = "nonexistent.invalid", .port = 9000}
+        ),
+        "failed to resolve nonexistent.invalid: "
+    );
 }
 
 /// @brief it should fail to configure a task with no device and no entry or target, and

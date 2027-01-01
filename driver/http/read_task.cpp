@@ -228,6 +228,8 @@ std::vector<common::Input> ReadTaskSource::inputs() const {
 x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
     auto [built, err] = this->builder();
     if (!err) this->requests = std::move(built);
+    for (auto &reader: this->endpoints.readers)
+        reader.reset_unseen();
     return err;
 }
 
@@ -291,7 +293,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                 reinterpret_cast<const std::uint8_t *>(resp.body.data()),
                 resp.body.size()
             ),
-            x::telem::Timestamp::midpoint(resp.time_range.start, resp.time_range.end),
+            resp.sample_time,
             fr,
             1,
             this->cfg.nan_fill_enabled
@@ -326,11 +328,11 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     }
     std::vector<std::string> unseen;
     for (std::size_t i = 0; i < this->endpoints.readers.size(); i++)
-        if (auto text = this->endpoints.readers[i].unseen(); !text.empty())
-            unseen.push_back(
-                std::move(text) + " (" + this->endpoints.requests[i].config.path + ")"
-            );
-    res.note = x::strings::join(unseen, "; ");
+        for (auto &name: this->endpoints.readers[i].unseen()) {
+            name += " (" + this->endpoints.requests[i].config.path + ")";
+            if (!std::ranges::contains(unseen, name)) unseen.push_back(std::move(name));
+        }
+    res.note = icd::unseen_note(std::move(unseen));
     if (skipped > 0)
         warnings.push_back(
             "The device was unreachable, so the Driver did not send " +

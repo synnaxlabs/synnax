@@ -33,13 +33,13 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"golang.org/x/sync/errgroup"
 )
 
 // readGroup holds the samples of one group of an ICD message in the records of one key.
@@ -88,21 +88,8 @@ type readRecords struct {
 	records map[string]map[string]*readRecord
 	// groups holds the groups of every record.
 	groups []*readGroup
-}
-
-// unseen returns each field that the task skips and that had no valid value yet, with
-// its topic.
-func (rs *readRecords) unseen() []string {
-	var fields []string
-	for topic, records := range rs.records {
-		for _, rd := range records {
-			for _, field := range rd.source.Unseen() {
-				fields = append(fields, field+" ("+topic+")")
-			}
-		}
-	}
-	slices.Sort(fields)
-	return fields
+	// unseen describes the fields that skip their invalid values.
+	unseen *read.Unseen
 }
 
 // recordID locates a record.
@@ -222,7 +209,9 @@ func (f *factory) buildReadRecords(ctx context.Context, t *readTask) error {
 
 // bindRecords returns enabled with buffers of their own.
 func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
-	rs := readRecords{records: make(map[string]map[string]*readRecord)}
+	rs := readRecords{
+		records: make(map[string]map[string]*readRecord), unseen: new(read.Unseen),
+	}
 	for _, rec := range enabled {
 		keys, ok := rs.records[rec.topic]
 		if !ok {
@@ -240,6 +229,11 @@ func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
 		if err != nil {
 			return readRecords{}, err
 		}
+		from := rec.topic
+		if rec.RecordKey != "" {
+			from += ", key " + rec.RecordKey
+		}
+		rs.unseen.Add(source, from)
 		rd := newReadRecord(rec.topic, rec.ReadRecord, source)
 		keys[rec.RecordKey] = rd
 		rs.groups = append(rs.groups, rd.groups...)
@@ -374,6 +368,7 @@ func (t *readTask) open(
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
 	t.scaler.Reset()
+	t.unseen.Reset()
 	return func(ctx context.Context) error {
 		defer cancelWriter()
 		return t.consumeAndFill(ctx)
@@ -387,14 +382,14 @@ func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
 		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
 	}()
 	if !t.cfg.DataSavingDisabled {
-		sCtx, stop := signal.WithCancel(
-			ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
-		)
+		fillCtx, stop := context.WithCancel(ctx)
+		f := newFiller(t)
+		var fills errgroup.Group
+		fills.Go(func() error { return t.RunRecovered(fillCtx, f.run) })
 		defer func() {
 			stop()
-			err = errors.Combine(err, sCtx.Wait())
+			err = errors.Combine(err, fills.Wait())
 		}()
-		sCtx.Go(newFiller(t).run, signal.RecoverWithErrOnPanic())
 	}
 	return t.consume(ctx)
 }
@@ -655,7 +650,7 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	keys, size := t.keepGroups()
 	t.reportSkips(ctx, time.Now())
 	t.ShowScaling(ctx, t.scaler)
-	t.ShowUnseen(ctx, t.unseen())
+	t.ShowNote(ctx, t.unseen.Note())
 	if keys > 0 {
 		if _, err := t.writer.Write(t.frame(keys, size)); err != nil {
 			// A failed write closes the writer, and err holds its close error.

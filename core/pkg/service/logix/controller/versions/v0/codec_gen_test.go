@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -41,15 +41,17 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Controller{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:    rack.Key(3),
-				Name:    "test_3",
-				Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-				Path:    "test_7",
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Handle:  "test_2",
+				Rack:    rack.Key(4),
+				Name:    "test_4",
+				Address: net.Address{Host: "test_6", Port: new(uint16(8))},
+				Path:    "test_8",
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 			Entry("zero values", v0.Controller{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Rack:    rack.Key(0),
 				Name:    "",
 				Address: net.Address{Host: "", Port: nil},
@@ -68,12 +70,13 @@ var _ = Describe("Codec", func() {
 func BenchmarkEncodeDecodeController(b *testing.B) {
 	seed := v0.Controller{
 		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:    rack.Key(3),
-		Name:    "test_3",
-		Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-		Path:    "test_7",
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Handle:  "test_2",
+		Rack:    rack.Key(4),
+		Name:    "test_4",
+		Address: net.Address{Host: "test_6", Port: new(uint16(8))},
+		Path:    "test_8",
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -94,12 +97,13 @@ func FuzzDecodeController(f *testing.F) {
 	{
 		seed := v0.Controller{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:    rack.Key(3),
-			Name:    "test_3",
-			Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-			Path:    "test_7",
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Handle:  "test_2",
+			Rack:    rack.Key(4),
+			Name:    "test_4",
+			Address: net.Address{Host: "test_6", Port: new(uint16(8))},
+			Path:    "test_8",
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -110,6 +114,7 @@ func FuzzDecodeController(f *testing.F) {
 	{
 		seed := v0.Controller{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Rack:    rack.Key(0),
 			Name:    "",
 			Address: net.Address{Host: "", Port: nil},

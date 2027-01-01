@@ -170,7 +170,6 @@ const timeRangeZ = stringTimeRangeZ.refine(
 
 export const createFormSchema = z.object({
   ...ranger.newZ.omit({ timeRange: true }).shape,
-  name: z.string().trim().min(1, "Name is required"),
   labels: z.array(label.keyZ),
   parent: z.string().optional(),
   timeRange: timeRangeZ,
@@ -194,7 +193,6 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
     const value = getValue();
     const rng = await client.ranges.create({
       ...value,
-      name: value.name.trim(),
       parent: primitive.isNonZero(value.parent) ? value.parent : undefined,
     });
     reset({
@@ -207,7 +205,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
 });
 
 export const formSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: ranger.newZ.shape.name,
   timeRange: timeRangeZ,
 });
 

@@ -20,6 +20,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -71,6 +72,7 @@ constexpr const char *CHANGE_KIND_ADDED = "added";
 constexpr const char *CHANGE_KIND_REMOVED = "removed";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
+constexpr const char *ORDER_FIELD_HANDLE = "handle";
 
 constexpr const char *MODE_TEXT = "text";
 constexpr const char *MODE_GRAPH = "graph";
@@ -91,6 +93,9 @@ struct Calculation {
     ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, as program_units of an automation.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief cumulative is true when a value of the channel depends on every sample
     /// since the calculation started, so a read of stored samples cannot give a live
     /// value.
@@ -116,6 +121,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief folders matches the Arcs in any of the given folders.
@@ -162,7 +169,10 @@ struct Cursor {
     /// @brief key is the key of the arc at the position.
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
+    /// @brief handle is the handle of the arc at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> handle;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -257,11 +267,15 @@ struct Base {
     /// @brief key is the unique identifier for this module.
     Key key;
     /// @brief name is a human-readable name for the module.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
     /// @brief folder is the key of the folder that holds the Arc.
     std::optional<x::uuid::UUID> folder;
+    /// @brief handle names the Arc in files, links, and scripts. The handle of a module
+    /// is the last segment of its import path. It is unique in its folder. In a create,
+    /// an empty handle asks the Core to make one from the name.
+    std::string handle = "";
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.
@@ -352,6 +366,11 @@ struct AutomationArc : public Base {
     /// @brief program is the compiled module output including IR and WebAssembly
     /// bytecode.
     std::optional<::arc::program::Program> program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, and is empty without program. A stream or a writer of the program
+    /// names these units, so a later unit of a channel does not change the numbers of a
+    /// running program.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
 

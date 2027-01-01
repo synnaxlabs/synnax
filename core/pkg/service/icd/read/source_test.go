@@ -16,6 +16,9 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
+	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -191,9 +194,13 @@ var _ = Describe("Source", func() {
 			JSONBaseMatch: icd.JSONBaseMatch{Pointer: "/type"}, Value: value,
 		}}
 	}
-	// twoReads returns a source of a Reading read whose /type is "reading", and an
-	// Alarm read that meets alarm.
-	twoReads := func(ctx context.Context, alarm *icd.JSONMatch) *read.Source {
+	// bindTwo returns a source of a Reading read whose /type is "reading" and that
+	// holds temp, and an Alarm read that meets alarm and holds level.
+	bindTwo := func(
+		ctx context.Context,
+		alarm *icd.JSONMatch,
+		temp, level icd.ReadBinding,
+	) *read.Source {
 		GinkgoHelper()
 		reading := jsonMessage("Reading", atField, tempField)
 		reading.Payload.Variant = icd.JSONPayload{
@@ -209,8 +216,15 @@ var _ = Describe("Source", func() {
 		return bindRead(
 			ctx,
 			ic,
-			timed(atField, readOf(reading, bind(tempField, tempCh))),
-			readOf(alarming, bind(levelField, levelCh)),
+			timed(atField, readOf(reading, temp)),
+			readOf(alarming, level),
+		)
+	}
+	// twoReads returns the source of bindTwo with a channel for temp and for level.
+	twoReads := func(ctx context.Context, alarm *icd.JSONMatch) *read.Source {
+		GinkgoHelper()
+		return bindTwo(
+			ctx, alarm, bind(tempField, tempCh), bind(levelField, levelCh),
 		)
 	}
 
@@ -299,6 +313,14 @@ var _ = Describe("Source", func() {
 			)))
 		}
 
+		const waiting = "Waiting for the first valid value of "
+		// watch returns an Unseen of s, which it names "plant".
+		watch := func(s *read.Source) *read.Unseen {
+			u := new(read.Unseen)
+			u.Add(s, "plant")
+			return u
+		}
+
 		It("Should group the stored field alone", func(ctx SpecContext) {
 			Expect(lo.Map(skippingRead(ctx).Groups(), func(
 				g read.Group, _ int,
@@ -308,30 +330,31 @@ var _ = Describe("Source", func() {
 		})
 
 		DescribeTable("Should drop only the field, with no error",
-			func(ctx SpecContext, doc string, groups []int, unseen []string) {
+			func(ctx SpecContext, doc string, groups []int, unseen string) {
 				s := skippingRead(ctx)
+				u := watch(s)
 				samples, ok := MustSucceed2(s.Decode([]byte(doc)))
 				Expect(ok).To(BeTrue())
 				Expect(groupsOf(samples)).To(Equal(groups))
-				Expect(s.Unseen()).To(Equal(unseen))
+				Expect(u.Note()).To(Equal(waiting + unseen + " (plant)."))
 			},
 			Entry("no value",
-				`{"at":5,"level":2.5,"flow":3.5}`, []int{1, 2}, []string{"temp"},
+				`{"at":5,"level":2.5,"flow":3.5}`, []int{1, 2}, "temp",
 			),
 			Entry("null",
 				`{"at":5,"temp":null,"level":2.5,"flow":3.5}`,
-				[]int{1, 2}, []string{"temp"},
+				[]int{1, 2}, "temp",
 			),
 			Entry("text",
 				`{"at":5,"temp":"off","level":2.5,"flow":3.5}`,
-				[]int{1, 2}, []string{"temp"},
+				[]int{1, 2}, "temp",
 			),
 			Entry("a NaN",
 				`{"at":5,"temp":"NaN","level":2.5,"flow":3.5}`,
-				[]int{1, 2}, []string{"temp"},
+				[]int{1, 2}, "temp",
 			),
 			Entry("no value on a virtual channel",
-				`{"at":5,"temp":1.5,"level":2.5}`, []int{0, 1}, []string{"flow"},
+				`{"at":5,"temp":1.5,"level":2.5}`, []int{0, 1}, "flow",
 			),
 		)
 
@@ -350,7 +373,8 @@ var _ = Describe("Source", func() {
 
 		It("Should name no field once it had a valid value", func(ctx SpecContext) {
 			s := skippingRead(ctx)
-			Expect(s.Unseen()).To(BeEmpty())
+			u := watch(s)
+			Expect(u.Note()).To(BeEmpty())
 			for _, doc := range []string{
 				`{"at":5,"level":2.5}`,
 				`{"at":6,"temp":1.5,"level":2.5,"flow":3.5}`,
@@ -358,7 +382,73 @@ var _ = Describe("Source", func() {
 			} {
 				MustSucceed2(s.Decode([]byte(doc)))
 			}
-			Expect(s.Unseen()).To(BeEmpty())
+			Expect(u.Note()).To(BeEmpty())
+		})
+
+		It("Should name the message of a field of a read of two", func(
+			ctx SpecContext,
+		) {
+			s := bindTwo(
+				ctx,
+				typeMatch("alarm"),
+				skipping(bind(tempField, tempCh)),
+				skipping(bind(levelField, levelCh)),
+			)
+			u := watch(s)
+			MustSucceed2(s.Decode([]byte(`{"type":"reading","at":5}`)))
+			MustSucceed2(s.Decode([]byte(`{"type":"alarm"}`)))
+			Expect(u.Note()).To(Equal(
+				waiting + "temp of Reading (plant) and level of Alarm (plant).",
+			))
+		})
+
+		It("Should forget the values of before a reset", func(ctx SpecContext) {
+			s := skippingRead(ctx)
+			u := watch(s)
+			MustSucceed2(s.Decode([]byte(`{"at":5,"temp":1.5,"level":2.5}`)))
+			Expect(u.Note()).To(Equal(waiting + "flow (plant)."))
+			u.Reset()
+			Expect(u.Note()).To(BeEmpty())
+			MustSucceed2(s.Decode([]byte(`{"at":6,"level":2.5,"flow":3.5}`)))
+			Expect(u.Note()).To(Equal(waiting + "temp (plant)."))
+		})
+
+		It("Should describe the fields of every source in one sentence", func(
+			ctx SpecContext,
+		) {
+			u := new(read.Unseen)
+			names := make([]string, 0, 12)
+			for i := range 12 {
+				s := newSource(ctx, readOf(mixed, skipping(bind(tempField, tempCh))))
+				from := "s" + strconv.Itoa(i)
+				u.Add(s, from)
+				MustSucceed2(s.Decode([]byte(`{}`)))
+				names = append(names, "temp ("+from+")")
+				switch i {
+				case 1:
+					Expect(u.Note()).To(Equal(waiting + "temp (s0) and temp (s1)."))
+				case 2:
+					Expect(u.Note()).To(Equal(
+						waiting + "temp (s0), temp (s1), and temp (s2).",
+					))
+				}
+			}
+			Expect(u.Note()).To(Equal(
+				waiting + strings.Join(names[:10], ", ") + ", and 2 more.",
+			))
+		})
+
+		It("Should not build the note again while the fields stay the same", func(
+			ctx SpecContext,
+		) {
+			s := skippingRead(ctx)
+			u := watch(s)
+			doc := []byte(`{"at":5,"level":2.5}`)
+			MustSucceed2(s.Decode(doc))
+			Expect(u.Note()).To(HaveSuffix("temp (plant) and flow (plant)."))
+			Expect(testing.AllocsPerRun(100, func() { u.Note() })).To(BeZero())
+			MustSucceed2(s.Decode(doc))
+			Expect(testing.AllocsPerRun(1, func() { u.Note() })).To(BeZero())
 		})
 
 		It("Should still report the invalid value of another field", func(
@@ -377,13 +467,14 @@ var _ = Describe("Source", func() {
 			s := newSource(ctx, timed(atField, readOf(
 				mixed, skipping(bind(atField, stampCh)), bind(tempField, tempCh),
 			)))
+			u := watch(s)
 			samples, ok, err := s.Decode([]byte(`{"at":"noon","temp":1.5}`))
 			Expect(ok).To(BeTrue())
 			Expect(err).To(MatchError(
 				`field at: invalid number "noon": validation error`,
 			))
 			Expect(samples).To(BeEmpty())
-			Expect(s.Unseen()).To(BeEmpty())
+			Expect(u.Note()).To(BeEmpty())
 		})
 	})
 

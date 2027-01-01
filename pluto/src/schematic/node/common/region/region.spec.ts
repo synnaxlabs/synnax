@@ -107,9 +107,8 @@ describe("Region.extract", () => {
     const regions = Region.extract(createSVG(content));
     const markup = `<svg xmlns="http://www.w3.org/2000/svg">${content}</svg>`;
     expect(regions).toHaveLength(2);
-    regions.forEach(({ strokeColor, selectors }) =>
-      expect(Region.paint(markup, selectors).stroke).toEqual(strokeColor),
-    );
+    for (const { strokeColor, selectors } of regions)
+      expect(Region.paint(markup, selectors).stroke).toEqual(strokeColor);
   });
 
   it("should escape data-region-id values that contain quotes", () => {
@@ -690,14 +689,13 @@ describe("Region.parseSVG", () => {
   ])("should remove %s", (_, svg) => {
     const root = Region.parseSVG(svg);
     expect(root).not.toBeNull();
-    allElements(root as Element).forEach((el) => {
+    for (const el of allElements(root as Element)) {
       expect(["script", "foreignObject", "animate", "set", "img"]).not.toContain(
         el.localName,
       );
-      Array.from(el.attributes).forEach((attr) =>
-        expect(attr.name.toLowerCase().startsWith("on")).toBe(false),
-      );
-    });
+      for (const attr of Array.from(el.attributes))
+        expect(attr.name.toLowerCase().startsWith("on")).toBe(false);
+    }
   });
 
   it.each([
@@ -709,10 +707,10 @@ describe("Region.parseSVG", () => {
   ])("should remove %s", (_, content) => {
     const root = Region.parseSVG(wrap(content));
     expect(root).not.toBeNull();
-    allElements(root as Element).forEach((el) => {
+    for (const el of allElements(root as Element)) {
       expect(el.getAttribute("href")).toBeNull();
       expect(el.getAttributeNS("http://www.w3.org/1999/xlink", "href")).toBeNull();
-    });
+    }
   });
 
   it("should keep ids that name document properties", () => {

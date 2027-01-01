@@ -1011,13 +1011,14 @@ TEST(HTTPWriteTask, EndpointHeaders) {
 }
 
 /// @brief it should send the value of each query parameter of the message: the value
-/// of its binding, or else its default.
+/// of its binding, or else its default. A repeated name sends each value.
 TEST(HTTPWriteTask, EndpointQueryParams) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
     auto ep = endpoint("POST", "/api/control", 1);
-    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "abc");
+    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "b");
+    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "a");
     ep.ic.messages[0].http.value().parameters.push_back({
         .key = x::uuid::create(),
         .name = "verbose",
@@ -1033,12 +1034,14 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    auto key_param = reqs[0].query_params.find("key");
-    ASSERT_NE(key_param, reqs[0].query_params.end());
-    EXPECT_EQ(key_param->second, "abc");
-    auto verbose_param = reqs[0].query_params.find("verbose");
-    ASSERT_NE(verbose_param, reqs[0].query_params.end());
-    EXPECT_EQ(verbose_param->second, "true");
+    EXPECT_EQ(
+        reqs[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"key", "b"},
+            {"key", "a"},
+            {"verbose", "true"},
+        })
+    );
 }
 
 /// @brief an endpoint that fails for a moment should send its first command once and
@@ -2132,6 +2135,57 @@ TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
     EXPECT_EQ(held.message, "Dropped command");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
     EXPECT_EQ(server.requests(), 1);
+}
+
+/// @brief it should send a POST command once and drop it when the connection of an
+/// earlier command closes with no response, since the device may have run it.
+TEST(HTTPWriteTask, POSTOnReusedConnectionThatClosesIsNotResent) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {testutil::OK_ANSWER}}
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+
+    send(*sink, 1, 1.0);
+    ASSERT_EQ(sink->held_warning().message, "");
+    send(*sink, 1, 2.0);
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+    EXPECT_EQ(server.requests(), 2);
+}
+
+/// @brief a part of a 200 response, for HangupConfig::cut_answer.
+const std::string CUT_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
+
+/// @brief it should drop a POST command whose response ends early, since the device may
+/// have run it, and send the next command.
+TEST(HTTPWriteTask, POSTWithCutResponseIsNotResent) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+
+    for (const std::size_t count: {1, 2}) {
+        send(*sink, 1, static_cast<double>(count));
+        const auto held = sink->held_warning();
+        EXPECT_EQ(held.message, "Dropped command");
+        EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos)
+            << held.description;
+        EXPECT_EQ(server.requests(), count);
+    }
+}
+
+/// @brief it should hold a PUT command whose response ends early for a retry, since PUT
+/// is idempotent.
+TEST(HTTPWriteTask, PUTWithCutResponseIsResent) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("PUT", "/api/control", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
 /// @brief it should hold a PUT command that gets an empty reply for a retry, since PUT

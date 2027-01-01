@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, project as project_
+from synnax import group as group_, project as project_, resource
 from synnax.resource import ID
-from x import color, filter
+from x import color, filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -47,6 +47,8 @@ class Named(BaseModel):
 
     Attributes:
         key: Is the key of the named color.
+        handle: Names the color in files, links, and scripts. It is unique in its
+            folder.
         name: Is the name of the color.
         light: Is the color in the light theme.
         dark: Is the color in the dark theme. When absent, the theme derives it.
@@ -58,7 +60,10 @@ class Named(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
     light: color.Color
     dark: color.Color | None = None
     group: group_.Key | None = None
@@ -78,6 +83,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         groups: Matches the named colors in any of the given palettes.
         grouped: Matches the named colors in a palette, or in no palette when false.
@@ -90,6 +96,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
@@ -110,6 +117,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
@@ -128,7 +136,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NamedRef(BaseModel):

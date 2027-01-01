@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -662,8 +662,34 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should time a message with no time field by the midpoint of the request.
-TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
+/// @brief it should time a message with no time field by the request that read it, not
+/// by a slow redirect before it.
+TEST(HTTPReadTask, TimesMessageAfterRedirect) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .path = "/api/data",
+                    .status_code = 302,
+                    .delay = delay,
+                    .redirect_to = "/api/new",
+                },
+                route("/api/new", R"({"value": 42.0})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto client = new_test_client();
+    const auto ep = create_float_endpoint(client, "/api/data");
+    const auto before = x::telem::Timestamp::now();
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_GE(group_time(fr, 0), (before + delay).nanoseconds());
+}
+
+/// @brief it should time a message with no time field within the request.
+TEST(HTTPReadTask, TimesMessageWithinRequest) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
@@ -1618,7 +1644,7 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
 }
 
 /// @brief it should send the value of each query parameter of the request message:
-/// the value of its binding, or else its default.
+/// the value of its binding, or else its default. A repeated name sends each value.
 TEST(HTTPReadTask, EndpointQueryParams) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
@@ -1630,18 +1656,26 @@ TEST(HTTPReadTask, EndpointQueryParams) {
         synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
         "json"
     );
+    const auto pump = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "p");
+    const auto fan = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "f");
     const auto ep = local_endpoint(
         "/api/data",
-        {.parameters = {key, format}, .bindings = {text(key.key, "abc123")}}
+        {.parameters = {key, pump, format, fan}, .bindings = {text(key.key, "abc123")}}
     );
     const auto [fr, res] = read_local(ep, server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(2, 0), 42.0, 0.001);
     const auto requests = server.received_requests();
     ASSERT_EQ(requests.size(), 1);
-    const auto &params = requests[0].query_params;
-    EXPECT_EQ(params.find("api_key")->second, "abc123");
-    EXPECT_EQ(params.find("format")->second, "json");
+    EXPECT_EQ(
+        requests[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"api_key", "abc123"},
+            {"format", "json"},
+            {"id", "p"},
+            {"id", "f"},
+        })
+    );
 }
 
 /// @brief it should send the value of each header parameter of the request message.
@@ -1969,7 +2003,7 @@ TEST(HTTPReadTask, SkipsInvalidValueWithNoWarning) {
             EXPECT_TRUE(p.result.warning.empty()) << p.result.warning.description;
             EXPECT_EQ(
                 p.result.note,
-                "Waiting for the first valid value of /p2 (/api/pressures)"
+                "Waiting for the first valid value of /p2 (/api/pressures)."
             );
             ASSERT_EQ(p.frame.size(), 1);
             EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
@@ -1985,6 +2019,112 @@ TEST(HTTPReadTask, WritesValidValueOfSkippingField) {
     EXPECT_EQ(p.result.note, "");
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 2.5);
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
+}
+
+/// @brief it should name the skipped fields of all endpoints in one sentence.
+TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                route("/api/a", R"({"value": null})"),
+                route("/api/b", R"({"value": null})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    driver::icd::Resources resources;
+    synnax::channel::Key key = 2;
+    for (const std::string path: {"/api/a", "/api/b"}) {
+        auto ep = message_endpoint(
+            path,
+            synnax::icd::JSONPayload{
+                .fields = {field<synnax::icd::FloatJSONField>("/value")},
+            },
+            {{.key = key++, .name = path, .data_type = x::telem::FLOAT64_T}},
+            Sent{}
+        );
+        ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+        cfg.endpoints.push_back(ep.endpoint);
+        resources.icds.push_back(ep.ic);
+        resources.channels.emplace(ep.channels[0].key, ep.channels[0]);
+    }
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources, cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/a) and /value (/api/b)."
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should skip a value with decimals that an integer channel cannot hold,
+/// with no warning, and write the other fields.
+TEST(HTTPReadTask, SkipsDecimalsOfIntegerChannelWithNoWarning) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"count": 1.5, "value": 2.5})")},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto ep = message_endpoint(
+        "/api/data",
+        synnax::icd::JSONPayload{
+            .fields =
+                {
+                    field<synnax::icd::FloatJSONField>("/count"),
+                    field<synnax::icd::FloatJSONField>("/value"),
+                },
+        },
+        {
+            {.key = 2, .name = "count", .data_type = x::telem::INT32_T},
+            {.key = 3, .name = "value", .data_type = x::telem::FLOAT64_T},
+        },
+        Sent{}
+    );
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    const auto [fr, res] = read_local(ep, server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_TRUE(res.truncated.empty());
+    EXPECT_EQ(res.note, "Waiting for the first valid value of /count (/api/data).");
+    EXPECT_FALSE(fr.contains(2));
+    EXPECT_EQ(fr.at<double>(3, 0), 2.5);
+}
+
+/// @brief it should start each run with no note of the run before.
+TEST(HTTPReadTask, ForgetsSkippedFieldsOnRestart) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": "off"})")}}
+    );
+    ASSERT_NIL(server.start());
+    auto ep = local_endpoint("/api/data");
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    cfg.endpoints = {ep.endpoint};
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/data)."
+    );
+    ASSERT_NIL(source->stop());
+    server.stop();
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(source->start("", cancel));
+    EXPECT_EQ(read_from(*source).second.note, "");
 }
 
 /// @brief it should write no NaN when a request fails, so an outage can never look

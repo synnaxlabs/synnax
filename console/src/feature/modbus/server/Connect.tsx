@@ -7,24 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, status, TimeSpan } from "@synnaxlabs/client";
+import { modbus, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import type { Flux } from "@synnaxlabs/pluto";
 import { deep, Density, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/modbus/device";
 import {
   formPath,
-  type formSchema,
+  type FormValues,
   INITIAL_CONNECTIONS,
   INITIAL_VALUES,
-  type RetrieveQuery,
   useForm,
 } from "@/feature/modbus/server/queries";
 import { Address } from "@/platform/address";
@@ -57,32 +55,25 @@ const testConnectionTimeout = (
         .mult(retries + 1),
     );
 
-/** Saves the server only when the Driver on its rack reaches it. */
-const testConnection = async ({
-  client,
-  get,
-}: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
-  const scanTask = await client.tasks.retrieve({
-    type: Device.SCAN_TYPE,
-    rack: get(formPath.rack).value,
-    one: true,
-  });
-  const connection = get(connectionPath).value;
-  const requestPolicy = get(policyPath).value;
-  const res = await scanTask.executeCommandSync({
-    type: Device.TEST_CONNECTION_COMMAND_TYPE,
-    timeout: testConnectionTimeout(connection, requestPolicy),
-    args: { serverConnection: connection, requestPolicy },
-  });
-  if (res.variant === "error") throw status.toError(res);
-  return true;
-};
+const test = async (
+  client: Synnax,
+  { rack, connection, requestPolicy }: FormValues,
+): Promise<void> =>
+  await PlatformDevice.testConnection(
+    client,
+    { type: Device.SCAN_TYPE, rack },
+    {
+      timeout: testConnectionTimeout(connection, requestPolicy),
+      args: { serverConnection: connection, requestPolicy },
+    },
+  );
 
 const useConnectForm = PlatformDevice.createUseConnectForm({
   useForm,
   integration: Device.INTEGRATION_KEY,
   name: "Modbus",
   initialValues: INITIAL_VALUES,
+  test,
 });
 
 const TransportField = (): ReactElement => {
@@ -174,7 +165,7 @@ const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) => {
 };
 
 const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
-  const result = useConnectForm({ ...props, beforeSave: testConnection });
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
@@ -186,11 +177,6 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
       onBack={props.onBack}
     >
       <ConnectionSections />
-      {props.deviceKey != null && (
-        <Form.Section title="Diagnostics">
-          <Diagnostics />
-        </Form.Section>
-      )}
       <Form.OptionalSection
         title="Timing"
         paths={TIMING_PATHS}
@@ -245,6 +231,11 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           padHelpText={false}
         />
       </Form.OptionalSection>
+      {props.deviceKey != null && (
+        <Form.Section title="Diagnostics">
+          <Diagnostics />
+        </Form.Section>
+      )}
     </PlatformDevice.ConnectForm>
   );
 };

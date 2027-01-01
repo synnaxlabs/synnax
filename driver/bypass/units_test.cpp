@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@
 
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
+#include "x/cpp/unit/unit.h"
 
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/units.h"
@@ -96,6 +98,20 @@ TEST(UnitReaderTest, ConvertsEachChannelByItsOwnUnits) {
     EXPECT_FLOAT_EQ(out.series->at(2).at<float>(0), 3);
 }
 
+/// @brief it should give the samples of a channel that lost its unit as they are, and
+/// say that they have none, to a reader in a unit only.
+TEST(UnitReaderTest, SaysThatSamplesHaveNoUnit) {
+    const auto unit_key = [](const synnax::channel::Unit &from, const Units &to) {
+        const auto out = read(frame_of(5, {1}), {{5, from}}, to);
+        EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
+        return out.series->at(0).unit_key;
+    };
+    const Units psi{{5, {.key = 1, .text = "psi"}}};
+    EXPECT_EQ(unit_key({.key = 2}, psi), x::unit::UNKNOWN_KEY);
+    EXPECT_EQ(unit_key({.key = 0}, psi), 0);
+    EXPECT_EQ(unit_key({.key = 2}, {{5, {.key = 3}}}), 2);
+}
+
 /// @brief it should give samples that do not convert as they are, with the key of
 /// their own unit, so the reader can tell them apart.
 TEST(UnitReaderTest, KeepsSamplesThatDoNotConvert) {
@@ -137,6 +153,40 @@ TEST(UnitReaderTest, KeepsTheNumbersOfOneKeyThroughACorrectedLabel) {
     );
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
     EXPECT_EQ(out.series->at(0).unit_key, 1);
+}
+
+/// @brief it should give a reader from before the channel had a unit the first unit of
+/// the channel, also when the first frame that it gets is in a later one.
+TEST(UnitReaderTest, ReadsInTheFirstUnitWithNoUnitOfItsOwn) {
+    UnitReader reader({{5, {}}});
+    const auto read_in = [&](const synnax::channel::Unit &unit) {
+        auto frame = frame_of(5, {1});
+        const Units from{{5, unit}};
+        reader.convert(frame, from);
+        return std::pair{
+            frame.series->at(0).at<float>(0),
+            frame.series->at(0).unit_key
+        };
+    };
+    const synnax::channel::Unit bar{
+        .key = 2,
+        .text = "bar",
+        .first_key = 1,
+        .first_text = "psi"
+    };
+    const synnax::channel::Unit psi{
+        .key = 1,
+        .text = "psi",
+        .first_key = 1,
+        .first_text = "psi"
+    };
+    auto [value, key] = read_in(bar);
+    EXPECT_FLOAT_EQ(value, 14.503774F);
+    EXPECT_EQ(key, 1);
+    std::tie(value, key) = read_in(psi);
+    EXPECT_FLOAT_EQ(value, 1);
+    std::tie(value, key) = read_in(bar);
+    EXPECT_FLOAT_EQ(value, 14.503774F);
 }
 
 /// @brief it should convert a new unit of a channel by that unit, not by the last one.

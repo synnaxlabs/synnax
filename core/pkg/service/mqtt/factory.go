@@ -478,6 +478,7 @@ func (f *Factory) configureRead(
 		birthGrace: f.cfg.BirthGrace,
 		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
+		unseen:     new(read.Unseen),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
 		framer:     f.cfg.Framer,
@@ -527,7 +528,7 @@ func (f *Factory) openRead(
 		TimeGroups:      w.timeGroups,
 		Task:            t,
 		Scaler:          scaler,
-		Unseen:          src.unseen,
+		Note:            src.unseen.Note,
 		Mode:            mode,
 	})
 	if err != nil {
@@ -594,17 +595,7 @@ func (s *readSource) addEntry(
 		if err != nil {
 			return err
 		}
-		if _, ok := s.topics[topic.topic]; ok {
-			return validate.PathedError(
-				validate.Errorf("topic %s appears more than once", topic.topic),
-				"entries", strconv.Itoa(i), "topic",
-			)
-		}
-		s.topics[topic.topic] = topic
-		for _, g := range topic.groups {
-			w.add(g.Channels, g.TimeKey())
-		}
-		return nil
+		return s.addTopic(i, topic, source, w)
 	case SparkplugReadEntry:
 		if entry.Disabled {
 			return nil
@@ -636,6 +627,27 @@ func (s *readSource) addEntry(
 	default:
 		panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
 	}
+}
+
+// addTopic adds topic, which source decodes for entry i, to s, and its channels to w.
+func (s *readSource) addTopic(
+	i int,
+	topic *readTopic,
+	source *read.Source,
+	w *writers,
+) error {
+	if _, ok := s.topics[topic.topic]; ok {
+		return validate.PathedError(
+			validate.Errorf("topic %s appears more than once", topic.topic),
+			"entries", strconv.Itoa(i), "topic",
+		)
+	}
+	s.topics[topic.topic] = topic
+	s.unseen.Add(source, topic.topic)
+	for _, g := range topic.groups {
+		w.add(g.Channels, g.TimeKey())
+	}
+	return nil
 }
 
 func (f *Factory) configureWrite(
@@ -831,13 +843,14 @@ func (f *Factory) configureEdge(
 		task:              t,
 		authority:         cfg.Authority,
 		clock:             telem.MonoClock{Source: f.cfg.Now},
+		turn:              make(chan struct{}, 1),
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	edge.edge = sparkplug.NewEdge(node, declared)
-	edge.mu.seq = sparkplug.NewSequence(edge.edge)
+	edge.seq = sparkplug.NewSequence(edge.edge)
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: edge.ins,
 		Sink:            edge,

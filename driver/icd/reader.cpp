@@ -376,6 +376,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     ),
                 };
             Message m;
+            m.name = msg->name;
             auto [bindings, err] = bind(rm, *msg, channels, m);
             if (!err)
                 err = std::visit(
@@ -604,13 +605,36 @@ std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
            "updates its clock";
 }
 
-std::string Reader::unseen() const {
+std::vector<std::string> Reader::unseen() const {
     std::vector<std::string> names;
     for (const auto &m: this->messages)
-        for (const auto &s: m.skips)
-            if (s.missed && !s.valid) names.push_back(m.fields[s.binding]);
+        for (const auto &s: m.skips) {
+            if (!s.missed || s.valid) continue;
+            auto name = m.fields[s.binding];
+            if (this->messages.size() > 1) name += " of " + m.name;
+            if (!std::ranges::contains(names, name)) names.push_back(std::move(name));
+        }
+    return names;
+}
+
+std::string unseen_note(std::vector<std::string> names) {
     if (names.empty()) return "";
-    return "Waiting for the first valid value of " + x::strings::join(names, ", ");
+    if (names.size() > MAX_UNSEEN_NAMED) {
+        const auto more = names.size() - MAX_UNSEEN_NAMED;
+        names.resize(MAX_UNSEEN_NAMED);
+        names.push_back(std::to_string(more) + " more");
+    }
+    if (names.size() > 1) names.back().insert(0, "and ");
+    return "Waiting for the first valid value of " +
+           x::strings::join(names, names.size() > 2 ? ", " : " ") + ".";
+}
+
+void Reader::reset_unseen() {
+    for (auto &m: this->messages)
+        for (auto &s: m.skips) {
+            s.missed = false;
+            s.valid = false;
+        }
 }
 
 void Reader::reset() {

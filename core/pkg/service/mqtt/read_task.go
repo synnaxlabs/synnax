@@ -190,6 +190,8 @@ func (b *batch) frame() frame.Frame {
 type readSource struct {
 	pool   *pool
 	topics map[string]*readTopic
+	// unseen describes the fields of topics that skip their invalid values.
+	unseen *read.Unseen
 	// tags holds the Sparkplug B tags of the task.
 	tags map[tagID]readTag
 	// lastStamp is the last timestamp of each group and tag with a time, stored or
@@ -213,19 +215,6 @@ type readSource struct {
 
 var _ driver.Source = (*readSource)(nil)
 
-// unseen returns each field that the task skips and that had no valid value yet, with
-// its topic.
-func (s *readSource) unseen() []string {
-	var fields []string
-	for name, t := range s.topics {
-		for _, field := range t.source.Unseen() {
-			fields = append(fields, field+" ("+name+")")
-		}
-	}
-	slices.Sort(fields)
-	return fields
-}
-
 // Open implements driver.Source.
 func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 	if err := s.seed(ctx); err != nil {
@@ -247,6 +236,7 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 		return nil, err
 	}
 	r.history = newHistory(s)
+	s.unseen.Reset()
 	return r, nil
 }
 

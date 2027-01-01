@@ -446,8 +446,9 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 	return 0
 }
 
-// scaleInput multiplies v by up, or divides it by down. A whole factor keeps an integer
-// exact.
+// scaleInput multiplies v by up, or divides it by down. A whole factor that T holds
+// keeps an integer exact, and a product that does not fit T wraps. For another factor,
+// an integer stops at the bounds of T.
 func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	if whole := T(up); float64(whole) == up {
 		return v * whole
@@ -455,7 +456,14 @@ func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	if whole := T(down); float64(whole) == down {
 		return v / whole
 	}
-	return T(float64(v) * up)
+	product := float64(v) * up
+	switch any(v).(type) {
+	case float32, float64:
+		return T(product)
+	}
+	dt := telem.InferDataType[T]()
+	data, _ := telem.AppendSaturated(nil, dt, product)
+	return telem.Series{DataType: dt, Data: data}.ValueAt[T](0)
 }
 
 // periodInput returns the period of the rate v, which an integer rounds, or 0 for 0.

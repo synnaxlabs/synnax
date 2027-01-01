@@ -36,6 +36,14 @@ namespace driver::icd {
 /// timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on each read.
 inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
 
+/// @brief the most names that unseen_note lists.
+inline constexpr std::size_t MAX_UNSEEN_NAMED = 10;
+
+/// @brief returns the description of the status of a task that waits for the first
+/// valid value of each field of names, which Reader::unseen gives. Lists the first
+/// MAX_UNSEEN_NAMED and counts the rest. Empty when names is.
+[[nodiscard]] std::string unseen_note(std::vector<std::string> names);
+
 /// @brief Selection is a multiplexor and its sorted values that select a binary field.
 using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
 
@@ -126,6 +134,8 @@ private:
         /// @brief members holds the position in groups of the group whose channel each
         /// codec binding writes, or nothing for a virtual channel or no channel.
         std::vector<std::optional<std::size_t>> members;
+        /// @brief name is the name of the message.
+        std::string name;
         /// @brief skips holds the codec bindings that skip their invalid values.
         std::vector<Skip> skips;
         /// @brief time is the position in the codec bindings of the field that gives
@@ -280,10 +290,15 @@ public:
     [[nodiscard]] std::string
     stall_warning(x::telem::TimeSpan delay = STALL_WARNING_DELAY) const;
 
-    /// @brief names the fields whose invalid values the reader skips and that had no
-    /// valid value since its creation, as a sentence for a status. Empty when there are
-    /// none. A field that no payload of its message left out is not named.
-    [[nodiscard]] std::string unseen() const;
+    /// @brief returns the name of each field whose invalid values the reader skips and
+    /// that had no valid value since its creation or reset_unseen, for unseen_note. A
+    /// name holds the message of the field too when the reader holds more than one. A
+    /// field that no payload of its message left out is not named.
+    [[nodiscard]] std::vector<std::string> unseen() const;
+
+    /// @brief forgets which fields had a valid value for unseen. A task calls it at
+    /// each start.
+    void reset_unseen();
 
     /// @brief forgets the last time of each group, so the next read of the group
     /// writes its sample whatever its time. The reader keeps these times from its
