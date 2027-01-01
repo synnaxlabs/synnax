@@ -33,7 +33,6 @@ import {
   getBySelector,
   getInputItem,
   MONACO_TIMEOUT,
-  pickOption,
   resizePage,
 } from "@/testutil";
 
@@ -170,20 +169,6 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   });
 
   describe("primary input", () => {
-    const createInputs = async (): Promise<[channel.Channel, channel.Channel]> => {
-      const [first, second] = await Promise.all(
-        [uniqueName("first"), uniqueName("second")].map(
-          async (name) =>
-            await client.channels.create({
-              name,
-              dataType: DataType.FLOAT32,
-              virtual: true,
-            }),
-        ),
-      );
-      return [first, second];
-    };
-
     it("should name no primary input for a new channel, and say Auto once", async () => {
       await openModal();
       const trigger = await findDialogTriggerByText("Auto");
@@ -196,55 +181,6 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       fireEvent.click(await findDialogTriggerByText("Auto"));
       expect(await screen.findByText("The expression reads no channels")).toBeDefined();
       expect(screen.queryByText("Did not retrieve channels")).toBeNull();
-    });
-
-    it("should name no primary input for a stored calculation that has none", async () => {
-      const [first, second] = await createInputs();
-      const calc = await client.calculations.create({
-        name: uniqueName("calc"),
-        expression: `return ${first.name} + ${second.name}`,
-      });
-      await openModal({ channelKey: calc.output });
-      const trigger = await findDialogTriggerByText("Auto");
-      expect(getInputItem("Primary input").contains(trigger)).toBe(true);
-    });
-
-    it("should remove the stored primary input when the user clears it", async () => {
-      const [first, second] = await createInputs();
-      const calc = await client.calculations.create({
-        name: uniqueName("calc"),
-        expression: `return ${first.name} + ${second.name}`,
-        primary: second.key,
-      });
-      await openModal({ channelKey: calc.output });
-      fireEvent.click(await findDialogTriggerByText(second.name));
-      fireEvent.click(await screen.findByRole("option", { name: /^Auto/ }));
-      await findDialogTriggerByText("Auto");
-      await pressSave();
-      await waitFor(async () =>
-        expect(
-          (await client.calculations.retrieve({ key: calc.key })).primary,
-        ).toBeUndefined(),
-      );
-    });
-
-    it("should save the primary input that the user picks", async () => {
-      const [first, second] = await createInputs();
-      const calc = await client.calculations.create({
-        name: uniqueName("calc"),
-        expression: `return ${first.name} + ${second.name}`,
-        primary: first.key,
-      });
-      await openModal({ channelKey: calc.output });
-      fireEvent.click(await findDialogTriggerByText(first.name));
-      await pickOption(second.name, "Search channels...");
-      await findDialogTriggerByText(second.name);
-      await pressSave();
-      await waitFor(async () =>
-        expect((await client.calculations.retrieve({ key: calc.key })).primary).toBe(
-          second.key,
-        ),
-      );
     });
   });
 

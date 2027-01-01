@@ -16,7 +16,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Calculation, Channel as PChannel, Flux } from "@synnaxlabs/pluto";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
@@ -33,6 +33,7 @@ const RESET_TRIGGER_PROPS = {
   "aria-label": "Reset channel",
   placeholder: "None",
 } as const;
+const PRIMARY_TRIGGER_PROPS = { "aria-label": "Primary input" } as const;
 
 interface PartProps {
   name: string;
@@ -45,19 +46,24 @@ const Part = ({ name, children }: PartProps): ReactElement => (
   </RecordPage.Field>
 );
 
-const ResetName = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
-  const name = PChannel.useResultName({ key: channelKey });
+interface ChannelPartProps {
+  name: string;
+  channelKey: channel.Key;
+}
+
+const ChannelPart = ({ name, channelKey }: ChannelPartProps): ReactElement => {
+  const result = PChannel.useResultName({ key: channelKey });
   return (
-    <Part name="Reset channel">
+    <Part name={name}>
       <Text.Text overflow="fade" className={PLAIN_CLASS}>
-        {Flux.isDeleted(name) ? PChannel.DELETED_TEXT : name.data}
+        {Flux.isDeleted(result) ? PChannel.DELETED_TEXT : result.data}
       </Text.Text>
     </Part>
   );
 };
 
 const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
-  <RecordPage.Fields>
+  <>
     <Part name="Operation">
       <Text.Text className={PLAIN_CLASS}>{Channel.OPERATION_NAMES[op.type]}</Text.Text>
     </Part>
@@ -67,12 +73,12 @@ const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
       </Part>
     )}
     {op.type !== "derivative" && op.reset != null && (
-      <ResetName channelKey={op.reset} />
+      <ChannelPart name="Reset channel" channelKey={op.reset} />
     )}
-  </RecordPage.Fields>
+  </>
 );
 
-const EditedOperation = (): ReactElement => {
+const EditedLines = (): ReactElement => {
   const type = Form.useFieldValue<Channel.OperationType>(operationPath.type, {
     optional: true,
   });
@@ -112,7 +118,7 @@ const EditedOperation = (): ReactElement => {
               className={VALUE_CLASS}
             >
               {(p) => (
-                <div className={CSS.BE("channel-overview", "reset")}>
+                <div className={CSS.BE("channel-overview", "channel")}>
                   <Channel.SelectReset {...p} triggerProps={RESET_TRIGGER_PROPS} grow />
                 </div>
               )}
@@ -120,12 +126,23 @@ const EditedOperation = (): ReactElement => {
           </Part>
         </>
       )}
+      <Part name="Primary input">
+        <Form.Field
+          path={path.primary}
+          showLabel={false}
+          padHelpText={false}
+          className={VALUE_CLASS}
+        >
+          {(p) => (
+            <div className={CSS.BE("channel-overview", "channel")}>
+              <Channel.SelectPrimary {...p} triggerProps={PRIMARY_TRIGGER_PROPS} grow />
+            </div>
+          )}
+        </Form.Field>
+      </Part>
     </RecordPage.Fields>
   );
 };
-
-const MIN_LINES = 3;
-const MAX_LINES = 24;
 
 interface EditorProps {
   channelKey: channel.Key;
@@ -140,34 +157,21 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
     variant,
     status: stat,
   } = PChannel.useCalculatedForm({ query: { key: channelKey }, afterSave: onClose });
-  const expression = Form.useFieldValue(path.expression, { ctx: form });
-  const lines = Math.min(Math.max(expression.split("\n").length, MIN_LINES), MAX_LINES);
   return (
     <RecordPage.Section {...TITLE_PROPS}>
-      <Form.Form<typeof PChannel.calculatedFormSchema> {...form}>
-        <div
-          className={CSS.BE("channel-overview", "code")}
-          style={{ "--console-lines": lines } as CSSProperties}
-        >
+      <Channel.CalculatedForm {...form} resource={channel.resourceID(channelKey)}>
+        <div className={CSS.BE("channel-overview", "code")}>
           <Form.Field path={path.expression} showLabel={false} padHelpText={false}>
-            {(p) => (
-              <Channel.ExpressionEditor
-                {...p}
-                stored
-                autoFocus
-                plain
-                resource={channel.resourceID(channelKey)}
-              />
-            )}
+            {(p) => <Channel.ExpressionEditor {...p} autoFocus plain />}
           </Form.Field>
         </div>
         <div
           className={CSS.cls(
-            CSS.BE("channel-overview", "operation"),
-            CSS.BEM("channel-overview", "operation", "edit"),
+            CSS.BE("channel-overview", "lines"),
+            CSS.BEM("channel-overview", "lines", "edit"),
           )}
         >
-          <EditedOperation />
+          <EditedLines />
         </div>
         <Flex.Box
           x
@@ -195,7 +199,7 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
             Save
           </Button.Button>
         </Flex.Box>
-      </Form.Form>
+      </Channel.CalculatedForm>
     </RecordPage.Section>
   );
 };
@@ -210,7 +214,11 @@ const Section = ({ channelKey, calc }: SectionProps): ReactElement => {
   const [editing, setEditing] = useState(false);
   if (editing)
     return <Editor channelKey={channelKey} onClose={() => setEditing(false)} />;
-  const [op] = calc.operations;
+  const {
+    expression,
+    operations: [op],
+    primary,
+  } = calc;
   return (
     <RecordPage.Section
       {...TITLE_PROPS}
@@ -230,11 +238,16 @@ const Section = ({ channelKey, calc }: SectionProps): ReactElement => {
       }
     >
       <div className={CSS.BE("channel-overview", "code")}>
-        <Code.Preview code={calc.expression} language={Arc.NAME} />
+        <Code.Preview code={expression} language={Arc.NAME} />
       </div>
-      {op != null && (
-        <div className={CSS.BE("channel-overview", "operation")}>
-          <Operation op={op} />
+      {(op != null || primary != null) && (
+        <div className={CSS.BE("channel-overview", "lines")}>
+          <RecordPage.Fields>
+            {op != null && <Operation op={op} />}
+            {primary != null && (
+              <ChannelPart name="Primary input" channelKey={primary} />
+            )}
+          </RecordPage.Fields>
         </div>
       )}
     </RecordPage.Section>

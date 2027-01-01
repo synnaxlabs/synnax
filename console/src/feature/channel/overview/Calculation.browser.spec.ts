@@ -19,7 +19,14 @@ import {
 import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { computed } from "@synnaxlabs/lyra/styletest";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -27,8 +34,14 @@ import {
   preloadOverview,
   renderOverview,
   type RenderOverviewOptions,
+  startCalculationEdit,
 } from "@/feature/channel/overview/testutil";
-import { getExpressionEditorURI } from "@/platform/channel/testutil";
+import {
+  createInputs,
+  getExpressionEditorURI,
+  openPrimary,
+  pickPrimary,
+} from "@/platform/channel/testutil";
 import type { RenderedResourceTab } from "@/platform/panel/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import {
@@ -39,6 +52,11 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
+
+/** The channels that the calculations of the primary input specs read. */
+const inputs = await createInputs(client);
+
+const expression = (): string => `return ${inputs.map(({ name }) => name).join(" + ")}`;
 
 await preloadOverview();
 
@@ -95,7 +113,7 @@ const editedText = (): string => editor().textContent.replaceAll("\u00a0", " ");
 
 /** Steps into the edit mode, and resolves once Monaco draws the expression. */
 const startEdit = async (text: string): Promise<void> => {
-  await press("Edit calculation");
+  await startCalculationEdit();
   await waitFor(() => expect(editedText()).toBe(text), { timeout: MONACO_TIMEOUT });
 };
 
@@ -333,6 +351,97 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     await within(line).findByText("Deleted channel");
   });
 
+  describe("primary input", () => {
+    const create = async (primary?: channel.Channel): Promise<channel.Channel> => {
+      const [first, second] = inputs;
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: primary?.key,
+      });
+      return await client.channels.retrieve(output);
+    };
+
+    const line = async (): Promise<HTMLElement> =>
+      getLine(await findSection(), "Primary input");
+
+    it("should show a line only for a calculation that names one", async () => {
+      await renderOverview((await create()).key);
+      await waitForShown(expression());
+      expect(queryLine(await findSection(), "Primary input")).toBeNull();
+      cleanup();
+      await renderOverview((await create(inputs[1])).key);
+      await within(await line()).findByText(inputs[1].name);
+    });
+
+    it("should show that the channel of the line was deleted", async () => {
+      const input = await client.channels.create({
+        name: uniqueName("gone"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${input.name}`,
+        primary: input.key,
+      });
+      await client.channels.delete(input.key);
+      await renderOverview(output);
+      await within(await line()).findByText("Deleted channel");
+    });
+
+    it("should show Auto in the edit mode of a calculation that names none", async () => {
+      await renderEdit(await create());
+      await within(await line()).findByText("Auto");
+    });
+
+    it("should change nothing before Save, then store and show the choice", async () => {
+      const [first, second] = inputs;
+      const ch = await create(first);
+      await renderEdit(ch);
+      await pickPrimary(first.name, second.name);
+      expect((await stored(ch)).primary).toBe(first.key);
+      await press("Save");
+      await waitForShown(expression());
+      await within(await line()).findByText(second.name);
+      expect((await stored(ch)).primary).toBe(second.key);
+    });
+
+    it("should remove the primary input when the user picks Auto", async () => {
+      const ch = await create(inputs[0]);
+      await renderEdit(ch);
+      await openPrimary(inputs[0].name);
+      fireEvent.click(await screen.findByRole("option", { name: /^Auto/ }));
+      await within(await line()).findByText("Auto");
+      await press("Save");
+      await waitForShown(expression());
+      expect(queryLine(await findSection(), "Primary input")).toBeNull();
+      expect((await stored(ch)).primary).toBeUndefined();
+    });
+
+    it("should show a refusal of the Core under the input", async () => {
+      const [untimed] = inputs;
+      const timed = await client.channels.create({
+        name: uniqueName("timed"),
+        dataType: DataType.FLOAT32,
+      });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${untimed.name} + ${timed.name}`,
+      });
+      await renderEdit(await client.channels.retrieve(output));
+      await pickPrimary("Auto", untimed.name);
+      await press("Save");
+      const error = await within(await line()).findByText(/has no stored timestamps/);
+      const [message, input] = [
+        error,
+        within(await line()).getByRole("button", { name: /^Primary input/ }),
+      ].map((el) => el.getBoundingClientRect());
+      expect(message.top).toBeGreaterThanOrEqual(input.bottom);
+      expect(message.left).toBeGreaterThanOrEqual(input.left);
+    });
+  });
+
   describe("access", () => {
     /** @returns a client whose user may open the page, and update the objects. */
     const createUser = async (...update: resource.ID[]): Promise<Synnax> =>
@@ -366,7 +475,8 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
   });
 
   describe("look", () => {
-    const WIDTHS = [1280, 800, 480];
+    /** A width of the tab for each layout of the lines. */
+    const WIDTHS = [1280, 640, 400];
 
     /** @returns the boxes on screen of the elements. */
     const boxes = (...elements: Element[]): DOMRect[] =>
@@ -375,15 +485,14 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     it.each(WIDTHS)(
       "should put Cancel and Save below the fields, up to the right edge of the code, at %i",
       async (width) => {
-        await resizePage(width, 900);
-        await renderEdit(await createCalculated());
+        await renderEdit(await createCalculated(), { width });
         await press("Average");
         const section = await findSection();
         const [cancel, save, code, last] = boxes(
           screen.getByRole("button", { name: "Cancel" }),
           screen.getByRole("button", { name: /^Save/ }),
           getBySelector(section, ".pluto-editor"),
-          getLine(section, "Reset channel"),
+          getLine(section, "Primary input"),
         );
         expect(cancel.top).toBeGreaterThanOrEqual(last.bottom);
         expect(save.top).toBeGreaterThanOrEqual(last.bottom);
@@ -395,8 +504,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     it.each(WIDTHS)(
       "should put a help text right under its input at %i",
       async (width) => {
-        await resizePage(width, 900);
-        await renderEdit(await createCalculated());
+        await renderEdit(await createCalculated(), { width });
         await press("Average");
         const section = await findSection();
         const [window, windowHelp, reset, resetHelp] = boxes(
@@ -417,6 +525,35 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       },
     );
 
+    it.each(WIDTHS)(
+      "should put the primary input below the reset channel, in its column, at %i",
+      async (width) => {
+        await renderEdit(await createCalculated(), { width });
+        await press("Average");
+        const section = await findSection();
+        const [reset, primary] = ["Reset channel", "Primary input"].map((name) => {
+          const line = getLine(section, name);
+          const [box, title, input] = boxes(
+            line,
+            within(line).getByText(name, {
+              selector: ".console-record-page__field-name",
+            }),
+            within(line).getByRole("button", { name: new RegExp(`^${name}`) }),
+          );
+          return { box, title, input };
+        });
+        expect(primary.box.top).toBeGreaterThanOrEqual(reset.box.bottom);
+        expect(primary.title.left).toBeCloseTo(reset.title.left, 1);
+        expect(primary.input.left).toBeCloseTo(reset.input.left, 1);
+        expect(primary.input.width).toBeCloseTo(reset.input.width, 1);
+        expect(primary.input.height).toBeCloseTo(reset.input.height, 1);
+        expect(primary.input.top - primary.box.top).toBeCloseTo(
+          reset.input.top - reset.box.top,
+          1,
+        );
+      },
+    );
+
     it("should show no background on a line under the pointer", async () => {
       await renderEdit(await createCalculated());
       await press("Average");
@@ -427,7 +564,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
         expect(line.matches(":hover")).toBe(true);
         expect(computed(line, "background-color")).toBe(idle);
       };
-      for (const name of ["Operation", "Window", "Reset channel"])
+      for (const name of ["Operation", "Window", "Reset channel", "Primary input"])
         await expectPlain(name);
       await press("Save");
       await waitForShown("return 2");
@@ -450,5 +587,43 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       expect(line.top).toBeCloseTo(text.top, 0);
       expect(line.height).toBeCloseTo(text.height, 0);
     });
+
+    /** @returns the box on screen of the last character of the element. */
+    const lastCharacter = (el: Element): DOMRect => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let last: Text | null = null;
+      while (walker.nextNode() != null) last = walker.currentNode as Text;
+      assertDefined(last, "the element shows no text");
+      const range = document.createRange();
+      range.setStart(last, last.length - 1);
+      range.setEnd(last, last.length);
+      return range.getBoundingClientRect();
+    };
+
+    it.each(WIDTHS)(
+      "should break a long line where the plain view breaks it, at %i",
+      async (width) => {
+        // Monaco rounds the width of a line to a pixel. At some widths, Chromium then
+        // breaks before a word that fills its line exactly, so no word here does.
+        const terms = Array.from({ length: 40 }, (_, i) => `(${i + 10} * 0.25)`);
+        const long = `return ${terms.join(" + ")}`;
+        const ch = await newCalculatedChannel(client, long, uniqueName("calc"));
+        await renderOverview(ch.key, { width });
+        await waitForShown(long);
+        const pre = getBySelector(document.body, ".console-code-preview pre");
+        const shown = lastCharacter(pre);
+        const [box] = boxes(getBySelector(document.body, ".console-code-preview"));
+        await startEdit(long);
+        const lines = [...editor().querySelectorAll(".view-line")].sort(
+          (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+        );
+        const edited = lastCharacter(lines[lines.length - 1]);
+        const [frame] = boxes(getBySelector(document.body, ".pluto-editor"));
+        expect(lines.length).toBeGreaterThan(1);
+        expect(edited.left).toBeCloseTo(shown.left, 0);
+        expect(Math.abs(edited.top - shown.top)).toBeLessThan(shown.height / 4);
+        expect(Math.abs(frame.height - box.height)).toBeLessThan(shown.height / 4);
+      },
+    );
   });
 });
