@@ -21,6 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -120,6 +122,113 @@ var _ = Describe("Handles of an older release", func() {
 			))
 		})
 	})
+
+	It("Should give Arcs and their folders the names that imports use", func(
+		ctx SpecContext,
+	) {
+		handles := make(map[string]string)
+		names := func(l *service.Layer) {
+			GinkgoHelper()
+			clear(handles)
+			var arcs []arc.Arc
+			Expect(l.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, n.DB)).To(Succeed())
+			for _, a := range arcs {
+				handles[a.Base().Name] = a.Base().Handle
+			}
+			for _, d := range retrieveAll[arcfolder.Key, *arcfolder.Folder](
+				ctx,
+				n.DB,
+			) {
+				if d.Parent != nil {
+					handles[d.Name] = d.Handle
+				}
+			}
+		}
+		start(ctx, func(l *service.Layer) {
+			var root arcfolder.Folder
+			Expect(l.Arc.NewFolderRetrieve().Entry(&root).Exec(ctx, n.DB)).
+				To(Succeed())
+			lib := arcfolder.Folder{Name: "Tank_Lib", Handle: "other"}
+			text := arc.Source{Variant: arc.TextSource{}}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := l.Arc.NewWriter(tx)
+				if err := w.CreateFolder(ctx, &lib, root.Key); err != nil {
+					return err
+				}
+				if err := w.Create(ctx, &arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
+					Name: "Tank", Handle: "a", Folder: &lib.Key, Source: text,
+				}}}); err != nil {
+					return err
+				}
+				return w.Create(ctx, &arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name: "Fill the tank", Handle: "b", Source: text,
+				}}})
+			})).To(Succeed())
+		})
+		// An older release stored no handle.
+		for _, a := range retrieveAll[arc.Key, *arc.Arc](ctx, n.DB) {
+			b := a.Base()
+			b.Handle = ""
+			a.SetBase(b)
+			storeOld(ctx, n.DB, a)
+		}
+		for _, d := range retrieveAll[arcfolder.Key, *arcfolder.Folder](ctx, n.DB) {
+			d.Handle = ""
+			storeOld(ctx, n.DB, d)
+		}
+		forgetApplied(ctx, n.DB, "Composition", handlesStep)
+		start(ctx, names)
+		Expect(handles).To(Equal(map[string]string{
+			"Tank_Lib":      "Tank_Lib",
+			"Tank":          "Tank",
+			"Fill the tank": "Fill_the_tank",
+		}))
+	})
+
+	It(
+		"Should make the handle of an Arc from the name that it gets with a number",
+		func(
+			ctx SpecContext,
+		) {
+			const first, second = "Pump", "Pump (1)"
+			start(ctx, func(l *service.Layer) {
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := l.Arc.NewWriter(tx)
+					for _, name := range []string{first, "Valve"} {
+						if err := w.Create(ctx, &arc.Arc{
+							Variant: arc.AutomationArc{Base: arc.Base{
+								Name:   name,
+								Source: arc.Source{Variant: arc.TextSource{}},
+							}},
+						}); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			})
+			// An older release could store one name twice in a folder, and no handle.
+			for _, a := range retrieveAll[arc.Key, *arc.Arc](ctx, n.DB) {
+				b := a.Base()
+				b.Name, b.Handle = first, ""
+				a.SetBase(b)
+				storeOld(ctx, n.DB, a)
+			}
+			forgetApplied(ctx, n.DB, "Composition", namesStep)
+			forgetApplied(ctx, n.DB, "Composition", handlesStep)
+			start(ctx, func(l *service.Layer) {
+				var arcs []arc.Arc
+				Expect(l.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, n.DB)).To(Succeed())
+				handles := make(map[string]string)
+				for _, a := range arcs {
+					handles[a.Base().Name] = a.Base().Handle
+				}
+				Expect(handles).To(Equal(map[string]string{
+					first: "Pump", second: "Pump_1",
+				}))
+			})
+		},
+	)
 
 	It("Should tell the hardware of two stands apart by rack", func(ctx SpecContext) {
 		const standA, standB = rack.Key(1<<16 | 101), rack.Key(1<<16 | 102)

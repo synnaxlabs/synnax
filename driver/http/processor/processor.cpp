@@ -117,6 +117,7 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
                 );
             [[fallthrough]];
         case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
             return x::errors::Error(
                 http::errors::TEMPORARY_ERROR.sub(code_str),
                 curl_easy_strerror(code)
@@ -147,17 +148,34 @@ int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
     return keeps_origin(*t) ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
 }
 
+bool Processor::repeats_request(ActiveTransfer &t) {
+    long request_size = 0;
+    // Counts each request that follows a response, but not one that curl repeats.
+    long follows = 0;
+    curl_easy_getinfo(t.handle, CURLINFO_REQUEST_SIZE, &request_size);
+    curl_easy_getinfo(t.handle, CURLINFO_REDIRECT_COUNT, &follows);
+    const bool sent = request_size > std::exchange(t.request_size, request_size);
+    const bool answered = follows > std::exchange(t.follows, follows);
+    return sent && !answered;
+}
+
 int Processor::prereq_callback(void *data, char *, char *, int, int) {
     auto *t = static_cast<ActiveTransfer *>(data);
     t->sent_after = t->stopwatch.elapsed();
     if (!keeps_origin(*t)) return CURL_PREREQFUNC_ABORT;
     if (t->idempotent) return CURL_PREREQFUNC_OK;
+    const bool repeats = repeats_request(*t);
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
     curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
     // curl sends a GET after a 302 or 303, and keeps it for every later hop.
     if (status_code == 302 || status_code == 303) t->sends_get = true;
-    if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
+    if (t->sends_get) return CURL_PREREQFUNC_OK;
+    if (repeats) {
+        t->refused_repeat = true;
+        return CURL_PREREQFUNC_ABORT;
+    }
+    if (status_code != 301) return CURL_PREREQFUNC_OK;
     t->moved_to = path(effective_url(t->handle));
     return CURL_PREREQFUNC_ABORT;
 }
@@ -206,8 +224,20 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "the device moved the endpoint to " + t.moved_to +
                 " (301 Moved Permanently). Set the endpoint path to it."
         );
+    else if (t.refused_repeat)
+        err = parse_curl_error(CURLE_GOT_NOTHING, tls);
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
+    // A refusal stays a refusal when its response ends early.
+    if (result_code == CURLE_PARTIAL_FILE)
+        if (const auto refusal = http::errors::from_status(
+                static_cast<int>(status_code)
+            ))
+            err = x::errors::Error(
+                refusal,
+                "returned " + std::to_string(status_code) +
+                    ", and the connection closed mid-response"
+            );
     return {
         Response{
             .status_code = static_cast<int>(status_code),
