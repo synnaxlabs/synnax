@@ -193,7 +193,7 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 // unit when s does not name one. It returns the errors of Set and of the resolver.
 func (r *Reader) Update(ctx context.Context, s Selection, keys channel.Keys) error {
 	changed := make(channel.Keys, 0, len(keys))
-	kept := make(set.Set[channel.Key], len(keys))
+	kept := make(set.Set[channel.Key], min(len(keys), len(r.channels)))
 	if !s.Stored {
 		for _, key := range keys {
 			_, had := r.channels[key]
