@@ -69,8 +69,8 @@ func (s *Service) importTree(
 }
 
 // copyStatuses returns the statuses that tell what differs in made from its files: each
-// Arc to deploy, each empty link, each task with auto start in its file, and each
-// global item that this Core has with other contents.
+// Arc to deploy, each empty link, each task with auto start in its file, each global
+// item that this Core has with other contents, and each retention rule left out.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(
@@ -121,6 +121,9 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 			),
 		})
 	}
+	if len(made.LeftOut) > 0 {
+		out = append(out, leftOutStatus(made))
+	}
 	return out
 }
 
@@ -168,6 +171,22 @@ func startingStatus(made session.Copy) status.Status[any] {
 	return st
 }
 
+// leftOutStatus returns the status that lists each retention rule that the copy left
+// out.
+func leftOutStatus(made session.Copy) status.Status[any] {
+	return status.Status[any]{
+		Name:    made.Project.Name,
+		Variant: status.VariantWarning,
+		Message: "Imported without some retention rules",
+		Description: listed(
+			"The import left out the retention rules below, so this Core can keep the "+
+				"data of the project for a different time than the files say.",
+			made.LeftOut,
+			leftOutLine,
+		),
+	}
+}
+
 func offLine(s session.Starting) string {
 	return fmt.Sprintf(
 		"- `%s`, on %s `%s`",
@@ -177,6 +196,14 @@ func offLine(s session.Starting) string {
 
 func keptLine(k session.Kept) string {
 	return fmt.Sprintf("- %s `%s`, in `%s`", resource.Noun(k.Type), k.Name, k.File)
+}
+
+func leftOutLine(l session.LeftOut) string {
+	at := "`" + l.File + "`"
+	if len(l.Path) > 0 {
+		at += " at `" + strings.Join(l.Path, ".") + "`"
+	}
+	return fmt.Sprintf("- %s: %s", at, l.Reason)
 }
 
 func unmatchedLine(u session.Unmatched) string {
