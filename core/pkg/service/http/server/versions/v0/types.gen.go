@@ -23,6 +23,7 @@ import (
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -41,7 +42,9 @@ var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
 
 var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern3 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern4 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
@@ -400,7 +403,7 @@ type Server struct {
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Transport is how the Driver connects to the server: in plain text or over TLS.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
@@ -463,7 +466,10 @@ func (s Server) Validate() error {
 	v.MaxLength("handle", s.Handle, 63)
 	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("base_path", !validatePattern3.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern3.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
+	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)

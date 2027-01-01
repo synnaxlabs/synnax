@@ -33,7 +33,9 @@ import (
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -249,9 +251,13 @@ type BaseWriteChannel struct {
 	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
 	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// CmdChannelName is the human-readable name of the command channel.
+	// CmdChannelName is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+	// a dot, gives the channel its default name.
 	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
-	// StateChannelName is the human-readable name of the state channel.
+	// StateChannelName is the path of the state channel that a deploy creates, such as
+	// engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Device is the key of the slave the channel writes to, if any.
 	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`

@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
@@ -50,8 +51,9 @@ Controller struct {
     rack    rack.Key      {
         @doc value "is the key of the rack whose Driver connects to the controller."
     }
-    name    string        {
-        @doc value "is a human-readable name for the controller."
+    name    resource.Name {
+        @doc value           "is a human-readable name for the controller."
+        @validate min_length 1
     }
     address net.Address   {
         @doc value """

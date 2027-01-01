@@ -20,17 +20,24 @@ ScanConfig struct extends task.ScanConfig {
 }
 
 ReadConfig struct extends task.PersistConfig {
-    device  rtsp_camera.Key? {
+    device       rtsp_camera.Key? {
         @doc value "is the key of the RTSP camera to read from, if any."
     }
-    path    string = "" {
+    path         string = "" {
         @doc value """
             is the path of one stream of the camera, with its query, such as
             /Streaming/Channels/101.
         """
     }
-    channel channel.Key = 0 {
+    channel      channel.Key = 0 {
         @doc value "is the channel that holds the frames of the stream."
+    }
+    channel_name string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates, such as pad.camera_1: its
+            folders, then its name. Empty, or a path that ends in a dot, gives the
+            channel its default name.
+        """
     }
 
     @doc value  """

@@ -25,6 +25,9 @@ import { Rack } from "@/feature/rack";
 import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
@@ -100,6 +103,9 @@ const RULES: Notifications.Rules = {
       RTSP.Camera.SCANNER.scanType,
       serial.SCAN_TYPE,
       sift.SCAN_TYPE,
+      TCP.Server.SCAN_TYPE,
+      UDP.Socket.SCAN_TYPE,
+      WebSocket.Server.SCAN_TYPE,
     ],
   ),
 };

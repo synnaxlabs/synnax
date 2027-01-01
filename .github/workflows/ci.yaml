@@ -1124,11 +1124,12 @@ jobs:
         //driver/journal/... //driver/labjack/device/... //driver/logix/browse/...
         //driver/logix/connection/... //driver/logix/tags/... //driver/modbus:io_test
         //driver/modbus:rtu_test //driver/modbus/device/... //driver/ni:ni_test
-        //driver/outbox/... //driver/pipeline/... //driver/rack:outbox_test
-        //driver/serial:port_test //driver/serial:read_task_test
-        //driver/serial:write_task_test //driver/spool/... //driver/task/...
-        //driver/tcp:tasks_test //driver/transport/... //driver/udp:tasks_test
-        //driver/websocket:tasks_test //driver/websocket:websocket_test
+        //driver/outbox/... //driver/pipeline/... //driver/rack/status:status_test
+        //driver/rack:outbox_test //driver/serial:port_test
+        //driver/serial:read_task_test //driver/serial:write_task_test
+        //driver/spool/... //driver/task/... //driver/tcp:tasks_test
+        //driver/transport/... //driver/udp:tasks_test //driver/websocket:tasks_test
+        //driver/websocket:websocket_test
       test_flags: --config=tsan-no-aslr --local_test_jobs=1
       test_tags: -hardware
       vcan: true
