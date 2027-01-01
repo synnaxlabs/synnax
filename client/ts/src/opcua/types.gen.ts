@@ -19,7 +19,11 @@ import { task } from "@/task";
 const baseChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
+  /**
+   * name is the path of the channel that a deploy creates, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from the task. */
   disabled: z.boolean().default(false),

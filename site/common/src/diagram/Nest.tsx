@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "./Block.css";
 
 import type { Icon } from "@synnaxlabs/lyra/icon";
+import { math } from "@synnaxlabs/x";
 import { type ReactElement, useId } from "react";
 
 import { Content, Item } from "./Block";
@@ -85,10 +86,8 @@ const place = (
   const children = node.children.map((child, i) => {
     const c = i % count;
     const r = Math.floor(i / count);
-    const cx =
-      x + PADDING + layout.span(colWidths.slice(0, c), GAP) + (c > 0 ? GAP : 0);
-    const cy =
-      y + header + layout.span(rowHeights.slice(0, r), GAP) + (r > 0 ? GAP : 0);
+    const cx = x + PADDING + math.sum(colWidths.slice(0, c)) + c * GAP;
+    const cy = y + header + math.sum(rowHeights.slice(0, r)) + r * GAP;
     return place(child, cx, cy, leaf, columns);
   });
   return {

@@ -51,9 +51,9 @@ func slot(
 			errors.Wrap(validate.ErrValidation, "choose a tag"),
 			"channels", strconv.Itoa(i), "tag",
 		)
-	} else if s.Name == "" {
+	} else {
 		tag := programPrefix.ReplaceAllString(ch.Tag, "")
-		s.Name = channel.EscapeName(tag) + suffix
+		s.Default = channel.EscapeName(tag) + suffix
 	}
 	s.DataType = config.EntryType(ch.DataType, heldType)
 	s.Accepts, s.Converts = accepts, true
