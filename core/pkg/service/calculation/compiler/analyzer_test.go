@@ -318,6 +318,28 @@ var _ = Describe("Analyze", func() {
 		Expect(res.ChanDataType).To(BeZero())
 	})
 
+	DescribeTable("Should reject two statements on one line",
+		func(ctx SpecContext, expression string, messages ...string) {
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
+			res, err := analyze(ctx, a, formula{Name: "calc", Expression: expression})
+			Expect(err).To(BeAssignableToTypeOf(&diagnostics.Diagnostics{}))
+			for _, message := range messages {
+				Expect(err).To(MatchError(ContainSubstring(message)))
+			}
+			Expect(res.ChanDataType).To(BeZero())
+		},
+		Entry("in an expression with no other error",
+			"x := 1 y := 2\nreturn x",
+			"1:7 error [E1007]: two statements on one line"),
+		Entry("beside an error of the analysis",
+			"x := gone y := 2\nreturn y",
+			"1:10 error [E1007]: two statements on one line", "undefined symbol"),
+		Entry("beside a missing value",
+			"x := 1 y := 2",
+			"1:7 error [E1007]: two statements on one line",
+			`calculated channel "calc" returns no value`),
+	)
+
 	It("Should reject a derivative of an expression that returns no value", func(
 		ctx SpecContext,
 	) {

@@ -81,8 +81,11 @@ func (l LoneValues) rewrite(
 		r.Modules = newModuleLoader(l.Modules, modules, l.Renames, l.Ambient, l.rewrite)
 	}
 	a, ok, err := r.Analyze(ctx, src, names{renames: l.Renames})
-	if err != nil || !ok {
-		return Result{Text: src.Text}, err
+	if err != nil {
+		return Result{}, err
+	}
+	if !ok {
+		return Result{Text: src.Text}, nil
 	}
 	w := loneValueRewrite{Analysis: a, source: src.Text, runes: []rune(src.Text)}
 	for _, value := range parser.LoneValues(a.AST) {

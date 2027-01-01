@@ -222,11 +222,9 @@ func (s *Service) writePaths(
 }
 
 // upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
-// name
-// with a '-' that channels resolve (channelv1.Dashes), and then each line of a function
-// that is only a value (channelv1.LoneValues). It writes a warning status for each
-// place
-// that a rewrite kept or read in one of two ways.
+// name with a '-' that channels resolve (channelv1.Dashes), and then each line of a
+// function or a stage that is only a value (channelv1.LoneValues). It writes a warning
+// status for each place that a rewrite kept or read in one of two ways.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,

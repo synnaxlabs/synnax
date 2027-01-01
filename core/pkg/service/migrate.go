@@ -229,11 +229,10 @@ var dashedArcMigration = migrate.New(
 )
 
 // newLoneValueMigration returns the migration that rewrites each line of a function or
-// a
-// stage of an Arc that is only a value (channelv1.LoneValues). It stages for the report
-// each one that can have an effect and a line that Arc still rejects. It runs after
-// dashedArcMigration, so each name is whole, and before every pass that needs the text
-// of an Arc to compile.
+// a stage of an Arc that is only a value (channelv1.LoneValues). It stages for the
+// report each one that can have an effect and a line that Arc still rejects. It runs
+// after dashedArcMigration, so each name is whole, and before every pass that needs the
+// text of an Arc to compile.
 func newLoneValueMigration(service *arc.Service) gorp.Migration {
 	return migrate.New(
 		"v63_lone_values",
