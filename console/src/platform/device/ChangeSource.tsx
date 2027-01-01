@@ -143,17 +143,38 @@ interface SaveResult {
   deployError?: unknown;
 }
 
+/**
+ * Leaves out the tasks that stopped while the person answered, so that the deploy does
+ * not start them again. By the rule of the Core, a task deploys when it runs, or when
+ * it takes a channel from a task that runs.
+ */
+const leaveOutStopped = async (
+  client: Synnax,
+  saved: task.SourceChanges,
+): Promise<task.SourceChanges> => {
+  const { moved, stop, deploy } = saved;
+  const keys = unique.unique(moved.flatMap(({ from, to }) => [from.task, to.task]));
+  const running = new Set(await PlatformTask.retrieveRunning(client, keys));
+  const takesFromRunning = (key: task.Key): boolean =>
+    moved.some(({ from, to }) => to.task === key && running.has(from.task));
+  return {
+    ...saved,
+    stop: stop.filter((key) => running.has(key)),
+    deploy: deploy.filter((key) => running.has(key) || takesFromRunning(key)),
+  };
+};
+
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   name: "source",
   verbs: VERBS,
   update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
-    const saved = await client.tasks.changeSource(changes, { swap });
+    let saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
     // The check reads the stored configs, so it comes after the save.
     if (saved.deploy.length > 0) {
       if (!(await confirmDeploy(client, saved.deploy)))
         return { changes: saved, deployed: false };
-      saved.deploy = await PlatformTask.retrieveRunning(client, saved.deploy);
+      saved = await leaveOutStopped(client, saved);
     }
     try {
       await client.tasks.redeploy(saved);

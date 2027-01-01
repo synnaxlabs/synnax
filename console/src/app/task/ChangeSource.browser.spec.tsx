@@ -519,6 +519,29 @@ describe("ChangeSource", () => {
     expect(dataType.isFloat).toBe(true);
   });
 
+  it("should start the task that takes the channel of a running one", async () => {
+    const on = await createRack();
+    onTestFinished(await startRackHeartbeat(client, on));
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const [a, b] = await createChannels(2);
+    const from = await createRead(on, left, { AIN0: a });
+    const to = await createRead(on, right, { AIN1: b });
+    await setRunning(from);
+    const { dialog, pickDevice, press } = await openDialog(a);
+    await pickDevice(left.name, right.name);
+    const { answered: stopped } = await answerNextCommand(client, from, {
+      type: "stop",
+    });
+    const { answered: started } = await answerNextCommand(client, to, {
+      type: "start",
+    });
+    await press(/^Change and deploy$/);
+    await stopped;
+    await started;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect((await stored(to.key)).ports).toMatchObject({ [b.key]: "AIN1" });
+  });
+
   it("should leave a task alone that stops while the question is open", async () => {
     const { dialog, notices, question, input, read } = await openStopping();
     await setRunning(read, false);
