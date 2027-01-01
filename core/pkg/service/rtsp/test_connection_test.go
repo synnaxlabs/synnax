@@ -19,6 +19,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -137,11 +140,8 @@ var _ = Describe("Connection test", func() {
 	})
 
 	It("Should fail for a port that refuses the connection", func(ctx SpecContext) {
-		l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		port := portOf(l)
-		Expect(l.Close()).To(Succeed())
 		expectFailure(
-			testOn(ctx, newDraft(port)),
+			testOn(ctx, newDraft(1)),
 			"Failed to reach camera",
 			"Check the host, the port, and the encryption",
 		)
@@ -177,6 +177,29 @@ var _ = Describe("Connection test", func() {
 		})
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
+	})
+
+	It("Should refuse a client certificate that no grant holds", func(
+		ctx SpecContext,
+	) {
+		certPEM, keyPEM := certtestutil.NewPair()
+		client := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: uuid.New().String()}, Pem: certPEM,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Certificate.NewWriter(tx).Create(ctx, &client, []byte(keyPEM))
+		})).To(Succeed())
+		stat := testOn(ctx, newDraft(1, func(c *camera.Camera) {
+			c.Transport = xtls.Transport{Variant: xtls.TLSTransport{TLS: xtls.TLS{
+				ServerTrust: xtls.ServerTrust{
+					Variant: xtls.SystemRootsServerTrust{},
+				},
+				ClientCertificate: new(client.Base().Key),
+			}}}
+		}))
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Description).
+			To(ContainSubstring("grant does not hold client certificate"))
 	})
 
 	It("Should refuse a camera with no host", func(ctx SpecContext) {

@@ -62,8 +62,6 @@ func (s *scanner) testConnection(ctx context.Context, cmd task.Command) error {
 	if err != nil {
 		return err
 	}
-	// A test is never the host application, so it sets no STATE last will.
-	cfg.hostID = ""
 	if b.ClientID == nil {
 		cfg.clientID = deriveClientID(uuid.New().String())
 	} else if s.pool.holds(b.Key, cfg) {
