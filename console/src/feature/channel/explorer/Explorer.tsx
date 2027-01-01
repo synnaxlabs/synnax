@@ -204,6 +204,20 @@ const useRecords = (channels?: channel.Channel[]): Records | undefined => {
   return new Map(records.map((record) => [record.key, record]));
 };
 
+/**
+ * @returns the line of each channel, the largest first when the sizes are known. A hook
+ * of its own, so that the compiler does not sort the lines again for each search key.
+ */
+const useLines = (
+  channels?: channel.Channel[],
+  records?: Records,
+  sizes?: Channel.Sizes,
+): ChannelLine[] => {
+  if (records == null) return [];
+  const lines = toLines(channels ?? NONE, records);
+  return sizes == null ? lines : measure(lines, sizes);
+};
+
 // The entries come from one answer, so a change to any of them gives new entries.
 const subscribe = () => destructor.NOOP;
 
@@ -320,12 +334,14 @@ const Internal = (): ReactElement => {
   const [sort, setSort] = View.useField("channel", "sort");
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const visible = Session.Panel.useSelectIsTabVisible();
-  const saved = Channel.useSizes({
+  const {
+    last: sizes,
+    error,
+    retry,
+  } = Channel.useSizes({
     disabled: sort !== "largest",
     refresh: visible ? REFRESH : undefined,
   });
-  // The list stays in order of name until the sizes come.
-  const sizes = sort === "largest" ? saved.last : undefined;
   const result = PChannel.useResultList({
     where,
     order: BY_NAME,
@@ -334,15 +350,19 @@ const Internal = (): ReactElement => {
   });
   const channels = useHeld(result.data);
   const records = useRecords(channels);
-  const measuring = sort === "largest" && sizes == null && saved.error == null;
+  const lines = useLines(channels, records, sizes);
+  const measuring = sort === "largest" && sizes == null && error == null;
   View.useReportLoading(result.variant === "loading" || measuring);
   const openCreate = Channel.useCreateModal();
   const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
-  const named = records == null ? [] : toLines(channels ?? NONE, records);
-  const lines = sizes == null ? named : measure(named, sizes);
   const most = sizes == null ? undefined : (lines.at(0)?.size ?? 0);
-  const shownSort = sizes == null ? "name" : sort;
-  const entries = arrange(lines, { grouping, sort: shownSort, term, closed });
+  const entries = arrange(lines, {
+    grouping,
+    // The list stays in order of name until the sizes come.
+    sort: sizes == null ? "name" : sort,
+    term,
+    closed,
+  });
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const getItem = List.createGetItem<EntryKey, Entry>(
     (key) => byKey.get(key),
@@ -393,9 +413,9 @@ const Internal = (): ReactElement => {
           </Button.Button>
         )}
       </View.Toolbar>
-      {saved.error != null && (
+      {error != null && (
         <div className={CSS.BE(B, "failure")}>
-          <SavedData.Failure error={saved.error} retry={saved.retry} />
+          <SavedData.Failure error={error} retry={retry} />
         </div>
       )}
       {result.variant === "error" ? (
@@ -411,7 +431,7 @@ const Internal = (): ReactElement => {
           sort={sort}
           most={most}
           onOpenChange={handleOpenChange}
-          onDataDeleted={saved.retry}
+          onDataDeleted={retry}
           onOpenAll={search.isBlank(term) ? handleOpenAll : undefined}
         />
       )}
