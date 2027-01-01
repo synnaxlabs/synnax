@@ -9,16 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
-.lyra-modal.console-channel-edit-calculated {
+/* Every kind has one width, and the dialog grows down, so the fields above the ones of a
+kind stay under the pointer when the kind changes. */
+.lyra-modal.console-channel-create {
     width: 145rem;
-    height: 104rem;
 
-    /* height: 0 + grow makes the editor fill exactly the free space in the body.
-    The min-height keeps it usable when the window is small; the body scrolls
-    instead of collapsing the editor. */
     & .lyra-field__expression {
-        height: 0;
-        min-height: 30rem;
+        height: 30rem;
     }
 
     .console-calculated-editor {

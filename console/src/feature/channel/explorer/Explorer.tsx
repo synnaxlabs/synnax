@@ -10,7 +10,7 @@
 import "@/feature/channel/explorer/Explorer.css";
 
 import { channel, type resource, view } from "@synnaxlabs/client";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -176,63 +176,6 @@ const GroupingSelect = ({
   </Select.Simple>
 );
 
-interface CreateMenuProps {
-  onCreate: () => void;
-  onCreateCalculated: () => void;
-}
-
-const CreateMenu = ({
-  onCreate,
-  onCreateCalculated,
-}: CreateMenuProps): ReactElement => {
-  const { close } = Dialog.useContext();
-  const select = (create: () => void) => (): void => {
-    close();
-    create();
-  };
-  return (
-    <Menu.Menu
-      level="small"
-      gap="small"
-      onChange={{ create: select(onCreate), calculated: select(onCreateCalculated) }}
-    >
-      <Menu.Item itemKey="create">
-        <PChannel.CreateIcon />
-        Create channel
-      </Menu.Item>
-      <Menu.Item itemKey="calculated">
-        <PChannel.CreateCalculatedIcon />
-        Create calculated channel
-      </Menu.Item>
-    </Menu.Menu>
-  );
-};
-
-// The button sits at the right edge of the toolbar, so the menu opens under it and
-// grows to the left.
-const BELOW_RIGHT: position.LocationPreference = {
-  targetCorner: location.BOTTOM_RIGHT,
-  dialogCorner: location.TOP_RIGHT,
-};
-
-const CreateButton = (props: CreateMenuProps): ReactElement => (
-  <Dialog.Frame variant="floating" location={BELOW_RIGHT}>
-    <Dialog.Trigger
-      hideCaret
-      variant="outlined"
-      size="medium"
-      tooltip="Create"
-      tooltipLocation={location.BOTTOM_LEFT}
-      aria-label="Create"
-    >
-      <Icon.Add />
-    </Dialog.Trigger>
-    <Menu.Dialog aria-label="Create">
-      <CreateMenu {...props} />
-    </Menu.Dialog>
-  </Dialog.Frame>
-);
-
 /** @returns the last answer while the query for the next one is under way. */
 const useHeld = <T,>(data: T | undefined): T | undefined => {
   const [held, setHeld] = useState(data);
@@ -354,7 +297,6 @@ const Internal = (): ReactElement => {
   const records = useRecords(channels);
   View.useReportLoading(result.variant === "loading");
   const openCreate = Channel.useCreateModal();
-  const openCalculated = Channel.useCalculatedModal();
   const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const lines = records == null ? [] : toLines(channels ?? NONE, records);
   const entries = arrange(lines, { grouping, term, closed });
@@ -388,10 +330,15 @@ const Internal = (): ReactElement => {
       <View.Toolbar properties={Filter.PROPERTIES}>
         <GroupingSelect value={grouping} onChange={setGrouping} preview={!editable} />
         {canCreate && (
-          <CreateButton
-            onCreate={() => openCreate()}
-            onCreateCalculated={() => openCalculated()}
-          />
+          <Button.Button
+            variant="outlined"
+            size="medium"
+            onClick={() => openCreate()}
+            tooltip="Create channel"
+            tooltipLocation={location.BOTTOM_LEFT}
+          >
+            <Icon.Add />
+          </Button.Button>
         )}
       </View.Toolbar>
       {result.variant === "error" ? (

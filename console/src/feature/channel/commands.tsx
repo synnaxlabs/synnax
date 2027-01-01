@@ -16,6 +16,11 @@ import { Command } from "@/platform/command";
 
 const useVisible = () => Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
 
+const useCreateCalculated = () => {
+  const openCreate = PlatformChannel.useCreateModal();
+  return () => openCreate({ kind: "calculated" });
+};
+
 const CreateCommand = Command.create({
   key: "channel_create",
   name: "Create channel",
@@ -30,7 +35,7 @@ const CreateCalculatedCommand = Command.create({
   name: "Create calculated channel",
   aliases: ["new", "formula", "derived"],
   icon: <Channel.CreateCalculatedIcon />,
-  useOnSelect: PlatformChannel.useCalculatedModal,
+  useOnSelect: useCreateCalculated,
   useVisible,
 });
 

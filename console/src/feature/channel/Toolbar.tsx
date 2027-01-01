@@ -60,7 +60,6 @@ interface ActionsProps {
 
 const Actions = ({ search }: ActionsProps): ReactElement => {
   const openCreate = PlatformChannel.useCreateModal();
-  const openCalculated = PlatformChannel.useCalculatedModal();
   const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const openExplorer = Explorer.useOpenTab();
   return (
@@ -70,15 +69,7 @@ const Actions = ({ search }: ActionsProps): ReactElement => {
         <Icon.Explore />
       </Toolbar.Action>
       {hasCreatePermission && (
-        <>
-          <Toolbar.CreateAction
-            onClick={() => openCalculated()}
-            tooltip="Create calculated channel"
-          >
-            <Channel.CreateCalculatedIcon />
-          </Toolbar.CreateAction>
-          <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
-        </>
+        <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
       )}
     </Toolbar.Actions>
   );

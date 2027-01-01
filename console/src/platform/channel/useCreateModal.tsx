@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { group } from "@synnaxlabs/client";
+import "@/platform/channel/CreateModal.css";
+
+import { group, project, type resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,19 +19,35 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Telem } from "@synnaxlabs/pluto";
-import { useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
+import { ExpressionEditor } from "@/platform/channel/ExpressionEditor";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
+import {
+  RESET_HELP,
+  resets,
+  SelectOperation,
+  SelectReset,
+  WINDOW_HELP,
+  WindowInput,
+} from "@/platform/channel/OperationFields";
+import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
-const path = Channel.formPath;
+/** The height of the calculated kind in pixels, so a change of kind moves no field. */
+const FULL_HEIGHT = 654;
 
-type Kind = "data" | "virtual";
+const path = Channel.formPath;
+const calculatedPath = Channel.calculatedFormPath;
+
+/** What gives a new channel its values. */
+export type Kind = "data" | "virtual" | "calculated";
 
 export interface CreateParams {
   /**
@@ -37,75 +55,226 @@ export interface CreateParams {
    * project.
    */
   group?: group.Key;
+  /** The kind that the dialog opens with, "data" by default. */
+  kind?: Kind;
 }
 
-const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
-  const [createMore, setCreateMore] = useState(false);
+interface KindFieldProps extends Input.Control<Kind> {}
+
+const KindField = ({ value, onChange }: KindFieldProps): ReactElement => (
+  <Input.Item label="Kind">
+    {/* Tab reaches each kind and Enter picks it, so the row takes no keys of its own,
+        and the keys of an open picker stay with the picker. */}
+    <Select.Buttons<Kind> value={value} onChange={onChange} keysActive={false}>
+      <Select.Item itemKey="data">
+        <Icon.Channel />
+        Data
+      </Select.Item>
+      <Select.Item itemKey="virtual">
+        <Icon.Virtual />
+        Virtual
+      </Select.Item>
+      <Select.Item itemKey="calculated">
+        <Icon.Calculation />
+        Calculated
+      </Select.Item>
+    </Select.Buttons>
+  </Input.Item>
+);
+
+interface CalculationFieldsProps {
+  open?: project.Key;
+}
+
+/** @returns the record that gives the expression its project. */
+const editorResource = (
+  folder?: group.Key | null,
+  open?: project.Key,
+): resource.ID | undefined => {
+  if (folder != null) return group.resourceID(folder);
+  return open == null ? undefined : project.resourceID(open);
+};
+
+const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
+  const operation = Form.useFieldValue(calculatedPath.operations[0].type, {
+    optional: true,
+  });
+  const folder = Form.useFieldValue(calculatedPath.group, { optional: true });
+  const resource = editorResource(folder, open);
+  return (
+    <>
+      <Form.Field path={calculatedPath.expression} grow>
+        {({ value, onChange }) => (
+          <ExpressionEditor
+            // The editor reads its resource only on mount.
+            key={resource?.key}
+            value={value}
+            onChange={onChange}
+            resource={resource}
+          />
+        )}
+      </Form.Field>
+      <Flex.Box x className={CSS.B("operations")} align="start">
+        <Form.Field path={calculatedPath.operations[0].type} label="Operation">
+          {(p) => <SelectOperation {...p} />}
+        </Form.Field>
+        {resets(operation) && (
+          <>
+            <Form.Field
+              path={calculatedPath.operations[0].duration}
+              label="Window"
+              helpText={WINDOW_HELP}
+              className={CSS.BE("operations", "window")}
+            >
+              {(p) => <WindowInput {...p} />}
+            </Form.Field>
+            <Form.Field
+              path={calculatedPath.operations[0].reset}
+              label="Reset channel"
+              helpText={RESET_HELP}
+              grow
+            >
+              {(p) => <SelectReset {...p} grow />}
+            </Form.Field>
+          </>
+        )}
+      </Flex.Box>
+    </>
+  );
+};
+
+const Create = ({
+  close,
+  group: initialFolder,
+  kind: initialKind = "data",
+}: Modals.ContentProps<CreateParams, void>) => {
   const { capture } = Analytics.use();
-  const project = Session.Project.useSelectOptionalSelected();
-  const initialValues = { ...Channel.ZERO_FORM_VALUES, project };
-  const { form, variant, save } = Channel.useForm({
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [createMore, setCreateMore] = useState(false);
+  const [isCalculated, setIsCalculated] = useState(initialKind === "calculated");
+  const open = Session.Project.useSelectOptionalSelected();
+  const placed = { project: open, group: initialFolder };
+  // Each kind keeps its own fields, so a person who tries another kind loses nothing.
+  const stored = Channel.useForm({
     query: null,
-    initialValues: { ...initialValues, group },
+    initialValues: {
+      ...Channel.ZERO_FORM_VALUES,
+      ...placed,
+      virtual: initialKind === "virtual",
+    },
     afterSave: ({ reset, get }) => {
       capture("channel_created", { calculated: false });
-      // The next channel goes into the same folder.
-      if (createMore) reset({ ...initialValues, group: get(path.group).value });
-      else close();
+      if (!createMore) {
+        close();
+        return;
+      }
+      // The next channel has the same kind and goes into the same folder.
+      reset({
+        ...Channel.ZERO_FORM_VALUES,
+        project: open,
+        group: get(path.group).value,
+        virtual: get(path.virtual).value,
+      });
+      nameRef.current?.focus();
     },
   });
+  const calculated = Channel.useCalculatedForm({
+    query: null,
+    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, ...placed },
+    afterSave: ({ reset, get }) => {
+      capture("channel_created", { calculated: true });
+      if (!createMore) {
+        close();
+        return;
+      }
+      reset({
+        ...Channel.ZERO_CALCULATED_FORM_VALUES,
+        project: open,
+        group: get(calculatedPath.group).value,
+      });
+      nameRef.current?.focus();
+    },
+  });
+  const { variant, status, save } = isCalculated ? calculated : stored;
   Modals.useBusy(variant === "loading");
-  const isVirtual = Form.useFieldValue(path.virtual, { ctx: form });
-  const handleKindChange = (kind: Kind) => form.set(path.virtual, kind === "virtual");
+  const isVirtual = Form.useFieldValue(path.virtual, { ctx: stored.form });
+  const storedKind: Kind = isVirtual ? "virtual" : "data";
+  const handleKindChange = (kind: Kind): void => {
+    const toCalculated = kind === "calculated";
+    if (toCalculated && !isCalculated) {
+      const { get } = stored.form;
+      calculated.form.set(calculatedPath.name, get(path.name).value);
+      calculated.form.set(calculatedPath.group, get(path.group).value);
+      calculated.form.set(calculatedPath.description, get(path.description).value);
+    } else if (!toCalculated && isCalculated) {
+      const { get } = calculated.form;
+      stored.form.set(path.name, get(calculatedPath.name).value);
+      stored.form.set(path.group, get(calculatedPath.group).value);
+      stored.form.set(path.description, get(calculatedPath.description).value);
+    }
+    if (!toCalculated) stored.form.set(path.virtual, kind === "virtual");
+    setIsCalculated(toCalculated);
+  };
+  const name = (
+    <Form.TextField
+      path={path.name}
+      showLabel={false}
+      padHelpText={false}
+      inputProps={{
+        ref: nameRef,
+        autoFocus: true,
+        level: "h2",
+        variant: "text",
+        placeholder: "Channel name",
+        "aria-label": "Channel name",
+      }}
+    />
+  );
+  const folder = (
+    <Form.Field path={path.group} label="Folder" grow>
+      {({ value, onChange }) => (
+        <FolderSelect value={value} onChange={onChange} project={open} />
+      )}
+    </Form.Field>
+  );
   return (
-    <Modal.Frame>
+    <Modal.Frame
+      className={CSS.cls(
+        CSS.B("channel", "create"),
+        isCalculated && CSS.M("calculated"),
+      )}
+      fullHeight={FULL_HEIGHT}
+    >
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
-      <Modal.Body>
-        <Form.Form<typeof Channel.formSchema> {...form}>
-          <Form.Field path={path.name} showLabel={false} padHelpText={false}>
-            {(p) => (
-              <Input.Text
-                autoFocus
-                level="h2"
-                variant="text"
-                placeholder="Channel name"
-                aria-label="Channel name"
-                {...p}
-              />
-            )}
-          </Form.Field>
-          <Flex.Box x gap="large">
-            <Input.Item label="Kind">
-              {/* Tab reaches each kind and Enter picks it, so the row takes no keys of
-                  its own, and the keys of an open picker stay with the picker. */}
-              <Select.Buttons<Kind>
-                value={isVirtual ? "virtual" : "data"}
-                onChange={handleKindChange}
-                keysActive={false}
-              >
-                <Select.Item itemKey="data">
-                  <Icon.Channel />
-                  Data
-                </Select.Item>
-                <Select.Item itemKey="virtual">
-                  <Icon.Virtual />
-                  Virtual
-                </Select.Item>
-              </Select.Buttons>
-            </Input.Item>
-            <Form.Field path={path.dataType} label="Data type" grow>
+      <Modal.Body justify="start">
+        {isCalculated ? (
+          <Form.Form<typeof Channel.calculatedFormSchema> {...calculated.form}>
+            {name}
+            <Flex.Box x gap="large">
+              <KindField value="calculated" onChange={handleKindChange} />
+              {folder}
+            </Flex.Box>
+            <CalculationFields open={open} />
+            <DescriptionField />
+          </Form.Form>
+        ) : (
+          <Form.Form<typeof Channel.formSchema> {...stored.form}>
+            {name}
+            <Flex.Box x gap="large">
+              <KindField value={storedKind} onChange={handleKindChange} />
+              {folder}
+            </Flex.Box>
+            <Form.Field path={path.dataType} label="Data type">
               {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
             </Form.Field>
-          </Flex.Box>
-          <Form.Field path={path.group} label="Folder">
-            {({ value, onChange }) => (
-              <FolderSelect value={value} onChange={onChange} project={project} />
-            )}
-          </Form.Field>
-          <DescriptionField />
-        </Form.Form>
+            <DescriptionField />
+          </Form.Form>
+        )}
       </Modal.Body>
       <Modal.Footer>
+        <Nav.Bar.Start>
+          {variant !== "success" && <Status.Summary status={status} center={false} />}
+        </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
           <Flex.Box x align="center" gap="small">
             <Input.Switch value={createMore} onChange={setCreateMore} />
