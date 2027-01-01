@@ -83,34 +83,18 @@ describe("the layout of the connect forms", () => {
     });
   });
 
-  it.each([1280, 900, 480])(
-    "should fit the method of an HTTP login in a window %i px wide",
+  it.each([1280, 900])(
+    "should show the HTTP logins on one line in a window %i px wide",
     async (width) => {
       await resizePage(width, 800);
       const body = await open("http");
-      fireEvent.click(screen.getByRole("button", { name: "Username" }));
+      const logins = within(getInputItem("Authentication")).getAllByRole("button");
+      expect(logins).toHaveLength(5);
+      const tops = logins.map((login) => login.getBoundingClientRect().top);
+      expect(new Set(tops).size).toBe(1);
       expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
-      const label = screen.getByText("Method").getBoundingClientRect();
-      ["None", "Username", "Bearer token", "API key", "Basic", "Digest"].forEach(
-        (name) =>
-          screen
-            .getAllByRole("button", { name })
-            .forEach((button) =>
-              expect(overlap(label, button.getBoundingClientRect()), name).toBe(false),
-            ),
-      );
     },
   );
-
-  it("should line up the method and the password of an HTTP login", async () => {
-    await resizePage(1280, 800);
-    await open("http");
-    fireEvent.click(screen.getByRole("button", { name: "Username" }));
-    const [method, password] = ["Method", "Password"].map(
-      (text) => screen.getByText(text).getBoundingClientRect().left,
-    );
-    expect(method).toBeCloseTo(password, 0);
-  });
 
   it.each(FORMS)("should order the shared fields of %s", async (integration) => {
     const body = await open(integration);
@@ -197,6 +181,7 @@ describe("the layout of the connect forms", () => {
 
   it.each([
     ["http", "Username"],
+    ["http", "Username (Digest)"],
     ["kafka", "PLAIN"],
     ["mqtt", "Username"],
     ["rtsp", "Username"],

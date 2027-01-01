@@ -329,7 +329,7 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(server.auth).toEqual({ type: "basic", username: "ops" });
   });
 
-  it("should keep the username and password when the method changes", async () => {
+  it("should keep the username and password when the login changes to Digest", async () => {
     const password = await createSecret(client, secrets);
     const server = await createServer({
       auth: { type: "basic", username: "ops", password: password.key },
@@ -340,7 +340,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByText(password.name);
-    fireEvent.click(screen.getByText("Digest"));
+    fireEvent.click(screen.getByText("Username (Digest)"));
     expect(await screen.findByDisplayValue("ops")).toBeTruthy();
     expect(await screen.findByText(password.name)).toBeTruthy();
     await submitAndPass(server.rack);
@@ -361,7 +361,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     expect(await screen.findByDisplayValue("ops")).toBeTruthy();
-    fireEvent.click(screen.getByText("Basic"));
+    fireEvent.click(screen.getByRole("button", { name: "Username" }));
     await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });

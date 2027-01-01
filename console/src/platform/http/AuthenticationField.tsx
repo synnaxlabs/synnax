@@ -16,13 +16,8 @@ import type { ReactElement } from "react";
 
 import { Secret } from "@/platform/secret";
 
-/**
- * The logins the field shows. A username and an API key are each one login sent in two
- * ways.
- */
-type AuthKind = "none" | "basic" | "bearer" | "api_key";
-
-type Method = "basic" | "digest";
+/** The logins the field shows. An API key is one login sent in two places. */
+type AuthKind = "none" | "basic" | "digest" | "bearer" | "api_key";
 
 type SendAs = "header" | "query_param";
 
@@ -31,8 +26,6 @@ const kindOf = (type: http.auth.AuthType): AuthKind => {
     case "api_key_header":
     case "api_key_query_param":
       return "api_key";
-    case "digest":
-      return "basic";
     default:
       return type;
   }
@@ -41,6 +34,7 @@ const kindOf = (type: http.auth.AuthType): AuthKind => {
 const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
   none: { type: "none" },
   basic: { type: "basic", username: "" },
+  digest: { type: "digest", username: "" },
   bearer: { type: "bearer", token: "" },
   api_key: { type: "api_key_header", key: "", header: "" },
 };
@@ -85,38 +79,26 @@ export const AuthenticationField = ({
         : { type: "api_key_query_param", key, parameter: "" },
     );
   };
-  // Both username variants have the same fields, so a change of method keeps them.
-  const handleMethod = (method: Method) => {
+  // Both username variants have the same fields, so a change between them keeps both.
+  const handleKind = (next: AuthKind) => {
     const auth = get(path).value;
-    if ("username" in auth) set(path, { ...auth, type: method });
+    const keep = "username" in auth && (next === "basic" || next === "digest");
+    set(path, keep ? { ...auth, type: next } : ZERO_AUTHS[next]);
   };
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
-        <Form.Halves>
-          <Select.Buttons<AuthKind>
-            value={kind}
-            onChange={(next: AuthKind) => set(path, ZERO_AUTHS[next])}
-          >
-            <Select.Item<AuthKind> itemKey="none">None</Select.Item>
-            <Select.Item<AuthKind> itemKey="basic">Username</Select.Item>
-            <Select.Item<AuthKind> itemKey="bearer">Bearer token</Select.Item>
-            <Select.Item<AuthKind> itemKey="api_key">API key</Select.Item>
-          </Select.Buttons>
-          {allowDigest && kind === "basic" && (
-            <Input.Item label="Method" padHelpText={false}>
-              <Select.Buttons<Method>
-                value={type === "digest" ? "digest" : "basic"}
-                onChange={handleMethod}
-              >
-                <Select.Item<Method> itemKey="basic">Basic</Select.Item>
-                <Select.Item<Method> itemKey="digest">Digest</Select.Item>
-              </Select.Buttons>
-            </Input.Item>
+        <Select.Buttons<AuthKind> value={kind} onChange={handleKind}>
+          <Select.Item<AuthKind> itemKey="none">None</Select.Item>
+          <Select.Item<AuthKind> itemKey="basic">Username</Select.Item>
+          {allowDigest && (
+            <Select.Item<AuthKind> itemKey="digest">Username (Digest)</Select.Item>
           )}
-        </Form.Halves>
+          <Select.Item<AuthKind> itemKey="bearer">Bearer token</Select.Item>
+          <Select.Item<AuthKind> itemKey="api_key">API key</Select.Item>
+        </Select.Buttons>
       </Input.Item>
-      {kind === "basic" && (
+      {(kind === "basic" || kind === "digest") && (
         <Secret.LoginField
           username={login.username}
           password={login.password}
