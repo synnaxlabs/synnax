@@ -229,6 +229,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 	r.disconnects = []observe.Disconnect{
 		cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
 		cfg.DB.Observe().OnChange(r.onCommit),
+		cfg.Link.Connected().OnChange(r.onConnected),
 	}
 	return r, nil
 }
@@ -246,6 +247,15 @@ func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
 		w.changed.Store(true)
 	}
 	r.look()
+}
+
+// onConnected makes the worker of the link with key, which came up, try again now.
+func (r *Runtime) onConnected(_ context.Context, key link.Key) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if w, ok := r.workers[key]; ok {
+		w.waker.wake()
+	}
 }
 
 // changesCopies reports whether c changed a record that decides what is copied, or
@@ -468,6 +478,7 @@ func (r *Runtime) closeWorkers(keep set.Set[link.Key]) map[link.Key]*worker {
 	r.mu.Unlock()
 	for _, w := range ended {
 		w.close()
+		r.cfg.L.Debug("closed the worker of a link", zap.Stringer("link", w.link))
 	}
 	return ended
 }
@@ -478,6 +489,7 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 	defer r.mu.Unlock()
 	for key := range links {
 		if _, ok := r.workers[key]; !ok {
+			r.cfg.L.Debug("opens the worker of a link", zap.Stringer("link", key))
 			r.workers[key] = openWorker(ctx, r.cfg, key, r.progress, r.ranges, r.look)
 		}
 	}
@@ -540,7 +552,7 @@ func (r *Runtime) wakeWorker(key link.Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if w, ok := r.workers[key]; ok {
-		w.wake()
+		w.waker.wake()
 	}
 	r.look()
 }
@@ -590,9 +602,9 @@ func (r *Runtime) identify(ctx context.Context, key link.Key) (uuid.UUID, error)
 
 // CopyAgain forgets what this Core knows of the copies over the link with key, and
 // starts again: it asks the other Core what it holds and sends the rest, also what a
-// person deleted there. A read-back goes on. It returns an error that wraps
-// link.ErrDown when this Core cannot tell without the link which Core that is, and the
-// link is down.
+// person deleted there. A read-back goes on, and a delete here still crosses. It
+// returns an error that wraps link.ErrDown when this Core cannot tell without the link
+// which Core that is, and the link is down.
 func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	defer r.look()
 	// The other Core can be slow to answer, and every link waits for workersMu.

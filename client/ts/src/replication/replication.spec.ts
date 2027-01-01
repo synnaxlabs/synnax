@@ -13,7 +13,13 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
-import { AccessDeniedError, LinkDownError, NotFoundError, PathError } from "@/index";
+import {
+  AccessDeniedError,
+  LinkDownError,
+  NotFoundError,
+  PathError,
+  ValidationError,
+} from "@/index";
 import type { link } from "@/link";
 import { replication } from "@/replication";
 import type { resource } from "@/resource";
@@ -183,6 +189,29 @@ describe("replication", () => {
       await expect(client.replication.preview(rule)).rejects.toMatchObject(refusal);
       await expect(client.replication.rules.create(rule)).rejects.toMatchObject(
         refusal,
+      );
+    });
+
+    it("should preview a saved rule of the whole Core", async () => {
+      const rule = await client.replication.rules.create({
+        link: await createLink(),
+        target: null,
+      });
+      await client.channels.create({
+        name: uniqueName("replicated"),
+        dataType: "float32",
+      });
+      expect(rule.target).toBeUndefined();
+      const { changes } = await client.replication.preview(rule);
+      // Other specs create channels too, so how many it copies is not known.
+      expect(changes.map(({ rule }) => rule)).toEqual([rule.key]);
+    });
+
+    it("should refuse a rule that forgets its target", async () => {
+      const rule = { link: await createLink() } as replication.CreateInput;
+      await expect(client.replication.preview(rule)).rejects.toThrow(ValidationError);
+      await expect(client.replication.rules.create(rule)).rejects.toThrow(
+        ValidationError,
       );
     });
   });

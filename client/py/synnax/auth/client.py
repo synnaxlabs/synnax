@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -315,8 +315,9 @@ class Client:
         self.log_out()
 
     def _forget(self, token: str, err: Exception) -> None:
-        """Forgets the session of token. After a revocation, a client with a password
-        does not log in again. The owner of a shared session decides that for itself.
+        """Forgets the session of token. After a revocation, a client without an API
+        key does not log in again. The owner of a shared session decides that for
+        itself.
         """
         reopens = self._load_token is not None or isinstance(self.proof, APIKeyProof)
         # An ended stream does not say why, so the retry asks with the same token.

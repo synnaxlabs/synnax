@@ -457,6 +457,34 @@ var _ = Describe("Engine", func() {
 		Expect(attempts.Load()).To(BeEquivalentTo(2))
 	})
 
+	It("Should try again at once after a failure when it is woken", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		cfg.Retry.BaseInterval, cfg.Retry.MaxInterval = time.Hour, time.Hour
+		wake := make(chan struct{})
+		cfg.Woken = func() <-chan struct{} {
+			if attempts.Load() > 0 {
+				return nil
+			}
+			return wake
+		}
+		copies := cfg.Copies
+		cfg.Copies = func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
+			held, err := copies(ctx)
+			if attempts.Load() == 1 {
+				return nil, errors.New("the link is down")
+			}
+			return held, err
+		}
+		e, _ := start(ctx)
+		Eventually(e.State).WithTimeout(10 * time.Second).
+			Should(HaveField("Err", MatchError("the link is down")))
+		close(wake)
+		arrive(ctx, 10, 11)
+		Expect(attempts.Load()).To(BeEquivalentTo(2))
+	})
+
 	It("Should send nothing to a copy that waits, and make its deletes later", func(
 		ctx SpecContext,
 	) {

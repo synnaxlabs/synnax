@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/samber/lo"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -178,6 +179,48 @@ func (s *sender) awaitPolicies(ctx context.Context) {
 	}).WithTimeout(10 * time.Second).Should(Succeed())
 	s.apply(ctx, policies{Link: spare})
 	s.loseStatus(ctx, spare)
+	s.deleteLink(ctx, spare)
+}
+
+// awaitDeletes waits until a delete here goes to the copies on to, which a policy of
+// the whole Core must copy. After a change of a policy, no delete crosses until the
+// runtime has read it. awaitPolicies does not wait for that: the link that it deletes
+// last takes a destination with it, which is such a change too.
+func (s *sender) awaitDeletes(ctx context.Context, to testutil.Core) {
+	GinkgoHelper()
+	seconds := lo.RangeFrom(int64(1), 200)
+	spare := s.channels(ctx, nil, "spare_"+uuid.New().String())
+	s.store(ctx, spare, seconds...)
+	s.arrive(ctx, to, spare, seconds...)
+	held := MustSucceed(s.copyOf(ctx, to, spare[0])).Key()
+	next := telem.SecondTS
+	Eventually(func() []int64 {
+		GinkgoHelper()
+		Expect(s.Framer.DeleteTimeRange(ctx, spare, next.SpanRange(telem.Second))).
+			To(Succeed())
+		next += telem.SecondTS
+		return to.Stored(ctx, held)
+	}).WithTimeout(10 * time.Second).
+		WithPolling(100 * time.Millisecond).
+		ShouldNot(HaveLen(len(seconds)))
+}
+
+// stopCopies stores to, deletes the policies of its link, and waits until nothing
+// copies over that link. A new copy has no status yet, so the lack of one proves
+// nothing.
+func (s *sender) stopCopies(ctx context.Context, to replication.Destination) {
+	GinkgoHelper()
+	s.apply(ctx, policies{Destination: to})
+	s.awaitPolicies(ctx)
+}
+
+// awaitWarning waits until the status of the copies over the link with key warns, as it
+// does once a try failed.
+func (s *sender) awaitWarning(ctx context.Context, key link.Key) {
+	GinkgoHelper()
+	Eventually(s.statusOf).WithArguments(ctx, key).
+		WithTimeout(20 * time.Second).
+		Should(HaveField("Variant", status.VariantWarning))
 }
 
 // reopen closes the runtime of s and opens a new one, as a restart of the Core does.
@@ -194,21 +237,23 @@ func (s *sender) reopen(ctx context.Context) {
 		follow, retry = telem.Hour, time.Hour
 	}
 	s.runtime = MustSucceed(runtime.Open(ctx, runtime.Config{
-		DB:             s.DB,
-		Status:         s.Status,
-		Replication:    s.Replication,
-		Link:           s.Link,
-		ClusterKey:     s.ClusterKey,
-		Project:        s.Project,
-		Group:          s.Group,
-		Channel:        s.Channel,
-		Framer:         s.Framer,
-		Range:          s.Ranger,
-		Pair:           s.RangeMetadata,
-		Label:          s.Label,
-		Color:          s.Color,
-		SaveInterval:   s.saveInterval,
-		FollowInterval: follow,
+		// Ginkgo shows the log of a spec that fails.
+		Instrumentation: JSONInstrumentation(GinkgoWriter),
+		DB:              s.DB,
+		Status:          s.Status,
+		Replication:     s.Replication,
+		Link:            s.Link,
+		ClusterKey:      s.ClusterKey,
+		Project:         s.Project,
+		Group:           s.Group,
+		Channel:         s.Channel,
+		Framer:          s.Framer,
+		Range:           s.Ranger,
+		Pair:            s.RangeMetadata,
+		Label:           s.Label,
+		Color:           s.Color,
+		SaveInterval:    s.saveInterval,
+		FollowInterval:  follow,
 		Retry: breaker.Config{
 			BaseInterval: retry, MaxInterval: max(retry, 10*time.Second),
 		},
@@ -317,11 +362,14 @@ func (s *sender) statusOf(
 ) (status.Status[runtime.Details], error) {
 	var stat status.Status[runtime.Details]
 	err := s.Status.NewRetrieve[runtime.Details]().
-		Where(status.MatchKeys[runtime.Details](runtime.StatusKey(key))).
+		Where(status.MatchKeys[runtime.Details](statusKey(key))).
 		Entry(&stat).
 		Exec(ctx, s.DB)
 	return stat, err
 }
+
+// statusKey returns the key of the status of the copies over the link with key.
+func statusKey(key link.Key) status.Key { return "replication:" + key.String() }
 
 // loseStatus waits until the link with key has no status of its copies.
 func (s *sender) loseStatus(ctx context.Context, key link.Key) {
@@ -329,7 +377,37 @@ func (s *sender) loseStatus(ctx context.Context, key link.Key) {
 	Eventually(func() error {
 		_, err := s.statusOf(ctx, key)
 		return err
-	}).WithTimeout(10 * time.Second).Should(MatchError(query.ErrNotFound))
+	}).WithTimeout(10*time.Second).Should(
+		MatchError(query.ErrNotFound), s.describeCopies(ctx),
+	)
+}
+
+// describeCopies returns what describes, for a wait that fails, the copies of s over
+// each of its links.
+func (s *sender) describeCopies(ctx context.Context) func() string {
+	return func() string {
+		var links []link.Link
+		if err := s.Link.NewRetrieve().
+			Entries(&links).
+			Exec(ctx, s.DB); err != nil {
+			return "The links do not load: " + err.Error()
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "The Core has %d links.\n", len(links))
+		for _, l := range links {
+			stat, err := s.statusOf(ctx, l.Key)
+			if err != nil {
+				fmt.Fprintf(&b, "%s has no status: %v\n", l.Name, err)
+				continue
+			}
+			fmt.Fprintf(
+				&b, "%s, %s at %s: %s. %s %+v\n",
+				l.Name, stat.Variant, stat.Time, stat.Message, stat.Description,
+				stat.Details,
+			)
+		}
+		return b.String()
+	}
 }
 
 // writerOf returns the key of the writer that has control on to of the copy of key.
@@ -392,12 +470,12 @@ func (s *sender) arrive(
 	GinkgoHelper()
 	for _, key := range keys {
 		Eventually(s.copyOf).WithArguments(ctx, to, key).
-			WithTimeout(20 * time.Second).
-			ShouldNot(BeZero())
+			WithTimeout(20*time.Second).
+			ShouldNot(BeZero(), s.describeCopies(ctx))
 		held := MustSucceed(s.copyOf(ctx, to, key))
 		Eventually(func() []int64 { return to.Stored(ctx, held.Key()) }).
-			WithTimeout(20 * time.Second).
-			Should(Equal(values))
+			WithTimeout(20*time.Second).
+			Should(Equal(values), s.describeCopies(ctx))
 	}
 }
 
@@ -578,6 +656,39 @@ var _ = Describe("Copy", func() {
 		)))
 		here.restore(through)
 		here.arrive(ctx, other, keys, 1, 2)
+	})
+
+	It("Should go on as soon as its link is up", func(ctx SpecContext) {
+		through := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, wholeCore(through))
+		here.arrive(ctx, other, keys, 1)
+		here.cut(through)
+		// From here on, only the link can end a wait in time.
+		here.isSlow = true
+		here.reopen(ctx)
+		here.store(ctx, keys, 9)
+		here.awaitWarning(ctx, through)
+		here.restore(through)
+		here.arrive(ctx, other, keys, 1, 9)
+	})
+
+	It("Should go on as soon as its link is up again after a cut", func(
+		ctx SpecContext,
+	) {
+		here.isSlow = true
+		here.reopen(ctx)
+		through := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, wholeCore(through))
+		here.arrive(ctx, other, keys, 1)
+		here.cut(through)
+		here.store(ctx, keys, 9)
+		here.awaitWarning(ctx, through)
+		here.restore(through)
+		here.arrive(ctx, other, keys, 1, 9)
 	})
 
 	It("Should hold back a lost channel until a rebuilt Core takes it again", func(
@@ -1166,8 +1277,7 @@ var _ = Describe("Copy", func() {
 		It("Should stay deleted when the policies are made again", func(
 			ctx SpecContext,
 		) {
-			here.apply(ctx, policies{Link: line})
-			here.loseStatus(ctx, line)
+			here.stopCopies(ctx, replication.Destination{Link: line})
 			here.apply(ctx, everything())
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys[1:], 1, 2, 5)
@@ -1180,7 +1290,7 @@ var _ = Describe("Copy", func() {
 		) {
 			here.close()
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return here.Status.NewWriter(tx).Delete(ctx, runtime.StatusKey(line))
+				return here.Status.NewWriter(tx).Delete(ctx, statusKey(line))
 			})).To(Succeed())
 			here.reopen(ctx)
 			here.store(ctx, keys, 5)
@@ -1214,6 +1324,89 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 2, 5)
 		})
 
+		DescribeTable("Should bring back what went there and not what went here",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01", "p_02")
+				here.store(ctx, keys, 1, 2, 3, 4)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1, 2, 3, 4)
+				here.settle(ctx, keys, 4)
+				here.cut(line)
+				remove := func(c testutil.Core, key channel.Key, at telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(c.Framer.DeleteTimeRange(
+						ctx, channel.Keys{key}, (at * telem.SecondTS).SpanRange(1),
+					)).To(Succeed())
+				}
+				remove(other, MustSucceed(here.copyOf(ctx, other, keys[0])).Key(), 3)
+				deleteChannel(
+					ctx,
+					other,
+					MustSucceed(here.copyOf(ctx, other, keys[1])).Key(),
+				)
+				remove(here.Core, keys[0], 1)
+				remove(here.Core, keys[1], 1)
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				remove(here.Core, keys[0], 2)
+				remove(here.Core, keys[1], 2)
+				if reopens {
+					here.reopen(ctx)
+				}
+				here.restore(line)
+				here.arrive(ctx, other, keys, 3, 4)
+			},
+			Entry("while the link is down", false),
+			Entry("after the Core started again with the link down", true),
+		)
+
+		DescribeTable("Should put averages in place of the samples there",
+			func(ctx SpecContext, cuts, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+				here.settle(ctx, keys, 10)
+				here.apply(
+					ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)),
+				)
+				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+					WithTimeout(20 * time.Second).
+					Should(HaveField("Reduced", true))
+				if cuts {
+					here.cut(line)
+				}
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				if reopens {
+					here.reopen(ctx)
+				}
+				if cuts {
+					here.restore(line)
+				}
+				// The group of 9 and 10 has not ended, so both stay there.
+				here.arrive(ctx, other, keys, 2, 6, 9, 10)
+				here.store(ctx, keys, 11, 12, 13, 14, 15)
+				here.arrive(ctx, other, keys, 2, 6, 9, 12)
+			},
+			Entry("with the link up", false, false),
+			Entry("while the link is down", true, false),
+			Entry("after the Core started again with the link down", true, true),
+		)
+
+		It(
+			"Should leave a link that can be asked for a read-back while it is down",
+			func(
+				ctx SpecContext,
+			) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1)
+				here.apply(ctx, everything())
+				here.arrive(ctx, other, keys, 1)
+				here.cut(line)
+				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+				Expect(here.runtime.ReadBack(ctx, line, nil)).To(Succeed())
+			},
+		)
+
 		It("Should refuse a link to a Core that another link copies to", func(
 			ctx SpecContext,
 		) {
@@ -1244,15 +1437,19 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys, 1)
 			// No policy starts a new progress then.
-			here.apply(ctx, policies{Link: line})
-			here.loseStatus(ctx, line)
+			here.stopCopies(ctx, replication.Destination{Link: line})
 			Expect(here.memories(ctx)).ToNot(BeZero())
 			saved := make(chan struct{})
 			var once sync.Once
-			// CopyAgain waits for this listener after it deleted the records.
+			// CopyAgain waits for this listener after it stored the memory.
 			DeferCleanup(here.DB.Observe().OnChange(
 				func(context.Context, gorp.Commit) {
-					if here.memories(ctx) != 0 {
+					defer GinkgoRecover()
+					isLost := func() bool {
+						GinkgoHelper()
+						return len(MustSucceed(here.memoryOf(ctx, other)).Lost) > 0
+					}
+					if !isLost() {
 						return
 					}
 					once.Do(func() {
@@ -1262,7 +1459,7 @@ var _ = Describe("Copy", func() {
 						}()
 						// The commit of the save waits too, but its record is stored.
 						for range 100 {
-							if here.memories(ctx) != 0 {
+							if !isLost() {
 								return
 							}
 							time.Sleep(10 * time.Millisecond)
@@ -1272,7 +1469,13 @@ var _ = Describe("Copy", func() {
 			))
 			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
 			Eventually(saved).WithTimeout(10 * time.Second).Should(BeClosed())
-			Expect(here.memories(ctx)).To(BeZero())
+			Expect(here.memoryOf(ctx, other)).To(SatisfyAll(
+				HaveField("Link", line),
+				HaveField("Lost", Equal([]channel.Key(keys))),
+				HaveField("Positions", Equal(
+					[]runtime.Position{{Channels: keys}},
+				)),
+			))
 		})
 
 		It("Should let the other links go on while the other Core does not answer",
@@ -2147,6 +2350,7 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
 				)).To(Succeed())
@@ -2179,6 +2383,12 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 9)
 			},
 			Entry("after the Core started again without the link", true),
 			Entry("after a person set it without the link", false),
@@ -2200,6 +2410,7 @@ var _ = Describe("Copy", func() {
 				Eventually(here.writerOf).WithArguments(ctx, other, keys[0]).
 					WithTimeout(10 * time.Second).
 					Should(BeEmpty())
+				here.awaitDeletes(ctx, other)
 				lose(ctx, keys)
 				here.arrive(ctx, other, keys[1:], 1)
 				if restarts {
@@ -2209,6 +2420,13 @@ var _ = Describe("Copy", func() {
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys[1:], 1, 9)
 				here.arrive(ctx, other, keys[:1], 1, 2, 3, 9)
+				here.awaitDeletes(ctx, other)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, telem.SecondTS.Range(2*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys[1:], 9)
+				here.arrive(ctx, other, keys[:1], 2, 3, 9)
 			},
 			Entry("by a person", func(ctx context.Context, keys channel.Keys) {
 				GinkgoHelper()
@@ -2276,8 +2494,9 @@ var _ = Describe("Copy", func() {
 		here.apply(ctx, p)
 		here.arrive(ctx, other, keys, 10)
 		here.settle(ctx, keys, 10)
-		here.apply(ctx, policies{Link: line, From: p.From})
-		here.loseStatus(ctx, line)
+		// Nothing is left to send, so what started too early would be there.
+		here.arrive(ctx, other, keys, 10)
+		here.stopCopies(ctx, p.Destination)
 		here.store(ctx, keys, 6)
 		here.apply(ctx, everything())
 		here.arrive(ctx, other, keys, 1, 2, 6, 10)

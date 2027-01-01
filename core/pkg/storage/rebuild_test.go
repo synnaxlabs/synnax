@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -355,6 +355,27 @@ var _ = Describe("Rebuild", func() {
 			Expect(rebuild(ctx, backup)).To(BeTrue())
 		},
 	)
+
+	It("Should check the store before the question, and change it after", func(
+		ctx SpecContext,
+	) {
+		var calls []string
+		Expect(rebuild(ctx, backUpOf(ctx, version), storage.RebuildConfig{
+			CheckStore: func(context.Context, kv.DB) error {
+				calls = append(calls, "check")
+				return nil
+			},
+			Confirm: func() bool {
+				calls = append(calls, "confirm")
+				return true
+			},
+			ChangeStore: func(context.Context, kv.DB) error {
+				calls = append(calls, "change")
+				return nil
+			},
+		})).To(BeTrue())
+		Expect(calls).To(Equal([]string{"check", "confirm", "change"}))
+	})
 
 	It(
 		"Should change nothing when a change of the store fails, and start over",

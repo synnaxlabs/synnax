@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -241,7 +241,8 @@ type LayerConfig struct {
 	// SecretsKeyResetAllowed lets the layer start with a SecretsKey that cannot decrypt
 	// the data that an earlier start encrypted. The layer then clears the value of each
 	// stored secret and the hash of each password, and keeps their records. When
-	// SecretsKey decrypts that data, the layer logs a warning and resets nothing.
+	// SecretsKey decrypts that data, the layer logs a warning and resets nothing. A
+	// restore can allow the same for one start, with secret.AllowReset.
 	//
 	// [OPTIONAL] - Defaults to false.
 	SecretsKeyResetAllowed bool
@@ -328,6 +329,38 @@ func (c LayerConfig) Validate() error {
 // passwordDataKeyKey is where the DB stores the data key that encrypts each password
 // hash.
 const passwordDataKeyKey = "sy_password_data_key"
+
+// startReset starts a reset of the secrets key when the config or a restore allows one
+// and SecretsKey does not open the stored data. It reports whether a reset is pending,
+// also one that an earlier start did not finish.
+func (c LayerConfig) startReset(ctx context.Context) (pending bool, err error) {
+	db := c.Distribution.DB
+	allowed, err := secret.ResetAllowed(db)
+	if err != nil {
+		return false, err
+	}
+	if allowed || c.SecretsKeyResetAllowed {
+		if err = secret.ResetEncryptionKey(
+			ctx,
+			db,
+			c.SecretsKey,
+			passwordDataKeyKey,
+		); err != nil {
+			return false, err
+		}
+	}
+	if pending, err = secret.ResetPending(db); err != nil {
+		return false, err
+	}
+	if pending {
+		c.L.Warn("the secrets key was reset, so the Core clears the value of each " +
+			"stored secret and the password of each user")
+	} else if c.SecretsKeyResetAllowed {
+		c.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
+			"Core resets nothing. Remove --reset-secrets-key")
+	}
+	return pending, nil
+}
 
 // Layer contains all relevant services within the Synnax service layer.
 // The service layer wraps the distribution layer to provide the core services of
@@ -646,26 +679,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
-	if cfg.SecretsKeyResetAllowed {
-		if err = secret.ResetEncryptionKey(
-			ctx,
-			cfg.Distribution.DB,
-			cfg.SecretsKey,
-			passwordDataKeyKey,
-		); err != nil {
-			return nil, err
-		}
-	}
-	resetPending, err := secret.ResetPending(cfg.Distribution.DB)
+	resetPending, err := cfg.startReset(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if resetPending {
-		cfg.L.Warn("the secrets key was reset, so the Core clears the value of each " +
-			"stored secret and the password of each user")
-	} else if cfg.SecretsKeyResetAllowed {
-		cfg.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
-			"Core resets nothing. Remove --reset-secrets-key")
 	}
 	// A wrong secrets key must fail before any service stores data under it, such as
 	// the data key of the password hashes.

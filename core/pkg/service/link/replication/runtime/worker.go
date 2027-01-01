@@ -111,9 +111,9 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
-	// asked holds an entry when a person asked for a read-back, or stopped one, since
-	// the last wait.
-	asked chan struct{}
+	// waker ends each wait after a failure once the link came up, and once a person
+	// asked for a read-back or stopped one.
+	waker waker
 	work  signal.Context
 	stop  context.CancelFunc
 }
@@ -133,7 +133,7 @@ func openWorker(
 		progress: progress,
 		ranges:   ranges,
 		look:     look,
-		asked:    make(chan struct{}, 1),
+		waker:    waker{next: make(chan struct{})},
 		reporter: newReporter(cfg, key, progress),
 	}
 	w.work, w.stop = signal.WithCancel(
@@ -151,52 +151,27 @@ func (w *worker) close() {
 	}
 }
 
-// wake ends a wait of the worker, so that its next try starts now.
-func (w *worker) wake() {
-	select {
-	case w.asked <- struct{}{}:
-	default:
-	}
-}
-
-// wait waits as brk says, or until wake. It returns false when no try may follow.
-func (w *worker) wait(ctx context.Context, brk *breaker.Breaker) bool {
-	waiting, cancel := context.WithCancel(ctx)
-	watched := make(chan struct{})
-	go func() {
-		defer close(watched)
-		select {
-		case <-w.asked:
-			cancel()
-		case <-waiting.Done():
-		}
-	}()
-	goesOn := brk.Wait(waiting) || waiting.Err() != nil && ctx.Err() == nil
-	cancel()
-	<-watched
-	return goesOn
-}
-
 // run copies until ctx ends. After a failure that only a person can end, it tries again
 // once something changes here, and from time to time.
 func (w *worker) run(ctx context.Context) error {
 	for ctx.Err() == nil {
+		woken := w.waker.woken()
 		if err := w.copy(ctx); ctx.Err() == nil {
 			w.reporter.fail(ctx, err)
-			w.waitForChange(ctx)
+			w.waitForChange(ctx, woken)
 		}
 	}
 	return nil
 }
 
-func (w *worker) waitForChange(ctx context.Context) {
+func (w *worker) waitForChange(ctx context.Context, woken <-chan struct{}) {
 	ticker := time.NewTicker(w.cfg.FollowInterval.Duration())
 	defer ticker.Stop()
 	for range failureRetries {
 		select {
 		case <-ctx.Done():
 			return
-		case <-w.asked:
+		case <-woken:
 			return
 		case <-ticker.C:
 			if w.changed.Swap(false) {
@@ -329,6 +304,7 @@ func (w *worker) newEngine(
 		Start:           to.destination.From,
 		Name:            engineName,
 		Retry:           w.cfg.Retry,
+		Woken:           w.waker.woken,
 		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 			if n := from.take(); n != nil {
 				to.progress.findDeleted(n.held.copies)
@@ -355,7 +331,7 @@ func (w *worker) copyRanges(
 ) (stop func()) {
 	return w.ranges.Start(ctx, ranges.Target{
 		Core: there.Core, Identity: to.id, Link: w.link,
-		From: to.destination.From, OnChange: onChange,
+		From: to.destination.From, Woken: w.waker.woken, OnChange: onChange,
 	})
 }
 
@@ -373,6 +349,7 @@ func (w *worker) reach(
 		return target{}, err
 	}
 	for first := true; ; first = false {
+		woken := w.waker.woken()
 		var to target
 		if first && from != nil {
 			to, err = w.adopt(ctx, from)
@@ -385,7 +362,7 @@ func (w *worker) reach(
 		if ctx.Err() == nil {
 			w.reporter.wait(ctx, err)
 		}
-		if !w.wait(ctx, &brk) {
+		if !brk.WaitOr(ctx, woken) {
 			return target{}, nil
 		}
 	}

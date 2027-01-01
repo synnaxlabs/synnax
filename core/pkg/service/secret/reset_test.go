@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -88,6 +89,42 @@ var _ = Describe("ResetEncryptionKey", func() {
 	})
 })
 
+var _ = Describe("AllowReset", func() {
+	var (
+		db *gorp.DB
+		k  secret.EncryptionKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should allow nothing before the call", func() {
+		Expect(MustSucceed(secret.ResetAllowed(db))).To(BeFalse())
+	})
+	It("Should start no reset by itself", func(ctx SpecContext) {
+		Expect(secret.AllowReset(ctx, db)).To(Succeed())
+		Expect(MustSucceed(secret.ResetAllowed(db))).To(BeTrue())
+		Expect(MustSucceed(secret.ResetPending(db))).To(BeFalse())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	DescribeTable("Should hold for one ResetEncryptionKey",
+		func(ctx SpecContext, next func() secret.EncryptionKey, pending bool) {
+			Expect(secret.AllowReset(ctx, db)).To(Succeed())
+			Expect(secret.ResetEncryptionKey(ctx, db, next())).To(Succeed())
+			Expect(MustSucceed(secret.ResetAllowed(db))).To(BeFalse())
+			Expect(MustSucceed(secret.ResetPending(db))).To(Equal(pending))
+		},
+		Entry(
+			"with the key that opens the data",
+			func() secret.EncryptionKey { return k },
+			false,
+		),
+		Entry("with another key", secret.NewEncryptionKey, true),
+	)
+})
+
 var _ = Describe("Reset store errors", func() {
 	var (
 		store *hookkv.DB
@@ -116,19 +153,34 @@ var _ = Describe("Reset store errors", func() {
 		Expect(MustSucceed(secret.ResetPending(db))).To(BeFalse())
 		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
-	It("Should return the error of a pending reset read", func(ctx SpecContext) {
+	It("Should keep the permission when the reset fails", func(ctx SpecContext) {
+		Expect(secret.AllowReset(ctx, db)).To(Succeed())
 		DeferCleanup(
-			store.FailOp(
-				hookkv.OpGet,
-				[]byte("sy_secrets_key_reset_pending"),
-				errStore,
-			),
+			store.FailOp(hookkv.OpDelete, []byte("sy_secret_data_key"), errStore),
 		)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := secret.ResetPending(tx)
-			return err
-		})).To(MatchError(errStore))
+		Expect(secret.ResetEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(errStore))
+		Expect(MustSucceed(secret.ResetAllowed(db))).To(BeTrue())
 	})
+	DescribeTable("Should return the error of a read",
+		func(ctx SpecContext, key string, read func(kv.Reader) (bool, error)) {
+			DeferCleanup(store.FailOp(hookkv.OpGet, []byte(key), errStore))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := read(tx)
+				return err
+			})).To(MatchError(errStore))
+		},
+		Entry(
+			"of a pending reset",
+			"sy_secrets_key_reset_pending",
+			secret.ResetPending,
+		),
+		Entry(
+			"of an allowed reset",
+			"sy_secrets_key_reset_allowed",
+			secret.ResetAllowed,
+		),
+	)
 })
 
 var _ = Describe("ClearValues", func() {

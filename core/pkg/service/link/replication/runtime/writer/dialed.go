@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/x/http"
 )
 
-// Stream opens the stream route at path on the other Core, with messages that codec
+// streamFunc opens the stream route at path on the other Core, with messages that codec
 // encodes. ctx ends the stream.
-type Stream = func(
+type streamFunc = func(
 	ctx context.Context,
 	path string,
 	codec http.Codec,
@@ -30,7 +30,7 @@ type Stream = func(
 // one round trip. Nothing reads a stream before its Writer does, so Dial one only for a
 // Writer that opens soon. It is safe for concurrent use. The caller must close it.
 type Dialed struct {
-	stream Stream
+	stream streamFunc
 	mu     sync.Mutex
 	ready  []dialedStream
 }
@@ -46,7 +46,7 @@ type dialedStream struct {
 type dialedCodec struct{ frameCodec }
 
 // NewDialed returns a Dialed that opens streams with stream, and holds none.
-func NewDialed(stream Stream) *Dialed { return &Dialed{stream: stream} }
+func NewDialed(stream streamFunc) *Dialed { return &Dialed{stream: stream} }
 
 // Dial opens a stream for a later call of Stream. The end of ctx ends only Dial, not a
 // stream that it opened.
@@ -68,7 +68,8 @@ func (d *Dialed) Dial(ctx context.Context) error {
 	return nil
 }
 
-// Stream is a Stream for a Config. It gives a stream of Dial, or opens one when none is
+// Stream is the Stream of a Config. It gives a stream of Dial, or opens one when none
+// is
 // left.
 func (d *Dialed) Stream(
 	ctx context.Context,

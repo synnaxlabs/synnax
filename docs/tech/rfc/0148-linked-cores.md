@@ -270,6 +270,8 @@ folder.
 
 - It asks a person to confirm that the old Core is off and stays off, because the
   rebuilt Core has its identity.
+- Without the secrets key of the backup, the restore allows one reset. The first start
+  clears the secret values and the passwords, unless its settings give that key.
 - It moves the counters of channel keys forward. Else a new channel could take the key
   of a lost one, and its samples would go to the wrong copy.
 - The first start turns off the auto start of every task.

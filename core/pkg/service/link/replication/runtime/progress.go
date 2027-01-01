@@ -118,8 +118,9 @@ func (r *registry) readable(there uuid.UUID) error {
 	return nil
 }
 
-// forget deletes what this Core knows of its copies on the Core with cluster key there,
-// also when it cannot read that. Nothing may copy to that Core meanwhile.
+// forget makes the next start copy everything again to the Core with cluster key there,
+// also when this Core cannot read what it knows of it. Nothing may copy to that Core
+// meanwhile.
 func (r *registry) forget(ctx context.Context, there uuid.UUID) error {
 	if err := r.ranges.Forget(ctx, there); err != nil {
 		return err
@@ -295,7 +296,8 @@ type progress struct {
 	// deleted holds the channels here whose copy a person deleted there.
 	deleted set.Set[channel.Key]
 	// lost holds the channels of positions that the other Core lost when it was
-	// rebuilt, until a start made their copies again. Nothing of them is sent.
+	// rebuilt, and those to copy again, until a start made their copies. Nothing of
+	// them is sent.
 	lost set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
@@ -473,16 +475,7 @@ func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
 // forgetLocked makes the progress hold nothing but its Core, and ends the read-back
 // that works. p.mu must be held.
 func (p *progress) forgetLocked() {
-	p.dropCopiesLocked(Memory{Core: p.memory.Core})
-	p.back = backState{}
-	p.sinceAsk.Track(nil)
-	p.onAsk()
-}
-
-// dropCopiesLocked makes left, which holds nothing of the copies, all that the memory
-// holds. p.mu must be held.
-func (p *progress) dropCopiesLocked(left Memory) {
-	p.memory = left
+	p.memory = Memory{Core: p.memory.Core}
 	clear(p.positions)
 	clear(p.deleted)
 	clear(p.lost)
@@ -490,30 +483,48 @@ func (p *progress) dropCopiesLocked(left Memory) {
 	p.refusedUnits = nil
 	p.coverage.Forget()
 	p.trackLocked()
+	p.back = backState{}
+	p.sinceAsk.Track(nil)
+	p.onAsk()
 }
 
-// forgetCopies deletes what the progress knows of the copies. A read-back stays, since
-// only a person ends it. Nothing may copy meanwhile.
+// forgetCopies makes each copy of the progress a lost one with nothing sent, so that
+// the next start makes it again. The deletes that the other Core has not made stay, and
+// new ones still go to it. A read-back stays too, since only a person ends it. Nothing
+// may copy meanwhile.
 func (p *progress) forgetCopies(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	left := Memory{Core: p.memory.Core}
-	if p.memory.ReadBack != nil {
-		p.collectLocked()
-		left.Link, left.ReadBack = p.memory.Link, p.memory.ReadBack
+	p.collectLocked()
+	left := Memory{
+		Core:     p.memory.Core,
+		Link:     p.memory.Link,
+		Start:    p.memory.Start,
+		Lost:     slices.Sorted(maps.Keys(p.positions)),
+		Deletes:  p.memory.Deletes,
+		ReadBack: p.memory.ReadBack,
 	}
+	sent := make(map[channel.Key]telem.TimeStamp, len(left.Lost))
+	for _, key := range left.Lost {
+		sent[key] = left.Start
+	}
+	left.Positions = toPositions(sent)
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		// This also deletes a damaged record, since it does not read it.
 		if err := gorp.WrapWriter[uuid.UUID, *Memory](tx).
-			Delete(ctx, left.Core); err != nil || left.ReadBack == nil {
+			Delete(ctx, left.Core); err != nil || left.Link == (link.Key{}) {
 			return err
 		}
 		return p.memories.NewCreate().Entry(&left).Exec(ctx, tx)
 	}); err != nil {
 		return err
 	}
-	// A delete since the commit is in sinceAsk alone, so that must stay as it is.
-	p.dropCopiesLocked(left)
+	// The next save takes the deletes since the commit.
+	p.memory, p.positions, p.lost = left, sent, set.New(left.Lost...)
+	clear(p.deleted)
+	clear(p.left)
+	p.refusedUnits = nil
+	p.fills.Start(left.Start)
 	return nil
 }
 
@@ -845,7 +856,7 @@ func (p *progress) save(ctx context.Context) {
 		}
 		if ended = !exists; ended {
 			if err = p.cfg.Status.NewWriter(tx).Delete(
-				ctx, StatusKey(p.memory.Link),
+				ctx, statusKey(p.memory.Link),
 			); err != nil {
 				return err
 			}

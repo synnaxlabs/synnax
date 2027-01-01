@@ -12,6 +12,7 @@ import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { ValidationError } from "@/errors";
 import { query } from "@/query";
 import { createOf, encode, reduceAll } from "@/replication/actions";
 import {
@@ -68,13 +69,21 @@ export interface CreateInput extends Omit<New, "target"> {
   target: resource.ID | null;
 }
 
-/** @returns the rule that input describes. */
-export const parseInput = ({ target, ...rest }: CreateInput): Rule =>
-  zod.parse(
+/**
+ * @returns the rule that input describes.
+ * @throws {ValidationError} if input has no target.
+ */
+export const parseInput = ({ target, ...rest }: CreateInput | Rule): Rule => {
+  if (target === undefined)
+    throw new ValidationError(
+      "A replication rule needs a target. Null is the whole Core.",
+    );
+  return zod.parse(
     ruleZ,
     { ...rest, target: target ?? undefined },
     { label: "replication rule" },
   );
+};
 
 /** Config for {@link RuleClient}. */
 export interface RuleClientConfig {
