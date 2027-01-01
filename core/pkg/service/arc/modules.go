@@ -196,10 +196,9 @@ func (s *Service) importLoader(tx gorp.Tx) *arctext.Loader {
 	return newLoader(s.moduleSource(tx, nil, channels), nil, true)
 }
 
-// StoredModules returns a source of the text of each Core-wide module that a v0.62 Core
-// stored in tx, for a migration that runs before FillHandles. It reads each segment of
-// a
-// path as a name, as that Core did.
+// StoredModules returns a source of the text of each Core-wide module in tx, for a
+// migration that runs before FillHandles. It reads each segment of a path as a name, as
+// a v0.62 Core did.
 func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
 	named := func(name string) Filter { return MatchNames(resource.Name(name)) }
 	return func(ctx context.Context, path string) (string, error) {
