@@ -65,8 +65,7 @@ var _ = Describe("AffectedPrograms", func() {
 		reader = CreateUser(ctx, db, svc)
 	})
 	// textArc creates an automation of source, which reads chs, and waits until the
-	// Core
-	// has stored the channels that it uses.
+	// Core has stored the channels that it uses.
 	textArc := func(
 		ctx SpecContext, name, source string, chs ...channel.Channel,
 	) arc.Arc {

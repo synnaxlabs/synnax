@@ -184,10 +184,7 @@ var _ = Describe("File units", Ordered, func() {
 		DescribeTable("Should skip a channel with no unit and one that does not exist",
 			func(ctx SpecContext, unit string) {
 				Expect(usesOf(ctx, file{
-					{
-						Channel: plain,
-						Unit:    unit,
-					},
+					{Channel: plain, Unit: unit},
 					{Channel: 1<<20 | 999_999, Unit: unit},
 				}, nil)).To(BeEmpty())
 			},
