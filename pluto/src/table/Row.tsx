@@ -39,8 +39,7 @@ export interface RowProps extends Pick<
   last: boolean;
   /** The rounding of the corners of the table. */
   corners: Borders.Corners;
-  /** The height that the line under each cell takes from it. */
-  bottomInsets: number[];
+  bottomInsetOf: Borders.BottomInsetOf;
   showIndicator?: boolean;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   /** How far the row slides while a move previews where it lands. */
@@ -115,7 +114,7 @@ export const Row = memo(
     selected,
     last,
     corners,
-    bottomInsets,
+    bottomInsetOf,
     showIndicator = true,
     onResizeStart,
     onSelect,
@@ -188,7 +187,7 @@ export const Row = memo(
               config={config}
               fillColor={fillColor}
               align={align}
-              bottomInset={bottomInsets[i]}
+              bottomInset={bottomInsetOf(index, i)}
               merged={drawn?.content}
               {...place}
             />

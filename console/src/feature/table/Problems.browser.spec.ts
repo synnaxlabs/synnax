@@ -225,7 +225,8 @@ describe("Table problems", () => {
           Session.Panel.internalSelectTab({
             key: panelKey,
             tabKey: key,
-            otherTabKeys: [],
+            // One tab of the panel shows at a time.
+            otherTabKeys: [tabKey],
           }),
         );
       });

@@ -337,9 +337,9 @@ describe("table edits after an insert in one batch", () => {
         value: 4,
       }),
     ]);
-    const [first, second] = mustAt(next.rows, 2).cells;
-    expect(first.borders.top?.width).toEqual(4);
-    expect(second).toEqual({ ...template, key: "t-0001" });
+    const { cells } = mustAt(next.rows, 2);
+    expect(mustAt(cells, 0).borders.top?.width).toEqual(4);
+    expect(mustAt(cells, 1)).toEqual({ ...template, key: "t-0001" });
   });
 
   it("should keep the format of a cell that is set or erased", () => {
@@ -354,7 +354,9 @@ describe("table edits after an insert in one batch", () => {
       table.setCell({ cell: { key: "a", config: text("New") } }),
       table.eraseCells({ cells: ["b"], template: text("") }),
     ]);
-    const [a, b] = mustAt(next.rows, 0).cells;
+    const { cells } = mustAt(next.rows, 0);
+    const a = mustAt(cells, 0);
+    const b = mustAt(cells, 1);
     expect([a.config, a.borders.top]).toEqual([text("New"), line]);
     expect([b.config, b.borders.top]).toEqual([text(""), line]);
   });

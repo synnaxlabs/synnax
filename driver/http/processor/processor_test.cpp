@@ -542,6 +542,129 @@ TEST(ProcessorTest, ParallelPerResponseTimeRanges) {
     EXPECT_GT(slow_resp.time_range.end, fast_resp.time_range.end);
 }
 
+/// @brief it should put the sample time after a slow TLS handshake, on the first
+/// request of a connection.
+TEST(ProcessorTest, SampleTimeExcludesHandshake) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/r")},
+            .secure = true,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .handshake_delay = delay,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r");
+    req.tls.verification_disabled = true;
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+    EXPECT_LE(resp.sample_time, resp.time_range.end);
+}
+
+/// @brief it should put the sample time after a slow redirect, since the redirect
+/// target gives the values.
+TEST(ProcessorTest, SampleTimeExcludesRedirect) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    const auto server = serve({
+        {
+            .path = "/old",
+            .status_code = 302,
+            .delay = delay,
+            .redirect_to = "/new",
+        },
+        route("/new"),
+    });
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(
+        proc.execute(make_request(server->base_url(), "/old"))
+    );
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+    EXPECT_LE(resp.sample_time, resp.time_range.end);
+}
+
+/// @brief it should find the start of a response whose status line is in lower case, as
+/// curl does, also after a redirect.
+TEST(ProcessorTest, SampleTimeReadsLowerCaseStatusLine) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    const testutil::RawResponse redirect{
+        .bytes = "HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\n"
+                 "Connection: close\r\n\r\n",
+    };
+    const testutil::RawResponse answer{
+        .bytes = "http/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        .delay = delay,
+    };
+    for (const auto &responses: {std::vector{answer}, std::vector{redirect, answer}}) {
+        testutil::HangupServer server(testutil::Hangup::CLOSE, responses);
+        ASSERT_NIL(server.start());
+
+        Processor proc;
+        const auto resp = ASSERT_NIL_P(
+            proc.execute(make_request(server.base_url(), "/old"))
+        );
+        EXPECT_EQ(resp.body, "ok");
+        EXPECT_EQ(server.requests(), responses.size());
+        // The answer comes after delay, so its midpoint with any send is past half.
+        EXPECT_GE(resp.sample_time, resp.time_range.start + delay / 2);
+        EXPECT_LE(resp.sample_time, resp.time_range.end);
+    }
+}
+
+/// @brief it should not put the sample time of a request with no answer before its
+/// send.
+TEST(ProcessorTest, SampleTimeWithNoAnswerIsNotBeforeSend) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/slow", 10 * x::telem::SECOND)},
+            .secure = true,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .handshake_delay = delay,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/slow");
+    req.tls.verification_disabled = true;
+
+    req.timeout = x::telem::SECOND;
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    ASSERT_TRUE(resp.sent);
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+}
+
+/// @brief it should keep the sample time within the time range on a reused connection,
+/// for a request with a body, and for a request that fails.
+TEST(ProcessorTest, SampleTimeIsWithinTimeRange) {
+    const auto server = serve({
+        route("/r"),
+        {.method = Method::POST, .path = "/r"},
+        route("/slow", 10 * x::telem::SECOND),
+    });
+    auto post = make_request(server->base_url(), "/r", Method::POST);
+    post.body = "{}";
+    auto slow = make_request(server->base_url(), "/slow");
+    slow.timeout = 50 * x::telem::MILLISECOND;
+    const auto get = make_request(server->base_url(), "/r");
+
+    Processor proc;
+    for (const auto &req: {get, get, post, slow}) {
+        const auto resp = proc.execute(req).first;
+        EXPECT_GE(resp.sample_time, resp.time_range.start);
+        EXPECT_LE(resp.sample_time, resp.time_range.end);
+    }
+}
+
 /// @brief it should return no results for an empty batch.
 TEST(ProcessorTest, EmptyBatchExecute) {
     Processor proc;

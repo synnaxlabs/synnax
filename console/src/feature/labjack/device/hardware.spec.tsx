@@ -46,7 +46,7 @@ const renderItems = async (identifier: string): Promise<void> => {
   await renderMenuItem(
     <>
       <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
-      <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+      <ChangeIdentifierMenuItem selection={selection} />
     </>,
     { client },
   );

@@ -122,4 +122,23 @@ TEST(TestScaler, testWarnsOfAValueThatDoesNotFit) {
     scaler.reset();
     EXPECT_EQ(scaler.warning(), truncated);
 }
+
+/// @brief it should name each channel with no scale that dropped a fraction until the
+/// next reset, beside the scaled ones.
+TEST(TestScaler, testWarnsOfChannelsTheSourceTruncated) {
+    Scaler scaler({scaled(1, "PT-1", x::telem::INT16_T)});
+    const auto before = scaler.warning();
+    EXPECT_FALSE(scaler.add_truncated({}));
+    EXPECT_TRUE(scaler.add_truncated({"PT-2 (int32)"}));
+    EXPECT_FALSE(scaler.add_truncated({"PT-2 (int32)"}));
+    const auto warning = scaler.warning();
+    EXPECT_EQ(warning.message, "Values lose their fraction");
+    EXPECT_EQ(
+        warning.description,
+        "The Driver drops the fraction of each value in channels PT-1 (int16), PT-2 "
+        "(int32). To keep it, use a float channel."
+    );
+    scaler.reset();
+    EXPECT_EQ(scaler.warning(), before);
+}
 }

@@ -11,6 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { NotFoundError } from "@/errors";
 import type { project } from "@/project";
 import type { resource } from "@/resource";
 import { sourceChangeReqZ, sourceChangesZ } from "@/task/source";
@@ -103,9 +104,12 @@ export const sendRefit = async (
         );
   const changes: z.input<typeof sourceChangeReqZ>[] = [];
   const disable: channel.Key[] = [];
-  for (const [i, { port }] of ports.entries())
-    if (port == null) disable.push(channels[i].key);
-    else changes.push({ channel: channels[i].key, to: port.toString() });
+  for (const [i, { channel: lookup, port }] of ports.entries()) {
+    const ch = channels[i];
+    if (ch == null) throw new NotFoundError(`Channel ${lookup} not found`);
+    if (port == null) disable.push(ch.key);
+    else changes.push({ channel: ch.key, to: port.toString() });
+  }
   return await unary.send(
     path,
     { key, replacement, changes, disable, dryRun },

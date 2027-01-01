@@ -253,4 +253,6 @@ Table struct extends v6.Table {
         """
         @validate min_length 1
     }
+
+    @go imex prepare
 }

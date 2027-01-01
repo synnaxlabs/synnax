@@ -42,6 +42,7 @@ export * from "@/platform/task/TareButton";
 export * from "@/platform/task/types";
 export { useAddChannels } from "@/platform/task/useAddChannels";
 export * from "@/platform/task/useChannelDeviceKeys";
+export * from "@/platform/task/useConfirmDeploy";
 export * from "@/platform/task/useCreate";
 export * from "@/platform/task/useDeploy";
 export * from "@/platform/task/useDrifted";
