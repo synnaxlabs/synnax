@@ -50,7 +50,7 @@ export const portUses = (
       config: READ_SCHEMAS.config,
       getInitialValues: getReadInitialValues,
       fits: fitsPort(port),
-      create: (_, copied) => createReadChannelOn(port, copied),
+      create: (copied) => createReadChannelOn(port, copied),
     });
   const output = (
     label: string,

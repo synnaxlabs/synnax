@@ -228,6 +228,47 @@ describe("UsePort", () => {
     );
   });
 
+  it("should stay open and give the reason when the Core refuses the task", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const text = await createChannel({ dataType: DataType.STRING, virtual: true });
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: text.key },
+    ]);
+    const { dialog, typeName, press, notices } = await openDialog(device, "AIN6");
+    typeName(uniqueToken());
+    await press(/^Create and deploy/);
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()).toMatchObject([
+      {
+        variant: "error",
+        message: "Failed to create channel",
+        description: expect.stringMatching(
+          new RegExp(`^channel ${text.name} holds string`, "i"),
+        ),
+      },
+    ]);
+    expect(dialog).toBeVisible();
+    expect(await entriesOf(read.key)).toHaveLength(1);
+  });
+
+  it("should leave no task behind when the Core refuses the channel", async () => {
+    const device = await createLabJack(await createRack());
+    const { dialog, typeName, press, notices } = await openDialog(device, "AIN2");
+    typeName("a..b");
+    await press(/^Create channel/);
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()).toMatchObject([
+      { variant: "error", description: "A folder in 'a..' has no name" },
+    ]);
+    expect(dialog).toBeVisible();
+    expect(
+      await client.tasks.retrieve({
+        where: { devices: [{ type: "labjack_device", key: device.key }] },
+      }),
+    ).toHaveLength(0);
+  });
+
   it("should create a task for a device that has none, without a deploy", async () => {
     const device = await createLabJack(await createRack());
     const { dialog, typeName } = await openDialog(device, "AIN2");
@@ -303,6 +344,43 @@ describe("UsePort", () => {
     expect(
       await within(dialog).findByText(new RegExp(`^The channel joins ${most.name},`)),
     ).toBeVisible();
+  });
+
+  it("should join the task that the user picks", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [a, b, c] = [
+      await createChannel(),
+      await createChannel(),
+      await createChannel(),
+    ];
+    const fewer = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: a.key },
+    ]);
+    const most = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN1", channel: b.key },
+      { type: "analog", port: "AIN2", channel: c.key },
+    ]);
+    const { dialog, typeName, press } = await openDialog(device, "AIN6");
+    fireEvent.click(await within(dialog).findByLabelText("Task"));
+    fireEvent.click(await screen.findByRole("option", { name: fewer.name }));
+    typeName(uniqueToken());
+    await press(/^Create channel$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(fewer.key)).toHaveLength(2);
+    expect(await entriesOf(most.key)).toHaveLength(2);
+  });
+
+  it("should drop a picked channel that the other type does not take", async () => {
+    const device = await createLabJack(await createRack());
+    const loose = await createChannel();
+    const { dialog, pick, nameField } = await openDialog(device, "EIO0");
+    await pick(loose);
+    await waitFor(() =>
+      expect(within(dialog).queryByLabelText("Channel name")).toBeNull(),
+    );
+    fireEvent.click(within(dialog).getByText("Digital output"));
+    await waitFor(() => expect(nameField()).toBeVisible());
   });
 
   it("should put a channel with no source on the port", async () => {

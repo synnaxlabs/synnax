@@ -7,9 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, labjack, rack, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  labjack,
+  rack,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -82,6 +90,16 @@ const search = async (term: string, as: Synnax = client): Promise<void> => {
 const lines = (): string[] =>
   screen.getAllByRole("treeitem").map(({ textContent }) => textContent);
 
+/** Returns the depth of each line in the tree, from that of the first one. */
+const levelsOf = async (...names: string[]): Promise<number[]> => {
+  const levels: number[] = [];
+  for (const name of names) {
+    const line = await findTreeRow(itemName(name));
+    levels.push(Number(line.getAttribute("aria-level")));
+  }
+  return levels.map((level) => level - levels[0]);
+};
+
 describe("search of the Devices toolbar", () => {
   it("should find a device by its name", async () => {
     const token = uniqueToken();
@@ -126,12 +144,64 @@ describe("search of the Devices toolbar", () => {
     await search(token);
     await findTreeRow(itemName(ch.name));
     fireEvent.click(getIconButton(document.body, "tree-view"));
-    const levels: number[] = [];
-    for (const name of [on.name, device.name, ch.name]) {
-      const line = await findTreeRow(itemName(name));
-      levels.push(Number(line.getAttribute("aria-level")));
-    }
-    expect(levels).toEqual([levels[0], levels[0] + 1, levels[0] + 2]);
+    expect(await levelsOf(on.name, device.name, ch.name)).toEqual([0, 1, 2]);
+  });
+
+  it("should place a found channel in the module and chassis of its device", async () => {
+    const token = uniqueToken();
+    const on = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: on.key,
+      name: uniqueName("chassis"),
+      resourceName: id.create(),
+      model: "cDAQ-9178",
+    });
+    const module = await client.ni.devices.create({
+      rack: on.key,
+      chassis: chassis.key,
+      name: uniqueName("module"),
+      resourceName: id.create(),
+      model: "NI 9205",
+    });
+    const ch = await createChannel(`${token}_pt`);
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "ni_analog_read",
+      config: {
+        channels: [
+          {
+            key: "a",
+            type: "ai_voltage",
+            device: module.key,
+            port: 0,
+            channel: ch.key,
+          },
+        ],
+      },
+    });
+    await search(token);
+    await findTreeRow(itemName(ch.name));
+    fireEvent.click(getIconButton(document.body, "tree-view"));
+    expect(await levelsOf(on.name, chassis.name, module.name, ch.name)).toEqual([
+      0, 1, 2, 3,
+    ]);
+  });
+
+  it("should find the rest for a user who cannot read the devices of a channel", async () => {
+    const token = uniqueToken();
+    const on = await client.racks.create({ name: uniqueName(token) });
+    await read(on, await createLabJack(on), await createChannel(`${token}_pt`), "AIN3");
+    const limited = await createTestClientWithGrants(client, {
+      retrieve: [
+        Device.SCOPE_RESOURCE_ID,
+        rack.TYPE_RESOURCE_ID,
+        task.TYPE_RESOURCE_ID,
+        channel.TYPE_RESOURCE_ID,
+      ],
+    });
+    await search(token, limited);
+    await findTreeRow(itemName(on.name));
+    expect(lines()).toHaveLength(1);
   });
 
   it("should find no channel for a user who cannot read channels", async () => {

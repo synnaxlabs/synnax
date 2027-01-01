@@ -11,6 +11,7 @@ import {
   type channel,
   DisconnectedError,
   type group,
+  PathError,
   type project,
   type resource,
   type Synnax,
@@ -123,7 +124,7 @@ interface SaveResult {
   task: task.Task;
   deployed: boolean;
   /** Why the task did not start. */
-  deployError?: unknown;
+  deployError?: Error;
 }
 
 // The Core ends its own names for the channels of an output the same way.
@@ -138,12 +139,17 @@ const fill = (
   const fields = PlatformTask.nameFieldsOf(entry);
   if (channel !== NEW) return { ...entry, [fields[0].channel]: channel };
   if (fields.length === 1) return { ...entry, [fields[0].name]: name };
+  const [command, state] = fields;
   return {
     ...entry,
-    cmdChannelName: `${name}${COMMAND_SUFFIX}`,
-    stateChannelName: `${name}${STATE_SUFFIX}`,
+    [command.name]: `${name}${COMMAND_SUFFIX}`,
+    [state.name]: `${name}${STATE_SUFFIX}`,
   };
 };
+
+/** Drops the field of the config that a refusal names, which no form shows here. */
+const reasonOf = (error: unknown): Error =>
+  PathError.matchExact(error) ? error.error : errors.fromUnknown(error);
 
 const addToNewTask = async (client: Synnax, params: SaveParams): Promise<task.Task> => {
   const { use } = params;
@@ -164,7 +170,7 @@ const addToNewTask = async (client: Synnax, params: SaveParams): Promise<task.Ta
     return await client.tasks.provision(draft.key);
   } catch (e) {
     await client.tasks.delete(draft.key);
-    throw errors.fromUnknown(e);
+    throw reasonOf(e);
   }
 };
 
@@ -177,14 +183,15 @@ const addToTask = async (
   const added = params.use.createEntry(config);
   if (added == null) throw new Error(`The config of ${name} is not valid`);
   const value = fill(added.entry, params);
-  return await client.tasks.provision(
-    key,
-    task.insert({
-      path: ["config", "channels"],
-      value,
-      after: added.channels.at(-1)?.key,
-    }),
-  );
+  const after = added.channels.at(-1)?.key;
+  try {
+    return await client.tasks.provision(
+      key,
+      task.insert({ path: ["config", "channels"], value, after }),
+    );
+  } catch (e) {
+    throw reasonOf(e);
+  }
 };
 
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
@@ -201,8 +208,8 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
     try {
       await client.tasks.redeploy({ stop: [], deploy: [saved.key] }, options);
       return { task: saved, deployed: true };
-    } catch (deployError) {
-      return { task: saved, deployed: false, deployError };
+    } catch (e) {
+      return { task: saved, deployed: false, deployError: reasonOf(e) };
     }
   },
 });
@@ -321,6 +328,12 @@ const UsePort = ({
       move({ lines: [line], device: device.key, terminal: port });
     }, "Failed to pick channel");
 
+  const handleUseChange = (label: string): void => {
+    setUseLabel(label);
+    // An output takes no channel without a source.
+    if (uses.some((use) => use.label === label && use.output)) setPicked(NEW);
+  };
+
   const settings =
     copied == null || copied.name === "" ? "" : `, with the settings of ${copied.name}`;
   // The tree and the task name a port by its address, and the device by its terminal.
@@ -356,7 +369,7 @@ const UsePort = ({
       onCancel={() => close()}
     >
       {uses.length > 1 && (
-        <Select.Buttons value={kind.label} onChange={setUseLabel} aria-label="Type">
+        <Select.Buttons value={kind.label} onChange={handleUseChange} aria-label="Type">
           {uses.map(({ label }) => (
             <Select.Item key={label} itemKey={label}>
               {label}
@@ -365,7 +378,7 @@ const UsePort = ({
         </Select.Buttons>
       )}
       <Input.Item label="Channel">
-        <PlatformTask.NewOrExistingSelect
+        <PlatformTask.NewOrExistingChannelSelect
           value={picked}
           onChange={handlePick}
           accepts={ACCEPTS}

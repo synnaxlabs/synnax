@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { array } from "@synnaxlabs/x";
+
 import type { Device } from "@/feature/ni/device";
 import { Channel } from "@/feature/ni/task/channel";
 import {
@@ -30,6 +32,7 @@ import {
   ANALOG_WRITE_SCHEMAS,
   ANALOG_WRITE_TYPE,
   type AOChannel,
+  channelPort,
   type CIChannel,
   COUNTER_READ_SCHEMAS,
   COUNTER_READ_TYPE,
@@ -39,6 +42,7 @@ import {
   DIGITAL_WRITE_SCHEMAS,
   DIGITAL_WRITE_TYPE,
   type DOChannel,
+  isGenerated,
 } from "@/feature/ni/task/types";
 import { Device as PlatformDevice } from "@/platform/device";
 
@@ -68,8 +72,10 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: ANALOG_READ_SCHEMAS.config,
         getInitialValues: getAnalogReadInitialValues,
-        create: (channels) =>
-          Channel.createNextAI(channels, { device, port: ai }, devices),
+        // The built-in temperature sensor has no port.
+        fits: (channel) => channelPort(channel) != null,
+        create: (copied) =>
+          Channel.createNextAI(array.toArray(copied), { device, port: ai }, devices),
       }),
     );
   const ci = portOn(COUNTER_INPUT);
@@ -83,8 +89,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: COUNTER_READ_SCHEMAS.config,
         getInitialValues: getCounterReadInitialValues,
-        create: (channels) =>
-          Channel.createNextCI(channels, { device, port: ci }, devices),
+        create: (copied) =>
+          Channel.createNextCI(array.toArray(copied), { device, port: ci }, devices),
       }),
     );
   const inputLine = lineOn("input");
@@ -98,7 +104,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_READ_SCHEMAS.config,
         getInitialValues: getDigitalReadInitialValues,
-        create: (channels) => Channel.createNextDI(channels, inputLine, devices),
+        create: (copied) =>
+          Channel.createNextDI(array.toArray(copied), inputLine, devices),
       }),
     );
   const outputLine = lineOn("output");
@@ -112,7 +119,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_WRITE_SCHEMAS.config,
         getInitialValues: getDigitalWriteInitialValues,
-        create: (channels) => Channel.createNextDO(channels, outputLine, devices),
+        create: (copied) =>
+          Channel.createNextDO(array.toArray(copied), outputLine, devices),
       }),
     );
   const ao = portOn(ANALOG_OUTPUT);
@@ -126,8 +134,10 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: ANALOG_WRITE_SCHEMAS.config,
         getInitialValues: getAnalogWriteInitialValues,
-        create: (channels) =>
-          Channel.createNextAO(channels, { device, port: ao }, devices),
+        // A function generator takes no command.
+        fits: (channel) => !isGenerated(channel),
+        create: (copied) =>
+          Channel.createNextAO(array.toArray(copied), { device, port: ao }, devices),
       }),
     );
   return uses;

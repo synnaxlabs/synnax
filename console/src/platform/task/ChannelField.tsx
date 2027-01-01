@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,7 @@ import { useKey } from "@/platform/task/useKey";
 /** The key of a channel that the next deploy creates. */
 const NEW: channel.Key = 0;
 
-export interface NewOrExistingSelectProps extends Pick<
+export interface NewOrExistingChannelSelectProps extends Pick<
   Channel.SelectSingleProps,
   "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible" | "filter"
 > {
@@ -35,12 +35,12 @@ export interface NewOrExistingSelectProps extends Pick<
 }
 
 /** Selects a channel that exists, or a new one from the item pinned at the bottom. */
-export const NewOrExistingSelect = ({
+export const NewOrExistingChannelSelect = ({
   value,
   onChange,
   accepts,
   ...rest
-}: NewOrExistingSelectProps): ReactElement => (
+}: NewOrExistingChannelSelectProps): ReactElement => (
   <Channel.SelectSingle
     {...rest}
     value={value}
@@ -145,7 +145,7 @@ export const ChannelSelect = ({
           direction === "write" && id.type === "task" && id.key !== taskKey,
       ));
   return (
-    <NewOrExistingSelect
+    <NewOrExistingChannelSelect
       {...rest}
       value={value}
       onChange={handleChange}

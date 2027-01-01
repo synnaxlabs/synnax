@@ -54,7 +54,7 @@ export interface CreatePortUseParams<
   config: z.ZodType<{ channels: C[] }>;
   getInitialValues: Task.GetInitialValues<S>;
   /** Creates an entry on the port, which copies the settings of copied. */
-  create: (channels: C[], copied?: C) => C;
+  create: (copied?: C) => C;
   /** Whether an entry is of the kind that the port takes. Defaults to all of them. */
   fits?: (channel: C) => boolean;
   /** Whether a new entry copies the settings of the last one that fits. */
@@ -91,7 +91,7 @@ export const createPortUse = <C extends Task.Channel, S extends task.Schemas>({
     if (!parsed.success) return null;
     const { channels } = parsed.data;
     const copied = copies ? channels.findLast(fits) : undefined;
-    return { entry: create(channels, copied), copied, channels };
+    return { entry: create(copied), copied, channels };
   },
   channelsOf: (config) =>
     (schema.safeParse(config).data?.channels ?? []).filter(fits).flatMap((entry) =>

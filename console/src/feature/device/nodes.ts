@@ -37,7 +37,19 @@ interface Table {
   watch: (keys: string[]) => query.Live<Device[]>;
 }
 
-const TABLES: Partial<Record<resource.Type, (client: Synnax) => Table>> = {
+type CreateTable = (client: Synnax) => Table;
+
+type Rules = typeof group.MEMBER_RULES;
+
+/** The types that can sit in a group of the device tree. */
+type GroupedType = {
+  [T in group.MemberType]: Rules[T]["scope"] extends "device" ? T : never;
+}[group.MemberType];
+
+// A bus and a slave sit in no group. The rack is no device.
+type DeviceType = Exclude<GroupedType, "rack"> | "can_bus" | "ethercat_slave";
+
+const TABLES: Partial<Record<resource.Type, CreateTable>> = {
   can_bus: (client) => client.can.buses,
   ethercat_master: (client) => client.ethercat.masters,
   ethercat_slave: (client) => client.ethercat.slaves,
@@ -56,7 +68,7 @@ const TABLES: Partial<Record<resource.Type, (client: Synnax) => Table>> = {
   tcp_server: (client) => client.tcp.servers,
   udp_socket: (client) => client.udp.sockets,
   websocket_server: (client) => client.websocket.servers,
-};
+} satisfies Record<DeviceType, CreateTable>;
 
 /** The types of the devices in the device tree. */
 export const TYPES = Object.keys(TABLES) as resource.Type[];

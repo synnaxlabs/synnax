@@ -9,6 +9,7 @@
 
 import type { labjack } from "@synnaxlabs/client";
 import { uuid } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/feature/labjack/task";
@@ -45,6 +46,17 @@ describe("portUses", () => {
       expected,
     );
   });
+
+  it.each(["t4", "t7", "t8"] as const)(
+    "should give a use to every port that a %s lists",
+    (model) => {
+      const ports = Task.devicePorts({ model }, []);
+      assertDefined(ports);
+      for (const { prefix, numbers } of ports.banks)
+        for (const number of numbers)
+          expect(usesOf(model, `${prefix}${number}`)).not.toHaveLength(0);
+    },
+  );
 
   it("should copy the last input of the kind that the port takes", () => {
     const [analog, digital] = usesOf("t4", "FIO4");
