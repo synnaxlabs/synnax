@@ -19,6 +19,7 @@ import {
   body,
   boxDrag,
   center,
+  client,
   copyAndPaste,
   drag,
   focusCanvas,
@@ -26,6 +27,8 @@ import {
   glide,
   type Keys,
   type NewNode,
+  pausedDrag,
+  pressDuplicate,
   query,
   type Rendered,
   renderSchematic,
@@ -93,6 +96,10 @@ const row = (config: Config = {}): NewNode[] => {
 /** SETTLED is longer than the time that an edit waits for the sizes it changes. */
 const SETTLED = TimeSpan.milliseconds(700);
 
+/** APART is a pause that ends the wait for the sizes of one edit, and is shorter than
+ * the longest wait. */
+const APART = TimeSpan.milliseconds(350);
+
 /** NAMED is how far a name of one line and the nozzle below it reach above a tile. */
 const NAMED = 58;
 
@@ -139,6 +146,19 @@ const rename = async (from: string, to: string): Promise<void> => {
   fireEvent.doubleClick(label);
   label.innerText = to;
   fireEvent.keyDown(label, { key: "Enter" });
+};
+
+/** moved resolves once a part leaves its place, before the wait for its size ends. */
+const moved = async (s: Rendered, key: string): Promise<void> => {
+  const from = (await placeOf(s))[key];
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const stop = client.schematics.watch(s.key).onChange((next) => {
+    if (next == null || !("nodes" in next)) return;
+    const at = next.nodes.find((n) => n.key === key)?.position;
+    if (at != null && !xy.equals(at, from)) resolve();
+  });
+  await promise;
+  stop();
 };
 
 /** hold presses on a node and moves it, and returns the drop. */
@@ -370,22 +390,217 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect((await nodesOf(s)).a.name).toBe("A"));
     });
 
-    it("should take back the room for a longer name when an undo comes at once", async () => {
+    describe("undo steps", () => {
+      const LONG = "A tank with a name that takes two lines";
       const first = { x: AT.x, y: AT.y + NAMED };
       const second = { x: AT.x, y: first.y + SIZE.height + 10 };
-      const s = await renderSchematic([
+
+      /** named is a column with two tiles, and the first has a name. */
+      const named = (): NewNode[] => [
         group("g", AT, { layout: COLUMN }),
         { ...tile("a", first, "g"), name: "A" },
         tile("b", second, "g"),
-      ]);
-      await rename("A", "A tank with a name that takes two lines");
-      await waitFor(async () =>
-        expect((await placeOf(s)).a.y).toBeGreaterThan(first.y + 5),
-      );
-      s.undo();
-      await waitFor(async () => expect((await nodesOf(s)).a.name).toBe("A"));
-      await act(async () => await sleep.sleep(SETTLED));
-      expect(await placeOf(s)).toMatchObject({ a: first, b: second, g: AT });
+      ];
+
+      const nameOf = async (s: Rendered, key: string): Promise<string> =>
+        (await nodesOf(s))[key].name;
+
+      /** lengthen gives a part a longer name, and returns once the layout moves it. */
+      const lengthen = async (
+        s: Rendered,
+        key: string,
+        from: string,
+      ): Promise<void> => {
+        const move = moved(s, key);
+        await rename(from, LONG);
+        await move;
+      };
+
+      const settle = async (): Promise<void> =>
+        await act(async () => await sleep.sleep(SETTLED));
+
+      it("should take back the room for a longer name when an undo comes at once", async () => {
+        const s = await renderSchematic(named());
+        await lengthen(s, "a", "A");
+        s.undo();
+        await settle();
+        expect(await nameOf(s, "a")).toBe("A");
+        expect(await placeOf(s)).toMatchObject({ a: first, b: second, g: AT });
+      });
+
+      it("should make the room again when a redo follows an undo at once", async () => {
+        const s = await renderSchematic([...named(), tile("d", { x: 500, y: 300 })]);
+        const from = body("d");
+        await drag(from, xy.translate(from, { x: 40, y: 0 }));
+        await waitFor(async () => expect((await placeOf(s)).d.x).toBeGreaterThan(520));
+        const { d } = await placeOf(s);
+        await lengthen(s, "a", "A");
+        const { a, b } = await placeOf(s);
+        s.undo();
+        await settle();
+        s.undo();
+        await expectPlaces(s, { a: first, b: second, d: { x: 500, y: 300 } });
+        s.redo();
+        await expectPlaces(s, { a: first, b: second, d });
+        s.redo();
+        await expectPlaces(s, { a, b, d, g: AT });
+        expect(await nameOf(s, "a")).toBe(LONG);
+        await settle();
+        s.undo();
+        await expectPlaces(s, { a: first, b: second });
+        expect(await nameOf(s, "a")).toBe(LONG);
+      });
+
+      it("should make no room again when another edit follows the undo", async () => {
+        const s = await renderSchematic([...named(), tile("d", { x: 500, y: 300 })]);
+        await lengthen(s, "a", "A");
+        s.undo();
+        const el = nodeEl("a");
+        assert(el instanceof HTMLElement);
+        // A live value makes the part taller.
+        await act(async () => {
+          el.style.minHeight = "140px";
+          await sleep.sleep(SETTLED);
+        });
+        const from = body("d");
+        await drag(from, xy.translate(from, { x: 40, y: 0 }));
+        await settle();
+        expect(await placeOf(s)).toMatchObject({ a: first, b: second, g: AT });
+      });
+
+      it("should keep the room for one name when an undo takes back the next", async () => {
+        const s = await renderSchematic([
+          group("g", AT, { layout: COLUMN }),
+          { ...tile("a", first, "g"), name: "A" },
+          { ...tile("b", { x: AT.x, y: second.y + NAMED }, "g"), name: "B" },
+        ]);
+        await lengthen(s, "a", "A");
+        await act(async () => await sleep.sleep(APART));
+        const before = await placeOf(s);
+        await lengthen(s, "b", "B");
+        s.undo();
+        await settle();
+        expect(await nameOf(s, "a")).toBe(LONG);
+        expect(await nameOf(s, "b")).toBe("B");
+        expect(await placeOf(s)).toEqual(before);
+        s.redo();
+        await waitFor(async () =>
+          expect((await placeOf(s)).b.y).toBeGreaterThan(before.b.y),
+        );
+        expect(await nameOf(s, "b")).toBe(LONG);
+      });
+
+      /** duplicates copies the selection many times, with a pause after each copy. */
+      const duplicates = async (count: number, pause: TimeSpan): Promise<void> => {
+        focusCanvas();
+        for (let i = 0; i < count; i++) {
+          await pressDuplicate();
+          await act(async () => await sleep.sleep(pause));
+        }
+      };
+
+      const countOf = async (s: Rendered): Promise<number> =>
+        (await s.stored()).nodes.length;
+
+      /** partsAt returns the places of the parts of g, from left to right. */
+      const partsAt = async (s: Rendered): Promise<xy.XY[]> =>
+        (await s.stored()).nodes
+          .filter((n) => n.parent === "g")
+          .map((n) => n.position)
+          .sort((a, b) => a.x - b.x);
+
+      it("should undo two duplicates one at a time", async () => {
+        const s = await renderSchematic(row(), [], ["a"]);
+        await duplicates(2, APART);
+        await settle();
+        expect(await partsAt(s)).toEqual(placesOf(5));
+        s.undo();
+        await waitFor(async () => expect(await countOf(s)).toBe(5));
+        s.undo();
+        await waitFor(async () => expect(await countOf(s)).toBe(4));
+        const [a, b, c] = placesOf(3);
+        await expectPlaces(s, { a, b, c });
+      });
+
+      it("should undo only some of the copies of a held duplicate key", async () => {
+        const s = await renderSchematic(row(), [], ["a"]);
+        await duplicates(20, TimeSpan.milliseconds(40));
+        await settle();
+        expect(await partsAt(s)).toEqual(placesOf(23));
+        s.undo();
+        await settle();
+        expect(await countOf(s)).toBeGreaterThan(8);
+      });
+
+      it("should undo a rename apart from the paste before it", async () => {
+        const s = await renderSchematic(
+          [group("g", AT, { layout: ROW }), { ...tile("a", AT, "g"), name: "A" }],
+          [],
+          ["a", "g"],
+        );
+        focusCanvas();
+        await copyAndPaste();
+        await waitFor(async () => expect(await countOf(s)).toBe(4));
+        await act(async () => await sleep.sleep(APART));
+        const copy = (await s.stored()).nodes.find(
+          ({ key, config }) => config.variant === "tank" && key !== "a",
+        );
+        assert(copy != null);
+        await client.schematics.dispatch(
+          s.key,
+          schematic.set({ path: ["nodes", copy.key, "name"], value: LONG }),
+        );
+        await settle();
+        // The room for the name is a step of its own.
+        await client.schematics.undo(s.key);
+        await client.schematics.undo(s.key);
+        expect(await countOf(s)).toBe(4);
+        expect(await nameOf(s, copy.key)).toBe("A");
+        await client.schematics.undo(s.key);
+        expect(await countOf(s)).toBe(2);
+      });
+
+      it("should undo a field that a person steps through in few steps", async () => {
+        const s = await renderSchematic(row());
+        const path = ["nodes", "a", "config", "dimensions", "width"];
+        for (let i = 1; i <= 12; i++) {
+          await client.schematics.dispatch(
+            s.key,
+            schematic.set({ path, value: 60 + i * 5 }),
+          );
+          await act(async () => await sleep.sleep(TimeSpan.milliseconds(150)));
+        }
+        await settle();
+        const [first, second, third] = placesOf(3);
+        const by = { x: 60, y: 0 };
+        expect(await placeOf(s)).toMatchObject({
+          a: first,
+          b: xy.translate(second, by),
+          c: xy.translate(third, by),
+        });
+        let steps = 0;
+        while (await client.schematics.undo(s.key)) steps++;
+        expect(steps).toBeLessThanOrEqual(4);
+        expect(await placeOf(s)).toMatchObject({ a: first, b: second, c: third });
+      });
+
+      it("should undo a resize that pauses in one step", async () => {
+        const s = await renderSchematic(row());
+        await enter("a");
+        const from = center(
+          query(
+            '.react-flow__node[data-id="a"] .react-flow__resize-control.line.right',
+          ),
+        );
+        await pausedDrag(from, xy.translate(from, { x: 30, y: 0 }));
+        await settle();
+        const [first, second, third] = placesOf(3);
+        expect((await placeOf(s)).b.x).toBeGreaterThan(second.x + 20);
+        s.undo();
+        await settle();
+        expect(await placeOf(s)).toMatchObject({ a: first, b: second, c: third });
+        expect(client.schematics.hasUndo(s.key)).toBe(false);
+      });
     });
 
     it("should lay out the group again after an edit makes a part wider", async () => {

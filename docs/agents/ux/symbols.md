@@ -995,8 +995,9 @@
 - A layout moves only the parts of its group, and only after an edit, never while a
   person operates and never for a live value. So a group can grow over a loose part
   beside it. A part that changes size after an edit, such as a longer label, lines the
-  group up again in an undo step of its own. A control keeps room for its control icon,
-  whoever holds control.
+  group up again in an undo step of its own. An undo that comes at once takes back both,
+  and a redo brings back both. A control keeps room for its control icon, whoever holds
+  control.
 - Align, Space evenly, and Straighten lines move no part of a group with a layout.
 - Padding has four sides: 16 px with a fill or a border and 0 px without, until a person
   sets it. A change moves the edge, not the parts.
