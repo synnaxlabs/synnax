@@ -131,6 +131,13 @@ var _ = Describe("Units of a calculation", func() {
 			"import math\nmath.abs(-2.5V) * i_a -> out", "W", 125.0),
 		Entry("the result of a generic function in a power",
 			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
+		Entry("the result of a generic function in a stateful variable", `
+			import math
+			func f(l f64 cm) f64 m {
+				peak $= math.abs(l)
+				return peak
+			}
+			f(l_m) -> out`, "m", 50.0),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",
