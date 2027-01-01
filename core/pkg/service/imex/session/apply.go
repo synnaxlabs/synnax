@@ -337,8 +337,8 @@ func checkText(now *Tree, c *match) error {
 	if err != nil {
 		return err
 	}
-	content, err := contentOf(*file, beside)
-	if err != nil || sameContent(content, c.target.content) {
+	stored, err := contentOf(c.core.typ, *file, beside)
+	if err != nil || stored.same(c.target.content) {
 		return err
 	}
 	return errors.Wrap(
