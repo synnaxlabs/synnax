@@ -491,7 +491,7 @@ const cursorZSchema = z.object({
   /** key is the key of the schematic at the position. */
   key: keyZ,
   /** name is the name of the schematic at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -1337,7 +1337,7 @@ const schematicZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the schematic. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
    * plain ends.

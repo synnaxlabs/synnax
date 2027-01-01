@@ -260,8 +260,7 @@ var _ = Describe("Split of a task with two times", func() {
 				Expect(cfg.AutoStart).To(Equal(autoStart))
 			}
 			Expect(secondCfg.Endpoints[0].ICD).To(Equal(firstCfg.Endpoints[0].ICD))
-			Expect(second.ConfigHash).
-				To(Equal(MustSucceed(layer.HTTP.Read.Hash(ctx, node.DB, second.Key))))
+			expectSynced(ctx, node.DB, layer, second.Key)
 			Expect(layer.HTTP.Servers.NewRetrieve().
 				Where(server.MatchKeys(device.TypedKey("weather-api"))).
 				Exists(ctx, node.DB)).To(BeTrue())

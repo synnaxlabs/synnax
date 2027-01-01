@@ -16,6 +16,7 @@ import {
   sleep,
   TimeSpan,
 } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
@@ -108,7 +109,7 @@ const createNamedDocs = (cache: query.Cache) => {
     name: "docs",
     table,
     fetch,
-    compose: (records) => records[0],
+    compose: (records) => mustAt(records, 0),
     keyOf: (query) => query,
     single: true,
   });
@@ -463,13 +464,12 @@ describe("Cache", () => {
 
       const setupFetch = (...fetches: Fetch[]) => {
         const cache = makeEngine();
-        fetches.forEach((fetch, i) =>
+        for (const [i, fetch] of fetches.entries())
           cache.createTable<string, Shared>({
             name: `shared-${i}`,
             fetch,
             inline: ({ name, project }) => ({ value: fixed(name), project }),
-          }),
-        );
+          });
         return cache;
       };
 
@@ -675,7 +675,7 @@ describe("Cache", () => {
           table,
           fetch: async (key) =>
             (await table.retrieve([key], { refresh: true })).map((doc) => doc.key),
-          compose: (records) => records[0],
+          compose: (records) => mustAt(records, 0),
           keyOf: (query) => query,
           single: true,
           covers: (record) => record.name !== "partial",
@@ -703,7 +703,7 @@ describe("Cache", () => {
         // The report waits for the three retries, 1 s, 2 s, and 4 s apart.
         await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds);
         expect(onError).toHaveBeenCalledOnce();
-        expect(onError.mock.calls[0][0]).toMatchObject({
+        expect(mustAt(onError.mock.calls, 0)[0]).toMatchObject({
           message: "Failed to keep a view current",
           subject: "Docs",
           description:
@@ -1087,7 +1087,7 @@ describe("Cache", () => {
       await cache.ensureStreaming();
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
       refusals = 1;
-      streams[0].drop();
+      mustAt(streams, 0).drop();
       await expect.poll(() => cache.epoch).toBe(2);
       await expect.poll(() => cache.current).toBe(true);
       expect(fetch).toHaveBeenCalledTimes(4);
@@ -1223,7 +1223,7 @@ describe("Cache", () => {
       await cache.ensureStreaming();
       table.set(docs(11));
       await sleep.sleep(TimeSpan.milliseconds(1));
-      table.set(docs(12)[11]);
+      table.set(mustAt(docs(12), 11));
       await expect.poll(() => table.size).toBe(9);
       await cache.close();
     });
@@ -1257,8 +1257,8 @@ describe("Cache", () => {
       const single = cache.queries<string, Doc, string, Doc>({
         name: "doc",
         table: derived,
-        fetch: async (key) => [(await source.retrieve([key]))[0].key],
-        compose: (records) => records[0],
+        fetch: async (key) => [mustAt(await source.retrieve([key]), 0).key],
+        compose: (records) => mustAt(records, 0),
         keyOf: (key) => key,
         single: true,
       });
@@ -1267,7 +1267,7 @@ describe("Cache", () => {
       await sleep.sleep(TimeSpan.milliseconds(1));
       // An unchanged ingest touches each source record, not its derived entry.
       source.ingest(docs(11));
-      source.set(docs(12)[11]);
+      source.set(mustAt(docs(12), 11));
       await sleep.sleep(TimeSpan.milliseconds(1));
       expect(await single.retrieve("0")).toEqual(docs(1)[0]);
       await cache.close();
@@ -1310,7 +1310,7 @@ describe("Cache", () => {
       await space.retrieve("some");
       table.set(docs(20).slice(3));
       await sleep.sleep(TimeSpan.milliseconds(1));
-      table.set(docs(21)[20]);
+      table.set(mustAt(docs(21), 20));
       await expect.poll(() => table.size).toBe(9);
       expect(space.getCached("some")).toBeUndefined();
       await cache.close();
@@ -1333,7 +1333,7 @@ describe("Cache", () => {
       table.set(docs(11));
       reopen.resolve();
       await expect.poll(() => cache.epoch).toBe(2);
-      table.set(docs(12)[11]);
+      table.set(mustAt(docs(12), 11));
       await expect.poll(() => table.size).toBe(9);
       await cache.close();
     });
@@ -1580,7 +1580,7 @@ describe("Cache", () => {
       ]);
       await cache.ensureStreaming();
       await expect.poll(() => onError.mock.calls.length).toBe(1);
-      const error = onError.mock.calls[0][0] as Error;
+      const error = mustAt(onError.mock.calls, 0)[0] as Error;
       expect(error.message).toBe("Failed to refresh cached data");
       expect(table.get("a")).toEqual({ key: "a", name: "one" });
       expect(table.get("b")).toEqual({ key: "b", name: "two" });
@@ -1748,7 +1748,7 @@ describe("Cache", () => {
           table.set(key, { key, name: "fetched" });
           return [key];
         },
-        compose: (records) => records[0],
+        compose: (records) => mustAt(records, 0),
         keyOf: (query) => query,
         single: true,
       });

@@ -877,15 +877,16 @@ class Client:
         :param swap: Whether a channel that is at the address goes to the one that this
             channel leaves. Without it, an address in use is an error.
         :param dry_run: Whether to return what would change, and change nothing.
-        :param deploy: Whether to restart the running tasks that changed, so that the
-            change takes effect. Without it, they use the old source until their next
-            start.
+        :param deploy: Whether to deploy and restart the running tasks that changed, so
+            that the change takes effect. Without it, they use the old source until
+            their next start.
         :returns: The entries that moved, and the tasks that the Core made or emptied.
         :raises NotFoundError: If no channel has the key or the path.
         :raises MultipleFoundError: If several projects hold a channel at a path, and no
             project is given.
         :raises ValidationError: If an address is in use or does not fit the channel, or
-            if no device has the name.
+            if no device has the name. Also if the Core refuses to deploy a task: the
+            sources then stay changed, and no task stops.
         :raises RuntimeError: If the Driver fails to start a task. The sources stay
             changed.
         """
@@ -919,9 +920,13 @@ class Client:
         return res
 
     def _deploy(self, changes: SourceChanges) -> None:
-        """Stops and starts the tasks one after the other, so a task lets go of a
-        channel before the next one takes it.
+        """Deploys the tasks to start, then stops and starts the tasks. Each step goes
+        one task at a time, because two deploys can want one name for a new channel, and
+        a task lets go of a channel before the next one takes it.
         """
+        for key in changes.deploy:
+            req = _ProvisionRequest(key=key)
+            self._client.send("/task/provision", req, _ProvisionResponse)
         commands = [NewCommand(task=k, type="stop") for k in changes.stop]
         commands += [NewCommand(task=k, type="start") for k in changes.deploy]
         for command in commands:
