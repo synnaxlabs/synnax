@@ -41,21 +41,14 @@ const FIRST_UNITS = {
 
 type Programs = arc.AffectedPrograms["programs"];
 
-const isRefused = ({ changes }: Programs[number]): boolean =>
-  changes.some(({ refused }) => refused);
-
 const isStopped = (program: Programs[number]): boolean =>
-  program.record.type !== "task" && isRefused(program);
+  program.record.type !== "task" && Channel.isRefused(program);
 
 const BLOCKED = {
   message: "Cannot deploy with these units",
   description:
     "Synnax refuses this deploy, because an output does not take the new unit of its channel.",
 };
-
-/** @returns whether an output of a task makes the Core refuse the deploy. */
-const isBlocked = (programs: Programs): boolean =>
-  programs.some((program) => program.record.type === "task" && isRefused(program));
 
 /** @returns a note on the programs that will not start again, or null when all will. */
 const describeStops = (programs: Programs): string | null => {
@@ -72,7 +65,7 @@ const wordingOf = ({
   failure,
 }: Check): Pick<Modals.ConfirmParams, "message" | "description"> => {
   if (failure != null) return FAILED;
-  if (isBlocked(programs)) return BLOCKED;
+  if (Channel.isChangeRefused(programs)) return BLOCKED;
   const stops = describeStops(programs);
   // A hidden program can be one that will not start again.
   if (stops == null && hidden === 0) return FIRST_UNITS;
@@ -93,7 +86,7 @@ const ConfirmPrograms = ({ close, ...check }: ConfirmProps): ReactElement => (
     confirm={{
       label: "Deploy",
       variant: "warning",
-      disabled: isBlocked(check.programs),
+      disabled: Channel.isChangeRefused(check.programs),
     }}
     onConfirm={() => close({})}
     onCancel={() => close()}
@@ -162,7 +155,7 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
   const { unitMoves } = changed;
   const choices = describeChoices(unitMoves);
   const { programs, hidden } = picked === "all" ? (corrected ?? changed) : changed;
-  const blocked = isBlocked(programs);
+  const blocked = Channel.isChangeRefused(programs);
   const stops = blocked ? BLOCKED.description : describeStops(programs);
   return (
     <Modals.ConfirmLayout

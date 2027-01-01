@@ -861,7 +861,7 @@ describe("Channel.Overview", () => {
 
     // The "Used by" section can name the same automation, so these look only beside the
     // unit.
-    const findInDetails = async (text: string): Promise<HTMLElement> =>
+    const findInDetails = async (text: string | RegExp): Promise<HTMLElement> =>
       await within(await findSection("Details")).findByText(text);
     const queryInDetails = async (text: string): Promise<HTMLElement | null> =>
       within(await findSection("Details")).queryByText(text);
@@ -1055,6 +1055,31 @@ describe("Channel.Overview", () => {
       await findInDetails(output.name);
       await findInDetails(
         "takes commands in V, so its channel needs a unit that converts to V",
+      );
+      await screen.findByText(/Synnax refuses this change because of what is in red:$/);
+      expect(await screen.findByRole("button", { name: "Set unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await fill(await findUnit(), "mV");
+      await findInDetails("converts each command from mV to V");
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("mV"));
+    });
+
+    it("should refuse a unit that the results of a calculation do not convert to", async () => {
+      const { name } = await createWithUnit({ unit: "psi" });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${name} * 2`,
+      });
+      await client.channels.dispatch(output, channel.setUnit({ unit: "psi" }));
+      await renderOverview(output);
+      await fill(await findUnit(), "V");
+      await findInDetails(/gives its results in psi, which does not convert to V/);
+      expect(screen.getByRole("button", { name: "Change unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
       );
     });
 
