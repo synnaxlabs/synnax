@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,16 +34,7 @@ import (
 var _ = Describe("Checked reads on the pointer log", func() {
 	It("Should refuse a read of a block whose bytes changed on disk, and name its key",
 		func(ctx SpecContext) {
-			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithReadsChecked(),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			fs, db := openChecked(ctx)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			chs := withIndex(idx, data, telem.Int64T)
@@ -123,16 +114,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		"Should refuse a delete whose cut reads a block that changed on disk, "+
 			"and delete nothing",
 		func(ctx SpecContext, variable bool) {
-			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithReadsChecked(),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			fs, db := openChecked(ctx)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			dt, series := telem.Int64T, telem.NewSeriesV[int64](1, 2, 3, 4)
@@ -328,3 +310,20 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		Entry("after a reopen", true),
 	)
 })
+
+// openChecked opens and runs a DB that checks its reads, on a new FS with small log
+// files, and returns both.
+func openChecked(ctx SpecContext) (xfs.FS, *cesium.DB) {
+	GinkgoHelper()
+	fs := xfs.NewMem()
+	db := MustOpenContext(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(fs), heldIdentity(fs),
+		cesium.WithReadsChecked(),
+		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
+	))
+	StartRun(db.Run)
+	return fs, db
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -471,14 +471,7 @@ var _ = Describe("Open after a bad read", func() {
 			disk := fs.NewMem()
 			idx, data := writeOldIndexed(disk)
 			bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: []byte("{")}
-			db, errs := openReporting(ctx, bad.wrap(disk))
-			stop := StartRun(db.Run)
-			Expect(bad.done.Load()).To(BeTrue())
-			Expect(openOwn(ctx, db, idx)).To(Succeed())
-			Expect(openOwn(ctx, db, data)).To(Succeed())
-			Expect(errs).ToNot(Receive())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
+			expectReadAgain(ctx, disk, bad, idx, data)
 		})
 
 	It("Should read the metadata of a channel again when one read of it gets the "+
@@ -487,14 +480,7 @@ var _ = Describe("Open after a bad read", func() {
 		idx, data := writeOldIndexed(disk)
 		other := MustSucceed(fs.ReadFile(disk, strconv.Itoa(int(data))+"/meta.json"))
 		bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: other}
-		db, errs := openReporting(ctx, bad.wrap(disk))
-		stop := StartRun(db.Run)
-		Expect(bad.done.Load()).To(BeTrue())
-		Expect(openOwn(ctx, db, idx)).To(Succeed())
-		Expect(openOwn(ctx, db, data)).To(Succeed())
-		Expect(errs).ToNot(Receive())
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
+		expectReadAgain(ctx, disk, bad, idx, data)
 	})
 })
 
@@ -557,6 +543,25 @@ func writeOldDeletes(disk fs.FS, keys ...cesium.ChannelKey) {
 	Expect(
 		fs.WriteFile(disk, "delete-intents", oldIntentBatch(0, keys...)),
 	).To(Succeed())
+}
+
+// expectReadAgain opens a DB on disk through bad, and expects the DB to open the
+// channels idx and data with no error after bad serves its bytes.
+func expectReadAgain(
+	ctx SpecContext,
+	disk fs.FS,
+	bad *badMetaRead,
+	idx, data cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	db, errs := openReporting(ctx, bad.wrap(disk))
+	stop := StartRun(db.Run)
+	Expect(bad.done.Load()).To(BeTrue())
+	Expect(openOwn(ctx, db, idx)).To(Succeed())
+	Expect(openOwn(ctx, db, data)).To(Succeed())
+	Expect(errs).ToNot(Receive())
+	stop()
+	Expect(db.Close(ctx)).To(Succeed())
 }
 
 // badMetaRead serves bytes in place of the first read of the metadata file in the
