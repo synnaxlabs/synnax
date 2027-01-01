@@ -76,6 +76,17 @@ const PLAIN_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   hideCursorInOverviewRuler: true,
   // The line height of a code preview, as a multiple of the font size.
   lineHeight: 1.6,
+  // The browser breaks a long line where it breaks the line of a preview.
+  wordWrap: "on",
+  wrappingStrategy: "advanced",
+  wrappingIndent: "none",
+  // The editor shows all of its text, so the wheel scrolls what holds it.
+  scrollbar: {
+    vertical: "hidden",
+    verticalScrollbarSize: 0,
+    horizontal: "hidden",
+    alwaysConsumeMouseWheel: false,
+  },
 };
 
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
@@ -142,7 +153,8 @@ interface UseProps {
   stored?: boolean;
   scrollBeyondLastLine?: boolean;
   /** plain draws the text as a code preview does: in its typeface and line height, with
-   * no line numbers, fold controls, or ruler. Read when the editor is created. */
+   * no line numbers, fold controls, or ruler. A long line wraps, and the editor is as
+   * tall as its text. Read when the editor is created. */
   plain?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -205,6 +217,14 @@ const renderPlaceholder =
       },
     };
   };
+
+const fitText: EditorExtension = (editor) => {
+  const fit = () => {
+    editor.getContainerDomNode().style.height = `${editor.getContentHeight()}px`;
+  };
+  fit();
+  return editor.onDidContentSizeChange(fit);
+};
 
 // A frame's delay: whatever opened the editor tears its own DOM down after the editor
 // mounts, and that teardown drops focus back onto the body.
@@ -513,6 +533,7 @@ const use = ({
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
   const { codeFamily } = Theming.use().typography;
+  const plainRef = useSyncedRef(plain);
   const plainOptionsRef = useSyncedRef(
     plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : {},
   );
@@ -582,6 +603,7 @@ const use = ({
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);
+    if (plainRef.current) builtins.push(fitText);
     const extensionDisposables = [...(resolvedExtensions ?? []), ...builtins].map(
       (ext) => ext(editor),
     );
@@ -788,7 +810,12 @@ const EditorInternal = ({
         menu={menuContent}
         {...menuProps}
       >
-        <Flex.Box ref={containerRef} full role="textbox" />
+        <Flex.Box
+          ref={containerRef}
+          full
+          role="textbox"
+          className={CSS.BE("editor", "text")}
+        />
       </Menu.ContextMenu>
     </Flex.Box>
   );

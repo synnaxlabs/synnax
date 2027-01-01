@@ -325,6 +325,38 @@ describe("Editor", () => {
       expect(side("left")).toBeGreaterThan(side("top"));
     });
 
+    const viewLines = (): number =>
+      document.querySelectorAll(".monaco-editor .view-line").length;
+
+    it("should wrap a long line and grow with its text", async () => {
+      const { editor } = await mountEditor({
+        plain: true,
+        bordered: true,
+        initialValue: "1 + ".repeat(60),
+        style: { width: 300 },
+      });
+      await expect.poll(viewLines).toBeGreaterThan(1);
+      const wrapped = frame().getBoundingClientRect().height;
+      const { height } = codeLine().getBoundingClientRect();
+      expect(editor.getScrollHeight()).toBe(editor.getLayoutInfo().height);
+      editor.getModel()?.setValue("1");
+      await expect.poll(viewLines).toBe(1);
+      await expect
+        .poll(() => frame().getBoundingClientRect().height)
+        .toBeLessThan(wrapped - height);
+    });
+
+    it("should take the focus on a click below the text of a taller box", async () => {
+      await renderDrawn({ plain: true, style: { minHeight: 200 } });
+      const { left, bottom } = frame().getBoundingClientRect();
+      const below = document.elementFromPoint(left + 40, bottom - 40);
+      if (below == null) throw new Error("nothing below the text");
+      await userEvent.click(below, { position: { x: 20, y: 80 } });
+      await expect
+        .poll(() => document.querySelector(".monaco-editor.focused"))
+        .not.toBeNull();
+    });
+
     it.each([true, false])(
       "should keep the code in its place when it takes the focus, with plain %s",
       async (plain) => {

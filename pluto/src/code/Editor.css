@@ -72,6 +72,13 @@
     &.pluto-editor--plain {
         --pluto-editor-padding-y: 1.333rem;
         --pluto-editor-padding-x: 2rem;
+
+        height: auto;
+
+        /* A click below the text of a box that is taller also starts the edit. */
+        & .pluto-editor__text {
+            flex-grow: 1;
+        }
     }
 
     &.pluto-editor--error {
