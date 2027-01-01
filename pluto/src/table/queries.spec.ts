@@ -1050,12 +1050,12 @@ describe("table queries", () => {
         table.CELL_CONFIG_SCHEMAS.setpoint.parse({ variant: "setpoint", step });
       const WITH_STEP = Table.Cell.minWidthOf(setpoint(10));
 
-      const renderSetpoint = async (size: number) => {
+      const renderSetpoint = async (size: number, step?: number) => {
         const { key } = await createTable();
         // An edit of this client would join the undo step under test.
         await remote.tables.retrieve({ key });
         await remote.tables.dispatch(key, [
-          table.setCell({ cell: { key: "a", config: setpoint() } }),
+          table.setCell({ cell: { key: "a", config: setpoint(step) } }),
           table.resizeCol({ key: "c0", size }),
         ]);
         return await renderHookSuspended(
@@ -1087,6 +1087,17 @@ describe("table queries", () => {
         act(() => result.current.cell.form.set(stepPath, 10));
         await act(async () => expect(await result.current.cell.flush()).toBe(true));
         expect(result.current.columns[0].size).toBe(WITH_STEP + 1);
+      });
+
+      it("should keep the width of a narrow column when the step goes", async () => {
+        const narrow = Table.Cell.minWidthOf(setpoint()) - 100;
+        const { result } = await renderSetpoint(narrow, 10);
+        act(() => result.current.cell.form.set(stepPath, undefined));
+        await act(async () => expect(await result.current.cell.flush()).toBe(true));
+        expect(result.current.cell.form.get(stepPath, { optional: true })?.value).toBe(
+          undefined,
+        );
+        expect(result.current.columns[0].size).toBe(narrow);
       });
     });
 

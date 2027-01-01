@@ -14,10 +14,11 @@ import { Cell } from "@/table/cells";
 import { mergesOf, needOf } from "@/table/merge/merge";
 import { widen } from "@/table/sizing";
 
+// steppedIn returns the cells that get a step. One that loses its step needs less room.
 const steppedIn = (actions: table.Action[]): Set<string> =>
   new Set(
     actions.flatMap((a) => {
-      if (a.type !== "set") return [];
+      if (a.type !== "set" || a.set.value == null) return [];
       const [root, , , cell, , field] = a.set.path;
       return root === "rows" && field === "step" ? [cell] : [];
     }),
