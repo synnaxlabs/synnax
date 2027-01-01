@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,22 +101,42 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		idx, next = GenerateChannelKey(), telem.SecondTS
 		idxCh = testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT}
 	})
-	// write opens a writer of idx, writes one stamp, commits it when committed is
-	// true, then syncs and closes the writer. It returns the errors of the Sync and
-	// the Close.
-	write := func(ctx context.Context, committed bool) error {
+	// openWriter opens a writer of idx that starts at next.
+	openWriter := func(ctx context.Context) *cesium.Writer {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
 			Types:    testutil.Types(idxCh),
 			Start:    next,
 		}))
+	}
+	// writeStamp writes next to w and moves next on by one second.
+	writeStamp := func(ctx context.Context, w *cesium.Writer) {
+		GinkgoHelper()
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 			idx,
 			telem.NewSeries([]telem.TimeStamp{next}),
 		), nil))
 		next += telem.SecondTS
+	}
+	// readStamps reads every stamp of idx.
+	readStamps := func(ctx context.Context) []telem.TimeStamp {
+		GinkgoHelper()
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series
+		stamps := make([]telem.TimeStamp, 0, len(series))
+		for _, s := range series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		return stamps
+	}
+	// write opens a writer of idx, writes one stamp, commits it when committed is
+	// true, then syncs and closes the writer. It returns the errors of the Sync and
+	// the Close.
+	write := func(ctx context.Context, committed bool) error {
+		GinkgoHelper()
+		w := openWriter(ctx)
+		writeStamp(ctx, w)
 		if committed {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
@@ -132,19 +152,10 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		want types.GomegaMatcher,
 	) {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{idx},
-			Types:    testutil.Types(idxCh),
-			Start:    next,
-		}))
+		w := openWriter(ctx)
 		Eventually(func() []error {
 			for range 50 {
-				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-					idx,
-					telem.NewSeries([]telem.TimeStamp{next}),
-				), nil))
-				next += telem.SecondTS
+				writeStamp(ctx, w)
 				MustSucceed2(w.Commit(ctx, nil))
 				select {
 				case <-w.SyncDue():
@@ -303,12 +314,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(errs()).To(BeEmpty())
 		faults.logHold.Store(nil)
 		open(ctx)
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-		stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
-		for _, s := range fr.Get(idx).Series {
-			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-		}
-		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS, 3 * telem.SecondTS}))
+		Expect(readStamps(ctx)).To(Equal(
+			[]telem.TimeStamp{telem.SecondTS, 3 * telem.SecondTS},
+		))
 	})
 
 	It("Should write the log entries queued when the context of Run ends, and a clean "+
@@ -318,16 +326,8 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		// Cleanups run last first, so a failed spec releases the sync before it shuts
 		// the database.
 		DeferCleanup(release)
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{idx},
-			Types:    testutil.Types(idxCh),
-			Start:    next,
-		}))
-		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-			idx,
-			telem.NewSeries([]telem.TimeStamp{next}),
-		), nil))
+		w := openWriter(ctx)
+		writeStamp(ctx, w)
 		MustSucceed2(w.Commit(ctx, nil))
 		hold.armed.Store(true)
 		faults.logHold.Store(hold)
@@ -344,13 +344,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(brkView(log.Name(1), brkReadFile(mem, log.Name(1))).clean).To(BeTrue())
 		faults.logHold.Store(nil)
 		open(ctx)
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-		series := fr.Get(idx).Series
-		stamps := make([]telem.TimeStamp, 0, len(series))
-		for _, s := range series {
-			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-		}
-		Expect(stamps).To(Equal([]telem.TimeStamp{telem.SecondTS}))
+		Expect(readStamps(ctx)).To(Equal([]telem.TimeStamp{telem.SecondTS}))
 	})
 
 	It("Should finish a removal of the files of a deleted channel before Run stops "+

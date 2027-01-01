@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -482,4 +482,21 @@ func appendTo(l *log.Log, r log.Record) log.Ack {
 	var e log.Entry
 	e.Add(r)
 	return l.Append(&e)
+}
+
+// expectDeleteWaits begins a delete of key on a.s, and expects the delete to wait until
+// a hands records as durable and done receives no error.
+func expectDeleteWaits(a *appended, key uint32, records []log.Record, done chan error) {
+	GinkgoHelper()
+	began := make(chan *state.Delete, 1)
+	go func() {
+		defer GinkgoRecover()
+		began <- MustSucceed(beginDelete(a.s, []uint32{key}, a.s.Drops(), 0, 100))
+	}()
+	Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
+	Expect(a.durable(records)).To(Succeed())
+	Eventually(done).Should(Receive(Succeed()))
+	var d *state.Delete
+	Eventually(began).Should(Receive(&d))
+	Expect(d.Release()).To(Succeed())
 }
