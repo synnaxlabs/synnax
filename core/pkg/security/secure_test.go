@@ -64,7 +64,9 @@ var _ = Describe("Key exchange", func() {
 			Insecure:        new(false),
 			KeyExchange:     mode,
 		}))
-		src := MustSucceed(file.NewSource(certFS, nodeCertPath, nodeKeyPath))
+		src := MustSucceed(
+			file.NewSource(alamos.Instrumentation{}, certFS, nodeCertPath, nodeKeyPath),
+		)
 		return prov.TLSConfigFor(src)
 	}
 

@@ -33,6 +33,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	certfile "github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -918,6 +919,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			writeListener(dir, lifetime, time.Now())
 			src := MustSucceed(certfile.NewSource(
+				alamos.Instrumentation{},
 				xfs.Default,
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
@@ -1024,6 +1026,7 @@ var _ = Describe("Service", func() {
 				).To(Succeed())
 			}
 			src := MustSucceed(certfile.NewSource(
+				alamos.Instrumentation{},
 				xfs.Default,
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
@@ -1402,6 +1405,36 @@ var _ = Describe("Service", func() {
 				Eventually(message).Should(Equal("Certificate valid"))
 			})
 
+		It("Should warn while the changed files of a listener do not load",
+			func(ctx SpecContext) {
+				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						listen(365 * 24 * time.Hour),
+					},
+				})
+				read := func() status.Status[any] {
+					return e.own(ctx)["node:1:certificate:localhost:9090"]
+				}
+				message := func() string { return read().Message }
+				Eventually(message).Should(Equal("Certificate valid"))
+				keyPath := filepath.Join(dir, "node.key")
+				Expect(os.WriteFile(keyPath, encodeKey(newKey()), 0o600)).To(Succeed())
+				changed := time.Now().Add(time.Minute)
+				Expect(os.Chtimes(keyPath, changed, changed)).To(Succeed())
+				Eventually(message).Should(Equal("Failed to load new certificate"))
+				Expect(read().Variant).To(Equal(status.VariantWarning))
+				Expect(read().Description).To(And(
+					ContainSubstring("expires on"),
+					ContainSubstring("does not match"),
+				))
+				// The expiry of the certificate that the listener keeps matters more.
+				e.advance(340 * telem.Day)
+				Eventually(message).Should(Equal("Certificate expires soon"))
+				Expect(read().Description).To(ContainSubstring("does not match"))
+				writeListener(dir, 2*365*24*time.Hour, time.Now().Add(2*time.Minute))
+				Eventually(message).Should(Equal("Certificate valid"))
+			})
+
 		It("Should update the CA and keep the status of a listener that cannot be read",
 			func(ctx SpecContext) {
 				ca := newCertificate(
@@ -1413,6 +1446,7 @@ var _ = Describe("Service", func() {
 					os.WriteFile(filepath.Join(dir, "ca.crt"), []byte(ca), 0o600),
 				).To(Succeed())
 				unreadable := MustSucceed(certfile.NewSource(
+					alamos.Instrumentation{},
 					xfs.Default,
 					filepath.Join(dir, "missing.crt"),
 					filepath.Join(dir, "missing.key"),
