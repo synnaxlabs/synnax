@@ -321,27 +321,20 @@ const workerClock = (origin: number): string => `(() => {
 })()`;
 
 /**
- * Counts a worker's animation frames, so a still can wait for the Aether worker to
- * draw. The worker draws on its own frames, which the virtual clock does not reach.
+ * Lets a still wait for animation frames in a worker that draws. The wait asks for the
+ * frames itself, because the Aether worker asks for none while it has nothing to draw.
  */
 const WORKER_FRAMES = `(() => {
   const raf = globalThis.requestAnimationFrame?.bind(globalThis);
   if (raf == null) return;
-  let frames = 0;
-  let last;
-  const waiters = [];
-  globalThis.requestAnimationFrame = (cb) =>
-    raf((t) => {
-      cb(t);
-      if (t === last) return;
-      last = t;
-      frames++;
-      while (waiters.length > 0 && waiters[0].at <= frames) waiters.shift().resolve();
-    });
-  globalThis.__studioFrames = (n) =>
-    frames === 0
-      ? Promise.resolve()
-      : new Promise((resolve) => waiters.push({ at: frames + n, resolve }));
+  let draws = false;
+  globalThis.requestAnimationFrame = (cb) => {
+    draws = true;
+    return raf(cb);
+  };
+  globalThis.__studioFrames = async (n) => {
+    for (let i = 0; draws && i < n; i++) await new Promise((resolve) => raf(resolve));
+  };
 })()`;
 
 /** Edges of the box around a set of rects. */
@@ -698,7 +691,7 @@ export class CaptureSession {
     );
   }
 
-  /** drawn waits for every worker that animates to draw two more frames. */
+  /** drawn waits two animation frames in every worker that draws. */
   private async drawn(): Promise<void> {
     await this.inWorkers("globalThis.__studioFrames?.(2)");
   }

@@ -21,9 +21,13 @@ import { type CaptureOptions, CaptureSession } from "@/capture";
 /** How long the page's server takes to answer, in real time. */
 const ANSWER_MS = 1500;
 
+/** A page with a worker that draws one frame and then goes idle. */
 const PAGE = `<!doctype html><body><script>
   fetch("/answer").then(() => { document.body.innerHTML = "<p>answered</p>"; });
+  new Worker("/worker.js");
 </script></body>`;
+
+const WORKER = "setTimeout(() => requestAnimationFrame(() => {}), 200);";
 
 describe("CaptureSession", () => {
   let dir: string;
@@ -33,6 +37,8 @@ describe("CaptureSession", () => {
     dir = await mkdtemp(path.join(tmpdir(), "studio-rig-"));
     server = createServer((req, res) => {
       if (req.url === "/answer") setTimeout(() => res.end("ok"), ANSWER_MS);
+      else if (req.url === "/worker.js")
+        res.setHeader("Content-Type", "text/javascript").end(WORKER);
       else res.setHeader("Content-Type", "text/html").end(PAGE);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -75,6 +81,17 @@ describe("CaptureSession", () => {
     const elapsed = performance.now() - start;
     await session.finish();
     expect(elapsed).toBeGreaterThanOrEqual(6 * 170 - 20);
+  });
+
+  it("should take a still while the workers of the page are idle", async () => {
+    const session = await launch();
+    await session.settleWall(500);
+    await session.still("window");
+    await session.finish();
+    expect(await readdir(path.join(dir, "stills"))).toEqual([
+      "regions.json",
+      "window.webp",
+    ]);
   });
 
   it("should not let the virtual clock outrun real time", async () => {
