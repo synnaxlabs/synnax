@@ -42,6 +42,7 @@ export const ExpressionEditor = ({
     <Flex.Box grow className={CSS.B("calculated", "editor")}>
       <Code.Editor
         ref={editor}
+        className={CSS.BE("calculated-editor", "code")}
         initialValue={value}
         language={Arc.NAME}
         // The Core edits the stored expression on a channel rename, and the form brings

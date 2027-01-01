@@ -11,12 +11,12 @@
 
 /* Every kind has one width, and the dialog grows down, so the fields above the ones of a
 kind stay under the pointer when the kind changes. */
-.lyra-modal.console-channel-create {
+.console-channel-create {
     width: 145rem;
 
     /* The body is shorter than its content while the dialog grows. A line that shrank to
     fit would move the lines below it a second time. */
-    & .lyra-field__expression {
+    .console-channel-create__expression {
         flex-shrink: 0;
         height: 30rem;
     }
@@ -25,7 +25,7 @@ kind stay under the pointer when the kind changes. */
         position: relative;
         min-height: 0;
 
-        .pluto-editor {
+        .console-calculated-editor__code {
             position: absolute;
             inset: 0;
         }

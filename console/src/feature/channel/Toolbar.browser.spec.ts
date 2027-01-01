@@ -40,7 +40,6 @@ import {
   getCaret,
   getIconButton,
   getIconButtons,
-  queryIcon,
   renderHookWithConsole,
   resolveFocusedTab,
   type TestStore,

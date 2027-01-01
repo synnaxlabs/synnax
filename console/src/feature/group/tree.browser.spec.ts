@@ -35,12 +35,7 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import {
-  awaitTextEditingElement,
-  commitTextEdit,
-  MONACO_TIMEOUT,
-  uniqueToken,
-} from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);

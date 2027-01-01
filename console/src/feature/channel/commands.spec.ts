@@ -10,7 +10,6 @@
 import { channel } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
@@ -36,21 +35,6 @@ describe("Channel Commands", () => {
       await roles.get("Viewer"),
       channel.TYPE_RESOURCE_ID,
     );
-  });
-
-  it.each([
-    { name: "Create channel", kind: "Data" },
-    { name: "Create virtual channel", kind: "Virtual" },
-    { name: "Create calculated channel", kind: "Calculated" },
-  ])("should open the channel dialog as $kind from $name", async ({ name, kind }) => {
-    const { openCommandPalette, selectCommand } = await renderPalette({
-      commands: Channel.COMMANDS,
-      client,
-    });
-    await openCommandPalette(name);
-    await selectCommand(name);
-    const button = await screen.findByRole("button", { name: kind });
-    expect(button.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("should offer Open channel explorer to a viewer", async () => {

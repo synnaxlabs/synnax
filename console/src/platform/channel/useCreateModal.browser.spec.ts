@@ -208,7 +208,7 @@ describe("useCreateModal", () => {
       );
     });
 
-    it("should keep the modal open and reset the form when create more is enabled", async () => {
+    it("should keep the modal open with its kind and no name when create more is enabled", async () => {
       await openModal();
       const name = uniqueName("more");
       setName(name);
@@ -224,7 +224,7 @@ describe("useCreateModal", () => {
           screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
         ).toBe("");
       });
-      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("true");
     });
   });
 

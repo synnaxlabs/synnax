@@ -10,7 +10,7 @@
 import { type channel, DataType, type group, type project } from "@synnaxlabs/client";
 import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -185,10 +185,20 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       await openModal();
       const lines = ["Expression", "Operation"].map((label) => getInputItem(label));
       const heights = lines.map((line) => line.offsetHeight);
-      const body = getBySelector(document.body, ".lyra-modal__body");
+      const body = document.querySelector<HTMLElement>(".lyra-modal__body");
+      assertDefined(body);
       body.style.height = "200px";
       body.style.flex = "none";
       expect(lines.map((line) => line.offsetHeight)).toEqual(heights);
+    });
+
+    it("should give the editor the height of its line", async () => {
+      await openModal();
+      const box = editor().closest<HTMLElement>(".pluto-editor");
+      assertDefined(box);
+      expect(box.offsetHeight).toBeGreaterThan(
+        getInputItem("Expression").offsetHeight / 2,
+      );
     });
   });
 
