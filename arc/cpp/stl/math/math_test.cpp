@@ -3161,6 +3161,40 @@ TEST(MathFilterTest, GivesTheOutputOfEachButterworthVector) {
     }
 }
 
+/// @brief it should give the same output after a stall as when samples of the same
+/// value fill that time.
+TEST(MathFilterTest, SettlesOverAStallAtEachOrder) {
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    const auto last = [](const std::string &filter,
+                         const int64_t order,
+                         const std::vector<double> &values,
+                         const std::vector<int64_t> &stamps) {
+        const std::vector params{hz_param("cutoff", 5), order_param(order)};
+        TestSetup setup(types::Kind::F64, filter, params, false, types::Kind::F64);
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        write_source_f64(source, values, stamps);
+        auto ctx = make_context();
+        EXPECT_FALSE(node->next(ctx));
+        return setup.make_target_node().output(0)->at<double>(
+            static_cast<int>(values.size()) - 1
+        );
+    };
+    std::vector<double> values{0, 0};
+    std::vector<int64_t> stamps{0, ms};
+    for (int i = 2; i <= 202; i++) {
+        values.push_back(10);
+        stamps.push_back(i * ms);
+    }
+    for (const auto *filter: {"low_pass", "high_pass"})
+        for (int64_t order = 1; order <= 8; order++) {
+            SCOPED_TRACE(filter + std::string(" at order ") + std::to_string(order));
+            const double
+                gap = last(filter, order, {0, 0, 10, 10}, {0, ms, 2 * ms, 202 * ms});
+            EXPECT_NEAR(gap, last(filter, order, values, stamps), 1e-11);
+        }
+}
+
 /// @brief it should skip NaN, infinity, and stamps that are not later at a higher
 /// order, and start over on a reset.
 TEST(MathFilterTest, HigherOrderSkipsSamplesAndStartsOver) {

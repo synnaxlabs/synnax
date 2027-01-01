@@ -242,9 +242,10 @@ cutoff or an order from a variable is not valid, the task shows a warning, and t
 filter gives no values until it is valid again.
 
 When a cutoff is 0.49 or more times the sample rate for three time steps in a row, it is
-near the Nyquist frequency, and the filter does not work as designed: `low_pass` changes
-almost nothing, and `high_pass` removes almost everything. The task then shows a warning
-once. One long gap in the data does not cause the warning.
+near the Nyquist frequency, and the filter does not work as designed, because the
+samples are too far apart to show changes near the cutoff. The task then shows a warning
+once. One long gap in the data does not cause the warning: the filter settles over the
+gap as it does over any other time.
 
 ### Filter orders
 
@@ -261,7 +262,8 @@ tank_pt -> math.low_pass(cutoff=2hz, order=4) -> tank_pt_smooth
 - Order 1 -> never overshoots. Use it to smooth a value.
 - Orders 2 to 8 -> Butterworth filters, which keep the frequencies that they pass at
   their full strength. The output overshoots a step, by 4% at order 2, 11% at order 4,
-  and 16% at order 8, and a higher order takes longer to settle.
+  and 16% at order 8, and a higher order takes longer to settle. Between two values, the
+  filter takes the input to change in a straight line.
 
 For `band_pass`, the order applies to each of its two filters. When an order from a
 variable changes, the filter starts again at the next value.

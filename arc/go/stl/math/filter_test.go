@@ -11,6 +11,7 @@ package math_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 
@@ -293,6 +294,60 @@ var _ = Describe("Filters", func() {
 				expectFiltered(s, c.Expected[9:]...)
 			})
 		}
+
+		// stalled returns the output for a step from 0 to 10 whose next sample comes
+		// 200
+		// ms later, and the output when samples of 10 fill that time.
+		stalled := func(
+			ctx SpecContext,
+			filter string,
+			inputs ...types.Param,
+		) (gap, filled float64) {
+			GinkgoHelper()
+			last := func(values []float64, stamps []telem.TimeStamp) float64 {
+				GinkgoHelper()
+				s := open(ctx, filter, types.F64(), inputs...)
+				send(ctx, s, telem.NewSeriesV(values...), telem.NewSeriesV(stamps...))
+				out := s.state.Node("math").Output(0).Unmarshal[float64]()
+				return out[len(out)-1]
+			}
+			ms := telem.MillisecondTS
+			gap = last(
+				[]float64{0, 0, 10, 10},
+				[]telem.TimeStamp{0, 1 * ms, 2 * ms, 202 * ms},
+			)
+			values, stamps := []float64{0, 0}, []telem.TimeStamp{0, 1 * ms}
+			for i := range telem.TimeStamp(201) {
+				values, stamps = append(values, 10), append(stamps, (2+i)*ms)
+			}
+			return gap, last(values, stamps)
+		}
+
+		for n := range int64(8) {
+			n++
+			It(fmt.Sprintf("Should settle over a stall at order %d", n),
+				func(ctx SpecContext) {
+					for _, filter := range []string{"low_pass", "high_pass"} {
+						gap, filled := stalled(ctx, filter, hz("cutoff", 5), order(n))
+						Expect(gap).To(BeNumerically("~", filled, 1e-11), filter)
+					}
+					gap, _ := stalled(
+						ctx, "band_pass", hz("low", 0.5), hz("high", 5), order(n),
+					)
+					Expect(gap).To(BeNumerically("~", 0, 11.7), "band_pass")
+				})
+		}
+
+		DescribeTable("Should stay finite at an extreme cutoff",
+			func(ctx SpecContext, cutoff, want float64) {
+				s := open(ctx, "low_pass", types.F64(), hz("cutoff", cutoff), order(3))
+				stamps := telem.NewSeriesSecondsTSV(1, 2)
+				send(ctx, s, telem.NewSeriesV(1.0, 5.0), stamps)
+				expectFiltered(s, 1, want)
+			},
+			Entry("the largest", math.MaxFloat64, 5.0),
+			Entry("the smallest", math.SmallestNonzeroFloat64, 1.0),
+		)
 
 		It("Should skip NaN, infinity, and stamps that are not later",
 			func(ctx SpecContext) {

@@ -898,6 +898,9 @@ private:
     }
 };
 
+/// @brief the product of a cutoff and a sample period at and above which the cutoff
+/// is near the Nyquist frequency.
+inline constexpr double NYQUIST_RATIO = 0.49;
 /// @brief the number of time steps in a row with the cutoff near the Nyquist frequency
 /// at which a filter warns, so one long gap in the data does not warn.
 inline constexpr int NYQUIST_RUN = 3;

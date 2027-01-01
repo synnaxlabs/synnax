@@ -9,105 +9,113 @@
 
 package math
 
-import "math"
+import (
+	"math"
+	"math/cmplx"
+)
 
 // maxFilterOrder is the highest order of a filter. Accuracy does not set it: at order
-// 16 the output is still exact to 13 digits. But each order makes the output overshoot
+// 16 the output is still exact to 11 digits. But each order makes the output overshoot
 // a step more and settle later, and at order 8 the overshoot is 16%.
 const maxFilterOrder = 8
 
-// onePole is a first-order section.
-type onePole struct {
-	// low is the low-pass output, and high is the input minus low.
-	low, high float64
+// mode is the part of a filter that one pole of its upper half plane sets, together
+// with the conjugate of that pole.
+type mode struct {
+	pole complex128
+	// weight is the factor of the state in the output.
+	weight complex128
+	// state is how far the mode is from rest at the last input. It is 0 at rest.
+	state complex128
+	// decay is the factor of the state, and drive the factor of the change of the
+	// input, over the current step.
+	decay, drive complex128
 }
 
-// next folds x into the section with the warped step g, and returns the high-pass or
-// the low-pass output.
-func (p *onePole) next(x, g float64, high bool) float64 {
-	p.low = (p.low + g*(p.high+x)) / (1 + g)
-	p.high = x - p.low
-	if high {
-		return p.high
-	}
-	return p.low
+// prepare sets the factors of the mode for a step, in radians at the cutoff.
+func (m *mode) prepare(step float64) {
+	// decay - 1 loses its digits for a small step, so it comes first.
+	grow := math.Expm1(real(m.pole) * step)
+	sin, cos := math.Sincos(imag(m.pole) * step / 2)
+	change := complex(grow-2*(1+grow)*sin*sin, 2*(1+grow)*sin*cos)
+	m.decay = 1 + change
+	// The pole is on the unit circle, so its conjugate is its inverse.
+	m.drive = change * complex(real(m.pole)/step, -imag(m.pole)/step)
 }
 
-// twoPole is a second-order section in state-variable form. It keeps its outputs and
-// not products with a step, so each step can have its own length.
-type twoPole struct {
-	low, band, high float64
-	// damping is the inverse of the quality factor.
-	damping float64
-	// gain is 1 / (1 + g*(g + damping)) for the current warped step g.
-	gain float64
-}
-
-func (p *twoPole) next(x, g float64, high bool) float64 {
-	band := p.band + g*p.high
-	low := p.low + g*p.band
-	p.band = p.gain * (band + g*(x-low))
-	p.low = low + g*p.band
-	p.high = x - p.damping*p.band - p.low
-	if high {
-		return p.high
-	}
-	return p.low
-}
-
-// butterworth is a low-pass or high-pass Butterworth filter of an order above 1. It
-// integrates each step with the trapezoidal rule. No step length can make it unstable.
+// butterworth is a low-pass or high-pass Butterworth filter of an order above 1. Each
+// output is exact for an input that changes in a straight line from sample to sample,
+// so a step can have any length.
 type butterworth struct {
 	order int64
-	// step is the product of the cutoff and the time step that g and the gains are for.
+	// step is the time step that the modes are ready for, in radians at the cutoff.
 	step float64
-	// g is the warped step, tan(pi * step).
-	g float64
-	// one is in use for an odd order.
-	one onePole
-	two [maxFilterOrder / 2]twoPole
+	// input is the last input.
+	input float64
+	all   [(maxFilterOrder + 1) / 2]mode
 }
 
-func (b *butterworth) sections() []twoPole { return b.two[:b.order/2] }
+func (b *butterworth) modes() []mode { return b.all[:(b.order+1)/2] }
 
 // start puts the filter at rest at the input x, and returns the output.
 func (b *butterworth) start(x float64, order int64, high bool) float64 {
-	*b = butterworth{order: order}
-	if order%2 == 1 {
-		b.one.low = x
-		if high {
-			x = 0
-		}
+	*b = butterworth{order: order, input: x}
+	pole := func(k int64) complex128 {
+		return cmplx.Rect(1, math.Pi*float64(2*k+order+1)/float64(2*order))
 	}
-	two := b.sections()
-	for i := range two {
-		// The most damped section is first, which keeps the values between the sections
-		// small.
-		angle := math.Pi * float64(2*(len(two)-i)-1) / float64(2*order)
-		two[i] = twoPole{low: x, damping: 2 * math.Sin(angle)}
-		if high {
-			x = 0
+	modes := b.modes()
+	for i := range modes {
+		k := int64(i)
+		p := pole(k)
+		// The weight is the residue of the filter at the pole, divided by the pole.
+		weight := 1 / p
+		for j := range order {
+			if j != k {
+				weight /= p - pole(j)
+			}
+			if high {
+				weight *= p
+			}
 		}
+		// The real pole of an odd order has no conjugate.
+		if 2*k+1 != order {
+			weight *= 2
+		}
+		modes[i] = mode{pole: p, weight: weight}
+	}
+	if high {
+		return 0
 	}
 	return x
 }
 
 // next folds x, sampled dt seconds after the last sample, into the filter at the cutoff
-// fc, and returns the output. A cutoff near the Nyquist frequency of the step moves
-// down to nyquistRatio of its rate.
+// fc, and returns the output.
 func (b *butterworth) next(x, fc, dt float64, high bool) float64 {
-	two := b.sections()
-	if step := min(fc*dt, nyquistRatio); step != b.step {
-		b.step, b.g = step, math.Tan(math.Pi*step)
-		for i := range two {
-			two[i].gain = 1 / (1 + b.g*(b.g+two[i].damping))
+	modes := b.modes()
+	// The bounds only keep an extreme cutoff from giving NaN.
+	step := min(max(2*math.Pi*fc*dt, 1e-300), 1e300)
+	if step != b.step {
+		b.step = step
+		for i := range modes {
+			modes[i].prepare(step)
 		}
 	}
-	if b.order%2 == 1 {
-		x = b.one.next(x, b.g, high)
+	change := x - b.input
+	b.input = x
+	out := x
+	if high {
+		out = 0
 	}
-	for i := range two {
-		x = two[i].next(x, b.g, high)
+	for i := range modes {
+		m := &modes[i]
+		m.state = m.decay*m.state +
+			complex(change*real(m.drive), change*imag(m.drive))
+		// A constant input would leave the state subnormal, which is slow on x86.
+		if math.Abs(real(m.state))+math.Abs(imag(m.state)) < 1e-200 {
+			m.state = 0
+		}
+		out += real(m.weight)*real(m.state) - imag(m.weight)*imag(m.state)
 	}
-	return x
+	return out
 }

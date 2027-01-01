@@ -36,10 +36,12 @@ constexpr int64_t BATCH = 1024;
 
 /// @brief measures one pass of a filter node over a batch of BATCH samples 1 ms apart,
 /// and reports the time per sample.
+/// @brief runs a filter over samples 1 ms apart, give or take jitter nanoseconds.
 void bench_filter(
     benchmark::State &bench,
     const std::string &node_type,
-    const std::vector<types::Param> &cutoffs
+    const std::vector<types::Param> &cutoffs,
+    const int64_t jitter = 0
 ) {
     ir::IR prog;
     prog.nodes.push_back(make_node(
@@ -80,7 +82,7 @@ void bench_filter(
     int64_t base = 0;
     for (auto _: bench) {
         for (int64_t i = 0; i < BATCH; i++)
-            stamps[i] = base + i * ms;
+            stamps[i] = base + i * ms + i * i % 7 * jitter;
         base += BATCH * ms;
         source.output(0) = x::mem::make_local_shared<x::telem::Series>(values);
         source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(stamps);
@@ -105,7 +107,17 @@ void BM_LowPass(benchmark::State &bench) {
         {param("cutoff", types::Kind::F64, 10.0), order_param(bench.range(0))}
     );
 }
-BENCHMARK(BM_LowPass)->Arg(1)->Arg(2)->Arg(4);
+BENCHMARK(BM_LowPass)->Arg(1)->Arg(2)->Arg(4)->Arg(8);
+
+void BM_LowPassUneven(benchmark::State &bench) {
+    bench_filter(
+        bench,
+        "low_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(bench.range(0))},
+        x::telem::MICROSECOND.nanoseconds()
+    );
+}
+BENCHMARK(BM_LowPassUneven)->Arg(2)->Arg(8);
 
 void BM_HighPass(benchmark::State &bench) {
     bench_filter(

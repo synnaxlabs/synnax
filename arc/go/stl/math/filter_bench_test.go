@@ -74,7 +74,19 @@ func newBenchFilter(
 
 // benchFilter measures one pass of a filter node over a batch of benchBatch samples
 // 1 ms apart, and reports the time per sample.
+// benchFilter runs a filter over samples 1 ms apart.
 func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
+	b.Helper()
+	benchJitter(b, 0, nodeType, cutoffs...)
+}
+
+// benchJitter runs a filter over samples 1 ms apart, give or take jitter.
+func benchJitter(
+	b *testing.B,
+	jitter telem.TimeStamp,
+	nodeType string,
+	cutoffs ...types.Param,
+) {
 	b.Helper()
 	n, input := newBenchFilter(b, nodeType, cutoffs...)
 	values := make([]float64, benchBatch)
@@ -88,7 +100,8 @@ func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
 	for i := range b.N {
 		base := telem.TimeStamp(i*benchBatch) * telem.MillisecondTS
 		for j := range stamps {
-			stamps[j] = base + telem.TimeStamp(j)*telem.MillisecondTS
+			stamps[j] = base + telem.TimeStamp(j)*telem.MillisecondTS +
+				telem.TimeStamp(j*j%7)*jitter
 		}
 		*input.Output(0) = telem.NewSeriesV(values...)
 		*input.OutputTime(0) = telem.NewSeriesV(stamps...)
@@ -119,6 +132,22 @@ func BenchmarkLowPassOrder2(b *testing.B) {
 
 func BenchmarkLowPassOrder4(b *testing.B) {
 	benchFilter(b, "low_pass", hzParam("cutoff", 10), orderParam(4))
+}
+
+func BenchmarkLowPassOrder8(b *testing.B) {
+	benchFilter(b, "low_pass", hzParam("cutoff", 10), orderParam(8))
+}
+
+func BenchmarkLowPassOrder2Uneven(b *testing.B) {
+	benchJitter(
+		b, telem.MicrosecondTS, "low_pass", hzParam("cutoff", 10), orderParam(2),
+	)
+}
+
+func BenchmarkLowPassOrder8Uneven(b *testing.B) {
+	benchJitter(
+		b, telem.MicrosecondTS, "low_pass", hzParam("cutoff", 10), orderParam(8),
+	)
 }
 
 func BenchmarkHighPass(b *testing.B) {
