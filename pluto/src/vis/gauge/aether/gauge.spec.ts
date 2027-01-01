@@ -751,18 +751,21 @@ describe("gauge/aether/Gauge", () => {
 
     const STALE = { stalenessTimeout: TimeSpan.seconds(1).nanoseconds };
 
-    it("should weaken the pointer, the limits, and the number of an old value", () => {
-      const { component, source, draw, texts } = setup({
-        state: { ...STALE, scale: LIMITS },
+    it.each([
+      ["in the limits", 60],
+      ["out of the limits", 90],
+      ["past the end", 120],
+    ])("should draw an old value %s the same as a new one", (_, value) => {
+      const { component, source, recorder, draw } = setup({
+        state: { ...STALE, color: VIOLET, scale: LIMITS },
       });
-      source.setValue(60);
+      source.setValue(value);
+      draw();
+      const fresh = [...recorder.upper2d.calls];
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
-      const shapes = draw();
-      expect(strokesIn(shapes, gray.l11)).toHaveLength(0);
-      expect(strokesIn(shapes, bands.weaken(gray.l11, gray.l1, 0.4))).toHaveLength(1);
-      expect(fillsIn(shapes, faint(GREEN))).toHaveLength(0);
-      expect(texts()[0]).toMatchObject({ text: "60.00", color: color.hex(gray.l8) });
+      draw();
+      expect(recorder.upper2d.calls).toEqual(fresh);
     });
 
     it("should not go stale for an old target", () => {

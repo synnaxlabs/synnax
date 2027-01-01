@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 import { Command } from "@/vis/command";
+import { Readout } from "@/vis/readout";
 
 interface PrimitiveProps extends Partial<
   Omit<schematic.InputNodeConfig, "variant" | "label" | "scale" | "fillColor">
@@ -71,6 +72,12 @@ export const Input = ({
         <BaseInput.Text
           value={shown}
           onChange={draft.edit}
+          // Esc drops the edit, so the field shows the last command again.
+          onKeyDown={(e) => {
+            if (e.key === "Escape") draft.edit(null);
+          }}
+          // Empty text can be a command, so only an unknown one shows the dashes.
+          placeholder={draft.value == null ? Readout.PLACEHOLDER : undefined}
           className={Command.FIELD_CONTROL_CLASS}
           size={size}
           level={nodeSize.LEVELS[size]}

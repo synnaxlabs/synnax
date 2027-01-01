@@ -209,6 +209,7 @@ emptyable
 endable
 endgroup
 enumerationv
+enumerationversions
 errchkjson
 errgroup
 errmatch
@@ -218,6 +219,7 @@ ethcat
 ethercat
 etimes
 excit
+execroot
 exhaustruct
 extfile
 failf
@@ -353,6 +355,7 @@ imagebuilder
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -411,6 +414,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -457,6 +461,7 @@ minh
 minisign
 missingperspec
 mjson
+mklink
 mldsa
 mlkem
 mmcss
@@ -554,6 +559,7 @@ omittable
 omitzero
 omron
 ondequeue
+onexc
 onln
 opcua
 opcuatls
@@ -687,6 +693,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -757,6 +764,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcauth
 svcs
@@ -789,6 +797,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 temurin
 ternaryf
 tescom
@@ -847,6 +856,7 @@ undrawn
 undurable
 unfavoriting
 unfetched
+unfiled
 unflushed
 ungated
 ungroup
@@ -936,6 +946,7 @@ xcontrol
 xcrun
 xhttp
 xjson
+xjsonschema
 xmsgpack
 xstg
 xtce

@@ -42,7 +42,9 @@ type Provider interface {
 		limit int,
 		except func(ID) bool,
 	) ([]Resource, error)
-	// Placed returns every record that List can return, with its places.
+	// Placed returns every record that has a place in the tree of the configuration,
+	// with its places. That is each record that List can return, and a calculation,
+	// which sits where its output does.
 	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
 }
 
@@ -52,6 +54,9 @@ type Placed struct {
 	// Places are the records that say where the record sits, such as its group and its
 	// project.
 	Places []ID
+	// Internal reports that the Core or the Driver keeps the record, such as a built-in
+	// role, so it is no part of the configuration that people keep in files.
+	Internal bool
 }
 
 // TableProviderConfig is the configuration for a TableProvider.
@@ -70,6 +75,9 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// records of the keys it returns, so Hidden holds only for an index with no
 	// secondary text. Nil hides nothing.
 	Hidden func(E) bool
+	// Internal returns the Placed.Internal of a record. Nil means that no record is
+	// internal.
+	Internal func(E) bool
 	// HiddenKey returns whether Search and List leave out the record with a key. Search
 	// leaves the key out before it ranks, so the key never shapes a result. Nil hides
 	// nothing.
@@ -201,7 +209,11 @@ func (p *TableProvider[K, E]) Placed(
 		if p.hidden(e) {
 			continue
 		}
-		r := Placed{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}
+		r := Placed{
+			ID:       p.cfg.ID(e.GorpKey()),
+			Name:     p.cfg.Name(e),
+			Internal: p.cfg.Internal != nil && p.cfg.Internal(e),
+		}
 		for _, l := range p.cfg.Table.LinksIn(e) {
 			if l.Kind == gorp.Place {
 				r.Places = append(r.Places, targetID(l.Target))

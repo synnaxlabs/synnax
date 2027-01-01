@@ -17,20 +17,10 @@ import (
 
 var _ imex.BodyExporter = File{}
 
-// FileUnit is the unit that the numbers of an Arc are in for one channel, as the file
-// of the Arc carries it. The key of a unit means nothing on another Core.
-type FileUnit struct {
-	// Channel is the channel.
-	Channel channel.Key `json:"channel"`
-	// Unit is the text of the unit. Empty text means that the numbers are from before
-	// the channel had a unit.
-	Unit string `json:"unit"`
-}
-
 // FileUnits are the units in the file of an Arc.
 type FileUnits struct {
 	// Units holds at most one unit for each channel, or nil for none.
-	Units []FileUnit `json:"units,omitzero"`
+	Units []channel.FileUnit `json:"units,omitzero"`
 }
 
 // File is an Arc with the units that its file names.
