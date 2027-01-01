@@ -1007,6 +1007,8 @@
   type the value. Each drag is one undo step. A bar moves along its edge to clear a
   connection point.
 - A bar hides while a person drags a part, and for a locked group.
+- A box selection that takes one group shows only the frame of the group. A dashed box
+  around its parts would cross the label.
 - The Arrange tab has the padding as two fields, top and bottom and left and right,
   which show Mixed when a pair differs. A button swaps them for a field per side.
 
