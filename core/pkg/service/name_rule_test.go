@@ -255,8 +255,7 @@ var unruled = map[resource.Type]string{
 }
 
 // resourceTypes returns every constant of resource.Type once. The spec reads the
-// source,
-// because no code of the Core needs the list.
+// source, because no code of the Core needs the list.
 func resourceTypes() []resource.Type {
 	GinkgoHelper()
 	files := MustSucceed(filepath.Glob("resource/versions/v*/types.gen.go"))
