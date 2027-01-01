@@ -149,6 +149,7 @@ class TestCaches:
         source.write_text("package main")
         cache = self.cache(home / "cache")
         link(cache / "00" / "1-d", source.parent)
+        (cache / "ff").rmdir()
         link(cache / "ff", source.parent)
         # Windows cannot set the time of a link, so the links are old in the future.
         clean([home], 0, home, time.time() + DAY, 6 * HOUR, False)
