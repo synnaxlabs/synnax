@@ -527,6 +527,7 @@ nonamedreturns
 nonoptional
 nonroot
 noownercopy
+nopan
 norecursedirs
 norestart
 noservice
@@ -644,6 +645,7 @@ redpanda
 refetched
 refetches
 rehasher
+relayout
 relinks
 relock
 relocks

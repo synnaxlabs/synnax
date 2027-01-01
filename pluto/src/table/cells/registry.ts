@@ -26,7 +26,7 @@ import {
   MIN_WIDTHS,
   Select,
   Setpoint,
-  SETPOINT_WIDTHS,
+  setpointWidth,
   Switch,
 } from "@/table/cells/Controls";
 import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
@@ -92,7 +92,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Sliders,
     Form: SetpointForm,
     Content: Setpoint,
-    minWidth: ({ level }) => SETPOINT_WIDTHS[level].state,
+    minWidth: setpointWidth,
     schema: table.CELL_CONFIG_SCHEMAS.setpoint,
   },
   select: {
@@ -160,11 +160,6 @@ export const mapChannels = (
             .filter((key) => key !== 0),
         },
       };
-    case "button":
-      return {
-        ...config,
-        commandChannel: change(config.commandChannel, "commandChannel"),
-      };
     default:
       return {
         ...config,
@@ -223,6 +218,7 @@ const CHANNEL_FACTS: ReadonlySet<string> = new Set<Field>([
   "units",
   "redline",
   "enumeration",
+  "step",
 ]);
 
 /** @returns the config without the settings that describe the values of one channel. */
@@ -271,6 +267,7 @@ const CONTENT = new Map<Field, string>([
   ["commandChannel", "command channel"],
   ["enumeration", "enumeration"],
   ["units", "units"],
+  ["step", "step"],
   ["redline", "redline"],
   ["sparkline", "sparkline"],
 ]);

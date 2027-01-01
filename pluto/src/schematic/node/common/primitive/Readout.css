@@ -9,20 +9,18 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A readout hangs under a field as a tray, so it reads as part of the control and not as
-   a label. Its text never sizes the field, so a long value truncates. */
+/* The bottom border of the field is the line between the two values. The text never
+   sizes the field, so a long value truncates. */
 .pluto-symbol-readout-tray {
     contain: inline-size;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin: 0 4px;
-    padding: 0 5px;
-    border: 1px solid var(--pluto-gray-l6);
+    gap: 5px;
+    padding: 0 1rem 0 1.5rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
     border-top: none;
     border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
-    background: var(--pluto-gray-l2);
+    background: var(--pluto-gray-l0);
     white-space: nowrap;
 }
 
@@ -30,17 +28,25 @@
     border-color: var(--pluto-symbol-display);
     background: color-mix(
         in oklab,
-        var(--pluto-symbol-display) 16%,
-        var(--pluto-gray-l1)
+        var(--pluto-symbol-display) 8%,
+        var(--pluto-gray-l0)
     );
 }
 
 .pluto-symbol-readout-tray__value {
-    flex: 1;
     min-width: 0;
+}
 
-    /* The canvas draws the value into an empty cell, so the cell keeps one line of
-       height to center the text in. */
+/* The canvas draws the value into an empty cell, so the cell keeps one line of height
+   to center the text in. */
+.pluto-symbol-readout-tray__value--drawn {
+    flex: 1;
     min-height: 1lh;
-    color: var(--pluto-gray-l10);
+}
+
+.pluto-symbol-readout-tray__check {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    color: var(--pluto-gray-l8);
 }

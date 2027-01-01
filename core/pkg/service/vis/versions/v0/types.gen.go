@@ -232,15 +232,20 @@ func (s SettableConfig) Validate() error {
 	return v.Error()
 }
 
-// ButtonConfig is a button that writes to a channel.
+// ButtonConfig is a button that writes to a channel, and can show the state that the
+// device reports.
 type ButtonConfig struct {
-	CommandConfig
+	SettableConfig
 	// Mode is the actuation behavior of the button.
 	Mode ButtonMode `json:"mode" msgpack:"mode"`
+	// Enumeration is the enumeration whose entries color the state that the device
+	// reports. Absent reads 0 as off and any other value as on.
+	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (b *ButtonConfig) SetDefaults() {
+	b.SettableConfig.SetDefaults()
 	b.Mode = ButtonModeFire
 }
 
@@ -249,7 +254,7 @@ func (b *ButtonConfig) SetDefaults() {
 func (b ButtonConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("mode", !b.Mode.IsValid(), "invalid mode: %v", b.Mode)
-	v.Exec(b.CommandConfig.Validate)
+	v.Exec(b.SettableConfig.Validate)
 	return v.Error()
 }
 
@@ -278,6 +283,9 @@ type SetpointConfig struct {
 	SettableConfig
 	// Units is the unit suffix shown after the value.
 	Units string `json:"units" msgpack:"units"`
+	// Step is how much one press of a step button changes the value, in the units of
+	// the setpoint. Absent shows no step buttons.
+	Step *float64 `json:"step,omitzero" msgpack:"step,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -289,6 +297,10 @@ func (s *SetpointConfig) SetDefaults() {
 // schema constraints.
 func (s SetpointConfig) Validate() error {
 	v := validate.New()
+	if s.Step != nil {
+		v.GreaterThan("step", *s.Step, 0)
+		v.Finite("step", *s.Step)
+	}
 	v.Exec(s.SettableConfig.Validate)
 	return v.Error()
 }

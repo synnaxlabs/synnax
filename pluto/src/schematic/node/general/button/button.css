@@ -16,3 +16,14 @@
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
+
+/* The strip closes the button. */
+.pluto-symbol--stripped > .lyra-btn.lyra-btn--filled.pluto-symbol-button {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+/* A filled button is rounder than a field. */
+.pluto-symbol-strip.pluto-symbol-button__strip {
+    border-radius: 0 0 var(--pluto-border-radius-small) var(--pluto-border-radius-small);
+}

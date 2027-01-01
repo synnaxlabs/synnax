@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package marshal
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -20,6 +19,7 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
@@ -159,11 +159,11 @@ func renderEncoderCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse encoder template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, fo); err != nil {
+	content, err := plugin.Render(tmpl, fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute encoder template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // addFlex adds the flex methods for distinct scalar types, in sorted order.
