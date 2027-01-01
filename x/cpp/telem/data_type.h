@@ -349,8 +349,9 @@ private:
     };
 };
 
-/// Note for future editors of these types, using `inline const` is dangerous as it
-/// causes problems with density lookups.
+// Each constant below reads DataType::TRAITS when it starts up, and TRAITS reads the
+// names in details. Keep all of them inline and defined above: an inline constant must
+// not read a const that each source file builds for itself.
 
 /// @brief identifier for a fixed-size float64 data type in a Synnax cluster.
 inline const DataType FLOAT64_T(details::FLOAT64_T);
