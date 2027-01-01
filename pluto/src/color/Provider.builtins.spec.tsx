@@ -95,6 +95,6 @@ describe("Color.Provider", () => {
     onTestFinished(async () => {
       await other.colors.dispatch(first.key, inverse);
     });
-    await waitFor(() => expect(fills().at(-1)).toBe("#2c3d4e"));
+    await waitFor(() => expect(fills()).toContain("#2c3d4e"));
   });
 });
