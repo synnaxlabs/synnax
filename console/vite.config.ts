@@ -79,7 +79,9 @@ const loggedPlaywright = (): BrowserProviderOption => {
       const log = (request: Request, reason?: number | string) => {
         const url = request.url();
         if (request.resourceType() !== "script") return;
-        if (new URL(url).origin !== new URL(request.frame().url()).origin) return;
+        // Firefox can fail a request in a frame that has no URL yet. Print that one.
+        const frame = URL.parse(request.frame().url());
+        if (frame != null && new URL(url).origin !== frame.origin) return;
         console.error(
           "[script failed]",
           provider.browserName,

@@ -136,7 +136,7 @@ var _ = Describe("Console", func() {
 
 		Describe("ServeHTTP", func() {
 			It("Should serve index.html at the root", func() {
-				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				Expect(res.Header.Get("Content-Type")).
@@ -144,7 +144,7 @@ var _ = Describe("Console", func() {
 			})
 
 			It("Should serve static assets", func() {
-				req := httptest.NewRequest(http.MethodGet, "/favicon.svg", nil)
+				req := httptest.NewRequest(http.MethodGet, "/favicon.svg", http.NoBody)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 			})
@@ -155,7 +155,7 @@ var _ = Describe("Console", func() {
 				req := httptest.NewRequest(
 					http.MethodGet,
 					"/pluto/assets/editor.worker-abc123.js",
-					nil,
+					http.NoBody,
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -166,7 +166,11 @@ var _ = Describe("Console", func() {
 			})
 
 			It("Should serve index.html for SPA routes", func() {
-				req := httptest.NewRequest(http.MethodGet, "/some/spa/route", nil)
+				req := httptest.NewRequest(
+					http.MethodGet,
+					"/some/spa/route",
+					http.NoBody,
+				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				Expect(res.Header.Get("Content-Type")).
@@ -178,7 +182,7 @@ var _ = Describe("Console", func() {
 			// upgrade.
 			DescribeTable("Should keep re-read files out of the browser cache",
 				func(path string) {
-					req := httptest.NewRequest(http.MethodGet, path, nil)
+					req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
 					Expect(
@@ -192,7 +196,7 @@ var _ = Describe("Console", func() {
 
 			DescribeTable("Should let the browser keep hashed assets forever",
 				func(path string) {
-					req := httptest.NewRequest(http.MethodGet, path, nil)
+					req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
 					Expect(res.Header.Get("Cache-Control")).
@@ -207,7 +211,7 @@ var _ = Describe("Console", func() {
 			// worker given HTML reports an error event carrying no message.
 			DescribeTable("Should answer 404 for a file the build does not emit",
 				func(path string) {
-					req := httptest.NewRequest(http.MethodGet, path, nil)
+					req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 				},
@@ -220,7 +224,7 @@ var _ = Describe("Console", func() {
 		Describe("Compression", func() {
 			get := func(path, acceptEncoding string) response {
 				GinkgoHelper()
-				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 				if acceptEncoding != "" {
 					req.Header.Set("Accept-Encoding", acceptEncoding)
 				}
@@ -270,7 +274,7 @@ var _ = Describe("Console", func() {
 		Describe("Security headers", func() {
 			DescribeTable("Should set a Content Security Policy on the app shell",
 				func(path string) {
-					req := httptest.NewRequest(http.MethodGet, path, nil)
+					req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
 					csp := res.Header.Get("Content-Security-Policy")
@@ -289,7 +293,7 @@ var _ = Describe("Console", func() {
 				req := httptest.NewRequest(
 					http.MethodGet,
 					"/assets/index-abc123.js",
-					nil,
+					http.NoBody,
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -299,7 +303,7 @@ var _ = Describe("Console", func() {
 			})
 
 			It("Should not set security headers on an API route", func() {
-				req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", http.NoBody)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				body := MustSucceed(io.ReadAll(res.Body))
@@ -331,7 +335,7 @@ var _ = Describe("Console", func() {
 
 		Describe("ServeHTTP", func() {
 			It("Should serve the fallback page at the root", func() {
-				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				Expect(res.Header.Get("Content-Type")).
@@ -349,7 +353,7 @@ var _ = Describe("Console", func() {
 				req := httptest.NewRequest(
 					http.MethodGet,
 					"/console/update/latest.json",
-					nil,
+					http.NoBody,
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
@@ -432,7 +436,7 @@ var _ = Describe("File faults", func() {
 	get := func(fsys fs.FS, path string) response {
 		GinkgoHelper()
 		cons := MustSucceed(console.New(console.Config{FS: fsys}))
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 		req.Header.Set("Accept-Encoding", "gzip")
 		return serve(cons, req)
 	}
@@ -471,7 +475,7 @@ var _ = Describe("File faults", func() {
 				req := httptest.NewRequest(
 					http.MethodGet,
 					"/assets/vendor-abc123.js",
-					nil,
+					http.NoBody,
 				)
 				req.Header.Set("Accept-Encoding", "gzip")
 				responses[i] = serve(cons, req)

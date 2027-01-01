@@ -16,6 +16,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1903,6 +1904,22 @@ var _ = Describe("With a detach reference", func() {
 				Expect(hashes).To(HaveExactElements(Not(Equal(before))))
 			},
 		)
+
+		It("Should take its hooks while a record that it uses changes", func(
+			ctx SpecContext,
+		) {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				defer GinkgoRecover()
+				setTarget(ctx, "b")
+			})
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				},
+			})
+			wg.Wait()
+		})
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
 			svc.SetHooks(config.Hooks{

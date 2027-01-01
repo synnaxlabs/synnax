@@ -148,9 +148,8 @@ describe("Node control", () => {
     const shown = icon();
     if (shown == null) throw new Error("no icon");
     expect(boxes()).toEqual(before);
-    before.forEach((b) =>
-      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true),
-    );
+    for (const b of before)
+      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true);
   });
 
   describe.each<[Node.Variant, string]>([

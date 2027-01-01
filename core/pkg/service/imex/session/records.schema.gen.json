@@ -112,8 +112,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -170,8 +169,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -5992,9 +5990,6 @@
           "description": "title is the plot title configuration."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "lineplot.ManualBounds": {
@@ -6366,9 +6361,6 @@
           "default": false
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "log.TimestampConfig": {
@@ -12673,9 +12665,6 @@
           "description": "root is the root of the panel tree."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "panel.Tab": {
@@ -15902,9 +15891,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "schematic.Segment": {
@@ -18426,9 +18412,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "tcp.ReadConfig": {
@@ -18922,9 +18905,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "vis.ButtonMode": {
