@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -916,8 +916,9 @@ var _ = Describe("Service", func() {
 		) {
 			open := createChannelGroup(ctx, "count_open")
 			closed := createChannelGroup(ctx, "count_closed")
-			var chs []channel.Channel
-			for i, g := range []group.Group{open, open, closed} {
+			groups := []group.Group{open, open, closed}
+			chs := make([]channel.Channel, 0, len(groups))
+			for i, g := range groups {
 				chs = append(chs, channel.Channel{
 					Name:     fmt.Sprintf("count_within_%d", i),
 					DataType: telem.Float32T,
