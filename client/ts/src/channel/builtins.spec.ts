@@ -32,7 +32,7 @@ const createPagedChannels = async (): Promise<string> => {
   const prefix = `builtin_page_${id.create()}_`;
   await remote.channels.create(
     Array.from({ length: PAGE_COUNT }, (_, i) => ({
-      name: `${prefix}${i}`,
+      handle: `${prefix}${i}`,
       dataType: "float32",
       virtual: true,
     })),
