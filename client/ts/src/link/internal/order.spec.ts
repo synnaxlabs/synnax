@@ -584,6 +584,34 @@ describe("updateInOrder", () => {
       });
     });
 
+    it("should be left behind a Core that the person left out", async () => {
+      const far = new ScriptedCore("Far", OLD);
+      const middle = new ScriptedCore("Middle", OLD);
+      const own = new ScriptedCore("Own", OLD);
+      middle.linkTo("far", far);
+      own.linkTo("middle", middle);
+      far.driver.version = OLD;
+      far.driver.error = REFUSED;
+      own.onUpdate = [
+        () => {
+          own.finish();
+          // The link to Middle now joins two minor releases, so it passes no read.
+          middle.openError = new LinkReleaseError("Middle runs 0.64.0");
+        },
+      ];
+      const progress = await link.updateInOrder({
+        client: own,
+        cores: [plan(far, ["middle", "far"], { drivers: [DRIVER] }), plan(own, [])],
+        version: NEW,
+        interval: 1,
+        ...IMPATIENT,
+      });
+      expect(progress).toMatchObject([
+        { stage: "done", drivers: [{ stage: "left" }] },
+        { stage: "done" },
+      ]);
+    });
+
     it("should be left when the order stops before", async () => {
       const { progress } = await updateBoth(({ own }) => {
         own.onUpdate = [() => own.fail("The signature is wrong")];
