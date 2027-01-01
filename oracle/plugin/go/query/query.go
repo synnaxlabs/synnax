@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@
 package query
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -589,11 +588,11 @@ func renderRetrieveFile(
 		References: refRoots,
 		Manager:    imps,
 	}
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(retrieveTemplate, data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), imps.Conflicts(), nil
+	return content, imps.Conflicts(), nil
 }
 
 // extractInfos returns the retrieves of structs and the references of roots.

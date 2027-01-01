@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -118,12 +118,14 @@ const doStartRuntime = async (): Promise<void> => {
     { default: getTextMateServiceOverride },
     { default: getThemeServiceOverride },
     { default: getLanguagesServiceOverride },
+    { default: getConfigurationServiceOverride },
   ] = await Promise.all([
     import("@codingame/monaco-vscode-theme-defaults-default-extension"),
     import("@codingame/monaco-vscode-api"),
     import("@codingame/monaco-vscode-textmate-service-override"),
     import("@codingame/monaco-vscode-theme-service-override"),
     import("@codingame/monaco-vscode-languages-service-override"),
+    import("@/code/configuration"),
     import("@codingame/monaco-vscode-extension-api/localExtensionHost"),
   ]);
   await initialize(
@@ -131,6 +133,7 @@ const doStartRuntime = async (): Promise<void> => {
       ...getTextMateServiceOverride(),
       ...getThemeServiceOverride(),
       ...getLanguagesServiceOverride(),
+      ...getConfigurationServiceOverride(),
     },
     undefined,
     {

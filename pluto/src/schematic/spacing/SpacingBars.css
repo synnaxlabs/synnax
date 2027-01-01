@@ -1,0 +1,108 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-spacing-bars {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    pointer-events: none;
+}
+
+.pluto-spacing-bar {
+    position: absolute;
+}
+
+.pluto-spacing-bar--lit {
+    background: var(--pluto-primary-z-20);
+}
+
+.pluto-spacing-bar__hit {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    translate: -50% -50%;
+    pointer-events: auto;
+
+    /* The ring keeps a bar clear of the outlines of the parts in a tight gap. */
+    &::before {
+        content: "";
+        border-radius: 2px;
+        background: var(--pluto-primary-z);
+        box-shadow: 0 0 0 1.5px var(--pluto-gray-l0);
+    }
+
+    .lyra--direction-x > & {
+        left: 50%;
+        cursor: col-resize;
+
+        &::before {
+            width: 4px;
+            height: 20px;
+        }
+    }
+
+    .lyra--direction-y > & {
+        top: 50%;
+        cursor: row-resize;
+
+        &::before {
+            width: 20px;
+            height: 4px;
+        }
+    }
+}
+
+/* A group at rest shows only the bars of its gaps. */
+.pluto-spacing-bar--pad:not(.pluto-spacing-bar--active)
+    .pluto-spacing-bar__hit::before {
+    visibility: hidden;
+}
+
+.react-flow:has(.react-flow__node.selected:hover, .pluto-spacing-bar__hit:hover)
+    .pluto-spacing-bar--pad
+    .pluto-spacing-bar__hit::before {
+    visibility: visible;
+}
+
+.pluto-spacing-bar__value {
+    position: absolute;
+    z-index: 1;
+
+    .lyra--direction-x > & {
+        left: 50%;
+        margin-top: 20px;
+        translate: -50% 0;
+    }
+
+    .lyra--direction-y > & {
+        top: 50%;
+        margin-left: 20px;
+        translate: 0 -50%;
+    }
+}
+
+.pluto-spacing-bar__tag {
+    display: block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--pluto-primary-z);
+    color: var(--pluto-text-on-primary);
+    font-family: var(--pluto-font-family);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pluto-spacing-bar__field {
+    width: 70px;
+    pointer-events: auto;
+}

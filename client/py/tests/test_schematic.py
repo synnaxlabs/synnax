@@ -17,7 +17,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 import freighter
 import synnax as sy
-from synnax import group, schematic
+from synnax import color, group, schematic
 from synnax.exceptions import NotFoundError
 from synnax.schematic import symbol
 from x import spatial
@@ -370,7 +370,11 @@ class TestClient:
                 schematic.Node(
                     key="g",
                     position=spatial.XY(x=0, y=0),
-                    config=schematic.GroupBoxNodeConfig(),
+                    config=schematic.GroupBoxNodeConfig(
+                        fill_color=color.FixedRef(value=color.Color("#ff0000")),
+                        padding=schematic.Padding(top=8, left=24),
+                        layout=schematic.GridGroupLayout(columns=3, align="center"),
+                    ),
                 ),
             ],
             edges=[

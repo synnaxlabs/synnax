@@ -9,50 +9,11 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, type direction, xy } from "@synnaxlabs/x";
+import type { direction } from "@synnaxlabs/x";
 
-import { CSS } from "@/css";
 import { Arrange } from "@/schematic/arrange";
+import { layoutOf } from "@/schematic/measure";
 import { useRead, useSingleDispatch } from "@/schematic/queries";
-import { Diagram } from "@/vis/diagram";
-
-// The label slots of a symbol, which sit outside the box that the canvas measures.
-const LABEL_SLOT = `.${CSS.BE("grid", "item")}`;
-
-// The canvas writes each step of a zoom here first, before its CSS variable.
-const zoomOf = (node: Element): number => {
-  const viewport = node.closest(".react-flow__viewport");
-  if (viewport == null) return 1;
-  return new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a;
-};
-
-const layoutOf: Arrange.SelectParams["layoutOf"] = (key, position, labels) => {
-  const el = Diagram.selectNode(key);
-  const zoom = zoomOf(el);
-  const symbol = Diagram.measureNode(key, position, zoom);
-  if (!labels) return symbol;
-  const rect = el.getBoundingClientRect();
-  let { top, bottom } = rect;
-  for (const slot of el.querySelectorAll(LABEL_SLOT)) {
-    // A selected symbol shows empty label slots, which take space but draw nothing.
-    if (slot.childElementCount === 0) continue;
-    // A nudged item leaves its slot.
-    for (const item of [slot, ...slot.children]) {
-      const itemRect = item.getBoundingClientRect();
-      top = Math.min(top, itemRect.top);
-      bottom = Math.max(bottom, itemRect.bottom);
-    }
-  }
-  // The handles are relative to the lifted box.
-  const lift = (rect.top - top) / zoom;
-  const handles = symbol.handles.map(
-    (h) =>
-      new Diagram.HandleLayout(xy.translateY(h.position, lift), h.orientation, h.param),
-  );
-  const dims = { width: box.width(symbol.box), height: (bottom - top) / zoom };
-  const lifted = box.construct(xy.translateY(position, -lift), dims);
-  return new Diagram.NodeLayout(key, lifted, handles);
-};
 
 /** The arrange operations on a selection, each dispatched as one undoable step. */
 export interface Arrangement extends Pick<Arrange.Selection, "sharedGaps"> {

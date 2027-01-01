@@ -1,0 +1,88 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/filter"
+
+@go output "core/pkg/service/thing"
+
+Kind enum {
+    a = "a"
+}
+
+Level enum {
+    low  = "low"
+    high = "high"
+}
+
+Span struct {
+    start int64
+}
+
+Thing struct {
+    key    uuid     {
+        @key
+    }
+    name   string   {
+        @index sorted
+        @search
+    }
+    level  Level    {
+        @index {
+            sorted high low
+            then name
+        }
+    }
+    span   Span     {
+        @index sorted start
+    }
+    active bool
+    count  int32
+    kind   Kind
+    tags   string[]
+    owner  uuid     {
+        @filter scalar
+    }
+    alias  string   {
+        @filter scalar
+    }
+    serial string?
+    size   int32?
+
+    @retrieve
+}
+
+Kinds = Kind[]
+
+List<T> = T[]
+
+Where filter Thing {
+    key
+    name
+    active
+    count
+    kind
+    tags
+    owner
+    alias
+    serial
+    size
+    overlaps   Span
+    labels     uuid[]
+    first      Kind
+    all_kinds  Kind[]
+    any_kinds  Kinds
+    most_kinds List<Kind>
+    built_in   filter.Bool
+    holders    filter.Set<uuid>
+    live       bool             {
+        @go match MatchAlive
+    }
+
+    @go request_output "core/pkg/api/thing"
+}

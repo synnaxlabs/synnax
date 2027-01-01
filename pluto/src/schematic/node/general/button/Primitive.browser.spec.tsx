@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@xyflow/react/dist/base.css";
+
 import { schematic } from "@synnaxlabs/client";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { ReactFlowProvider } from "@xyflow/react";
+import { box, xy } from "@synnaxlabs/x";
+import { ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Button } from "@/schematic/node/general/button";
+import { Primitive } from "@/schematic/node/general/button/primitive";
 
 const LONG = "Open the main fuel valve on the upper stage";
 const UNBROKEN = "MAIN_FUEL_ISOLATION_VALVE_ON_THE_UPPER_STAGE";
@@ -77,6 +82,71 @@ describe("button symbol text color", () => {
   ])("should draw on %s in black or white, never in a gray", async (fill, text) => {
     const el = await renderButton({ text: "Stop" }, "", fill);
     expect(computed(el, "color")).toBe(resolve(text));
+  });
+});
+
+describe("button symbol with a state", () => {
+  const Node = (): ReactElement => (
+    <Primitive.Button text="Purge" fillColor="#d6453d" state={{ color: "#d6453d" }} />
+  );
+  const NODE_TYPES = { button: Node };
+  const NODES = [{ id: "b", type: "button", position: xy.ZERO, data: {} }];
+
+  const renderState = async () => {
+    const { container, getByText } = await renderThemed(
+      <div style={{ width: 400, height: 200 }}>
+        <ReactFlow defaultNodes={NODES} nodeTypes={NODE_TYPES} />
+      </div>,
+    );
+    await expect.element(getByText("Purge")).toBeInTheDocument();
+    const find = (selector: string): HTMLElement => {
+      const el = container.querySelector<HTMLElement>(selector);
+      if (el == null) throw new Error(`expected ${selector}`);
+      return el;
+    };
+    return {
+      face: find(".lyra-btn"),
+      strip: find(".pluto-symbol-strip"),
+      root: find(".pluto-symbol-primitive"),
+      handle: (side: string) => find(`.react-flow__handle-${side}`),
+    };
+  };
+
+  it("should add the strip under a face of the same height", async () => {
+    const { face, strip, root } = await renderState();
+    expect(face.offsetHeight).toBe(28);
+    expect(root.offsetHeight).toBe(38);
+    expect(strip.offsetTop).toBe(face.offsetTop + face.offsetHeight);
+    expect(strip.offsetWidth).toBe(face.offsetWidth);
+  });
+
+  it("should be round where the two do not meet", async () => {
+    const { face, strip } = await renderState();
+    const round = computed(face, "border-top-left-radius");
+    expect(parseFloat(round)).toBeGreaterThan(0);
+    expect(computed(face, "border-bottom-left-radius")).toBe("0px");
+    expect(computed(strip, "border-top-left-radius")).toBe("0px");
+    expect(computed(strip, "border-bottom-left-radius")).toBe(round);
+  });
+
+  it("should draw the border of its strip in the color of its face", async () => {
+    const { face, strip } = await renderState();
+    expect(computed(strip, "border-bottom-color")).toBe(
+      computed(face, "background-color"),
+    );
+  });
+
+  it("should keep its side points level with its face", async () => {
+    const { face, root, handle } = await renderState();
+    for (const side of ["left", "right"])
+      expect(box.center(box.construct(handle(side))).y).toBeCloseTo(
+        box.center(box.construct(face)).y,
+        0,
+      );
+    expect(box.center(box.construct(handle("bottom"))).y).toBeCloseTo(
+      box.bottom(box.construct(root)),
+      0,
+    );
   });
 });
 

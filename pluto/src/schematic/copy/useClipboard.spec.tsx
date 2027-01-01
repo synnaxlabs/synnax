@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { project, schematic, type Synnax as Client, text } from "@synnaxlabs/client";
+import { project, schematic, type Synnax, text } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -103,7 +103,7 @@ const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildr
 interface RenderParams extends Partial<Omit<Copy.UseClipboardParams, "selected">> {
   selected: string[];
   /** Defaults to a client that can do everything. */
-  as?: Client;
+  as?: Synnax;
 }
 
 // Loads the schematic and renders its clipboard with its nodes and edges.
@@ -117,6 +117,7 @@ const renderClipboard = async (
     selected: { current: selected },
     onSelect: vi.fn(),
     sizeOf: () => null,
+    boxOf: () => null,
     ...rest,
   };
   return renderHook(
@@ -522,7 +523,12 @@ describe("useClipboard", () => {
     // This client did not read the schematic.
     const Wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
     const wrapper = scoped(Wrapper, key);
-    const params = { selected: { current: [] }, onSelect: vi.fn(), sizeOf: () => null };
+    const params = {
+      selected: { current: [] },
+      onSelect: vi.fn(),
+      sizeOf: () => null,
+      boxOf: () => null,
+    };
     const { result } = renderHook(() => Copy.useClipboard(params), { wrapper });
     const payload = JSON.stringify({ version: 2, anchor: xy.ZERO, nodes, edges });
     const event = createClipboardEvent(createDataTransfer({ [MIME]: payload }));
@@ -725,7 +731,13 @@ describe("useClipboard", () => {
       const clipboards = new Map<string, Copy.UseClipboardReturn>();
       const Probe = ({ of }: { of: string }): null => {
         const selected = { current: ["n1"] };
-        const params = { selected, onSelect: vi.fn(), sizeOf: () => null, container };
+        const params = {
+          selected,
+          onSelect: vi.fn(),
+          sizeOf: () => null,
+          boxOf: () => null,
+          container,
+        };
         clipboards.set(of, Copy.useClipboard(params));
         return null;
       };

@@ -14,7 +14,7 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Impact } from "@/platform/impact";
-import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
+import { usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   isMissing,
   Message,
@@ -32,10 +32,6 @@ export interface ChannelNameFieldProps {
   path: deep.Target<channel.Key>;
   /** Labels the field. Defaults to "Channel". */
   label?: string;
-  /** The name that the user gives a new channel. When empty, the Core names it. */
-  name?: string;
-  /** Sets the name of a new channel. Without it, the name is read only. */
-  onNameChange?: (name: string) => void;
   /** Deploying the task does not create the channel, because it is disabled. */
   skipped?: boolean;
 }
@@ -45,29 +41,17 @@ interface StoredProps extends Omit<ChannelNameFieldProps, "channel" | "label"> {
   startContent?: ReactNode;
 }
 
-/** The name of a channel that is new or missing: the typed one, or the planned one. */
-const Stored = ({
-  label,
-  path,
-  name = "",
-  onNameChange,
-  startContent,
-}: StoredProps) => {
+/** The name that the Core plans for a channel that is new or missing. */
+const Stored = ({ label, path, startContent }: StoredProps) => {
   const planned = usePlannedChannelName(path);
-  const isPreview = useIsPreview();
-  const helpText = numberedHelpText(name, planned);
   return (
-    <Input.Item
-      label={label}
-      padHelpText={false}
-      {...(helpText != null && { helpText })}
-    >
+    <Input.Item label={label} padHelpText={false}>
       <Input.Text
-        value={onNameChange == null ? (planned ?? "") : name}
-        onChange={onNameChange ?? NO_CHANGE}
+        value={planned ?? ""}
+        onChange={NO_CHANGE}
         placeholder={planned ?? "Channel name"}
         startContent={startContent}
-        disabled={onNameChange == null || isPreview}
+        disabled
       />
     </Input.Item>
   );
@@ -124,8 +108,8 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
 
 /**
  * A labeled input that names a channel. Until deploying creates the channel, or while
- * the channel is missing, the name is the one the user types, or else the one the Core
- * plans. After, an edit renames the channel itself.
+ * the channel is missing, it shows the name that the Core plans. After, an edit renames
+ * the channel itself.
  */
 export const ChannelNameField = ({
   channel: key,

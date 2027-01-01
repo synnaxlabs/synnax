@@ -39,7 +39,7 @@ Scale struct {
         @patch
         @search
     }
-    name          string           {
+    name          resource.Name    {
         @doc value     "is the name of the scale."
         @index sibling project
         @index sorted
