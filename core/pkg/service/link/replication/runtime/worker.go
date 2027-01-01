@@ -214,7 +214,9 @@ func (w *worker) copy(ctx context.Context) error {
 	defer there.Close()
 	var from *next
 	for {
+		mark("copy: starts")
 		after, err := w.copyTo(ctx, there, from)
+		mark("copy: ended")
 		if !errors.Is(err, errChanged) {
 			after.close()
 			return err

@@ -13,6 +13,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 	"uuid"
@@ -46,6 +47,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
+
+func mark(what string) {
+	fmt.Printf("MEASURE %d %s\n", time.Now().UnixMilli(), what)
+}
 
 // updateInterval is the shortest time between two looks at the policies.
 const updateInterval = 4 * time.Second
@@ -380,6 +385,7 @@ func (r *Runtime) updateWorkers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	mark(fmt.Sprintf("look: %d links need a worker", len(links)))
 	for _, w := range r.closeWorkers(links) {
 		w.reporter.end()
 	}
@@ -467,7 +473,9 @@ func (r *Runtime) closeWorkers(keep set.Set[link.Key]) map[link.Key]*worker {
 	}
 	r.mu.Unlock()
 	for _, w := range ended {
+		mark("worker: close begins")
 		w.close()
+		mark("worker: closed")
 	}
 	return ended
 }
@@ -478,6 +486,7 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 	defer r.mu.Unlock()
 	for key := range links {
 		if _, ok := r.workers[key]; !ok {
+			mark("worker: opens")
 			r.workers[key] = openWorker(ctx, r.cfg, key, r.progress, r.ranges, r.look)
 		}
 	}

@@ -11,6 +11,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -593,6 +594,48 @@ var _ = Describe("Read back", func() {
 		},
 		Entry("the other Core no longer keeps what is deleted", true),
 		Entry("no policy covers the channel", false),
+	)
+
+	DescribeTable("Measure a sample after the last policy went", func(
+		ctx SpecContext,
+		loses bool,
+	) {
+		mark := func(what string) {
+			fmt.Printf("MEASURE %d %s\n", time.Now().UnixMilli(), what)
+		}
+		mark(fmt.Sprintf("spec: begins, loses=%v", loses))
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		_, err := here.statusOf(ctx, to)
+		mark(fmt.Sprintf("spec: 1 and 2 arrived, status: %v", err))
+		here.apply(ctx, policies{Link: to})
+		mark("spec: POLICY DELETED")
+		here.loseStatus(ctx, to)
+		mark("spec: loseStatus ended")
+		if loses {
+			here.lose(ctx, keys)
+			mark("spec: lose ended")
+		}
+		here.store(ctx, keys, 5)
+		mark("spec: 5 stored")
+		last := make([]string, len(keys))
+		for end := time.Now().Add(8 * time.Second); time.Now().Before(end); {
+			for i, key := range keys {
+				held := MustSucceed(here.copyOf(ctx, other, key))
+				if now := fmt.Sprint(other.Stored(ctx, held.Key())); now != last[i] {
+					last[i] = now
+					mark(fmt.Sprintf("spec: copy %d holds %s", i+1, now))
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		mark(fmt.Sprintf("spec: ends, copies hold %v", last))
+	},
+		Entry("with lose", true),
+		Entry("without lose", false),
 	)
 
 	It("Should bring back samples of a link with no policy", func(ctx SpecContext) {
