@@ -98,7 +98,7 @@ enum class Background {
     LateSamples,
     /// @brief a deploy removed the tare of a channel.
     Tare,
-    /// @brief a channel does not hold its scaled values exactly.
+    /// @brief a channel does not hold its values exactly.
     Scaling,
 };
 

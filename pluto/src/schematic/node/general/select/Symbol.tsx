@@ -38,7 +38,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       onClickDelay,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
@@ -66,7 +66,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       <Primitive.Select
         value={target}
         onSend={guard(set)}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         orientation={orientation}
         disabled={disabled}
         options={options}
@@ -91,12 +91,12 @@ export const Preview = ({
   fillColor,
   size,
 }: schematic.SelectNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Select
       onSend={() => {}}
       options={[]}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       size={size}
       disabled
       className={CSS.BM("select-symbol", "preview")}

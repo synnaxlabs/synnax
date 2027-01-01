@@ -151,6 +151,7 @@ interface RenderOptions {
   allowNone?: boolean;
   privateKeyRequired?: boolean;
   width?: string;
+  defaultName?: string;
 }
 
 const renderField = async (
@@ -162,9 +163,9 @@ const renderField = async (
     allowNone,
     privateKeyRequired,
     width,
+    defaultName = uniqueName("default"),
   }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
   const onChange = vi.fn<(key?: string) => void>();
   const statuses: Status.NotificationSpec[] = [];
   const { wrapper } = await createConsoleWrapper({ client: as });
@@ -513,6 +514,15 @@ describe("Certificate.Field", () => {
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(getPEMInput("Certificate")),
+    );
+  });
+
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " client certificate" });
+    await openCreate();
+    expect(screen.getByLabelText("Certificate name")).toHaveProperty(
+      "value",
+      "client certificate",
     );
   });
 

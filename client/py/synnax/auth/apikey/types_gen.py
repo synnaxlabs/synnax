@@ -71,7 +71,7 @@ class APIKey(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     subject: resource.ID
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     created: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     expires: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     rotated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)

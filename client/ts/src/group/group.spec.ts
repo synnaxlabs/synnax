@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { destructor, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -29,7 +30,7 @@ const client = createTestClient();
 const createTopLevel = async (): Promise<group.Group> =>
   await client.groups.create({ name: `group-${id.create()}`, scope: "channel" });
 
-const createChain = async (): Promise<group.Group[]> => {
+const createChain = async (): Promise<[group.Group, group.Group, group.Group]> => {
   const root = await createTopLevel();
   const mid = await client.groups.create({
     name: `mid-${id.create()}`,
@@ -115,7 +116,7 @@ describe("Group", () => {
       ]);
     });
     it("should build a set-parent entry that moves a group to the top level", () => {
-      const [entry] = client.groups.setParentRequest(KEY, null);
+      const entry = mustAt(client.groups.setParentRequest(KEY, null), 0);
       expect(entry.payload.actions).toEqual([
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
