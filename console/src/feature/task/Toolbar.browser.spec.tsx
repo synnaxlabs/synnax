@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1475,7 +1475,9 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
       assertDefined(kept, "no status names the kept channels");
       expect(kept.description).toContain(`because task ${other.name} uses it`);
     });
-    expect(await retrieveKeys([own, shared])).toEqual(keysOf(shared));
+    await waitFor(async () =>
+      expect(await retrieveKeys([own, shared])).toEqual(keysOf(shared)),
+    );
   });
 
   it("offers no channel that a task of another type names", async () => {
