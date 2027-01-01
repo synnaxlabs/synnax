@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,7 +164,8 @@ struct Request {
     std::string body;
     /// @brief true when sending the request twice has the same effect as once, even
     /// though its method is not idempotent. The processor then follows a 301 or 302
-    /// with the same method and body.
+    /// with the same method and body, and sends the request again when a connection
+    /// that it reuses ends with no response.
     bool idempotent = false;
 
     /// @returns the method and public URL of the request, to name it in a status.

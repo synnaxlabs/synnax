@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, type rack, type secret, TimeSpan } from "@synnaxlabs/client";
+import { http, type rack, type secret, type task, TimeSpan } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
+import { pasteHost } from "@/platform/address/testutil";
 import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { findButton, pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import {
@@ -28,22 +30,12 @@ const client = createTestClient();
 
 const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
-const createScanTask = async (rackKey: rack.Key) => {
-  const rack = await client.racks.retrieve({ key: rackKey });
-  return await rack.createTask({
-    name: uniqueName("http_scan"),
-    type: HTTP.Device.SCAN_TYPE,
-    config: {},
-  });
-};
+const createHTTPScanTask = async (rack: rack.Key): Promise<task.Task> =>
+  await createScanTask(client, { type: HTTP.Device.SCAN_TYPE, rack });
 
 /** Submits the form, then passes its connection test on the rack. */
-const submitAndPass = async (rackKey: rack.Key): Promise<void> => {
-  const scan = await createScanTask(rackKey);
-  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSubmit();
-  await answered;
-};
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(client, await createHTTPScanTask(rack));
 
 describe("HTTP.Server.useConnectModal", () => {
   const created: http.server.Key[] = [];
@@ -398,7 +390,7 @@ describe("HTTP.Server.useConnectModal", () => {
     // A server on a running rack with a scan task that answers the test.
     const createScannedServer = async (fields: Partial<http.server.New> = {}) => {
       const server = await createServer(fields);
-      return { server, scan: await createScanTask(server.rack) };
+      return { server, scan: await createHTTPScanTask(server.rack) };
     };
 
     it("should send a server with no secret without a grant", async () => {
@@ -755,5 +747,15 @@ describe("HTTP.Server.useConnectModal", () => {
       queryParams: [{ parameter: "probe", value: "deep" }],
       body: '{"check": "all"}',
     });
+  });
+
+  it("should fill the connection from a pasted URL", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Trust");
+    pasteHost("http://gateway.example.com:8080/v2");
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("gateway.example.com");
+    expect(screen.getByLabelText(/^Port/)).toHaveValue("8080");
+    expect(screen.getByLabelText(/^Base path/)).toHaveValue("/v2");
   });
 });

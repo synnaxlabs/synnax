@@ -90,7 +90,7 @@ const Select = ({
           canCreate
             ? (name) =>
                 openCreate({
-                  name: name === "" ? defaultName : name,
+                  name: name === "" ? defaultName.trim() : name,
                   rack,
                   privateKeyRequired,
                 })

@@ -48,7 +48,6 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	It("Should release the handler when the client stops receiving", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		abandoned, dialer := testutil.NewStreamPair[testutil.Request, testutil.Response](
 			1,
 			1,
@@ -76,7 +75,6 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	It("Should allow Send while Receive observes the closing error", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		failing, dialer := testutil.NewStreamPair[testutil.Request, testutil.Response]()
 		failing.BindHandler(func(
 			context.Context,

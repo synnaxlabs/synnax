@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -165,19 +165,36 @@ enum class Hangup {
 /// @brief the exact bytes of a response, such as a status line that httplib cannot
 /// send.
 struct RawResponse {
-    /// @brief status line, headers, and body.
+    /// @brief status line, headers, and body. Empty ends the connection instead.
     std::string bytes;
-    /// @brief delay before the bytes are sent.
+    /// @brief delay before the bytes are sent, or before the connection ends.
     x::telem::TimeSpan delay;
 };
 
-/// @brief a TCP server that reads each request and then ends the connection. With no
-/// responses it sends nothing, like a device that reboots.
+/// @brief a keep-alive response with no body, for HangupConfig::answers.
+inline const RawResponse OK_ANSWER{
+    .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+};
+
+/// @brief what a HangupServer does before it hangs up, and its TLS settings.
+struct HangupConfig {
+    /// @brief the responses to the first requests. The connection stays open after each
+    /// one that is not empty, so stop the client before the server.
+    std::vector<RawResponse> answers;
+    /// @brief path to the TLS certificate. Empty serves plain HTTP.
+    std::string cert_path;
+    /// @brief path to the TLS private key.
+    std::string key_path;
+    /// @brief when true, each connection starts with a CONNECT request, as if the
+    /// server were its own HTTP proxy. The server answers it and does not count it.
+    bool tunnel = false;
+};
+
+/// @brief a server that reads each request and then ends the connection with no
+/// response, like a device that reboots.
 class HangupServer {
 public:
-    /// @param responses the response of each request in order. A later request gets
-    /// none.
-    explicit HangupServer(Hangup hangup, std::vector<RawResponse> responses = {});
+    explicit HangupServer(Hangup hangup, HangupConfig config = {});
     ~HangupServer();
 
     HangupServer(const HangupServer &) = delete;

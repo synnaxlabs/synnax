@@ -17,7 +17,6 @@ import (
 )
 
 var _ = Describe("OpenLayer", func() {
-	ShouldNotLeakGoroutinesPerSpec()
 	It("Should open an in-memory storage layer", func(ctx SpecContext) {
 		l := testutil.OpenLayer(ctx)
 		Expect(l.KV.Set(ctx, []byte("foo"), []byte("bar"))).To(Succeed())

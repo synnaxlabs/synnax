@@ -10,6 +10,7 @@
 import "schemas/synnax/color"
 import "schemas/synnax/label"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -29,7 +30,7 @@ Range struct {
         @doc value "is the unique identifier for this range."
         @key
     }
-    name          string          {
+    name          resource.Name   {
         @doc value    "is a human-readable name for the range."
         @filter
         @index sorted

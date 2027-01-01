@@ -397,6 +397,19 @@ var _ = Describe("NewReadMigration", func() {
 		},
 	)
 
+	DescribeTable("Should give the ICD a name with no whitespace at its ends",
+		func(ctx SpecContext, name, expected string) {
+			old := plainConfig()
+			old.Key = uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
+			store(ctx, name, old, false)
+			ins, _ := observe()
+			Expect(migrate(ctx, ins)).To(Succeed())
+			Expect(made).To(HaveExactElements(HaveField("Name", expected)))
+		},
+		Entry("a task name with spaces at its ends", " Pump station ", "Pump station"),
+		Entry("a task name of only spaces", "  ", "Task 1a2b3c4d"),
+	)
+
 	It("Should give create the path of the entry of each message, and log each "+
 		"change that create notes with the key of its config", func(ctx SpecContext) {
 		old := plainConfig()
