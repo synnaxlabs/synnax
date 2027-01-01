@@ -25,3 +25,6 @@ func TestLabel(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// nameRule is the text of the error of a name that breaks the rule of resource.Name.
+const nameRule = "Name must contain text and must not start or end with a space"

@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"

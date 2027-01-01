@@ -69,7 +69,9 @@ var _ = Describe("Unused stamps", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		idx, d1 = GenerateChannelKey(), GenerateChannelKey()
 		d2, dst = GenerateChannelKey(), GenerateChannelKey()
 		chs = append(

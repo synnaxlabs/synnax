@@ -37,10 +37,13 @@ type Sender[M freighter.Payload] struct {
 
 // Flow implements Flow.
 func (s *Sender[M]) Flow(ctx signal.Context, opts ...confluence.Option) {
-	ctx.Go(s.send, confluence.NewOptions(opts).Signal...)
+	ctx.Go(s.Run, confluence.NewOptions(opts).Signal...)
 }
 
-func (s *Sender[M]) send(ctx context.Context) (err error) {
+// Run sends each value of its input until the input closes, a send fails, or ctx ends.
+// It closes the sending side of the stream on return. A closed stream returns
+// context.Canceled.
+func (s *Sender[M]) Run(ctx context.Context) (err error) {
 	defer func() {
 		err = errors.Combine(s.Sender.CloseSend(), err)
 	}()
@@ -98,10 +101,13 @@ type TransformSender[I confluence.Value, M freighter.Payload] struct {
 
 // Flow implements the Flow interface.
 func (s *TransformSender[I, M]) Flow(ctx signal.Context, opts ...confluence.Option) {
-	ctx.Go(s.send, confluence.NewOptions(opts).Signal...)
+	ctx.Go(s.Run, confluence.NewOptions(opts).Signal...)
 }
 
-func (s *TransformSender[I, M]) send(ctx context.Context) (err error) {
+// Run transforms and sends each value of its input until the input closes, the
+// transform or a send fails, or ctx ends. It closes the sending side of the stream on
+// return. A closed stream returns context.Canceled.
+func (s *TransformSender[I, M]) Run(ctx context.Context) (err error) {
 	defer func() {
 		err = errors.Combine(s.Sender.CloseSend(), err)
 	}()

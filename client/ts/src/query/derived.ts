@@ -84,15 +84,14 @@ export const bindDerived = <
     // Batched so a source batch flushes the derived table once, preserving per-key
     // set/delete order within the batch.
     source.subscribeBatch((events) =>
-      into.batch(() =>
-        events.forEach((event) => {
+      into.batch(() => {
+        for (const event of events)
           if (event.variant === "set") into.relay(compose(event.value), event.origin);
           // A source that keeps no corpse never held the record: mirroring that keeps a
           // derived tombstone from outliving a deletion that never was.
           else if (source.status(event.key) === "tombstoned") into.delete(event.key);
           else into.evict(event.key);
-        }),
-      ),
+      }),
     ),
     ...(triggers ?? []).map((t) => t.attach(recompose)),
     // A record the derived table needs is needed in the source, which composes it.
@@ -102,5 +101,7 @@ export const bindDerived = <
     }),
   ];
   recompose("all");
-  return () => detach.forEach((d) => d());
+  return () => {
+    for (const d of detach) d();
+  };
 };
