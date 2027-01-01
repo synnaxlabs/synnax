@@ -550,7 +550,8 @@ describe("Route.route", () => {
       const fresh = Route.route({ requests: LINE, ...at(20) }).get("a")!;
       expect(fresh.length).toBeGreaterThan(2);
       expect(points).toHaveLength(fresh.length);
-      points!.forEach((p, i) => expect(xy.equals(p, fresh[i], 1)).toBe(true));
+      for (const [i, p] of points!.entries())
+        expect(xy.equals(p, fresh[i], 1)).toBe(true);
     });
 
     it("should owe a kept line a pass when a line beside it moves off", () => {

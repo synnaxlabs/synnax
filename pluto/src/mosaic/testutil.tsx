@@ -35,9 +35,8 @@ export const stubLeafRects = (leaf: HTMLElement): void => {
   stubRect(leaf, 0, 0, 400, 300);
   const tabList = leaf.querySelector(Tabs.LIST_SELECTOR);
   if (tabList != null) stubRect(tabList, 0, 0, 400, 32);
-  leaf
-    .querySelectorAll("[data-tab-key]")
-    .forEach((tab, i) => stubRect(tab, i * 100, 0, 100, 32));
+  for (const [i, tab] of leaf.querySelectorAll("[data-tab-key]").entries())
+    stubRect(tab, i * 100, 0, 100, 32);
 };
 
 export interface LeafTabsProps {

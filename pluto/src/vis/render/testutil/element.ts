@@ -25,9 +25,8 @@ export const frame = <C extends render.LayoutContext, L, H, P>(
   const layout = element.layout(ctx);
   const en = render.entry(element, layout);
   if (point != null) render.findHit(element.passes, [en], point);
-  element.passes.forEach((pass) => {
+  for (const pass of element.passes)
     if (ctx.canvases.includes(pass.canvas)) en.draw(pass);
-  });
   en.afterDraw();
   return layout;
 };
