@@ -229,8 +229,9 @@ func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
 		Scope *auth.Scope `json:"scope"`
 	}
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
-	key := MustBeOK(req.Proof.Variant.(auth.APIKeyProof)).Key
-	token := key
+	proof, ok := req.Proof.Variant.(auth.APIKeyProof)
+	Expect(ok).To(BeTrue())
+	token := proof.Key
 	if req.Scope == nil {
 		token = "session"
 		a.open.Add(1)
@@ -238,7 +239,7 @@ func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, map[string]any{
 		"token":   token,
 		"session": map[string]any{"key": uuid.New(), "scope": req.Scope},
-		"user":    a.users[key],
+		"user":    a.users[proof.Key],
 	})
 }
 
