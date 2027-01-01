@@ -633,30 +633,6 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
     mock->stop();
 }
 
-/// @brief it should start the description of a server status, such as the text of an
-/// error, with a capital.
-TEST(HTTPScanTask, StartsServerStatusDescriptionWithCapital) {
-    const auto client = new_test_client();
-    const auto rack = ASSERT_NIL_P(
-        client.racks.create(make_unique_channel_name("http_scan_test_rack"))
-    );
-    const auto server = ASSERT_NIL_P(
-        create_rack_server(client, rack.key, "http://127.0.0.1:1")
-    );
-    std::vector statuses = {srv::Status{
-        .key = server.key.to_string(),
-        .variant = synnax::status::VARIANT_WARNING,
-        .message = "Failed to build health check",
-        .description = "secret \"token\" has no file",
-        .time = x::telem::Timestamp::now(),
-        .details = {.rack = rack.key, .server = server.key},
-    }};
-    ASSERT_NIL(
-        common::set_server_statuses(client.statuses, std::vector{server}, statuses)
-    );
-    EXPECT_EQ(statuses[0].description, "Secret \"token\" has no file");
-}
-
 /// @brief it should report a partial scan when it cannot set the server statuses.
 TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());

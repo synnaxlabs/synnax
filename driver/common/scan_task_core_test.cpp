@@ -103,4 +103,33 @@ TEST(TestScanTask, testStreamsScannerSignalsFromTheCore) {
     std::lock_guard lock(scanner_ptr->mu);
     EXPECT_EQ(scanner_ptr->received[0], "a");
 }
+
+/// @brief it should start the description of a server status, such as the text of an
+/// error, with a capital.
+TEST(SetServerStatuses, StartsDescriptionWithCapital) {
+    namespace srv = synnax::tcp::server;
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(
+        client.racks.create(make_unique_channel_name("server_status_rack"))
+    );
+    srv::Server server{
+        .rack = rack.key,
+        .name = make_unique_channel_name("server"),
+        .address = x::net::Endpoint{.host = "127.0.0.1", .port = 1},
+    };
+    ASSERT_NIL(client.tcp.servers.create(server));
+    std::vector statuses = {srv::Status{
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = "Failed to connect to server",
+        .description = "secret \"token\" has no file",
+        .details = {.rack = rack.key, .server = server.key},
+        .owner = srv::resource_id(server.key),
+    }};
+    ASSERT_NIL(set_server_statuses(client.statuses, std::vector{server}, statuses));
+    const auto got = ASSERT_NIL_P(
+        client.tcp.servers.retrieve(server.key, {.include_status = true})
+    );
+    ASSERT_TRUE(got.status.has_value());
+    EXPECT_EQ(got.status.value().description, "Secret \"token\" has no file");
+}
 }
