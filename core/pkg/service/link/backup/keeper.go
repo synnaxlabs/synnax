@@ -308,7 +308,7 @@ func (k *keeper) prune(
 		if err != nil {
 			return l, markHere(err)
 		}
-		if core == newest.Core {
+		if core != newest.Core {
 			first = other
 		}
 	}
