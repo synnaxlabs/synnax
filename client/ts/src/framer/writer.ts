@@ -151,10 +151,10 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    */
   timeOf: channel.lookupZ.optional(),
   /**
-   * unit is the unit that the samples are in, such as "psi": see {@link UnitParams}. A
-   * channel that it does not name takes samples in its own unit, and a write of a
-   * series in another unit fails. The unit does not change that of the channel: a read
-   * converts the samples.
+   * unit is the unit that the samples are in, such as "psi": see {@link UnitParams}. It
+   * wins over the unit of a series. A channel that it does not name takes samples in
+   * its own unit, and a write of a series in another unit fails. The unit does not
+   * change that of the channel: a read converts the samples.
    */
   unit: unitParamsZ.optional(),
 });

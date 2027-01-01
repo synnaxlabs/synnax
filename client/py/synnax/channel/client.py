@@ -179,8 +179,9 @@ class Channel(Payload):
         :param arrival_timed: When True, the Core stamps the samples when they arrive,
         so the write holds no time.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
-        unit. A channel that it does not name takes samples in its own unit, and a write
-        of a series in another unit fails. The unit of a channel stays as it is.
+        unit. It wins over the unit of a series. A channel that it does not name takes
+        samples in its own unit, and a write of a series in another unit fails. The unit
+        of a channel stays as it is.
         :returns: None.
         """
         self._frame_client.write(
