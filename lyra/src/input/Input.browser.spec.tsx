@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,6 +85,11 @@ describe("Input", () => {
       });
     },
   );
+
+  it("should start the placeholder of a textarea where its text starts", async () => {
+    const { input } = await renderInput({ area: true });
+    expect(getComputedStyle(input, "::placeholder").paddingLeft).toBe("0px");
+  });
 
   it("should paint from the outlined rest tokens", async () => {
     const { box } = await renderInput();
