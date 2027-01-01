@@ -76,16 +76,16 @@ export const placesOf = (uses: readonly channel.Use[]): Place[] => {
   });
 };
 
-interface Located<D extends { key: string }> {
-  device?: D;
+interface Located {
+  device?: { key: string };
   address: string;
   disabled: boolean;
 }
 
 /** The places of a channel, as one line of text can show them. */
-export interface Summary<D extends { key: string }, P extends Located<D> = Located<D>> {
+export interface Summary<P extends Located> {
   /** The device of every place. Absent when the places are on several devices. */
-  device?: D;
+  device?: P["device"];
   /** The address, or how many addresses or devices there are. Empty when unknown. */
   address: string;
   /** Whether the places are on several devices. */
@@ -97,9 +97,9 @@ export interface Summary<D extends { key: string }, P extends Located<D> = Locat
 }
 
 /** @returns undefined when no place names a device or an address. */
-export const summarize = <D extends { key: string }, P extends Located<D>>(
+export const summarize = <P extends Located>(
   places: readonly P[],
-): Summary<D, P> | undefined => {
+): Summary<P> | undefined => {
   const known = unique.by(
     places.filter(({ device, address }) => device != null || address !== ""),
     ({ device, address }) => `${device?.key ?? ""} ${address}`,

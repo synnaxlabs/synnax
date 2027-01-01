@@ -9,7 +9,7 @@
 
 import "@/feature/channel/Details.css";
 
-import { type channel, type resource, status } from "@synnaxlabs/client";
+import { type channel, resource, status } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Resource } from "@synnaxlabs/pluto";
@@ -41,7 +41,7 @@ export const Details = ({
   hideDevice = false,
   hidePort = false,
 }: DetailsProps): ReactElement | null => {
-  const summary = summarize<resource.ID, channel.Point>(points);
+  const summary = summarize(points);
   const ids = (summary?.places ?? []).flatMap(({ device }) => device ?? []);
   const { data: devices } = Resource.useResultMultiple(
     ids.length === 0 ? null : { ids },
@@ -49,8 +49,8 @@ export const Details = ({
   const fault = useDeviceFault(summary?.device);
   if (summary == null) return null;
   const nameOf = (id?: resource.ID): string =>
-    devices?.find(({ id: { type, key } }) => type === id?.type && key === id.key)
-      ?.name ?? "";
+    devices?.find((device) => id != null && resource.idsEqual(device.id, id))?.name ??
+    "";
   const { address, disabled, spread, places } = summary;
   // The count of several devices takes the place of a name.
   const device = spread ? address : nameOf(summary.device);

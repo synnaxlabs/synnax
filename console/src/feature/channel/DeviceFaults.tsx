@@ -8,16 +8,32 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, type group, resource, type status } from "@synnaxlabs/client";
-import { context } from "@synnaxlabs/lyra/context";
+import { Store } from "@synnaxlabs/lyra/store";
 import { Channel, Group, Status, Synnax } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import { map, unique } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { placesOf } from "@/feature/channel/sources";
+import { useHeld } from "@/feature/channel/useHeld";
 
 const PROBLEMS: status.RetrieveMultipleParams = {
   where: { variant: { in: ["warning", "error"] } },
 };
+
+const isSame = (a: status.Status, b: status.Status): boolean =>
+  a.variant === b.variant && a.name === b.name && a.message === b.message;
+
+// By key, so a change to one problem renders only the lines and the folders it is on.
+const { Context: DevicesContext, useEntry: useDeviceEntry } =
+  Store.createEntries<status.Status>("Channel.DeviceFaults", isSame);
+
+const { Context: FoldersContext, useEntry: useFolderEntry } = Store.createEntries<
+  status.Status[],
+  group.Key
+>(
+  "Channel.FolderFaults",
+  (a, b) => a.length === b.length && a.every((s, i) => isSame(s, b[i])),
+);
 
 interface Faults {
   /** The problem of each device that has one, by resource ID. */
@@ -27,11 +43,6 @@ interface Faults {
 }
 
 const NO_FAULTS: Faults = { devices: new Map(), folders: new Map() };
-
-const [Context, useFaults] = context.create<Faults>({
-  defaultValue: NO_FAULTS,
-  displayName: "Channel.DeviceFaults",
-});
 
 /** Returns the keys of a folder and of every folder above it, nearest first. */
 const pathTo = (
@@ -58,28 +69,22 @@ const findFaults = (
     ),
   );
   const byKey = new Map(groups.map((g) => [g.key, g]));
-  const folders = new Map<group.Key, status.Status[]>();
+  const folders = new Map<group.Key, Set<status.Status>>();
   channels.forEach(({ group, uses = [] }) => {
     if (group == null) return;
     const faults = placesOf(uses).flatMap(({ device }) =>
       device == null ? [] : (devices.get(resource.idToString(device)) ?? []),
     );
-    pathTo(group, byKey).forEach((key) =>
-      folders.set(key, unique.unique([...(folders.get(key) ?? []), ...faults])),
-    );
+    if (faults.length === 0) return;
+    pathTo(group, byKey).forEach((key) => {
+      const held = map.getOrInsert(folders, key, () => new Set());
+      faults.forEach((fault) => held.add(fault));
+    });
   });
-  return { devices, folders };
-};
-
-/**
- * @returns the last answer to a query that changes, until the next one comes, so a
- * second problem does not clear the first for a moment.
- */
-const useLastAnswer = <T,>(data: T[] | undefined): T[] => {
-  const [last, setLast] = useState<T[]>([]);
-  if (data == null || data === last) return last;
-  setLast(data);
-  return data;
+  return {
+    devices,
+    folders: new Map([...folders].map(([key, faults]) => [key, [...faults]])),
+  };
 };
 
 /**
@@ -96,23 +101,27 @@ export const DeviceFaults = ({ children }: PropsWithChildren): ReactElement => {
   const { data: fed } = Channel.useResultList(
     owners.length === 0 ? null : { where: { devices: owners }, includeUses: true },
   );
-  const channels = useLastAnswer(fed);
+  const channels = useHeld(fed) ?? [];
   const keys = unique.unique(channels.flatMap(({ group }) => group ?? [])).sort();
   const { data: above } = Group.useResultAncestors(keys.length === 0 ? null : { keys });
-  const groups = useLastAnswer(above);
+  const groups = useHeld(above) ?? [];
   // The last status of a device says nothing while the Core is out of reach.
-  const faults = unreachable ? NO_FAULTS : findFaults(problems, channels, groups);
-  return <Context value={faults}>{children}</Context>;
+  const { devices, folders } = unreachable
+    ? NO_FAULTS
+    : findFaults(problems, channels, groups);
+  return (
+    <DevicesContext value={devices}>
+      <FoldersContext value={folders}>{children}</FoldersContext>
+    </DevicesContext>
+  );
 };
 
 /** @returns the problem of a device, if it has one. */
-export const useDeviceFault = (id?: resource.ID): status.Status | undefined => {
-  const { devices } = useFaults();
-  return id == null ? undefined : devices.get(resource.idToString(id));
-};
+export const useDeviceFault = (id?: resource.ID): status.Status | undefined =>
+  useDeviceEntry(id == null ? "" : resource.idToString(id));
 
 const NO_STATUSES: status.Status[] = [];
 
 /** @returns the problems of the devices that feed the channels in a folder. */
 export const useFolderFaults = (key: group.Key): status.Status[] =>
-  useFaults().folders.get(key) ?? NO_STATUSES;
+  useFolderEntry(key) ?? NO_STATUSES;

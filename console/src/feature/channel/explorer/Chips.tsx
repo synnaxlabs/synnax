@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -112,7 +112,7 @@ export const Places = ({
   highlight,
 }: PlacesProps): ReactElement | null => {
   const items = Tree.useItems();
-  const summary = summarize<resource.Resource, Place>(places);
+  const summary = summarize(places);
   if (summary == null) return null;
   const { address, spread, disabled, places: known } = summary;
   const shown = short ? undefined : summary.device;
