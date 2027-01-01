@@ -877,6 +877,59 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     );
 }
 
+/// @brief it should drain the segments of the last run of a task, in another unit and
+/// another data type, while the writer of its new run is open. That writer opens with
+/// no start, so it holds only the time from its first frame on.
+TEST_F(DrainerTest, DrainsSegmentsInAnotherFormatBesideTheLiveWriterOfTheirTask) {
+    const auto now = x::telem::Timestamp::now();
+    const auto start = now - x::telem::HOUR;
+    auto header = this->header(this->cluster);
+    header.unit_keys = {0};
+    this->write_segment({start, start + x::telem::SECOND}, header);
+    header.data_types = {x::telem::FLOAT64_T};
+    {
+        x::telem::Frame fr;
+        fr.emplace(this->data.key, x::telem::Series(4.5));
+        fr.emplace_time(0, x::telem::Series(std::vector{start + x::telem::MINUTE}));
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    const x::json::json set = {
+        {"type", "set_unit"},
+        {"set_unit", {{"unit", "psi"}}},
+    };
+    ASSERT_NIL_P(post_api(
+        "/channel/dispatch",
+        {{"key", this->data.key}, {"actions", x::json::json::array({set})}}
+    ));
+    const auto in_psi = ASSERT_NIL_P(this->client->channels.retrieve(this->data.key));
+    auto live = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {this->data.key},
+        .authorities = {x::control::AUTHORITY_ABSOLUTE},
+        .subject = {.name = "drainer_test"},
+        .time_groups = {{this->data.key}},
+        .data_types = {{this->data.key, x::telem::FLOAT32_T}},
+        .units = {{this->data.key, {.key = in_psi.unit_key, .text = "psi"}}},
+    }));
+    ASSERT_NIL(live.write(frame_at(this->data, now, 2.5f)));
+    ASSERT_NIL_P(live.commit());
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    // No mark is left that a replay of the task would wait for.
+    ASSERT_TRUE(this->spool->order().empty());
+    ASSERT_NIL(live.write(frame_at(this->data, now + x::telem::SECOND, 3.5f)));
+    ASSERT_NIL_P(live.commit());
+    ASSERT_NIL(live.close());
+    const auto before = start + x::telem::SECOND * 2;
+    EXPECT_EQ(this->stored(this->data, {start, before}), (std::vector{1.5f, 1.5f}));
+    const x::telem::TimeRange after{now, now + x::telem::MINUTE};
+    EXPECT_EQ(this->stored(this->data, after), (std::vector{2.5f, 3.5f}));
+    const auto half = start + x::telem::HOUR / 2;
+    EXPECT_EQ(this->stored<double>(this->data, {before, half}), std::vector{4.5});
+}
+
 /// @brief it should drain the segments of other channels while a live writer holds
 /// the channels of an earlier segment.
 TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {

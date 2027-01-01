@@ -149,7 +149,7 @@ export class Session {
     if (failure != null) failures.set(path, failure);
     else failures.delete(path);
     this.snap = { listings, failures, loading: new Set(this.pending.keys()) };
-    this.listeners.forEach((listener) => listener());
+    for (const listener of this.listeners) listener();
   }
 
   private async retrieveBrowser(): Promise<task.Task> {

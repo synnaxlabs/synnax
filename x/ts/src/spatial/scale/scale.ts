@@ -230,17 +230,17 @@ export class Transform<T extends numeric.Value = number> {
     // [scale A, scale B, translate A, magnify, translate B, scale C] becomes
     // [scale C, scale B, translate B, magnify, translate A, scale A].
     const swaps: Array<[number, number]> = [];
-    ops.forEach((op, i) => {
+    for (const [i, op] of ops.entries()) {
       if (op.type === "scale" || swaps.some(([low, high]) => i >= low && i <= high))
-        return;
+        continue;
       const nextScale = ops.findIndex((op, j) => op.type === "scale" && j > i);
-      if (nextScale === -1) return;
+      if (nextScale === -1) continue;
       swaps.push([i, nextScale]);
-    });
-    swaps.forEach(([low, high]) => {
+    }
+    for (const [low, high] of swaps) {
       const s = [...ops.slice(high, high + 1), ...ops.slice(low, high)];
       ops.splice(low, high - low + 1, ...s);
-    });
+    }
     return new Transform<T>(ops, !this.reversed);
   }
 

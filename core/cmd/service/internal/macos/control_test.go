@@ -13,6 +13,7 @@ package macos_test
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"os"
@@ -76,14 +77,14 @@ var _ = Describe("Control job", func() {
 		return filepath.Join(root, "Library", "LaunchDaemons", controlLabel+".plist")
 	}
 	// ask sends request, and returns the answer and the error of Answer.
-	ask := func(request string) (string, error) {
+	ask := func(ctx context.Context, request string) (string, error) {
 		GinkgoHelper()
 		user, control := net.Pipe()
 		errs := make(chan error, 1)
 		recorded := &conn{Conn: control}
 		go func() {
 			defer GinkgoRecover()
-			err := host.Answer(recorded, macos.Actions{})
+			err := host.Answer(ctx, recorded, macos.Actions{})
 			Expect(control.Close()).To(Succeed())
 			errs <- err
 		}()
@@ -152,46 +153,49 @@ var _ = Describe("Control job", func() {
 	Describe("Answer", func() {
 		BeforeEach(func() { launchctl.calls() })
 
-		It("Should start the Core for any user", func() {
-			Expect(ask("start\n")).To(Equal("ok\n"))
+		It("Should start the Core for any user", func(ctx SpecContext) {
+			Expect(ask(ctx, "start\n")).To(Equal("ok\n"))
 			Expect(launchctl.calls()).To(HaveExactElements(
 				HavePrefix("bootstrap system "),
 			))
 		})
 
-		It("Should not start a Core on hold", func() {
+		It("Should not start a Core on hold", func(ctx SpecContext) {
 			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			launchctl.calls()
-			Expect(ask("start\n")).To(ContainSubstring(" stopped the Core on "))
+			Expect(ask(ctx, "start\n")).To(ContainSubstring(" stopped the Core on "))
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
 		})
 
-		It("Should start no Core that a move of its data needs stopped", func() {
-			move := installation.Move{
-				From:  "/old",
-				To:    "/new",
-				Phase: installation.MovePhaseSwitching,
-			}
-			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
-			Expect(ask("start\n")).To(Equal(
-				"a move of the data to /new is in progress\n",
-			))
-			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
-			move.Phase = installation.MovePhaseCopying
-			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
-			Expect(ask("start\n")).To(Equal("ok\n"))
-		})
+		It(
+			"Should start no Core that a move of its data needs stopped",
+			func(ctx SpecContext) {
+				move := installation.Move{
+					From:  "/old",
+					To:    "/new",
+					Phase: installation.MovePhaseSwitching,
+				}
+				Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+				Expect(ask(ctx, "start\n")).To(Equal(
+					"a move of the data to /new is in progress\n",
+				))
+				Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+				move.Phase = installation.MovePhaseCopying
+				Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+				Expect(ask(ctx, "start\n")).To(Equal("ok\n"))
+			},
+		)
 
-		It("Should tell why the start failed, in one line", func() {
+		It("Should tell why the start failed, in one line", func(ctx SpecContext) {
 			Expect(host.TurnOff()).To(Succeed())
-			answer := MustSucceed(ask("start\n"))
+			answer := MustSucceed(ask(ctx, "start\n"))
 			Expect(answer).To(ContainSubstring("Service is disabled"))
 			Expect(strings.Count(answer, "\n")).To(Equal(1))
 		})
 
 		DescribeTable("Should do nothing for another request, and not repeat it",
-			func(request string) {
-				Expect(ask(request)).To(Equal("the request is not known\n"))
+			func(ctx SpecContext, request string) {
+				Expect(ask(ctx, request)).To(Equal("the request is not known\n"))
 				Expect(filepath.Join(launchctl.dir, "calls")).
 					ToNot(BeAnExistingFile())
 			},
@@ -230,8 +234,8 @@ var _ = Describe("Control job", func() {
 		)
 
 		DescribeTable("Should not answer a request that does not end",
-			func(request string) {
-				answer, err := ask(request)
+			func(ctx SpecContext, request string) {
+				answer, err := ask(ctx, request)
 				Expect(err).To(MatchError(io.EOF))
 				Expect(answer).To(BeEmpty())
 				Expect(filepath.Join(launchctl.dir, "calls")).
@@ -241,8 +245,8 @@ var _ = Describe("Control job", func() {
 			Entry("no end of the line", "start"),
 		)
 
-		It("Should not answer a request that is too long", func() {
-			answer, err := ask(strings.Repeat("start", 1000) + "\n")
+		It("Should not answer a request that is too long", func(ctx SpecContext) {
+			answer, err := ask(ctx, strings.Repeat("start", 1000)+"\n")
 			Expect(err).To(MatchError("the request is too long"))
 			Expect(answer).To(BeEmpty())
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
@@ -278,10 +282,10 @@ var _ = Describe("Control job", func() {
 			})
 		}
 
-		It("Should start the Core", func() {
+		It("Should start the Core", func(ctx SpecContext) {
 			launchctl.calls()
 			serve(
-				func(conn net.Conn) { Expect(host.Answer(conn, macos.Actions{})).To(Succeed()) },
+				func(conn net.Conn) { Expect(host.Answer(ctx, conn, macos.Actions{})).To(Succeed()) },
 			)
 			Expect(host.RequestStart()).To(Succeed())
 			Expect(launchctl.calls()).To(HaveExactElements(
@@ -289,10 +293,10 @@ var _ = Describe("Control job", func() {
 			))
 		})
 
-		It("Should return the answer of the job as an error", func() {
+		It("Should return the answer of the job as an error", func(ctx SpecContext) {
 			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			serve(
-				func(conn net.Conn) { Expect(host.Answer(conn, macos.Actions{})).To(Succeed()) },
+				func(conn net.Conn) { Expect(host.Answer(ctx, conn, macos.Actions{})).To(Succeed()) },
 			)
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring(" stopped the Core on ")))
@@ -320,7 +324,7 @@ var _ = Describe("Control job", func() {
 
 	Describe("RequestRestart", func() {
 		// answer answers one connection to the socket with the error of a restart.
-		answer := func(restart error) {
+		answer := func(ctx context.Context, restart error) {
 			GinkgoHelper()
 			listener := MustSucceed(net.Listen("unix", socket))
 			done := make(chan struct{})
@@ -328,7 +332,7 @@ var _ = Describe("Control job", func() {
 				defer GinkgoRecover()
 				defer close(done)
 				conn := MustSucceed(listener.Accept())
-				Expect(host.Answer(conn, macos.Actions{
+				Expect(host.Answer(ctx, conn, macos.Actions{
 					Restart: func() error { return restart },
 				})).To(Succeed())
 				Expect(conn.Close()).To(Succeed())
@@ -339,13 +343,13 @@ var _ = Describe("Control job", func() {
 			})
 		}
 
-		It("Should restart the Core", func() {
-			answer(nil)
+		It("Should restart the Core", func(ctx SpecContext) {
+			answer(ctx, nil)
 			Expect(host.RequestRestart()).To(Succeed())
 		})
 
-		It("Should return why the Core did not restart", func() {
-			answer(errors.New("the Core did not start: a problem"))
+		It("Should return why the Core did not restart", func(ctx SpecContext) {
+			answer(ctx, errors.New("the Core did not start: a problem"))
 			Expect(host.RequestRestart()).
 				To(MatchError("the Core did not start: a problem"))
 		})
@@ -353,7 +357,7 @@ var _ = Describe("Control job", func() {
 
 	Describe("The requests of the Core", func() {
 		// answerOnce answers one connection to the socket.
-		answerOnce := func() {
+		answerOnce := func(ctx context.Context) {
 			GinkgoHelper()
 			listener := MustSucceed(net.Listen("unix", socket))
 			done := make(chan struct{})
@@ -361,7 +365,7 @@ var _ = Describe("Control job", func() {
 				defer GinkgoRecover()
 				defer close(done)
 				conn := MustSucceed(listener.Accept())
-				Expect(host.Answer(conn, macos.Actions{})).To(Succeed())
+				Expect(host.Answer(ctx, conn, macos.Actions{})).To(Succeed())
 				Expect(conn.Close()).To(Succeed())
 			}()
 			DeferCleanup(func() {
@@ -386,9 +390,9 @@ var _ = Describe("Control job", func() {
 		longest := "0.64.0-" + strings.Repeat("a", 33)
 
 		DescribeTable("Should start the update only for root",
-			func(request func() (uint32, error), args string) {
+			func(ctx SpecContext, request func() (uint32, error), args string) {
 				core := newCore(host.Binary())
-				answerOnce()
+				answerOnce(ctx)
 				if os.Geteuid() != 0 {
 					Expect(request()).Error().
 						To(MatchError("only the Core can ask for this"))
@@ -408,9 +412,9 @@ var _ = Describe("Control job", func() {
 		)
 
 		DescribeTable("Should start nothing for root with a version that is not one",
-			func(to string, whenIdle bool) {
+			func(ctx SpecContext, to string, whenIdle bool) {
 				Expect(os.Remove(host.Binary())).To(Succeed())
-				answerOnce()
+				answerOnce(ctx)
 				Expect(host.RequestUpdate(to, whenIdle)).Error().
 					To(MatchError("the request is not known"))
 			},

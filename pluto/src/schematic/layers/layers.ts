@@ -88,14 +88,14 @@ export const build = ({ nodes, edges }: BuildParams): Tree => {
   };
   const held = new Map<string, string[]>();
   const loose: string[] = [];
-  edges
+  const topFirst = edges
     .map((e, i) => ({ e, i }))
-    .sort((a, b) => b.e.zIndex - a.e.zIndex || b.i - a.i)
-    .forEach(({ e }) => {
-      const owner = Group.ownerOf(e, parentOf);
-      if (owner == null) loose.push(e.key);
-      else map.getOrInsert(held, owner, () => []).push(e.key);
-    });
+    .sort((a, b) => b.e.zIndex - a.e.zIndex || b.i - a.i);
+  for (const { e } of topFirst) {
+    const owner = Group.ownerOf(e, parentOf);
+    if (owner == null) loose.push(e.key);
+    else map.getOrInsert(held, owner, () => []).push(e.key);
+  }
   for (const key of Order.stackOf(nodes).reverse())
     if (key != null) placeIn(key).push({ key });
     else if (loose.length > 0)

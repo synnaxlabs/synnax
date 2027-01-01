@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -29,7 +30,7 @@ var errRefused = errors.New("refused")
 
 func openHooked(cfg pebblekv.Config) kv.DB {
 	GinkgoHelper()
-	cfg.Logger = pebblekv.NewNoopLogger()
+	cfg.Logger = NewNoopLogger()
 	pdb := MustSucceed(pebble.Open("", &pebble.Options{
 		FS:     vfs.NewMem(),
 		Logger: cfg.Logger,
