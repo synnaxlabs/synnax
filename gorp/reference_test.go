@@ -383,6 +383,7 @@ var _ = Describe("Reference", func() {
 					return nil
 				}})
 				db := DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
+				StartRun(db.Run)
 				labels := MustOpen(gorp.OpenTable(
 					ctx,
 					gorp.TableConfig[string, *refLabel]{DB: db, Name: "label"},
