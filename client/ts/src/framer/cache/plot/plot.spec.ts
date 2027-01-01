@@ -1518,9 +1518,12 @@ describe("Plot", () => {
       it("should draw the late samples that wait for a read as the window ends", async () => {
         // The writer goes from the second to last tile into the last one, then pauses
         // before the window ends.
-        const window = new TimeRange(EDGE.sub(TimeSpan.minutes(4)), EDGE);
+        const span = TimeSpan.minutes(4);
+        const level = grid.level(new TimeRange(EDGE, EDGE.add(span)));
+        const { end } = grid.tileRange({ level, tile: grid.tileAt(EDGE, level) });
+        const window = new TimeRange(end.sub(span), end);
         const core = createCore({
-          now: EDGE.sub(TimeSpan.seconds(61)),
+          now: end.sub(TimeSpan.seconds(61)),
           lag: TimeSpan.seconds(99),
         });
         // Only the first late sample reads the tiles again in time.
