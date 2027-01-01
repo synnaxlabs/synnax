@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -318,6 +318,20 @@ describe("Select rename", () => {
       expect([...shown]).toEqual(["Other"]);
     });
 
+    it("should end the edit once the new name arrives", async () => {
+      await rename(option("Second Item"));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await userEvent.keyboard("Other{Enter}");
+        expect(countEditors()).toBe(1);
+        // The clock stops when the name arrives, before the limit of the wait for it.
+        await act(async () => await vi.advanceTimersByTimeAsync(50));
+        expect(countEditors()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should end only the edit on Escape", async () => {
       await rename(option("Second Item"));
       await userEvent.keyboard("Other{Escape}");
@@ -426,23 +440,22 @@ describe("Select rename", () => {
 
     const Confirmed = ({ lands = true }: ConfirmedProps): ReactElement => {
       const [entries, setEntries] = useState(TEST_DATA);
-      const [asked, setAsked] = useState<{
-        name: string;
-        settle: (ok: boolean) => void;
-      } | null>(null);
+      const [settle, setSettle] = useState<{ saved: (ok: boolean) => void } | null>(
+        null,
+      );
       const answer = (ok: boolean) => () => {
-        if (asked == null) return;
-        const { name, settle } = asked;
-        settle(ok);
-        setAsked(null);
-        if (ok && lands)
-          setEntries((prev) => prev.map((e) => (e.key === "2" ? { ...e, name } : e)));
+        settle?.saved(ok);
+        setSettle(null);
       };
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
         data: entries,
       });
-      const save = async (name: string): Promise<boolean> =>
-        await new Promise<boolean>((settle) => setAsked({ name, settle }));
+      const save = async (name: string): Promise<boolean> => {
+        const ok = await new Promise<boolean>((saved) => setSettle({ saved }));
+        if (ok && lands)
+          setEntries((prev) => prev.map((e) => (e.key === "2" ? { ...e, name } : e)));
+        return ok;
+      };
       return (
         <>
           <Select.Single<string, TestEntry>
@@ -463,7 +476,7 @@ describe("Select rename", () => {
           >
             {item}
           </Select.Single>
-          {asked != null && (
+          {settle != null && (
             <Dialog.Frame variant="modal" visible>
               <Dialog.Dialog>
                 <Button.Button onClick={answer(true)}>Yes</Button.Button>
