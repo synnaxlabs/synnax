@@ -187,7 +187,11 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
               className={CSS.BE("channel-overview", "failure")}
             />
           )}
-          <Button.Button variant="text" onClick={onClose}>
+          <Button.Button
+            variant="text"
+            disabled={variant === "loading"}
+            onClick={onClose}
+          >
             Cancel
           </Button.Button>
           <Button.Button

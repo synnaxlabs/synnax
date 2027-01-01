@@ -16,7 +16,11 @@ import {
   type Synnax,
   TimeSpan,
 } from "@synnaxlabs/client";
-import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  holdRequests,
+  newCalculatedChannel,
+} from "@synnaxlabs/client/testutil";
 import { computed } from "@synnaxlabs/lyra/styletest";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -254,6 +258,23 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       expect(editedText()).toBe(`return 2 + ${missing}`);
       expect(statuses().filter(({ variant }) => variant === "error")).toEqual([]);
       expect(await stored(ch)).toMatchObject({ expression: "return 2" });
+    });
+
+    it("should hold Cancel while the save is in flight", async () => {
+      const ch = await createCalculated();
+      const as = createTestClient();
+      await renderEdit(ch, { as });
+      await append(" + 1");
+      const { release, sent } = holdRequests(as, "/calculation/dispatch");
+      await press("Save");
+      await waitFor(() => expect(sent()).toBe(1));
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(cancel);
+      expect(editedText()).toBe("return 2 + 1");
+      release();
+      await waitFor(() => expect(shownText()).toBe("return 2 + 1"));
+      expect(await stored(ch)).toMatchObject({ expression: "return 2 + 1" });
     });
 
     it("should show a failure that names no field beside Cancel, and keep the text", async () => {
