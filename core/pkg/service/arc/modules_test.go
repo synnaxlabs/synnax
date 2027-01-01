@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -202,6 +202,26 @@ var _ = Describe("Modules", func() {
 				return w.Move(ctx, root, lib.Key, a.ResourceID())
 			})
 			Expect(read(ctx, "sm_lib.sm_m")).To(Equal(source))
+		})
+
+		It("Should find a folder and a module that have no handle yet", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			root := rootFolder(ctx, tx).Key
+			lib := folder.Folder{Key: uuid.New(), Name: "sm_old", Parent: &root}
+			Expect(gorp.WrapWriter[folder.Key, *folder.Folder](tx).Set(ctx, &lib)).
+				To(Succeed())
+			m := newArc(arc.TypeModule, arc.Base{
+				Key:    uuid.New(),
+				Name:   "sm_m",
+				Folder: &lib.Key,
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Doc: text.Create(source)},
+				}},
+			})
+			Expect(gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &m)).To(Succeed())
+			Expect(svc.StoredModules(tx)(ctx, "sm_old.sm_m")).To(Equal(source))
 		})
 
 		It("Should return an error for a path with no module", func(ctx SpecContext) {
