@@ -107,6 +107,14 @@ const [DismissContext, useDismissContext] = context.create<() => Promise<boolean
 export const useDismiss = (): (() => Promise<boolean>) =>
   useDismissContext("Modals.useDismiss");
 
+const [InsideContext, useInsideContext] = context.create<boolean>({
+  displayName: "Modals.InsideContext",
+  defaultValue: false,
+});
+
+/** @returns whether the caller renders in a modal, which hides the tabs behind it. */
+export const useInside = (): boolean => useInsideContext();
+
 interface ModalProps extends Session.Modals.Entry {}
 
 export const Modal = ({
@@ -153,9 +161,11 @@ export const Modal = ({
         <BusyContext value={handleBusy}>
           <UnsavedContext value={setUnsaved}>
             <DismissContext value={dismiss}>
-              <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
-                {render()}
-              </PErrors.SuspenseBoundary>
+              <InsideContext value>
+                <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
+                  {render()}
+                </PErrors.SuspenseBoundary>
+              </InsideContext>
             </DismissContext>
           </UnsavedContext>
         </BusyContext>
