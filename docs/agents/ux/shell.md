@@ -140,8 +140,16 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  folders, then its visualizations in no folder. It never lists panels: the panel strip
-  does.
+  folders, then its visualizations in no folder. No panel is an item of it: the panel
+  strip lists them.
+- A gray panel icon at the right end of a visualization shows that a panel the user sees
+  holds it. A hover, or the arrow keys, opens its card on the range card's frame: the
+  type icon, the name, and the first holding panel in the strip's order with " +N", or
+  "Not open". Under the divider are the facts of the search palette, without the
+  project. While the pointer or the arrow keys rest on the item, each tab that holds the
+  visualization is marked, and so is the pill of each other panel that holds it.
+  Rejected: pictures, one-word labels, channel lists on the item, two-line items, "Go
+  to" items, and a tree selection that follows the focused tab.
 - Its "+" opens a picker of visualizations only, "Create visualization".
 - A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
