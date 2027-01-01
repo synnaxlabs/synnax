@@ -10,11 +10,12 @@
 import { tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep, net } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
+import { pasteHost } from "@/platform/address/testutil";
 import { TLS } from "@/platform/tls";
 import { renderWithConsole } from "@/testutil";
 
@@ -55,12 +56,6 @@ const renderField = async (
   return onChange;
 };
 
-const paste = (text: string): void => {
-  fireEvent.paste(screen.getByLabelText(/^Host/), {
-    clipboardData: { getData: () => text },
-  });
-};
-
 const PINNED: tls.Transport = {
   type: "tls",
   serverTrust: { type: "certificate_authority", certificate: "stand-3-ca" },
@@ -70,7 +65,7 @@ describe("TLS.AddressField", () => {
   it("should show the default port of the transport", async () => {
     await renderField({ type: "plaintext" });
     expect(screen.getByLabelText(/^Port/)).toHaveProperty("placeholder", "1883");
-    paste("mqtts://broker.local");
+    pasteHost("mqtts://broker.local");
     await waitFor(() =>
       expect(screen.getByLabelText(/^Port/)).toHaveProperty("placeholder", "8883"),
     );
@@ -88,7 +83,7 @@ describe("TLS.AddressField", () => {
     ["keep the transport for a bare address", PINNED, "broker.local:8883", PINNED],
   ])("should %s", async (_, before, text, after) => {
     const onChange = await renderField(before);
-    paste(text);
+    pasteHost(text);
     await waitFor(() => {
       const [[values]] = onChange.mock.calls.slice(-1);
       expect(values.address.host).toBe("broker.local");
