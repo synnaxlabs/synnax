@@ -59,18 +59,12 @@ const TaskLink = ({ taskKey }: { taskKey: task.Key }): ReactElement => {
 
 export interface UnitSourceProps {
   stated: PlatformTask.StatedUnit;
-  /** The task that gives the channel the unit. */
-  taskKey: task.Key;
   /** The unit that the channel has now. */
   unit: string;
 }
 
 /** Names the scale or the task that sets the unit of a channel, and opens it. */
-export const UnitSource = ({
-  stated,
-  taskKey,
-  unit,
-}: UnitSourceProps): ReactElement => (
+export const UnitSource = ({ stated, unit }: UnitSourceProps): ReactElement => (
   <Flex.Box
     x
     align="center"
@@ -82,7 +76,7 @@ export const UnitSource = ({
       {stated.unit === unit ? "Set by" : `The next deploy sets ${stated.unit}, from`}
     </Text.Text>
     {stated.scale == null ? (
-      <TaskLink taskKey={taskKey} />
+      <TaskLink taskKey={stated.task} />
     ) : (
       <ScaleLink scaleKey={stated.scale} />
     )}

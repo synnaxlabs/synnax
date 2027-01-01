@@ -313,7 +313,7 @@ with its own data type.
   program stays the same. It leaves out symbols, cells, and axes: each shows its new
   unit itself. A fix back is one more fix, so it also changes a symbol that named the
   other unit on purpose. It lists each output task whose commands now convert in another
-  way, or no longer convert.
+  way, and each one that does not take the unit, for which the Core refuses the change.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
@@ -388,8 +388,9 @@ named is no such change: it gives the channel its first unit (§3.4).
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit that
   the new one converts to, whether or not the task runs, and it names the task. It
-  checks this in the transaction of the change. The Driver skips a command whose unit
-  does not convert, with a warning.
+  refuses a first unit and a label fix too when the task states a unit that they do not
+  convert to. It checks this in the transaction of the change. The Driver skips a
+  command whose unit does not convert, with a warning.
 - **Records that come in later**: A file, a commit of a project, and a copy on a linked
   Core can hold numbers from before the change. An export writes the text of the unit
   that each number is in, and an import writes it into `units` when the channel is in

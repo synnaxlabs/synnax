@@ -933,6 +933,19 @@ describe("Channel.Overview", () => {
       expect(queryUnit()).toBeNull();
     });
 
+    it("should name what sets the unit behind a task that states none", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const s = await createScale(client);
+      // The Core lists a LabJack task before a Modbus one.
+      await createLabJackRead(ch, { type: "digital", port: "DIO4" });
+      const entry = { type: "holding_register", address: 1, scale: s.key };
+      await createReadTask(client, [ch.key], entry);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails(s.name);
+      expect(queryUnit()).toBeNull();
+    });
+
     it("should let a person edit a unit that the task does not state", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       const tsk = await createReadTask(client, [ch.key]);
@@ -1025,7 +1038,7 @@ describe("Channel.Overview", () => {
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
-    it("should list the output that skips commands in a first unit", async () => {
+    it("should list the output that does not take a first unit", async () => {
       const ch = await createWithUnit();
       const rack = await client.racks.create({ name: uniqueName("rack") });
       const { key: device } = await createLabJack(rack.key);
@@ -1040,7 +1053,9 @@ describe("Channel.Overview", () => {
       await renderOverview(ch.key);
       await fill(await findUnit(), "psi");
       await findInDetails(output.name);
-      await findInDetails("skips each command, since psi does not convert to V");
+      await findInDetails(
+        "takes commands in V, so its channel needs a unit that converts to V",
+      );
     });
 
     it("should leave samples in another unit out of a first unit", async () => {

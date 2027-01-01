@@ -1577,6 +1577,9 @@ var _ = Describe("Service", func() {
 				)))
 			}
 
+			const needsBar = "takes commands in bar, so its channel needs a unit that " +
+				"converts to bar"
+
 			DescribeTable("Should return an output whose commands change", func(
 				ctx SpecContext, was, is, message string,
 			) {
@@ -1599,14 +1602,73 @@ var _ = Describe("Service", func() {
 			},
 				Entry("with the first unit", "", "psi",
 					"converts each command from psi to bar"),
-				Entry("with a first unit that does not convert", "", "°C",
-					"skips each command, since °C does not convert to bar"),
 				Entry("with a corrected unit", "psi", "kPa",
 					"converts each command from kPa to bar"),
-				Entry("with a corrected unit that does not convert", "psi", "°C",
-					"skips each command, since °C does not convert to bar"),
 				Entry("with the unit of the output", "psi", "bar",
 					"converts each command from psi to bar until this change"),
+				Entry("with a corrected unit that did not convert", "°C", "bar",
+					"skips each command, since °C does not convert to bar until this "+
+						"change"),
+			)
+
+			DescribeTable("Should return an output that makes the Core refuse a unit",
+				func(
+					ctx SpecContext,
+					was string,
+					edit func(channel.Channel) channel.Channel,
+					states bool,
+					message string,
+				) {
+					ch := createChannel(ctx, channel.Channel{})
+					if was != "" {
+						ch = in(ctx, was)
+					}
+					t := writeTask(
+						dev, digital("a", "DIO4", entry{"cmd_channel": ch.Key()}),
+					)
+					if states {
+						t = output(ctx, ch)
+					} else {
+						store(ctx, &t)
+					}
+					Expect(
+						affected(ctx, channel.Change{Prev: ch, Next: edit(ch)}),
+					).To(Equal([]channel.AffectedProgram{{
+						Record: task.ResourceID(t.Key),
+						Name:   t.Name,
+						Changes: []channel.ProgramChange{{
+							Message: message, Refused: true,
+						}},
+					}}))
+				},
+				Entry(
+					"with a first unit",
+					"",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a corrected unit",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return correct(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a later unit",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "°C") },
+					true,
+					needsBar,
+				),
+				Entry(
+					"with a later unit that it cannot convert to",
+					"psi",
+					func(ch channel.Channel) channel.Channel { return inUnit(ch, "bar") },
+					false,
+					"sends the numbers as they are, so its channel must stay in psi",
+				),
 			)
 
 			It("Should return an output with several channels once", func(
@@ -1630,9 +1692,7 @@ var _ = Describe("Service", func() {
 					Name:   t.Name,
 					Changes: []channel.ProgramChange{
 						{Message: "converts each command from kPa to bar"},
-						{
-							Message: "skips each command, since °C does not convert to bar",
-						},
+						{Message: needsBar, Refused: true},
 					},
 				}}))
 			})
@@ -1714,6 +1774,19 @@ var _ = Describe("Service", func() {
 			})
 		})
 	})
+
+	DescribeTable("TakesUnit",
+		func(stated, text string, moved, takes bool) {
+			Expect(provision.TakesUnit(stated, text, moved)).To(Equal(takes))
+		},
+		Entry("Should take a unit that converts", "bar", "psi", true, true),
+		Entry("Should take a first unit that converts", "bar", "psi", false, true),
+		Entry("Should refuse a unit that does not convert", "bar", "°C", true, false),
+		Entry("Should refuse a label that does not convert", "bar", "°C", false, false),
+		Entry("Should take commands with no unit", "bar", "", false, true),
+		Entry("Should refuse a later unit when it states none", "", "psi", true, false),
+		Entry("Should take a label when it states none", "", "psi", false, true),
+	)
 
 	Describe("Raw readings", func() {
 		var (
