@@ -297,8 +297,7 @@ type progress struct {
 	deleted set.Set[channel.Key]
 	// lost holds the channels of positions that the other Core lost when it was
 	// rebuilt, and those to copy again, until a start made their copies. Nothing of
-	// them
-	// is sent.
+	// them is sent.
 	lost set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]

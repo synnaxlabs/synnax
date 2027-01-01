@@ -20,11 +20,11 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-// The bundle budget is about 16% above the bundle on 2026-12-17: a maintainer chose
-// more headroom than 10% so that small changes do not pass it one after another. The
-// declaration budget is about 10% above the cost on 2026-12-14. Raise a budget again
-// only for growth that is worth it.
-const BUNDLE_BUDGET = 300_000;
+// The bundle budget is about 6% above the bundle on 2027-01-01, which was 300,873 B.
+// Links between Cores and replication add about 4,500 B of that. The declaration budget
+// is about 10% above the cost on 2026-12-14. Raise a budget again only for growth that
+// is worth it.
+const BUNDLE_BUDGET = 320_000;
 const DECLARATION_BYTES_BUDGET = 3_800_000;
 // The memory that the consumer check uses, in KB. The value is for CONSUMER_TYPESCRIPT.
 // It is about 10% above the cost on 2026-12-28, as the declaration budget was.

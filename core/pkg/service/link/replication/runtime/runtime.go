@@ -603,9 +603,8 @@ func (r *Runtime) identify(ctx context.Context, key link.Key) (uuid.UUID, error)
 // CopyAgain forgets what this Core knows of the copies over the link with key, and
 // starts again: it asks the other Core what it holds and sends the rest, also what a
 // person deleted there. A read-back goes on, and a delete here still crosses. It
-// returns
-// an error that wraps link.ErrDown when this Core cannot tell without the link which
-// Core that is, and the link is down.
+// returns an error that wraps link.ErrDown when this Core cannot tell without the link
+// which Core that is, and the link is down.
 func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	defer r.look()
 	// The other Core can be slow to answer, and every link waits for workersMu.
