@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -69,7 +70,9 @@ describe("Icon", () => {
           <Icon.Circle color="#3774d0" />
         </>,
       );
-      const [dot, circle] = container.querySelectorAll("svg");
+      const icons = container.querySelectorAll("svg");
+      const dot = mustAt(icons, 0);
+      const circle = mustAt(icons, 1);
       expect(dot.getAttribute("color")).not.toBeNull();
       expect(dot.getAttribute("color")).toEqual(circle.getAttribute("color"));
     });

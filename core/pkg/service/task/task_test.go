@@ -356,7 +356,7 @@ var _ = Describe("Task", Ordered, func() {
 			Secret: secrets,
 			Rack:   secrettestutil.CoreRack,
 		}))
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: stat}))
 		a := arc.Arc{
 			Variant: arc.AutomationArc{
 				Base: arc.Base{
@@ -1724,6 +1724,24 @@ var _ = Describe("Task", Ordered, func() {
 					To(MatchError("this task service cannot filter tasks by ICD"))
 			},
 		)
+
+		It("Should filter tasks by handle", func(ctx SpecContext) {
+			first := &task.Task{
+				Type: testType, Rack: new(testRack.Key), Name: "Handle Task A",
+			}
+			second := &task.Task{
+				Type: testType, Rack: new(testRack.Key), Name: "Handle Task B",
+			}
+			Expect(w.Create(ctx, first)).To(Succeed())
+			Expect(w.Create(ctx, second)).To(Succeed())
+			var found []task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchHandles("handle_task_b", "no_such_task")).
+				Entries(&found).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Key).To(Equal(second.Key))
+		})
 
 		It("Should filter tasks by internal status", func(ctx SpecContext) {
 			regular := &task.Task{

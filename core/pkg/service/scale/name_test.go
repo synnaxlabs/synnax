@@ -52,5 +52,6 @@ var _ = svctestutil.DescribeNames(func(
 				scale.SetPayload{Path: []string{"name"}, Value: name},
 			))
 		},
+		AnyName: true,
 	}
 })
