@@ -269,8 +269,7 @@ export class Iterator {
       const { keys } = res.frame;
       const series = res.frame.series.map(seriesFromPayload);
       scopeAlignments(series);
-      const frame = await this.adapter.adapt(new Frame(keys, series));
-      this.value.push(frame);
+      this.value.push(await this.adapter.adapt(new Frame(keys, series)));
     }
   }
 }

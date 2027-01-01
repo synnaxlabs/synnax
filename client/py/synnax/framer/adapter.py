@@ -607,10 +607,7 @@ class WriteFrameAdapter:
         return frame
 
     def _check_units(self, units: dict[channel.Key, str]) -> None:
-        """Checks the unit of the samples of each key.
-
-        :raises ValidationError: If the writer takes the samples in another unit.
-        """
+        """Raises a ValidationError if the writer takes samples in another unit."""
         for key, unit in units.items():
             ch = self._channels[key]
             if key in self.units or ch.unit in ("", unit):
