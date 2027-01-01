@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -500,6 +500,8 @@ TEST(ProcessorTest, SendsRequestThatIsNotIdempotentOnceThroughProxy) {
     ASSERT_NIL_P(proc.execute(req));
     const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
     EXPECT_TRUE(resp.sent);
+    // The 200 that opened the tunnel is not the status of the server.
+    EXPECT_EQ(resp.status_code, 0);
     EXPECT_EQ(server.requests(), 2);
 }
 

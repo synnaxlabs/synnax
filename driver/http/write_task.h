@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -174,8 +174,9 @@ public:
     /// 400, the sink never sends the commands of the request again. It goes on with the
     /// next request of the endpoint in frame that holds none of them. After a drop,
     /// each field goes back to its command before the dropped one. A 2xx status whose
-    /// body the sink cannot read, such as one that is too large, is not a failure: the
-    /// device has the command, and the sink warns only about the lost answer.
+    /// body the sink cannot read, such as one that is too large or that ends early, is
+    /// not a failure: the device has the command, and the sink warns only about the
+    /// lost answer.
     /// @param frame the frame containing command channel values.
     /// @returns nil, also when a request fails, so that one bad command never stops the
     /// task. A warning names each command that the sink dropped.

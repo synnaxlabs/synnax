@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,11 +71,10 @@ bool resendable(const bool idempotent, const Response &resp) {
     return code == 408 || code == 425 || code == 429 || code == 503;
 }
 
-/// @returns true when err, which is not nil, lost only the answer of the device: a 2xx
-/// status arrived, so the device took the request.
-bool answer_lost(const Response &resp, const x::errors::Error &err) {
-    return !err.matches(errors::TEMPORARY_ERROR) &&
-           !errors::from_status(resp.status_code);
+/// @returns true when a 2xx status arrived, so the device took the request, even when
+/// the rest of its answer was lost.
+bool device_accepted(const Response &resp) {
+    return !errors::from_status(resp.status_code);
 }
 
 /// @returns what the device answered to a sent request: the status code and the start
@@ -290,14 +289,16 @@ void WriteTaskSink::run_retries() {
         const auto [resp, req_err] = this->processor->execute(req);
         auto err = send_error(req, resp, req_err);
         const bool resend = resendable(due->idempotent, resp);
-        if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
+        const bool lost = err && device_accepted(resp);
+        if (err.matches(errors::TEMPORARY_ERROR) && !resend && !lost)
+            err = not_resent(err);
         this->log_command(
             "retried a command; device answered: " + answer_of(req, resp, req_err)
         );
         lock.lock();
         this->retrying = nullptr;
         this->cv.notify_all();
-        if (err && !answer_lost(resp, err)) {
+        if (err && !lost) {
             retry.err = err;
             retry.next = Clock::now() + retry.wait.chrono();
             retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
@@ -408,7 +409,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             if (this->logging_answers())
                 this->answer(answer_of(batch[j], resp, req_err));
             const auto err = send_error(batch[j], resp, req_err);
-            if (!err || answer_lost(resp, err)) {
+            if (device_accepted(resp)) {
                 sent = true;
                 e->lost_answer = err;
                 accepted = std::move(messages.front().fields);

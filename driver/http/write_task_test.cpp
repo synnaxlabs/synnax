@@ -672,26 +672,6 @@ TEST(HTTPWriteTask, KeepsRunningAfterCutRefusal) {
     }
 }
 
-/// @brief it should count a command as accepted when its 200 arrives over TLS and the
-/// connection then ends with no TLS close.
-TEST(HTTPWriteTask, KeepsCommandWhoseAnswerIsCutOverTLS) {
-    testutil::HangupServer server(
-        testutil::Hangup::CLOSE,
-        {
-            .cut_answer = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
-            .cert_path = "driver/http/testutil/test_cert.pem",
-            .key_path = "driver/http/testutil/test_key.pem",
-        }
-    );
-    ASSERT_NIL(server.start());
-    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
-    for (const std::size_t count: {1, 2}) {
-        send(*sink, 1, static_cast<double>(count));
-        EXPECT_EQ(sink->held_warning().message, "Could not read answer");
-        EXPECT_EQ(server.requests(), count);
-    }
-}
-
 /// @brief it should log the status code and the body that the device answered to a
 /// command it accepted.
 TEST(HTTPWriteTask, LogsAnswerOfAcceptedCommand) {
@@ -2300,33 +2280,85 @@ TEST(HTTPWriteTask, POSTOnReusedConnectionThatClosesIsNotResent) {
 /// @brief a part of a 200 response, for HangupConfig::cut_answer.
 const std::string CUT_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
 
-/// @brief it should drop a POST command whose response ends early, since the device may
-/// have run it, and send the next command.
-TEST(HTTPWriteTask, POSTWithCutResponseIsNotResent) {
-    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
-    ASSERT_NIL(server.start());
-    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
-
-    for (const std::size_t count: {1, 2}) {
-        send(*sink, 1, static_cast<double>(count));
-        const auto held = sink->held_warning();
-        EXPECT_EQ(held.message, "Dropped command");
-        EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos)
-            << held.description;
-        EXPECT_EQ(server.requests(), count);
-    }
+/// @brief it should count a command as accepted when its 200 arrives and the rest of
+/// the response does not, however the connection ends: send it only once, also to an
+/// idempotent endpoint.
+TEST(HTTPWriteTask, KeepsCommandWhoseAnswerIsCut) {
+    const std::string cert = "driver/http/testutil/test_cert.pem";
+    const std::string key = "driver/http/testutil/test_key.pem";
+    const std::vector<testutil::HangupConfig> configs{
+        {.cut_answer = CUT_ANSWER},
+        {.cut_answer = CUT_ANSWER, .cert_path = cert, .key_path = key},
+        {
+            .cut_answer = CUT_ANSWER,
+            .cert_path = cert,
+            .key_path = key,
+            .tls_close = true,
+        },
+    };
+    for (const auto &config: configs)
+        for (const std::string method: {"POST", "PUT"}) {
+            testutil::HangupServer server(testutil::Hangup::CLOSE, config);
+            ASSERT_NIL(server.start());
+            SCOPED_TRACE(
+                method + " " + server.base_url() +
+                (config.tls_close ? " with a TLS close" : "")
+            );
+            auto cfg = write_config({endpoint(method, "/api/control", 1)});
+            auto [sink, processor] = make_sink(cfg, server.base_url());
+            for (const std::size_t count: {1, 2}) {
+                send(*sink, 1, static_cast<double>(count));
+                EXPECT_EQ(sink->held_warning().message, "Could not read answer");
+                EXPECT_EQ(server.requests(), count);
+            }
+        }
 }
 
-/// @brief it should hold a PUT command whose response ends early for a retry, since PUT
-/// is idempotent.
-TEST(HTTPWriteTask, PUTWithCutResponseIsResent) {
-    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
+/// @brief it should count a command as accepted when its 200 arrives and the body does
+/// not come in time, and hold it in the next message.
+TEST(HTTPWriteTask, KeepsCommandWhoseAnswerTimesOut) {
+    testutil::Server server(
+        control_server({.response_body = "ok", .body_delay = 30 * x::telem::SECOND})
+    );
     ASSERT_NIL(server.start());
-    auto cfg = write_config({endpoint("PUT", "/api/control", 1)});
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(
+        heater_pump(heater_pump_icd()),
+        server.base_url()
+    );
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(sink->held_warning().message, "Could not read answer");
+    send(*sink, 2, 6.0);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{R"({"heater":2})", R"({"heater":2,"pump":6})"})
+    );
+}
 
+/// @brief it should count a command as accepted when the 200 of its retry arrives and
+/// the rest of the response does not.
+TEST(HTTPWriteTask, KeepsRetriedCommandWhoseAnswerIsCut) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            .answers = {{
+                .bytes = "HTTP/1.1 503 Service Unavailable\r\n"
+                         "Content-Length: 0\r\n\r\n",
+            }},
+            .cut_answer = CUT_ANSWER,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        single_endpoint_cfg(),
+        server.base_url(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
     send(*sink, 1, 1.0);
-    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Could not read answer"));
+    const auto held = sink->held_warning().description;
+    EXPECT_EQ(held.find(NOT_RESENT), std::string::npos) << held;
+    EXPECT_TRUE(held.ends_with("so do not send it again.")) << held;
+    EXPECT_EQ(server.requests(), 2);
 }
 
 /// @brief it should hold a PUT command that gets an empty reply for a retry, since PUT
