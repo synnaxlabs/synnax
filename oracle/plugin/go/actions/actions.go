@@ -135,7 +135,10 @@ func render(
 	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
 	content, err := plugin.Render(fileTemplate, &data)
-	return content, mgr.Conflicts(), err
+	if err != nil {
+		return nil, nil, err
+	}
+	return content, mgr.Conflicts(), nil
 }
 
 // targetType returns the Go type that Reduce takes. Go keeps only the type parameters

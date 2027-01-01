@@ -49,6 +49,43 @@ var _ = Describe("Go Types import conflicts", func() {
 				"Kind prototypes.Kind",
 			)
 	})
+
+	It("Should rename a package that has the name above a major version", func() {
+		loader := NewMockFileLoader().Add("schemas/shapes", `
+			@go output "core/geo/json"
+
+			Shape struct {
+				name string
+			}
+		`)
+		resp := MustGenerate(`
+			import "schemas/shapes"
+
+			@go output "core/pkg/service/node"
+
+			Kind enum {
+				area = "area"
+				line = "line"
+			}
+
+			Place union on kind Kind {
+				area {
+					shape shapes.Shape
+				}
+				line {
+					shape shapes.Shape
+				}
+			}
+		`, "node", loader, gotypes.New(gotypes.DefaultOptions()))
+		ExpectContent(resp, "node/types.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				`"encoding/json/v2"`,
+				`geojson "github.com/synnaxlabs/synnax/core/geo/json"`,
+				"geojson.Shape",
+				"json.Unmarshal(",
+			)
+	})
 })
 
 var _ = Describe("RenderResolved", func() {
@@ -77,6 +114,20 @@ var _ = Describe("RenderResolved", func() {
 					"core/frame/work": "framework",
 					"core/net/work":   "network",
 				}))
+				return []byte("second"), nil, nil
+			},
+		))).To(Equal([]byte("second")))
+	})
+
+	It("Should alias a package in conflict with a major version", func() {
+		Expect(MustSucceed(gotypes.RenderResolved(outputPath, "",
+			func(overrides map[string]string) ([]byte, map[string][]string, error) {
+				if overrides == nil {
+					return []byte("first"), map[string][]string{
+						"json": {"core/geo/json", "encoding/json/v2"},
+					}, nil
+				}
+				Expect(overrides).To(HaveKeyWithValue("core/geo/json", "geojson"))
 				return []byte("second"), nil, nil
 			},
 		))).To(Equal([]byte("second")))

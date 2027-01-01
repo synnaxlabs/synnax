@@ -46,4 +46,45 @@ var _ = Describe("Go Query import conflicts", func() {
 				"func MatchKinds(vals ...prototypes.Kind) Filter",
 			)
 	})
+
+	It("Should name two packages for the folder above their major version", func() {
+		loader := NewMockFileLoader().
+			Add("schemas/frames", `
+				@go output "core/frame/work/v2"
+
+				Kind uint32
+			`).
+			Add("schemas/nets", `
+				@go output "core/net/work/v2"
+
+				Kind uint32
+			`)
+		resp := MustGenerate(`
+			import "schemas/frames"
+			import "schemas/nets"
+
+			@go output "core/pkg/service/node"
+
+			Node struct {
+				key   uint32 {
+					@key
+				}
+				frame frames.Kind {
+					@filter
+				}
+				net   nets.Kind {
+					@filter
+				}
+				@retrieve
+			}
+		`, "node", loader, query.New(query.DefaultOptions()))
+		ExpectContent(resp, "retrieve.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				`framework "github.com/synnaxlabs/synnax/core/frame/work/v2"`,
+				`network "github.com/synnaxlabs/synnax/core/net/work/v2"`,
+				"func MatchFrames(vals ...framework.Kind) Filter",
+				"func MatchNets(vals ...network.Kind) Filter",
+			)
+	})
 })

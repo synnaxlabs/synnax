@@ -1473,7 +1473,7 @@ func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if existingAlias, ok := b.imports[importPath]; ok {
 		qualifier := existingAlias
 		if qualifier == "" {
-			qualifier = filepath.Base(importPath)
+			qualifier = naming.AssumedImportName(importPath)
 		}
 		return qualifier + "." + goName, nil
 	}
@@ -1489,7 +1489,7 @@ func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 		}
 	}
 	// Only store an alias when it differs from the package's natural name.
-	actualPkg := filepath.Base(importPath)
+	actualPkg := naming.AssumedImportName(importPath)
 	if alias == actualPkg {
 		b.imports[importPath] = ""
 	} else {

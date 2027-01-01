@@ -526,8 +526,11 @@ func RenderResolved(
 	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
 ) ([]byte, error) {
 	content, conflicts, err := render(nil)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
+	if err != nil {
+		return nil, err
+	}
+	if len(conflicts) == 0 {
+		return content, nil
 	}
 	var conflicted []string
 	for _, paths := range conflicts {

@@ -45,4 +45,41 @@ var _ = Describe("Go Actions import conflicts", func() {
 				"Kind prototypes.Kind",
 			)
 	})
+
+	It("Should name two packages for the folder above their major version", func() {
+		loader := NewMockFileLoader().
+			Add("schemas/frames", `
+				@go output "core/frame/work/v2"
+
+				Kind uint32
+			`).
+			Add("schemas/nets", `
+				@go output "core/net/work/v2"
+
+				Kind uint32
+			`)
+		resp := MustGenerate(`
+			import "schemas/frames"
+			import "schemas/nets"
+
+			@go output "core/pkg/service/node"
+
+			Node struct {
+				key uint32
+
+				action Move {
+					frame frames.Kind
+					net   nets.Kind
+				}
+			}
+		`, "node", loader, actions.New(actions.DefaultOptions()))
+		ExpectContent(resp, "actions.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				`framework "github.com/synnaxlabs/synnax/core/frame/work/v2"`,
+				`network "github.com/synnaxlabs/synnax/core/net/work/v2"`,
+				"Frame framework.Kind",
+				"Net network.Kind",
+			)
+	})
 })
