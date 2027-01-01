@@ -25,7 +25,7 @@ const setup = (initialProps: Partial<Command.UseWaitProps<string>> = {}) => {
     unmount,
     phase: () => result.current,
     update: (next: Partial<Command.UseWaitProps<string>>) => {
-      props = { ...props, ...next } as typeof props;
+      props = { ...props, ...next };
       rerender(props);
     },
     advance: (ms: number): void =>

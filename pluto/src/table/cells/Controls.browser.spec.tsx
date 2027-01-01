@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1148,8 +1148,9 @@ describe("the wait of a control cell for its device", () => {
     expect(s.queryByRole("img", { name: "Not applied" })).toBeNull();
   });
 
-  it("should go round the track of a switch", async () => {
-    const s = await setupWait(SWITCH, { values: OFF });
+  // A cell this narrow has no room to keep the switch in its middle.
+  it("should go round the track of a switch in a narrow cell", async () => {
+    const s = await setupWait(SWITCH, { values: OFF, width: 72 });
     await click(s.getByRole("checkbox"));
     await s.advance(200);
     const track = s.find(".lyra-input__switch-indicator");

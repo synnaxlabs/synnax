@@ -46,6 +46,8 @@
 
 .pluto-table__control--switch {
     --pluto-table-control-min: 5rem;
+
+    position: relative;
 }
 
 .pluto-table__control--setpoint,
