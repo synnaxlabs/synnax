@@ -300,9 +300,10 @@ var atName = MatchRegexp(`\bname: `)
 // refusalsOf returns one table entry for each resource type of records and each name
 // that breaks the rule.
 func refusalsOf[T any](records map[resource.Type]T) []TableEntry {
-	var entries []TableEntry
+	names := []string{"", "  ", " Tank", "Tank ", "Tank\t"}
+	entries := make([]TableEntry, 0, len(records)*len(names))
 	for _, t := range slices.Sorted(maps.Keys(records)) {
-		for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
+		for _, name := range names {
 			entries = append(
 				entries, Entry(fmt.Sprintf("%s %q", t, name), records[t], name),
 			)
