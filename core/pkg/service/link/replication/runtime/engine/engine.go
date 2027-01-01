@@ -343,7 +343,6 @@ func (e *Engine) Run(ctx context.Context) error {
 		return err
 	}
 	for {
-		woken := e.cfg.Woken()
 		err := e.attempt(ctx)
 		if errors.Is(err, ErrRefused) {
 			return err
@@ -359,7 +358,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				clear(e.blocked)
 			})
 		}
-		if !brk.WaitOr(ctx, woken) {
+		if !brk.WaitOr(ctx, nil) {
 			return nil
 		}
 	}
