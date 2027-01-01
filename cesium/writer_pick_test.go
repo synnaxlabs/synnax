@@ -666,7 +666,7 @@ var _ = Describe("Picked clocks", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
@@ -695,7 +695,9 @@ var _ = Describe("Picked clocks", func() {
 
 		DescribeTable("Should share a picked clock with a key that it timed, once its "+
 			"own newer samples are data", func(ctx SpecContext, parts bool) {
-			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			now := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -741,7 +743,7 @@ var _ = Describe("Picked clocks", func() {
 			"Should refuse an open with a key that it times while its part cannot be read",
 			func(ctx SpecContext) {
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				stop()
@@ -789,7 +791,7 @@ var _ = Describe("Picked clocks", func() {
 			"it, in any order",
 			func(ctx SpecContext, reopened bool, keys func() []cesium.ChannelKey) {
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				stop()
@@ -837,7 +839,7 @@ var _ = Describe("Picked clocks", func() {
 			"other times",
 			func(ctx SpecContext, reopened bool, deleted ...telem.TimeRange) {
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				stop()
@@ -900,7 +902,7 @@ var _ = Describe("Picked clocks", func() {
 		DescribeTable("Should refuse a delete of the stamps of old samples in parts",
 			func(ctx SpecContext, newer func(SpecContext)) {
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				stop()
@@ -1009,7 +1011,7 @@ var _ = Describe("Picked clocks", func() {
 			func(ctx SpecContext) {
 				shut(ctx)
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
@@ -1038,7 +1040,7 @@ var _ = Describe("Picked clocks", func() {
 			func(ctx SpecContext, reopened, noStart bool) {
 				shut(ctx)
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				opts := []cesium.Option{
@@ -1078,7 +1080,7 @@ var _ = Describe("Picked clocks", func() {
 			func(ctx SpecContext) {
 				shut(ctx)
 				now := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				watch, taken := watchHeads()
 				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))

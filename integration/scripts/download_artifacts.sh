@@ -44,7 +44,8 @@ get_os_suffix() {
 # Download artifacts from run
 download_artifacts() {
     local run_id=$1
-    local os_suffix=$(get_os_suffix)
+    local os_suffix
+    os_suffix=$(get_os_suffix)
     echo "Downloading artifacts from run: $run_id"
 
     # Download core artifact matching this OS

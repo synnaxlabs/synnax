@@ -141,6 +141,20 @@ func compileWithAnalyzer(
 	warnings ...diagnostics.Kind,
 ) ([]byte, types.Type) {
 	GinkgoHelper()
+	return compileWithAnalyzerAndHint(
+		bCtx, exprSource, types.Type{}, channels, warnings...,
+	)
+}
+
+// compileWithAnalyzerAndHint does the work of compileWithAnalyzer with an outer hint.
+func compileWithAnalyzerAndHint(
+	bCtx context.Context,
+	exprSource string,
+	hint types.Type,
+	channels []symbol.Symbol,
+	warnings ...diagnostics.Kind,
+) ([]byte, types.Type) {
+	GinkgoHelper()
 	expr := MustSucceed(parser.ParseExpression(exprSource))
 	root := symbol.NewRoot(nil, stl.NewSymbols())
 	for i := range channels {
@@ -181,7 +195,9 @@ func compileWithAnalyzer(
 		resolver,
 	)
 	compilerCtx.FmtStrings = analyzerCtx.FmtStrings
-	exprType := MustSucceed(expression.Compile(compilerCtx.Child(expr)))
+	exprType := MustSucceed(expression.Compile(
+		compilerCtx.Child(expr).WithHint(hint),
+	))
 	return FinalizeContext(compilerCtx), exprType
 }
 

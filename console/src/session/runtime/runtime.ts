@@ -107,7 +107,7 @@ const askTLSProxyFailure = async (): Promise<void> => {
   } catch (error) {
     console.error("Failed to read the state of the TLS proxy", error);
   }
-  if (tlsProxyError != null) tlsProxyErrorListeners.forEach((notify) => notify());
+  if (tlsProxyError != null) for (const notify of tlsProxyErrorListeners) notify();
 };
 
 const subscribeTLSProxyError = (notify: () => void): (() => void) => {

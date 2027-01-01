@@ -101,12 +101,10 @@ export class Store {
   setLens(lens: Key): void {
     if (this.lens === lens) return;
     this.lens = lens;
-    this.resting.forEach((timer) => clearTimeout(timer));
+    for (const timer of this.resting.values()) clearTimeout(timer);
     this.resting.clear();
     this.kept.clear();
-    this.facts.forEach((facts, key) => {
-      if (KEEPS[lens](facts)) this.kept.add(key);
-    });
+    for (const [key, facts] of this.facts) if (KEEPS[lens](facts)) this.kept.add(key);
     this.observer.notify();
   }
 
