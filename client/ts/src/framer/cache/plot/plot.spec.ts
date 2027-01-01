@@ -1505,31 +1505,45 @@ describe("Plot", () => {
         await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
       });
 
-      // Each writer below writes into the second to last tile, then into the last one.
-      const LAGGING = TimeSpan.seconds(80);
-
       const drawsStored = async (
         core: SyntheticCore,
         points: plot.Plot,
+        { start }: TimeRange,
       ): Promise<void> => {
         const newest = core.readLatest([core.index.key], 1).series[0].at(-1, true);
-        const stored = ((newest as bigint) - range.start.valueOf()) / PERIOD + 1n;
+        const stored = ((newest as bigint) - start.valueOf()) / PERIOD + 1n;
         await expect.poll(() => drawn(points), POLL).toBe(Number(stored));
       };
 
       it("should draw the late samples that wait for a read as the window ends", async () => {
-        const core = createCore({ now: EDGE.sub(TimeSpan.seconds(1)), lag: LAGGING });
+        // The writer goes from the second to last tile into the last one, then pauses
+        // before the window ends.
+        const window = new TimeRange(EDGE.sub(TimeSpan.minutes(4)), EDGE);
+        const core = createCore({
+          now: EDGE.sub(TimeSpan.seconds(61)),
+          lag: TimeSpan.seconds(99),
+        });
         // Only the first late sample reads the tiles again in time.
         await using h = createPlot(core, { lateInterval: TimeSpan.HOUR });
-        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
-        await h.joined(core.index.key);
+        const { key } = core.index;
+        const points = h.subscribe(key, staticWindow(window), RAW);
+        await h.joined(key);
         await loads(points);
-        await streamOn(core, 300, TimeSpan.milliseconds(1), () => points.value());
-        await drawsStored(core, points);
+        for (let i = 0; i < 55; i++) {
+          core.advance(TimeSpan.seconds(1));
+          points.value();
+          await sleep.sleep(DEBOUNCE);
+        }
+        core.pause([key], TimeSpan.seconds(10));
+        await drawsStored(core, points, window);
       });
 
       it("should draw the samples stored between the read of its tiles and its stream", async () => {
-        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag: LAGGING });
+        // The writer goes from the second to last tile into the last one.
+        const core = createCore({
+          now: EDGE.add(TimeSpan.seconds(2)),
+          lag: TimeSpan.seconds(80),
+        });
         let written = false;
         await using h = createPlot(core, {
           onAnswer: () => {
@@ -1540,7 +1554,7 @@ describe("Plot", () => {
         });
         const points = h.subscribe(core.index.key, staticWindow(range), RAW);
         await loads(points);
-        await drawsStored(core, points);
+        await drawsStored(core, points, range);
       });
 
       it("should not stream a window that has samples after it", async () => {

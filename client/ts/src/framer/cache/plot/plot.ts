@@ -693,8 +693,8 @@ export class Plot {
           wait.demand = undefined;
         });
         await streamer.waitAcked([this.key], signal);
-        // The tiles can miss a sample from before the ack. It follows each one they hold,
-        // or the stream recorded it before the window ended.
+        // The tiles can miss a sample from before the ack. It follows each one they
+        // hold, or the stream recorded it before the window ended.
         const missed = new TimeRange(TimeStamp.min(held, end), end);
         this.late = this.late == null ? missed : TimeRange.merge(this.late, missed);
         this.outdate();
