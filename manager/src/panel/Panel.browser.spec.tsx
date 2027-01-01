@@ -65,16 +65,23 @@ describe("Panel", () => {
     expect(shield.width).toBeCloseTo(shield.height, 0);
   });
 
-  it("should end each shield on one line", async () => {
+  it("should give each shield one place and the color of the text", async () => {
     const { container } = await renderPanel(
       pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
       }),
     );
-    const shields = container.querySelectorAll("[aria-label='Needs an administrator']");
-    const ends = [...shields].map((shield) => shield.getBoundingClientRect().right);
-    expect(ends.length).toBeGreaterThan(1);
+    const shields = [
+      ...container.querySelectorAll("[aria-label='Needs an administrator']"),
+    ];
+    expect(shields.length).toBeGreaterThan(1);
+    const ends = shields.map((shield) => shield.getBoundingClientRect().right);
     expect(new Set(ends).size).toBe(1);
+    for (const shield of shields) {
+      const item = shield.closest("[role=menuitem]");
+      if (item == null) throw new Error("the shield is in no item");
+      expect(getComputedStyle(shield).color).toBe(getComputedStyle(item).color);
+    }
   });
 
   it("should show all of what to do about a full disk", async () => {

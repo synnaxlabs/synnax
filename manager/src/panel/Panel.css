@@ -61,11 +61,11 @@
     align-items: flex-start;
 }
 
-.manager-panel__stop > svg {
+.manager-panel__stop > svg:first-child {
     color: var(--pluto-error-z);
 }
 
-.manager-panel__update > svg {
+.manager-panel__update > svg:first-child {
     color: var(--pluto-secondary-z);
 }
 
