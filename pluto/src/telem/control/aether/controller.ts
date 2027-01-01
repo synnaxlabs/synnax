@@ -140,15 +140,6 @@ interface HoldEnd {
   readonly wake: sync.Notifier;
 }
 
-interface TryOptions {
-  /** What the status says when no writer opens. */
-  message?: string;
-  /** The status that waits for a writer. Only a final failure changes it. */
-  statusKey?: string;
-  /** Skips the write once this has an outcome. */
-  end?: HoldEnd;
-}
-
 const isConnected = (client: Synnax | null): boolean => {
   const variant = client?.connection.status.variant;
   return variant === "success" || variant === "warning";
@@ -219,6 +210,8 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /** Set while a caller that shows no status of its own waits for the acquisition. */
+  private acquireReports = false;
   /**
    * The authority this controller wants on each channel that differs from
    * {@link defaultAuthority}. Each writer opens with it, so a lost connection takes
@@ -270,7 +263,9 @@ export class Controller
     i.runAsync = status.useErrorHandler(ctx);
     i.telemCtx = telem.useChildContext(ctx, this, i.telemCtx);
     i.client = synnax.use(ctx);
-    if (this.state.disabled && this.state.status === "acquired") this.release();
+    if (!this.state.disabled) return;
+    if (this.state.status === "acquired") this.release();
+    else this.finishHoldEnds("released");
   }
 
   /** The cluster this controller is bound to, or null while disconnected. */
@@ -519,93 +514,74 @@ export class Controller
     this.finishHoldEnds("replaced", [key]);
     let dropped = false;
     let sent = false;
-    let end: HoldEnd | undefined;
+    let tries = 0;
+    const end: HoldEnd | undefined =
+      anyAge && !this.state.disabled ? { wake: new sync.Notifier() } : undefined;
     const dropOld = (): boolean => {
       dropped = !anyAge && waited().greaterThan(MAX_COMMAND_AGE);
       return dropped;
     };
     const send = async (): Promise<void> => {
+      // The first try goes ahead of each newer command. A later one would not.
+      const late = tries++ > 0;
       const { writer } = this;
       if (writer == null || dropOld()) return;
       const converted = await this.convert(key, values, units);
       // The conversion can wait for the Core too.
-      if (dropOld() || end?.outcome != null) return;
+      if (dropOld() || (late && end?.outcome != null)) return;
       await writer.write(key, converted);
       sent = true;
     };
     const { tenure } = this;
-    const attempt = async (options: TryOptions = {}): Promise<boolean> => {
-      const { message, statusKey } = options;
-      end = options.end;
+    const attempt = async (quiet: boolean = false): Promise<boolean> => {
       const command = this.claim(key, tenure).then(
-        async () => await this.withRetry(send, message, tenure, statusKey),
+        async () => await this.withRetry(send, { tenure, quiet }),
       );
       this.commands.add(command);
       try {
         await command;
+      } catch (err) {
+        if (end == null || framer.retry.isDefinitive(err))
+          throw errors.fromUnknown(err);
       } finally {
         this.commands.delete(command);
       }
       return sent;
     };
-    if (anyAge) return await this.sendHoldEnd(key, attempt);
-    await attempt();
-    if (dropped) await this.reportDropped(key);
-  }
-
-  /**
-   * Sends the end of a hold, and tries again until a writer takes it. A newer command
-   * to the channel or a release of control ends the tries.
-   */
-  private async sendHoldEnd(
-    key: channel.Key,
-    attempt: (options?: TryOptions) => Promise<boolean>,
-  ): Promise<void> {
-    const end: HoldEnd = { wake: new sync.Notifier() };
+    if (end == null) {
+      await attempt();
+      if (dropped) await this.reportDropped(key);
+      return;
+    }
     this.holdEnds.set(key, end);
-    /** @returns whether no more tries are due. */
-    const tryOnce = async (options?: TryOptions): Promise<boolean> => {
-      this.openErr = undefined;
-      try {
-        if (await attempt(options)) return true;
-      } catch (err) {
-        if (framer.retry.isDefinitive(err)) throw errors.fromUnknown(err);
-      }
-      return framer.retry.isDefinitive(this.openErr);
-    };
     try {
-      if ((await tryOnce()) || this.state.disabled) return;
-      await this.retryHoldEnd(key, end, tryOnce);
+      if ((await attempt()) || framer.retry.isDefinitive(this.openErr)) return;
+      // A newer command that replaced it shows its own result.
+      if (end.outcome !== "replaced") await this.retryHoldEnd(key, end, attempt);
     } finally {
       if (this.holdEnds.get(key) === end) this.holdEnds.delete(key);
     }
   }
 
+  /**
+   * Tries to send the end of a hold until a writer takes it. A newer command to the
+   * channel or a release of control ends the tries.
+   */
   private async retryHoldEnd(
     key: channel.Key,
     end: HoldEnd,
-    tryOnce: (options: TryOptions) => Promise<boolean>,
+    attempt: (quiet: boolean) => Promise<boolean>,
   ): Promise<void> {
-    const name = await this.nameOf(key);
+    const channelName = await this.nameOf(key);
     const statusKey = id.create();
-    const report = (
-      variant: cstatus.Variant,
-      message: string,
-      description: string,
-    ): void =>
-      this.internal.addStatus({
-        key: statusKey,
-        variant,
-        name: this.state.name,
-        message,
-        description,
-      });
+    const report = (status: cstatus.Crude): void =>
+      this.internal.addStatus({ ...status, key: statusKey, name: this.state.name });
     if (end.outcome == null)
-      report(
-        "warning",
-        HOLD_END_FAILED,
-        `The release on ${name} waits for the Core, so the output can still be on. It is sent when the Core is back.`,
-      );
+      report({
+        variant: "warning",
+        message: HOLD_END_FAILED,
+        description: `The release on ${channelName} waits for the Core, so the output can still be on. It is sent when the Core is back.`,
+      });
     const retries = framer.retry.createBreaker(end.wake, this.retry);
     while (end.outcome == null) {
       const { client } = this.internal;
@@ -621,19 +597,33 @@ export class Controller
       await retries.wait();
       stop?.();
       if (end.outcome != null || !isConnected(this.internal.client)) continue;
-      if (!(await tryOnce({ message: HOLD_END_FAILED, statusKey, end }))) continue;
-      if (!framer.retry.isDefinitive(this.openErr))
-        report("success", "Release sent", `The release on ${name} was sent late.`);
-      return;
+      try {
+        if (await attempt(true))
+          return report({
+            variant: "success",
+            message: "Release sent",
+            description: `The release on ${channelName} was sent late.`,
+          });
+        if (framer.retry.isDefinitive(this.openErr))
+          throw errors.fromUnknown(this.openErr);
+      } catch (err) {
+        // A release of control during the try has a status of its own.
+        if (end.outcome == null)
+          return report(cstatus.fromException(err, HOLD_END_FAILED));
+      }
     }
     if (end.outcome === "replaced")
-      report("info", "Release replaced", `A newer command to ${name} replaced it.`);
+      report({
+        variant: "info",
+        message: "Release replaced",
+        description: `A newer command to ${channelName} replaced it.`,
+      });
     else
-      report(
-        "error",
-        HOLD_END_FAILED,
-        `Control was released before the release on ${name} was sent, so the output can still be on. Check the state of the device.`,
-      );
+      report({
+        variant: "error",
+        message: HOLD_END_FAILED,
+        description: `Control was released before the release on ${channelName} was sent, so the output can still be on. Check the state of the device.`,
+      });
   }
 
   /** Ends the tries to send the ends of holds, on every channel by default. */
@@ -730,20 +720,23 @@ export class Controller
   /** Opens a writer. A failure shows a status with the message, and throws nothing. */
   private async doAcquire(
     message: string = ACQUIRE_FAILED,
-    statusKey?: string,
+    quiet: boolean = false,
   ): Promise<void> {
+    if (!quiet) this.acquireReports = true;
     if (this.acquirePromise != null) return await this.acquirePromise;
-    this.acquirePromise = this.doAcquireImpl(message, statusKey);
+    this.acquirePromise = this.doAcquireImpl(message);
     try {
       await this.acquirePromise;
     } finally {
       this.acquirePromise = undefined;
       this.acquireExplicit = false;
+      this.acquireReports = false;
       this.holdsObs.notify();
     }
   }
 
-  private async doAcquireImpl(message: string, statusKey?: string): Promise<void> {
+  private async doAcquireImpl(message: string): Promise<void> {
+    this.openErr = undefined;
     const { client, addStatus } = this.internal;
     const { name } = this.state;
     if (client == null)
@@ -767,13 +760,13 @@ export class Controller
           ].join("\n"),
         });
       const needsControlOf = this.state.needsControlOf;
-      if (needsControlOf.length === 0)
-        return addStatus({
-          variant: "warning",
-          name,
-          message,
-          description: "No symbols control any channels.",
-        });
+      if (needsControlOf.length === 0) {
+        const description = "No symbols control any channels.";
+        this.openErr = new ValidationError(description);
+        if (this.acquireReports)
+          addStatus({ variant: "warning", name, message, description });
+        return;
+      }
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
@@ -804,9 +797,7 @@ export class Controller
     } catch (err) {
       this.openErr = err;
       this.setState((p) => ({ ...p, status: "failed" }));
-      const failed = cstatus.fromException(err, { message, name });
-      if (statusKey == null) addStatus(failed);
-      else if (framer.retry.isDefinitive(err)) addStatus({ ...failed, key: statusKey });
+      if (this.acquireReports) addStatus(cstatus.fromException(err, { message, name }));
     }
   }
 
@@ -884,23 +875,25 @@ export class Controller
   private async ensureWriter(
     tenure: symbol | null,
     message?: string,
-    statusKey?: string,
+    quiet?: boolean,
   ): Promise<void> {
     this.checkTenure(tenure);
     if (this.writer != null) return;
-    await this.doAcquire(message, statusKey);
+    await this.doAcquire(message, quiet);
     // A disabled controller drops the request without an error.
     if (!this.state.disabled) this.checkTenure(tenure);
   }
 
   private async withRetry(
     fn: () => Promise<void>,
-    message?: string,
-    tenure: symbol | null = this.tenure,
-    statusKey?: string,
+    {
+      message,
+      tenure = this.tenure,
+      quiet,
+    }: { message?: string; tenure?: symbol | null; quiet?: boolean } = {},
   ): Promise<void> {
     if (this.state.disabled) return;
-    await this.ensureWriter(tenure, message, statusKey);
+    await this.ensureWriter(tenure, message, quiet);
     const { writer } = this;
     try {
       await fn();
@@ -910,7 +903,7 @@ export class Controller
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
       // Another command can have opened the next writer already.
       if (writer != null && this.writer === writer) await this.closeWriter(writer);
-      await this.ensureWriter(tenure, message, statusKey);
+      await this.ensureWriter(tenure, message, quiet);
       await fn();
     }
   }
@@ -942,7 +935,7 @@ export class Controller
     await this.withRetry(
       async () =>
         await this.writer?.setAuthority(new Map(channels.map((k) => [k, value]))),
-      message,
+      { message },
     );
   }
 
