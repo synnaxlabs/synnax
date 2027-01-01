@@ -64,7 +64,7 @@ export const useHold = <E extends Element>({
   const delay = useMemoCompare(
     () => new TimeSpan(onClickDelay),
     ([prev], [next]) => new TimeSpan(prev).equals(next),
-    [onClickDelay],
+    [onClickDelay] as const,
   );
   const destructors = useDestructors();
   // The hold outlives the press's render, so it fires whatever onClick is current.

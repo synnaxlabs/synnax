@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -73,9 +74,9 @@ describe("Breadcrumb", () => {
       const c = render(<Breadcrumb.Breadcrumb>{segments}</Breadcrumb.Breadcrumb>);
       const links = c.getAllByRole("link");
       expect(links).toHaveLength(3);
-      expect(links[0].getAttribute("href")).toBe("/home");
-      expect(links[1].getAttribute("href")).toBe("/home/settings");
-      expect(links[2].getAttribute("href")).toBe("/home/settings/profile");
+      expect(mustAt(links, 0).getAttribute("href")).toBe("/home");
+      expect(mustAt(links, 1).getAttribute("href")).toBe("/home/settings");
+      expect(mustAt(links, 2).getAttribute("href")).toBe("/home/settings/profile");
     });
   });
 });

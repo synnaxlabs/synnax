@@ -38,7 +38,7 @@
 namespace driver::common {
 /// @brief how long a resource's status must stay unchanged before a scan on another
 /// rack takes the resource over.
-const auto TAKEOVER_THRESHOLD = x::telem::SECOND * 30;
+inline constexpr auto TAKEOVER_THRESHOLD = x::telem::SECOND * 30;
 
 /// @brief returned by a scanner whose scan failed in part. The scan task reports the
 /// error as a warning.

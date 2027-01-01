@@ -22,8 +22,8 @@ export const uniqueBy =
   ) =>
   (ctx: z.core.ParsePayload<T[]>): void => {
     const seen = new Set<T[K]>();
-    ctx.value.forEach((item, i) => {
-      if (skip?.(item) === true) return;
+    for (const [i, item] of ctx.value.entries()) {
+      if (skip?.(item) === true) continue;
       const value = item[key];
       if (seen.has(value))
         ctx.issues.push({
@@ -34,5 +34,5 @@ export const uniqueBy =
           path: [i, key],
         });
       else seen.add(value);
-    });
+    }
   };

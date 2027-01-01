@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
@@ -21,7 +22,10 @@ describe("recalculate", () => {
       "#ffffff": { lastUsed: now, count: 1, relevance: 0 },
     });
     // Recency carries 0.6 of the weight, so a year of disuse must cost most of it.
-    expect(next["#ffffff"].relevance - next["#000000"].relevance).toBeGreaterThan(0.3);
+    const { "#ffffff": recent, "#000000": old } = next;
+    assertDefined(recent);
+    assertDefined(old);
+    expect(recent.relevance - old.relevance).toBeGreaterThan(0.3);
   });
 
   it("should keep a color just picked over stale colors used twice", () => {
@@ -41,6 +45,6 @@ describe("recalculate", () => {
       "#000000": { lastUsed: now - day, count: 1, relevance: 0 },
       "#ffffff": { lastUsed: now + day, count: 1, relevance: 0 },
     });
-    expect(next["#ffffff"].relevance).toBeLessThanOrEqual(1);
+    expect(next["#ffffff"]?.relevance).toBeLessThanOrEqual(1);
   });
 });

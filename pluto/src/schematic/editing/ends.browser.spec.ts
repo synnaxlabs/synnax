@@ -549,12 +549,11 @@ describe("Schematic editing", () => {
             const on = Array.from({ length: steps }, (_, k) =>
               xy.translate(wall.from, xy.scale(wall.out, k * 0.5)),
             );
-            (await pixels(on)).forEach((c, k) =>
+            for (const [k, c] of (await pixels(on)).entries())
               expect(
                 Math.hypot(...c.map((v, j) => v - color[j])),
                 `wall ${i} at ${k}: ${c.join(",")}`,
-              ).toBeLessThan(48),
-            );
+              ).toBeLessThan(48);
           }
           // No pipe shows between the flange and the inside of the wall, across the
           // whole pipe.
@@ -570,9 +569,8 @@ describe("Schematic editing", () => {
           for (let v = back; v < face - 0.5; v += 1)
             for (let s = -half; s <= half; s += 1)
               grid.push(xy.translate(middle, xy.scale(out, v), xy.scale(across, s)));
-          (await pixels(grid)).forEach((c, k) =>
-            expect(chroma(c), `${c.join(",")} at ${k}`).toBeLessThan(32),
-          );
+          for (const [k, c] of (await pixels(grid)).entries())
+            expect(chroma(c), `${c.join(",")} at ${k}`).toBeLessThan(32);
         },
       );
 
@@ -604,12 +602,11 @@ describe("Schematic editing", () => {
           const on = Array.from({ length: Math.floor(face / 0.5) }, (_, k) =>
             xy.translate(wall.from, xy.scale(wall.out, k * 0.5)),
           );
-          (await pixels(on)).forEach((c, k) =>
+          for (const [k, c] of (await pixels(on)).entries())
             expect(
               Math.hypot(...c.map((v, j) => v - color[j])),
               `wall ${i} at ${k}: ${c.join(",")}`,
-            ).toBeLessThan(48),
-          );
+            ).toBeLessThan(48);
         }
       });
     });

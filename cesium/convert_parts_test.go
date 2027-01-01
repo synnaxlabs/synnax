@@ -190,7 +190,9 @@ var _ = Describe("Converted segments in parts", func() {
 			failed := &unreadFS{FS: disk}
 			failed.fail(".part")
 			errs := make(chan error, 8)
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			db, closeDB := openConverted(ctx, failed, watch, cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { errs <- err }))

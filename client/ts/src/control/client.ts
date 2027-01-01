@@ -89,13 +89,10 @@ const transferListener = (): query.ListenerSpec<channel.Key, KeyedState> => ({
     records: table.name,
     schema: updateZ,
     onChange: (updates) =>
-      table.batch(() =>
-        updates
-          .flatMap((u) => u.transfers)
-          .forEach(({ from, to }) => {
-            if (to == null) table.mirrorDelete([from.resource]);
-            else table.mirrorSet(to.resource, { key: to.resource, ...to });
-          }),
-      ),
+      table.batch(() => {
+        for (const { from, to } of updates.flatMap((u) => u.transfers))
+          if (to == null) table.mirrorDelete([from.resource]);
+          else table.mirrorSet(to.resource, { key: to.resource, ...to });
+      }),
   }),
 });

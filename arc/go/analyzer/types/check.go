@@ -94,9 +94,8 @@ func CheckConverted(
 	source antlr.ParserRuleContext,
 	reason string,
 ) error {
-	expected = cs.FixUnitOf(cs.ApplySubstitutions(expected))
-	actual = cs.FixUnitOf(cs.ApplySubstitutions(actual))
-	expected.Unit, actual.Unit = nil, nil
+	expected = types.WithUnit(cs.FixUnitOf(cs.ApplySubstitutions(expected)), nil)
+	actual = types.WithUnit(cs.FixUnitOf(cs.ApplySubstitutions(actual)), nil)
 	if expected.Kind == types.KindVariable && actual.Kind == types.KindVariable {
 		if constrainedTo(expected, types.KindIntegerConstant) !=
 			constrainedTo(actual, types.KindIntegerConstant) {

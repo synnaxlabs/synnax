@@ -31,13 +31,12 @@ describe("Where", () => {
             client,
             records.map(([, d]) => d.rack),
           );
-          records.forEach(([, d]) => keys.set(d.key, uuid.create()));
+          for (const [, d] of records) keys.set(d.key, uuid.create());
           // Digits keep the vector prefixes, and add no letters for a contains case to
           // match.
           const suffix = TimeStamp.now().valueOf().toString();
-          records.forEach(([, { name }]) =>
-            [name, name.toLowerCase()].forEach((n) => names.set(n, `${n} ${suffix}`)),
-          );
+          for (const [, { name }] of records)
+            for (const n of [name, name.toLowerCase()]) names.set(n, `${n} ${suffix}`);
           return {
             keys: new Map(
               records.map(([alias, d]) => [alias, keys.get(d.key) ?? d.key]),
