@@ -260,8 +260,8 @@ beside the line streams every sample.
   pane has no table to draw it.
 - Labels name the ends of the line: "2 min ago" and "Now". The plot of a channel that
   stopped ends at its newest sample, so it shows clock times there, and the age of that
-  sample at the top right. Its number takes the warning color and its line dims, as in a
-  table. Hairlines name the highest and the lowest value on the line.
+  sample at the top right. Its number takes the warning color, and its line keeps its
+  own. Hairlines name the highest and the lowest value on the line.
 - The plot and its number take 44% of the pane between the name and the actions, at
   least 156 px, whatever the channel holds. A long calculation wraps and fades below
   them. In the pane under the list, they take the left half and the facts take the
