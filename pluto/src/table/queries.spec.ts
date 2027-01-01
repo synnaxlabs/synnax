@@ -1044,6 +1044,50 @@ describe("table queries", () => {
       });
     });
 
+    describe("a step of a setpoint", () => {
+      const stepPath = deep.path<table.SetpointCellConfig>().step;
+      const setpoint = (step?: number): table.SetpointCellConfig =>
+        table.CELL_CONFIG_SCHEMAS.setpoint.parse({ variant: "setpoint", step });
+      const WITH_STEP = Table.Cell.minWidthOf(setpoint(10));
+
+      const renderSetpoint = async (size: number) => {
+        const { key } = await createTable();
+        await client.tables.dispatch(key, [
+          table.setCell({ cell: { key: "a", config: setpoint() } }),
+          table.resizeCol({ key: "c0", size }),
+        ]);
+        return await renderHookSuspended(
+          () => ({
+            cell: Table.useCellForm({ key, cellKey: "a" }),
+            columns: Table.useColumns({ key }),
+            undo: Table.useUndo({ key }),
+          }),
+          { wrapper },
+        );
+      };
+
+      it("should widen a column too narrow for the step buttons, as one undo step", async () => {
+        const narrow = Table.Cell.minWidthOf(setpoint());
+        const { result } = await renderSetpoint(narrow);
+        act(() => result.current.cell.form.set(stepPath, 10));
+        await waitFor(() => expect(result.current.columns[0].size).toBe(WITH_STEP));
+        expect(result.current.columns[1].size).toBe(100);
+        await act(async () => expect(await result.current.cell.flush()).toBe(true));
+        await act(async () => result.current.undo.undo());
+        await waitFor(() => expect(result.current.columns[0].size).toBe(narrow));
+        expect(result.current.cell.form.get(stepPath, { optional: true })?.value).toBe(
+          undefined,
+        );
+      });
+
+      it("should keep the width of a column with room for them", async () => {
+        const { result } = await renderSetpoint(WITH_STEP + 1);
+        act(() => result.current.cell.form.set(stepPath, 10));
+        await act(async () => expect(await result.current.cell.flush()).toBe(true));
+        expect(result.current.columns[0].size).toBe(WITH_STEP + 1);
+      });
+    });
+
     it("should show a remote edit to the cell", async () => {
       const created = await createTable();
       const { result } = await renderForm(created.key);

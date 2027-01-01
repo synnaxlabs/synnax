@@ -15,6 +15,7 @@ import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { preprocess } from "@/table/preprocess";
 import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
@@ -230,7 +231,8 @@ const useDocumentCellForm = Flux.createDocumentForm<
   table.Key,
   table.Table,
   typeof Cell.configZ,
-  RowCellParams
+  RowCellParams,
+  table.Action
 >({
   name: "table cell",
   schema: Cell.configZ,
@@ -238,6 +240,7 @@ const useDocumentCellForm = Flux.createDocumentForm<
   useEnsure,
   toValues: ({ rows }, query) => cellIn(rows, query)?.config,
   pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
+  preprocess,
 });
 
 const useCellFormBase = (query: CellParams) =>
