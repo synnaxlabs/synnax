@@ -148,41 +148,41 @@ var _ = Describe("Keys of a restored Core", func() {
 		},
 	)
 
-	It(
-		"Should log in with an API key, and keep the secrets and the users, "+
-			"without the key file",
-		SpecTimeout(time.Minute),
-		func(ctx SpecContext) {
+	Describe("With no key file", func() {
+		var (
+			restored, token string
+			before          user.User
+			stored          secret.Secret
+			root            = auth.Credentials{
+				Username: "root",
+				Password: "synnax-password",
+			}
+		)
+		logIn := func(ctx context.Context, l *service.Layer, v auth.ProofVariant) error {
+			_, _, err := l.Auth.LogIn(ctx, auth.Proof{Variant: v}, nil)
+			return err
+		}
+		rootOf := func(ctx context.Context, l *service.Layer, db *gorp.DB) user.User {
+			GinkgoHelper()
+			var u user.User
+			Expect(l.User.NewRetrieve().
+				Where(user.MatchRootUser(true)).
+				Entry(&u).
+				Exec(ctx, db)).To(Succeed())
+			return u
+		}
+		BeforeEach(func(ctx SpecContext) {
 			tmp := GinkgoT().TempDir()
 			backup := filepath.Join(tmp, "backup.tar")
-			restored := filepath.Join(tmp, "restored")
-			root := auth.Credentials{Username: "root", Password: "synnax-password"}
-			newRoot := auth.Credentials{Username: "root", Password: "another-password"}
-			logIn := func(l *service.Layer, v auth.ProofVariant) error {
-				_, _, err := l.Auth.LogIn(ctx, auth.Proof{Variant: v}, nil)
-				return err
-			}
-			rootOf := func(l *service.Layer, db *gorp.DB) user.User {
-				GinkgoHelper()
-				var u user.User
-				Expect(l.User.NewRetrieve().
-					Where(user.MatchRootUser(true)).
-					Entry(&u).
-					Exec(ctx, db)).To(Succeed())
-				return u
-			}
-			var (
-				before user.User
-				token  string
-				stored = secret.Secret{Variant: secret.StoredSecret{
-					Base: secret.Base{Name: "Key of a link"},
-				}}
-			)
+			restored = filepath.Join(tmp, "restored")
+			stored = secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "Key of a link"},
+			}}
 			inCore(ctx, filepath.Join(tmp, "lost"), func(
 				l *service.Layer,
 				n testutil.Node,
 			) {
-				before = rootOf(l, n.DB)
+				before = rootOf(ctx, l, n.DB)
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					if _, token, err = l.APIKey.NewWriter(tx).
 						Create(ctx, before.ResourceID(), "Driver", apikey.Expiry{}); err != nil {
@@ -193,22 +193,42 @@ var _ = Describe("Keys of a restored Core", func() {
 				f := MustSucceed(os.Create(filepath.Clean(backup)))
 				Expect(n.Storage.WriteBackup(ctx, f)).To(Succeed())
 				Expect(f.Close()).To(Succeed())
-			}, service.LayerConfig{RootCredentials: root})
-
+			}, service.LayerConfig{
+				SecretsKey:      secret.EncryptionKey{1},
+				RootCredentials: root,
+			})
 			cmd := restore.NewCmd()
 			cmd.SetOut(io.Discard)
 			cmd.SetErr(io.Discard)
 			cmd.SetArgs([]string{backup, "--yes", "--data", restored})
 			Expect(cmd.Execute()).To(Succeed())
+		}, NodeTimeout(time.Minute))
 
+		It("Should clear no value when the settings give the key", func(
+			ctx SpecContext,
+		) {
 			inCore(ctx, restored, func(l *service.Layer, n testutil.Node) {
-				Expect(logIn(l, auth.APIKeyProof{
-					Key: token,
-				})).To(Succeed())
-				Expect(logIn(l, auth.PasswordProof{Credentials: root})).
+				Expect(logIn(ctx, l, auth.PasswordProof{Credentials: root})).
+					To(Succeed())
+				Expect(l.Secret.Reveal(ctx, n.DB, stored.Base().Key)).
+					To(HaveKeyWithValue(stored.Base().Key, []byte("value")))
+			}, service.LayerConfig{
+				SecretsKey:      secret.EncryptionKey{1},
+				RootCredentials: root,
+			})
+		}, SpecTimeout(time.Minute))
+
+		It("Should log in with an API key, and keep the secrets and the users", func(
+			ctx SpecContext,
+		) {
+			newRoot := auth.Credentials{Username: "root", Password: "another-password"}
+			inCore(ctx, restored, func(l *service.Layer, n testutil.Node) {
+				Expect(logIn(ctx, l, auth.APIKeyProof{Key: token})).To(Succeed())
+				Expect(logIn(ctx, l, auth.PasswordProof{Credentials: root})).
 					To(MatchError(auth.ErrInvalidCredentials))
-				Expect(logIn(l, auth.PasswordProof{Credentials: newRoot})).To(Succeed())
-				Expect(rootOf(l, n.DB)).To(Equal(before))
+				Expect(logIn(ctx, l, auth.PasswordProof{Credentials: newRoot})).
+					To(Succeed())
+				Expect(rootOf(ctx, l, n.DB)).To(Equal(before))
 				Expect(l.Secret.Reveal(ctx, n.DB, stored.Base().Key)).Error().
 					To(MatchError(ContainSubstring(
 						`secret "Key of a link" has no value since the secrets key was reset`,
@@ -217,6 +237,6 @@ var _ = Describe("Keys of a restored Core", func() {
 				SecretsKey:      secret.EncryptionKey{2},
 				RootCredentials: newRoot,
 			})
-		},
-	)
+		}, SpecTimeout(time.Minute))
+	})
 })

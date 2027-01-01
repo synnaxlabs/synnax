@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
-	layer "github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -39,9 +38,9 @@ then has the records, the users, and the identity of the Core that made the back
 Stop the Core first. Without --data, the command uses the data directory of the Core
 service, if there is one.
 
-Give the secrets.key file of the old Core, or put it in the data folder. Without it, the
-first start clears the value of every stored secret and the password of every user. The
-first start also turns off the auto start of every task.
+Give the secrets.key file of the old Core, or put it in the data folder. When the first
+start does not have that key, it clears the value of every stored secret and the password
+of every user. The first start also turns off the auto start of every task.
 
 To go back to a backup that an update made, run synnax update undo.`
 
@@ -134,15 +133,17 @@ identity damage each other's data.
 `
 
 // lostKeyText says what a restore without the key of the backup costs, before the
-// question.
+// question. The command does not know the settings of the Core that starts.
 const lostKeyText = `
-The first start clears what only the secrets.key file of the old Core opens:
+Unless the settings of this Core give the secrets key of the old Core, its first start
+clears:
   - the value of every stored secret, such as the password of a device or the API key
     of a link
   - the password of every user
 
 The secrets and the users stay, and so do the API keys that log in to this Core. If you
-can still get the file, answer no, and give it with --secrets-key-file.
+can still get the secrets.key file of the old Core, answer no, and give it to this
+command with --secrets-key-file.
 `
 
 const question = "Is the old Core off, and will it stay off?"
@@ -216,8 +217,10 @@ func (r *restore) run(ctx context.Context) error {
 	if r.isKeyLost {
 		_, err = fmt.Fprintf(
 			r.out,
-			"\nRestored the backup. The Core can start.\nIts first start sets the "+
-				"password of the root user from --%s, or writes a new one to %s.\n",
+			"\nRestored the backup. The Core can start.\nUnless the settings of this "+
+				"Core give the secrets key of the old Core, its first start clears the "+
+				"secrets and the passwords.\nIt then sets the password of the root "+
+				"user from --%s, or writes a new one to %s.\n",
 			start.FlagPassword,
 			filepath.Join(r.dir, start.RootPasswordFilename),
 		)
@@ -238,15 +241,14 @@ func (r *restore) run(ctx context.Context) error {
 	return err
 }
 
-// change prepares store for the first start. Without the key of the backup, it starts
-// the reset of the secrets key, which that start finishes.
+// change prepares store for the first start. Without the key of the backup, it allows
+// that start to reset the secrets key. The start decides, because its settings can give
+// the key of the backup.
 func (r *restore) change(ctx context.Context, store kv.DB) error {
 	if err := skipLostKeys(ctx, store); err != nil || !r.isKeyLost {
 		return err
 	}
-	// A random key opens no data key, so the reset deletes each of them. No later start
-	// needs the random key.
-	return layer.ResetSecretsKey(ctx, gorp.Wrap(store), secret.NewEncryptionKey())
+	return secret.AllowReset(ctx, store)
 }
 
 // skipLostKeys raises the key counters in store past the keys that the lost Core could

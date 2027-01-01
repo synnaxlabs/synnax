@@ -328,11 +328,36 @@ func (c LayerConfig) Validate() error {
 // hash.
 const passwordDataKeyKey = "sy_password_data_key"
 
-// ResetSecretsKey starts a reset when k does not open the secrets or the passwords in
-// db, and changes nothing when it does. The next OpenLayer on db finishes the reset: it
-// clears the value of each stored secret and the password of each user.
-func ResetSecretsKey(ctx context.Context, db *gorp.DB, k secret.EncryptionKey) error {
-	return secret.ResetEncryptionKey(ctx, db, k, passwordDataKeyKey)
+// startReset starts a reset of the secrets key when the config or a restore allows one
+// and SecretsKey does not open the stored data. It reports whether a reset is pending,
+// also one that an earlier start did not finish.
+func (c LayerConfig) startReset(ctx context.Context) (pending bool, err error) {
+	db := c.Distribution.DB
+	allowed, err := secret.ResetAllowed(db)
+	if err != nil {
+		return false, err
+	}
+	if allowed || c.SecretsKeyResetAllowed {
+		if err = secret.ResetEncryptionKey(
+			ctx,
+			db,
+			c.SecretsKey,
+			passwordDataKeyKey,
+		); err != nil {
+			return false, err
+		}
+	}
+	if pending, err = secret.ResetPending(db); err != nil {
+		return false, err
+	}
+	if pending {
+		c.L.Warn("the secrets key was reset, so the Core clears the value of each " +
+			"stored secret and the password of each user")
+	} else if c.SecretsKeyResetAllowed {
+		c.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
+			"Core resets nothing. Remove --reset-secrets-key")
+	}
+	return pending, nil
 }
 
 // Layer contains all relevant services within the Synnax service layer.
@@ -652,21 +677,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
-	if cfg.SecretsKeyResetAllowed {
-		if err = ResetSecretsKey(ctx, cfg.Distribution.DB, cfg.SecretsKey); err != nil {
-			return nil, err
-		}
-	}
-	resetPending, err := secret.ResetPending(cfg.Distribution.DB)
+	resetPending, err := cfg.startReset(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if resetPending {
-		cfg.L.Warn("the secrets key was reset, so the Core clears the value of each " +
-			"stored secret and the password of each user")
-	} else if cfg.SecretsKeyResetAllowed {
-		cfg.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
-			"Core resets nothing. Remove --reset-secrets-key")
 	}
 	// A wrong secrets key must fail before any service stores data under it, such as
 	// the data key of the password hashes.

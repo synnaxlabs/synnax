@@ -117,7 +117,8 @@ API keys still log in, because the Core stores only their hashes. The API key th
 secret, so give such a link a new API key.
 
 [`synnax restore`](/reference/enterprise/cli-reference#restore) without the secrets key
-of the backup prepares the same reset. The next start then needs no flag.
+of the backup allows the same reset on the first start, with no flag. When the settings
+of the Core give the key of the backup, that start clears nothing.
 
 If the Core stops before the reset completes, start it again with `--reset-secrets-key`.
 When the key opens the stored data, the flag does nothing, and the Core logs a warning

@@ -139,22 +139,27 @@ var _ = Describe("Restore", func() {
 		Expect(secret.WriteEncryptionKey(placed, k)).To(Succeed())
 		return placed
 	}
-	// isResetPending reports whether the next start on dir clears the secrets.
-	isResetPending := func(ctx context.Context) bool {
+	// isResetAllowed reports whether the next start on dir may clear the secrets.
+	isResetAllowed := func(ctx context.Context) bool {
 		GinkgoHelper()
 		l := openDir(ctx, dir)
-		pending := MustSucceed(secret.ResetPending(l.KV))
+		allowed := MustSucceed(secret.ResetAllowed(l.KV))
+		Expect(MustSucceed(secret.ResetPending(l.KV))).To(BeFalse())
 		Expect(l.Close(ctx)).To(Succeed())
-		return pending
+		return allowed
 	}
 	// beThePrice matches the text that says what a restore without the key costs.
 	beThePrice := SatisfyAll(
+		ContainSubstring(
+			"Unless the settings of this Core give the secrets key of the "+
+				"old Core, its first start\nclears:\n",
+		),
 		ContainSubstring("the value of every stored secret, such as the password of a "+
 			"device or the API key\n    of a link\n"),
 		ContainSubstring("the password of every user\n"),
 	)
 
-	It("Should say what a restore with no key file costs, and reset", func(
+	It("Should say what a restore with no key file costs, and allow it", func(
 		ctx SpecContext,
 	) {
 		out := MustSucceed(run(strings.NewReader("y\n"), backup))
@@ -168,7 +173,7 @@ var _ = Describe("Restore", func() {
 			Not(ContainSubstring("The secrets key is in")),
 		))
 		Expect(filepath.Join(dir, "secrets.key")).ToNot(BeAnExistingFile())
-		Expect(isResetPending(ctx)).To(BeTrue())
+		Expect(isResetAllowed(ctx)).To(BeTrue())
 	})
 
 	It("Should use the right key in the data folder with no flag, and say so", func(
@@ -184,10 +189,10 @@ var _ = Describe("Restore", func() {
 		))
 		Expect(out).To(ContainSubstring("The secrets key is in " + placed))
 		Expect(secret.ReadEncryptionKey(placed)).To(Equal(key))
-		Expect(isResetPending(ctx)).To(BeFalse())
+		Expect(isResetAllowed(ctx)).To(BeFalse())
 	})
 
-	It("Should say that the key in the data folder is another one, and reset", func(
+	It("Should say that the key in the data folder is another one, and allow it", func(
 		ctx SpecContext,
 	) {
 		other := secret.NewEncryptionKey()
@@ -202,7 +207,7 @@ var _ = Describe("Restore", func() {
 			beThePrice,
 		))
 		Expect(secret.ReadEncryptionKey(placed)).To(Equal(other))
-		Expect(isResetPending(ctx)).To(BeTrue())
+		Expect(isResetAllowed(ctx)).To(BeTrue())
 	})
 
 	It("Should refuse a file in the data folder that holds no key", func() {
