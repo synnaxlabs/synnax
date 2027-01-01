@@ -378,19 +378,17 @@ func isFuncParamList(tokens, all []antlr.Token) bool {
 		case parser.ArcLexerRPAREN:
 			parenDepth++
 		case parser.ArcLexerLPAREN:
-			if parenDepth > 0 {
-				parenDepth--
-			} else {
+			if parenDepth == 0 {
 				return isInputListParen(tokens, i)
 			}
+			parenDepth--
 		case parser.ArcLexerRBRACE:
 			braceDepth++
 		case parser.ArcLexerLBRACE:
-			if braceDepth > 0 {
-				braceDepth--
-			} else {
+			if braceDepth == 0 {
 				return isTriggerListBrace(tokens, all, i)
 			}
+			braceDepth--
 		}
 	}
 	return false
@@ -531,27 +529,24 @@ func isExpressionLevelComma(tokens []antlr.Token) bool {
 		case parser.ArcLexerRPAREN:
 			parenDepth++
 		case parser.ArcLexerLPAREN:
-			if parenDepth > 0 {
-				parenDepth--
-			} else {
+			if parenDepth == 0 {
 				return braceDepth == 0
 			}
+			parenDepth--
 		case parser.ArcLexerRBRACKET:
 			bracketDepth++
 		case parser.ArcLexerLBRACKET:
-			if bracketDepth > 0 {
-				bracketDepth--
-			} else {
+			if bracketDepth == 0 {
 				return braceDepth == 0
 			}
+			bracketDepth--
 		case parser.ArcLexerRBRACE:
 			braceDepth++
 		case parser.ArcLexerLBRACE:
-			if braceDepth > 0 {
-				braceDepth--
-			} else {
+			if braceDepth == 0 {
 				return false
 			}
+			braceDepth--
 		}
 	}
 	return false
@@ -614,11 +609,10 @@ func isAuthorityEntryContext(tokens []antlr.Token) bool {
 		case parser.ArcLexerRPAREN:
 			parenDepth++
 		case parser.ArcLexerLPAREN:
-			if parenDepth > 0 {
-				parenDepth--
-			} else {
+			if parenDepth == 0 {
 				return i > 0 && tokens[i-1].GetTokenType() == parser.ArcLexerAUTHORITY
 			}
+			parenDepth--
 		}
 	}
 	return false

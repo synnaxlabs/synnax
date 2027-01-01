@@ -66,6 +66,10 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before Arc reserved the word struct can use it as a name.
+	if env.Version < v5.Version {
+		a = v5.HoldStructs(a)
+	}
 	// A file written before the paren rule can hold a space before a paren.
 	a = v5.TouchArc(a)
 	// A file written before a variable declared a body has a named top-level body.

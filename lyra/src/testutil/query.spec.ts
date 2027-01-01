@@ -56,7 +56,7 @@ describe("createElementError", () => {
     ).rejects.toThrow(MARKER);
     const tries = messages.slice(0, -1);
     expect(tries.length).toBeGreaterThan(0);
-    tries.forEach((message) => expect(message).not.toContain(MARKER));
+    for (const message of tries) expect(message).not.toContain(MARKER);
   });
 
   it("should print the DOM once when a find times out", async () => {

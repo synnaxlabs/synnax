@@ -58,14 +58,13 @@ const TESTS: Array<[string, UnknownAction, keyof WindowProps, unknown]> = [
 ];
 
 describe("sync", () => {
-  TESTS.forEach(([name, action, prop, expected]) => {
+  for (const [name, action, prop, expected] of TESTS)
     it(`should apply ${name} to the window`, async () => {
       const runtime = new MockRuntime<StoreState>(true, { key: MAIN_WINDOW });
       const store = await configureMockStore(runtime);
       store.dispatch(action);
       await expect.poll(() => runtime.props[prop]).toStrictEqual(expected);
     });
-  });
 
   it("should remove a window that fails to create and create the rest", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});

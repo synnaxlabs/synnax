@@ -52,7 +52,7 @@ var _ = Describe("API", func() {
 			key  = MustSucceed(rsa.GenerateKey(rand.Reader, 2048))
 			text = pem.EncodeToMemory(MustSucceed(xpem.FromPrivateKey(key)))
 			app  = host.App{ClientID: "Iv23fridge", PrivateKey: text}
-			now  = time.Date(2026, 12, 27, 18, 0, 0, 0, time.UTC)
+			now  = time.Date(2026, time.December, 27, 18, 0, 0, 0, time.UTC)
 			end  = now.Add(time.Hour)
 		)
 
@@ -214,7 +214,7 @@ var _ = Describe("API", func() {
 					To(Equal(expires))
 			},
 			Entry("a date", map[string]any{"expires_at": "2027-01-20"},
-				time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC)),
+				time.Date(2027, time.January, 20, 0, 0, 0, 0, time.UTC)),
 			Entry("no end", map[string]any{"expires_at": nil}, time.Time{}),
 		)
 
