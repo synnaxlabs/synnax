@@ -2435,6 +2435,61 @@ var _ = Describe("Copy", func() {
 		)
 
 		DescribeTable(
+			"Should not cross when made right after a move to where no policy covers it",
+			func(ctx SpecContext, movesFolder bool) {
+				tanks := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+				pumps := group.Group{Name: "Pumps", Scope: resource.TypeChannel}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := here.Group.NewWriter(tx)
+					if err := w.Create(ctx, &tanks); err != nil {
+						return err
+					}
+					return w.Create(ctx, &pumps)
+				})).To(Succeed())
+				keys := here.channels(ctx, &pumps.Key, "p_01")
+				move := func(to *group.Key) {
+					GinkgoHelper()
+					Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						if !movesFolder {
+							if to == nil {
+								to = &pumps.Key
+							}
+							return here.Channel.NewWriter(tx).SetGroup(ctx, to, keys...)
+						}
+						var parent *resource.ID
+						if to != nil {
+							parent = new(group.ResourceID(*to))
+						}
+						return here.Group.NewWriter(tx).
+							SetParent(ctx, parent, pumps.Key)
+					})).To(Succeed())
+				}
+				here.store(ctx, keys, 1, 2, 3, 4, 5)
+				here.apply(ctx, everything().except(group.ResourceID(tanks.Key)))
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5)
+				here.settle(ctx, keys, 5)
+				By("Cutting the link, as the worker of a link that is up looks at once")
+				here.cut(line)
+				here.awaitPolicies(ctx)
+				move(&tanks.Key)
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, telem.SecondTS.Range(3*telem.SecondTS),
+				)).To(Succeed())
+				move(nil)
+				here.restore(line)
+				here.store(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 9)
+				By("Making a later delete cross, which an earlier one would do first")
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (4 * telem.SecondTS).Range(5*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 3, 5, 9)
+			},
+			Entry("of its channel", false),
+			Entry("of its folder", true),
+		)
+
+		DescribeTable(
 			"Should never cross for samples that go while no policy covers them",
 			func(
 				ctx SpecContext,

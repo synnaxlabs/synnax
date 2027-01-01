@@ -13,6 +13,7 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -27,12 +28,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/cover"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/config"
@@ -234,7 +235,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 	// Commits come before deletes: onCommit then sees each commit that can follow a
 	// delete, and the snapshot reads each one that it missed.
 	if err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		r.progress.deliver(gorp.SeqOf(snap), cover.ChangeNone)
+		r.progress.deliver(gorp.SeqOf(snap), false)
 		return nil
 	}); err != nil {
 		return nil, errors.Combine(err, r.Close())
@@ -247,10 +248,9 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 
 // onCommit makes Run and the workers look again after a change of what they copy. It
 // runs in the commit, so it only looks at what changed.
-func (r *Runtime) onCommit(_ context.Context, c gorp.Commit) {
-	changesCopies := r.cfg.changesCopies(c)
-	r.progress.onCommit(c, changesCopies)
-	if !changesCopies {
+func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
+	r.progress.onCommit(ctx, c)
+	if !r.cfg.changesCopies(c) {
 		return
 	}
 	r.mu.Lock()
@@ -289,6 +289,18 @@ func (c Config) changesCopies(commit gorp.Commit) bool {
 		return true
 	}
 	return false
+}
+
+// changesCoverage reports whether commit can change which stored channels the policies
+// cover: it changed a policy, or a channel or a folder that it did not create. Both can
+// move, and the name of a channel decides whether it is a metric.
+func (c Config) changesCoverage(commit gorp.Commit) bool {
+	return c.changesPolicies(commit) ||
+		slices.ContainsFunc(commit.Changes, func(ch gorp.Change) bool {
+			return ch.Kind == gorp.ChangeUpdate &&
+				(ch.Record.Table == string(resource.TypeChannel) ||
+					ch.Record.Table == string(resource.TypeGroup))
+		})
 }
 
 // changesPolicies reports whether c changed a rule or a destination.

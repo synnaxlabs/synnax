@@ -147,7 +147,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	p, ok := r.byCore[there]
 	if !ok {
 		p = newProgress(r.cfg, r.memories, there)
-		p.coverage.Deliver(r.delivered, cover.ChangeNone)
+		p.coverage.Deliver(r.delivered, false)
 		r.byCore[there] = p
 	}
 	return p
@@ -231,10 +231,10 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 }
 
 // onCommit makes the next save look whether the link of each progress is gone, once c
-// deleted a link. After a change of a rule or a destination, no delete crosses until
-// the Runtime has read them. It runs in the commit, and a save waits in its own commit
+// deleted a link. After a change of what the policies cover, no delete crosses until
+// the Runtime has read it. It runs in the commit, and a save waits in its own commit
 // for this one, so it takes no lock that anything holds over a transaction.
-func (r *registry) onCommit(c gorp.Commit, changesCopies bool) {
+func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			for _, p := range r.all() {
@@ -242,22 +242,17 @@ func (r *registry) onCommit(c gorp.Commit, changesCopies bool) {
 			}
 		}
 	}
-	change := cover.ChangeNone
-	if r.cfg.changesPolicies(c) {
-		change = cover.ChangePolicy
-	} else if changesCopies {
-		change = cover.ChangeCovered
-	}
-	r.deliver(c.Seq, change)
+	r.deliver(c.Seq, r.cfg.changesCoverage(c))
 }
 
-// deliver gives the commit with number seq to each progress.
-func (r *registry) deliver(seq uint64, change cover.Change) {
+// deliver gives the commit with number seq to each progress. changes is true when it
+// can change which deletes cross.
+func (r *registry) deliver(seq uint64, changes bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.delivered = max(r.delivered, seq)
 	for _, p := range r.byCore {
-		if p.coverage.Deliver(seq, change) {
+		if p.coverage.Deliver(seq, changes) {
 			p.unsaved.Store(true)
 		}
 	}

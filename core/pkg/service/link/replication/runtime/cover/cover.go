@@ -51,9 +51,9 @@ type Coverage struct {
 	// policies holds what the last Set read, and is valid only while isRead is true.
 	policies Policies
 	isRead   bool
-	// doubted is the last commit that changed a policy, and changed the last one that
-	// changed a policy or what one covers.
-	doubted, changed uint64
+	// changed is the last commit that can have changed which deletes the policies let
+	// cross. Until a Set reads it, policies is in doubt.
+	changed uint64
 	// delivered is the last commit that Deliver got.
 	delivered uint64
 	// undecided holds the deletes from while policies was not valid or in doubt, oldest
@@ -69,8 +69,8 @@ type undecided struct {
 	channel   channel.Key
 	timeRange telem.TimeRange
 	end       telem.TimeStamp
-	// from is the last commit before the delete that changed a policy or what one
-	// covers, and until the first one after it, or zero.
+	// from is the last change before the delete, and until the first one after it, or
+	// zero.
 	from, until uint64
 }
 
@@ -98,34 +98,19 @@ func (c *Coverage) Track(keys channel.Keys) {
 	})
 }
 
-// Change is what one commit changed for the policies of a link.
-type Change uint8
-
-const (
-	// ChangeNone is a commit that changed nothing that the policies depend on.
-	ChangeNone Change = iota
-	// ChangeCovered is a commit that changed no policy, but maybe which channels the
-	// policies cover, such as the move of a channel.
-	ChangeCovered
-	// ChangePolicy is a commit that changed a policy.
-	ChangePolicy
-)
-
-// Deliver notes what the commit with number seq changed. Commits come in order, and a
-// commit that is left out must be older than any delete that Lose gets. After a
-// ChangePolicy, the other Core keeps what is deleted here until a Set that read the
-// commit: it can still be deleted there later, and what is deleted there cannot come
-// back. Such a delete then crosses where that Set allows it, unless the Set also read a
-// later change, since no Set saw the policies of the delete then. Deliver returns true
-// when a delete that waited now crosses.
-func (c *Coverage) Deliver(seq uint64, change Change) (crosses bool) {
+// Deliver notes the commit with number seq. changes is true when it can change which
+// deletes the policies let cross. Commits come in order, and a commit that is left out
+// must
+// be older than any delete that Lose gets. After a change, the other Core keeps what is
+// deleted here until a Set that read the commit: it can still be deleted there later,
+// and what is deleted there cannot come back. Such a delete then crosses where that Set
+// allows it, unless the Set also read a later change, since no Set saw the policies of
+// the delete then. Deliver returns true when a delete that waited now crosses.
+func (c *Coverage) Deliver(seq uint64, changes bool) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.delivered = max(c.delivered, seq)
-	if change == ChangePolicy {
-		c.doubted = max(c.doubted, seq)
-	}
-	if change != ChangeNone {
+	if changes {
 		c.changed = max(c.changed, seq)
 		for i, u := range c.undecided {
 			if u.from < seq && (u.until == 0 || seq < u.until) {
@@ -217,7 +202,7 @@ func (c *Coverage) Lose(
 		return false
 	}
 	if crosses {
-		if !c.isRead || c.policies.Seq < c.doubted {
+		if !c.isRead || c.policies.Seq < c.changed {
 			c.undecided = append(c.undecided, undecided{
 				channel: key, timeRange: tr, end: end, from: c.changed,
 			})
