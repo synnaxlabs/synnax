@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -240,6 +242,7 @@ var _ = Describe("Metadata", Ordered, func() {
 })
 
 var _ = Describe("Dispatch", func() {
+	type frame = actions.Scoped[string, metadata.Action]
 	var (
 		db          *gorp.DB
 		metadataSvc *metadata.Service
@@ -312,5 +315,46 @@ var _ = Describe("Dispatch", func() {
 		other := metadata.Pair{Range: r.Key, Key: "other"}
 		Expect(apply(ctx, other.GorpKey(), set("value", "after"))).
 			To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should broadcast a set and an applied batch", func(ctx SpecContext) {
+		rec := &Recorder[string, metadata.Action]{}
+		DeferCleanup(metadataSvc.Actions().OnChange(rec.Record))
+		created := []metadata.Pair{
+			{Range: r.Key, Key: "a", Value: "1"},
+			{Range: r.Key, Key: "b", Value: "2"},
+		}
+		Expect(write(ctx, func(w metadata.Writer) error {
+			return w.Create(ctx, created...)
+		})).To(Succeed())
+		Expect(apply(ctx, pair.GorpKey(), set("value", "after"))).To(Succeed())
+		frames := rec.Snapshot()
+		Expect(frames).To(Equal([]frame{
+			{
+				Key:         created[0].GorpKey(),
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions: []metadata.Action{
+					metadata.NewCreateAction(metadata.CreatePayload{Pair: created[0]}),
+				},
+			},
+			{
+				Key:         created[1].GorpKey(),
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions: []metadata.Action{
+					metadata.NewCreateAction(metadata.CreatePayload{Pair: created[1]}),
+				},
+			},
+			{
+				Key:         pair.GorpKey(),
+				DispatchKey: "dk",
+				Seq:         frames[2].Seq,
+				ID:          frames[2].ID,
+				Actions:     []metadata.Action{set("value", "after")},
+			},
+		}))
 	})
 })
