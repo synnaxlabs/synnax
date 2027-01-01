@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,10 +131,106 @@ var _ = Describe("Restore", func() {
 		Expect(entries()).To(BeEmpty())
 	})
 
-	It("Should take the key file that is already in the data folder", func() {
+	// place makes the data folder with a secrets.key file that holds k.
+	place := func(k secret.EncryptionKey) string {
+		GinkgoHelper()
 		Expect(os.Mkdir(dir, 0o700)).To(Succeed())
 		placed := filepath.Join(dir, "secrets.key")
-		Expect(secret.WriteEncryptionKey(placed, key)).To(Succeed())
+		Expect(secret.WriteEncryptionKey(placed, k)).To(Succeed())
+		return placed
+	}
+	// isResetAllowed reports whether the next start on dir may clear the secrets.
+	isResetAllowed := func(ctx context.Context) bool {
+		GinkgoHelper()
+		l := openDir(ctx, dir)
+		allowed := MustSucceed(secret.ResetAllowed(l.KV))
+		Expect(MustSucceed(secret.ResetPending(l.KV))).To(BeFalse())
+		Expect(l.Close(ctx)).To(Succeed())
+		return allowed
+	}
+	// beThePrice matches the text that says what a restore without the key costs.
+	beThePrice := SatisfyAll(
+		ContainSubstring(
+			"Unless the settings of this Core give the secrets key of the "+
+				"old Core, its first start\nclears:\n",
+		),
+		ContainSubstring("the value of every stored secret, such as the password of a "+
+			"device or the API key\n    of a link\n"),
+		ContainSubstring("the password of every user\n"),
+	)
+
+	It("Should say what a restore with no key file costs, and allow it", func(
+		ctx SpecContext,
+	) {
+		out := MustSucceed(run(strings.NewReader("y\n"), backup))
+		price, _, asked := strings.Cut(out, "Is the old Core off")
+		Expect(asked).To(BeTrue())
+		Expect(price).To(SatisfyAll(beThePrice, Not(ContainSubstring("The file "))))
+		Expect(out).To(SatisfyAll(
+			ContainSubstring("Restored the backup."),
+			ContainSubstring(
+				"Unless the settings of this Core give the secrets key of "+
+					"the old Core, its first start clears the secrets and the passwords.",
+			),
+			ContainSubstring("from --password, or writes a new one to "+
+				filepath.Join(dir, "root-password")),
+			Not(ContainSubstring("The secrets key is in")),
+		))
+		Expect(filepath.Join(dir, "secrets.key")).ToNot(BeAnExistingFile())
+		Expect(isResetAllowed(ctx)).To(BeTrue())
+	})
+
+	It("Should use the right key in the data folder with no flag, and say so", func(
+		ctx SpecContext,
+	) {
+		placed := place(key)
+		out := MustSucceed(run(strings.NewReader("y\n"), backup))
+		found, _, asked := strings.Cut(out, "Is the old Core off")
+		Expect(asked).To(BeTrue())
+		Expect(found).To(SatisfyAll(
+			ContainSubstring("The file "+placed+" opens the secrets of this backup."),
+			Not(beThePrice),
+		))
+		Expect(out).To(ContainSubstring("The secrets key is in " + placed))
+		Expect(secret.ReadEncryptionKey(placed)).To(Equal(key))
+		Expect(isResetAllowed(ctx)).To(BeFalse())
+	})
+
+	It("Should say that the key in the data folder is another one, and allow it", func(
+		ctx SpecContext,
+	) {
+		other := secret.NewEncryptionKey()
+		placed := place(other)
+		out := MustSucceed(run(strings.NewReader("y\n"), backup))
+		price, _, asked := strings.Cut(out, "Is the old Core off")
+		Expect(asked).To(BeTrue())
+		Expect(price).To(SatisfyAll(
+			ContainSubstring(
+				"The file "+placed+" does not open the secrets of this backup.",
+			),
+			beThePrice,
+		))
+		Expect(secret.ReadEncryptionKey(placed)).To(Equal(other))
+		Expect(isResetAllowed(ctx)).To(BeTrue())
+	})
+
+	It("Should refuse a file in the data folder that holds no key", func() {
+		Expect(os.Mkdir(dir, 0o700)).To(Succeed())
+		placed := filepath.Join(dir, "secrets.key")
+		Expect(os.WriteFile(placed, []byte("no key"), 0o600)).To(Succeed())
+		Expect(run(nil, backup, "--yes")).Error().
+			To(MatchError(ContainSubstring("invalid secrets key in " + placed)))
+		Expect(entries()).To(Equal([]string{"secrets.key"}))
+	})
+
+	It("Should change nothing after a no with no key file", func() {
+		out := MustSucceed(run(strings.NewReader("n\n"), backup))
+		Expect(out).To(SatisfyAll(beThePrice, HaveSuffix("Changed nothing.\n")))
+		Expect(entries()).To(BeEmpty())
+	})
+
+	It("Should take the key file that is already in the data folder", func() {
+		placed := place(key)
 		MustSucceed(run(nil, backup, "--secrets-key-file", placed, "--yes"))
 		Expect(secret.ReadEncryptionKey(placed)).To(Equal(key))
 	})
@@ -145,11 +241,6 @@ var _ = Describe("Restore", func() {
 				To(MatchError(ContainSubstring(expected)))
 			Expect(entries()).To(BeEmpty())
 		},
-		Entry(
-			"with no key file",
-			func() []string { return []string{backup, "--yes"} },
-			"give the secrets.key file of the old Core with --secrets-key-file",
-		),
 		Entry(
 			"with a key file that does not exist",
 			func() []string {

@@ -1059,6 +1059,12 @@ and the `secrets.key` of the old Core:
 synnax restore synnax-backup.tar --secrets-key-file old/secrets.key
 ```
 
+Without `--secrets-key-file`, the command tries a `secrets.key` in the data folder. When
+that file is missing or is another key, the restore still works, but the first start
+[clears the secret values and the passwords](/reference/enterprise/cryptography#recover-from-a-lost-secrets-key),
+unless the settings of the Core give the key of the old Core. The command says so before
+it asks.
+
 The command needs an empty data folder. A Core that was just installed has already
 started once, so stop it and move its folder away. The version of the Core must be the
 version of the backup or newer. The command checks the backup, says what it does not
