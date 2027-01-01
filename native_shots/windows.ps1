@@ -18,6 +18,9 @@ public class L {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   public static string Front() { var s = new StringBuilder(128); GetWindowText(GetForegroundWindow(), s, 128); return s.ToString(); }
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
   static bool Wide(IntPtr h) { R r; GetWindowRect(h, out r); return r.Rt - r.L > 100; }
@@ -62,23 +65,9 @@ Toggle; Keys "{DOWN}"; Keys "{DOWN}"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep
 Keys "{ENTER}"; Start-Sleep 1; Toggle; Windows "after the failure"; Screen "real-win-after"
 Keys "{ESC}"
 # A failure while the window is in front, and one while it is behind another program.
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-function Press([string]$name) {
-    $root = [Windows.Automation.AutomationElement]::RootElement
-    $byProcess = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $p.Id)
-    $byName = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
-    for ($i = 0; $i -lt 8; $i++) {
-        foreach ($w in $root.FindAll("Children", $byProcess)) {
-            $b = $w.FindFirst("Descendants", $byName)
-            if ($b) { $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); "pressed $name"; return }
-        }
-        Start-Sleep 1
-    }
-    "no button $name"
-}
 $state.activities = @(); [IO.File]::WriteAllText("$PWD\pretend\core.json", ($state | ConvertTo-Json -Depth 5)); Start-Sleep 3
 Start-Process $Program; Start-Sleep 6; "in front: $([L]::Front())"
-Press "Stop"; Start-Sleep 3; Windows "failed in front"; "in front: $([L]::Front())"; Screen "real-win-fail-in-front"
+[L]::Click(386, 262); Start-Sleep 3; Windows "failed in front"; "in front: $([L]::Front())"; Screen "real-win-fail-in-front"
 Start-Process notepad.exe; Start-Sleep 4; "in front: $([L]::Front())"
 Toggle; Keys "{DOWN}"; Keys "{DOWN}"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 3; Windows "failed behind"; "in front: $([L]::Front())"; Screen "real-win-fail-behind"
 Get-Content "$Out\windows.txt"; if ($p.HasExited) { "the tool ended"; exit 1 }
