@@ -29,7 +29,15 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, id, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  type breaker,
+  DataType,
+  id,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -77,6 +85,7 @@ const setup = async (
   openWriter?: control.OpenWriter,
   props: Partial<ReturnType<typeof testClientParams>> | null = {},
   startWait?: control.StartWait,
+  retry?: breaker.Config,
 ) => {
   const handle = renderAether(control.Colors, {
     state: {},
@@ -84,7 +93,7 @@ const setup = async (
     registry: {
       [control.Controller.TYPE]: class extends control.Controller {
         constructor(props: aether.ComponentConstructorProps) {
-          super(props, openWriter, startWait);
+          super(props, openWriter, startWait, retry);
         }
       },
     },
@@ -136,9 +145,10 @@ const setupCommand = async (
   openWriter?: control.OpenWriter,
   props?: Parameters<typeof setup>[2],
   startWait?: control.StartWait,
+  retry?: breaker.Config,
 ) => {
   const ch = await createStored();
-  const mounted = await setup([ch.key], openWriter, props, startWait);
+  const mounted = await setup([ch.key], openWriter, props, startWait, retry);
   const command = commandOn(mounted.controller, ch.key);
   return { ...mounted, ch, command, stored: async () => await valuesOf(ch.key) };
 };
@@ -769,6 +779,242 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           .toEqual([expect.closeTo(14.503774, 5)]);
         expect(statuses()).toEqual([]);
       });
+    });
+  });
+
+  describe("when no writer takes the end of a hold", () => {
+    const waiting = (ch: channel.Channel) =>
+      text(
+        "Off command not sent",
+        expect.stringContaining(`${ch.name} waits for the Core`),
+      );
+
+    /** Holds a button at 1, on a link that the spec drops and brings back. */
+    const setupHold = async () => {
+      let down = false;
+      const openWriter = vi.fn<control.OpenWriter>(async (client, config) => {
+        if (down) throw new Unreachable();
+        return await openWrapped(client, config, (w) => ({
+          write: async (...args: Parameters<typeof w.write>) => {
+            if (down) throw new StreamClosed();
+            await w.write(...args);
+          },
+        }));
+      });
+      const mounted = await setupHeld(openWriter, undefined, undefined, {
+        baseInterval: TimeSpan.milliseconds(1),
+        scale: 1,
+      });
+      mounted.command.set(1);
+      await expect.poll(mounted.stored).toEqual([1]);
+      return {
+        ...mounted,
+        openWriter,
+        setDown: (next: boolean) => {
+          down = next;
+        },
+      };
+    };
+
+    it("should send it once when the link is back after more than two tries", async () => {
+      const { ch, command, openWriter, setDown, statuses, stored } = await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      await expect.poll(() => openWriter.mock.calls.length).toBeGreaterThan(4);
+      setDown(false);
+      await expect.poll(stored).toEqual([1, 0]);
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Off command sent", expect.stringContaining(ch.name)));
+      expect(statuses().map(({ message }) => message)).not.toContain(
+        "Off command not sent",
+      );
+      command.set(2);
+      await expect.poll(stored).toEqual([1, 0, 2]);
+    });
+
+    it("should send only the newer command to the channel", async () => {
+      const { ch, command, setDown, statuses, stored } = await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      setDown(false);
+      command.set(2);
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Off command replaced", expect.stringContaining(ch.name)));
+      await expect.poll(stored).toEqual([1, 2]);
+      command.set(3);
+      await expect.poll(stored).toEqual([1, 2, 3]);
+    });
+
+    it("should keep only the newest end of a hold", async () => {
+      const { ch, command, setDown, statuses, stored } = await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      command.endHold(0);
+      setDown(false);
+      await expect.poll(stored).toEqual([1, 0]);
+      command.set(2);
+      await expect.poll(stored).toEqual([1, 0, 2]);
+    });
+
+    it.each<[string, (c: control.Controller, key: channel.Key) => void]>([
+      ["all control", (c) => c.release()],
+      ["its channel", (c, key) => c.returnChannels([key])],
+    ])("should not send it after a release of %s", async (_, release) => {
+      const { ch, command, controller, setDown, status, statuses, stored } =
+        await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      release(controller, ch.key);
+      setDown(false);
+      await expect
+        .poll(statuses)
+        .toContainEqual(
+          text("Off command not sent", expect.stringContaining("Control was returned")),
+        );
+      // The requests go in order, so this one ends after the release.
+      controller.acquire();
+      await expect.poll(status).toEqual("acquired");
+      command.set(2);
+      await expect.poll(stored).toEqual([1, 2]);
+    });
+
+    it("should stop when the Core refuses the writer", async () => {
+      const { ch, command, openWriter, setDown, statuses, stored } = await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      openWriter.mockRejectedValueOnce(new ValidationError("refused"));
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Off command not sent", "Refused"));
+      const calls = openWriter.mock.calls.length;
+      setDown(false);
+      command.set(2);
+      await expect.poll(stored).toEqual([1, 2]);
+      expect(openWriter).toHaveBeenCalledTimes(calls + 1);
+    });
+
+    it("should not send it again after a newer command", async () => {
+      const lost = Promise.withResolvers<void>();
+      const write = vi.fn<(value: unknown) => void>();
+      let first = true;
+      const { command, statuses, stored } = await setupHeld(async (client, config) => {
+        const dies = first;
+        first = false;
+        return await openWrapped(client, config, (w) => ({
+          write: async (...args: Parameters<typeof w.write>) => {
+            write(args[1]);
+            if (!dies) return await w.write(...args);
+            // The newer command finds the lost link before the end of the hold does.
+            if (write.mock.calls.length === 1) await lost.promise;
+            throw new StreamClosed();
+          },
+        }));
+      });
+      command.endHold(0);
+      await expect.poll(() => write).toHaveBeenCalledOnce();
+      command.set(2);
+      await expect.poll(stored).toEqual([2]);
+      lost.resolve();
+      command.set(3);
+      await expect.poll(stored).toEqual([2, 3]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should end its wait when the controller is disabled", async () => {
+      const { ch, command, setDown, setState, statuses } = await setupHold();
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      setState({ disabled: true });
+      await expect
+        .poll(statuses)
+        .toContainEqual(
+          text("Off command not sent", expect.stringContaining("Control was returned")),
+        );
+    });
+
+    it("should still show why a command to another channel fails", async () => {
+      const { ch, command, controller, openWriter, setDown, statuses } =
+        await setupHold();
+      const other = commandOn(controller, (await createStored()).key);
+      const failures = () =>
+        statuses().filter(({ message }) => message === "Failed to acquire control")
+          .length;
+      setDown(true);
+      command.endHold(0);
+      await expect.poll(statuses).toContainEqual(waiting(ch));
+      const before = failures();
+      const open = Promise.withResolvers<void>();
+      const calls = openWriter.mock.calls.length;
+      openWriter.mockImplementation(async () => {
+        await open.promise;
+        throw new Unreachable();
+      });
+      // The command joins a try of the release that is under way.
+      await expect.poll(() => openWriter.mock.calls.length).toBeGreaterThan(calls);
+      other.set(1);
+      // A round trip to the Core gives the command the time to join.
+      await client.control.retrieve([ch.key]);
+      open.resolve();
+      await expect.poll(failures).toBeGreaterThan(before);
+    });
+
+    it("should say why when its value cannot be sent on the new writer", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        unit: "psi",
+      });
+      const { openWriter } = countWriters();
+      openWriter.mockRejectedValueOnce(new Unreachable());
+      const { controller, statuses } = await setup(
+        [ch.key],
+        openWriter,
+        undefined,
+        undefined,
+        { baseInterval: TimeSpan.milliseconds(1) },
+      );
+      commandOn(controller, ch.key, "V").endHold(0);
+      await expect
+        .poll(statuses)
+        .toContainEqual(
+          text("Off command not sent", expect.stringContaining("does not convert")),
+        );
+      expect(statuses()).not.toContainEqual(waiting(ch));
+      expect(openWriter).toHaveBeenCalledTimes(2);
+    });
+
+    it("should send it at once when the client connects again", async () => {
+      const proxy = await createSeverableProxy();
+      try {
+        const { ch, command, controller, status, statuses, stored } = await setupHeld(
+          undefined,
+          { host: "127.0.0.1", port: proxy.port, retry: FAST_RETRY },
+          undefined,
+          // Only the connection can end the wait.
+          { baseInterval: TimeSpan.hours(1) },
+        );
+        command.set(1);
+        await expect.poll(stored).toEqual([1]);
+        await proxy.sever();
+        await expect.poll(status).toEqual("failed");
+        await expect
+          .poll(() => controller.client?.connection.status.variant)
+          .not.toEqual("success");
+        command.endHold(0);
+        await expect.poll(statuses).toContainEqual(waiting(ch));
+        await proxy.restore();
+        await expect.poll(stored).toEqual([1, 0]);
+      } finally {
+        await proxy.close();
+      }
     });
   });
 
