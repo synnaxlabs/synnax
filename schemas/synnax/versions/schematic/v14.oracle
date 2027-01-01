@@ -559,25 +559,57 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     @go marshal
 }
 
-GaugeSymbolConfig struct extends LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig {
-    stroke_color color.Ref?        {
-        @doc value "is the color of the gauge arc, a named color or a fixed color."
+GaugeShape enum {
+    two_thirds     = "two_thirds" {
+        @doc value "covers 240 degrees."
     }
-    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-        @doc value "is the numeric range displayed by the gauge."
+    three_quarters = "three_quarters" {
+        @doc value "covers 270 degrees."
     }
-    bar_width    uint16 = 10 {
-        @doc value    "is the thickness of the gauge arc in pixels."
-        @validate min 1
+    half           = "half" {
+        @doc value "covers 180 degrees."
     }
-    units        string = "" {
-        @doc value "is the unit suffix displayed after the value."
+
+    @doc value "is how much of a circle the ring of a gauge covers."
+}
+
+GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    shape         GaugeShape = two_thirds {
+        @doc value "is how much of a circle the ring covers."
     }
-    level        text.Level = text.LevelH5 {
-        @doc value "is the typography level of the displayed value."
+    size          ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the gauge."
+    }
+    scale_visible bool = false {
+        @doc value "shows numbers and ticks around the ring."
     }
 
     @doc value  "is a gauge on a schematic."
+    @go marshal
+}
+
+ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    orientation  spatial.OuterLocation = spatial.OuterLocationTop {
+        @doc value """
+            is the axis the bar fills along: top for vertical, right for horizontal. Any
+            other value reads as vertical.
+        """
+    }
+    size         ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the text and the bar."
+    }
+    length       uint16 = 160 {
+        @doc value    "is the length of the bar in pixels."
+        @validate min 1
+    }
+    scale_hidden bool = false {
+        @doc value "hides the numbers and the ticks along the bar."
+    }
+    value_hidden bool = false {
+        @doc value "hides the number."
+    }
+
+    @doc value  "is a straight gauge on a schematic."
     @go marshal
 }
 
@@ -903,8 +935,8 @@ NodeConfig union on variant extends v13.NodeConfig {
             readout of a symbol node.
         """
     }
-    scale {
-        -position
+    scale    ScaleSymbolConfig {
+        @doc value "is the configuration for standalone scale symbols."
     }
     tank {
         -position

@@ -190,7 +190,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			cfg, ok := nodeConfig(sch, "s1").Variant.(versions.ScaleNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(cfg.Orientation).To(BeEquivalentTo("top"))
-			Expect(cfg.Dimensions).To(Equal(spatial.Dimensions{Width: 34, Height: 160}))
+			Expect(cfg.BarWidth).To(HaveValue(BeEquivalentTo(34)))
+			Expect(cfg.Length).To(BeEquivalentTo(160))
 		},
 		Entry("server v7 export", "testdata/import_v7_scale.json"),
 		Entry("Console export", "testdata/import_console_scale.json"),

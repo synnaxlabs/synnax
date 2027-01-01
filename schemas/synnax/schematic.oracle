@@ -23,7 +23,6 @@ import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
-import "schemas/x/text"
 
 @go output "core/pkg/service/schematic"
 @py output "client/py/synnax/schematic"
@@ -461,20 +460,7 @@ NodeConfig union on variant {
     select   SelectSymbolConfig {
         @doc value "is the configuration for select symbols."
     }
-    scale extends LabeledConfig, ScaleIndicatorConfig {
-        orientation spatial.OuterLocation = spatial.OuterLocationTop {
-            @doc value """
-                is the axis the bar fills along: top for vertical, right for horizontal.
-                Any other value reads as vertical.
-            """
-        }
-        dimensions  spatial.Dimensions = { width = 34, height = 160 } {
-            @doc value """
-                is the size of the bar alone in pixels. The tick gutter beside it adds
-                to the rendered size.
-            """
-        }
-
+    scale    ScaleSymbolConfig {
         @doc value "is the configuration for standalone scale symbols."
     }
     setpoint SetpointSymbolConfig {
@@ -1429,23 +1415,55 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     @go marshal
 }
 
-GaugeSymbolConfig struct extends LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig {
-    stroke_color color.Ref?        {
-        @doc value "is the color of the gauge arc, a named color or a fixed color."
+GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    shape         GaugeShape = two_thirds {
+        @doc value "is how much of a circle the ring covers."
     }
-    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-        @doc value "is the numeric range displayed by the gauge."
+    size          ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the gauge."
     }
-    bar_width    uint16 = 10 {
-        @doc value "is the thickness of the gauge arc in pixels."
-    }
-    units        string = "" {
-        @doc value "is the unit suffix displayed after the value."
-    }
-    level        text.Level = text.LevelH5 {
-        @doc value "is the typography level of the displayed value."
+    scale_visible bool = false {
+        @doc value "shows numbers and ticks around the ring."
     }
 
     @doc value  "is a gauge on a schematic."
+    @go marshal
+}
+
+GaugeShape enum {
+    two_thirds     = "two_thirds" {
+        @doc value "covers 240 degrees."
+    }
+    three_quarters = "three_quarters" {
+        @doc value "covers 270 degrees."
+    }
+    half           = "half" {
+        @doc value "covers 180 degrees."
+    }
+
+    @doc value "is how much of a circle the ring of a gauge covers."
+}
+
+ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
+    orientation  spatial.OuterLocation = spatial.OuterLocationTop {
+        @doc value """
+            is the axis the bar fills along: top for vertical, right for horizontal. Any
+            other value reads as vertical.
+        """
+    }
+    size         ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the text and the bar."
+    }
+    length       uint16 = 160 {
+        @doc value "is the length of the bar in pixels."
+    }
+    scale_hidden bool = false {
+        @doc value "hides the numbers and the ticks along the bar."
+    }
+    value_hidden bool = false {
+        @doc value "hides the number."
+    }
+
+    @doc value  "is a straight gauge on a schematic."
     @go marshal
 }
