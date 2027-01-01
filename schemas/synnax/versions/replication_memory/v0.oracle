@@ -113,10 +113,18 @@ Memory struct {
     }
     thinned   channel.Key[]             {
         @doc value """
-            are the channels on this Core whose copy got only each Nth sample at some
-            time. Nothing on such a copy shows it, so this Core replaces what the copy
+            are the channels on this Core whose copy can hold fewer samples than this
+            Core: it got only each Nth sample at some time, or it is older than the
+            link. Nothing on such a copy shows it, so this Core replaces what the copy
             holds when a person asks to copy everything again. A channel stays here as
             long as the link, also once its policy copies every sample.
+        """
+    }
+    adopted   Span[]                    {
+        @doc value """
+            holds what the other Core had of the copies when the link took them over.
+            This Core only fills what is missing there, until a person asks to copy
+            everything again.
         """
     }
     deletes   Span[]                    {

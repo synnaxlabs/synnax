@@ -60,21 +60,27 @@ var _ = Describe("Codec", func() {
 				Deleted: []channel.Key{channel.Key(17)},
 				Lost:    []channel.Key{channel.Key(18)},
 				Thinned: []channel.Key{channel.Key(19)},
-				Deletes: []v0.Span{
+				Adopted: []v0.Span{
 					{
 						Channels:  []channel.Key{channel.Key(21)},
 						TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
 					},
 				},
+				Deletes: []v0.Span{
+					{
+						Channels:  []channel.Key{channel.Key(26)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(28), End: telem.TimeStamp(29)},
+					},
+				},
 				ReadBack: new(v0.ReadBack{
-					TimeRange: telem.TimeRange{Start: telem.TimeStamp(27), End: telem.TimeStamp(28)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
 					Deletes: []v0.Span{
 						{
-							Channels:  []channel.Key{channel.Key(30)},
-							TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
+							Channels:  []channel.Key{channel.Key(35)},
+							TimeRange: telem.TimeRange{Start: telem.TimeStamp(37), End: telem.TimeStamp(38)},
 						},
 					},
-					Missing: "test_33",
+					Missing: "test_38",
 				}),
 			}),
 			Entry("zero values", v0.Memory{
@@ -88,6 +94,7 @@ var _ = Describe("Codec", func() {
 				Deleted:   []channel.Key{},
 				Lost:      []channel.Key{},
 				Thinned:   []channel.Key{},
+				Adopted:   []v0.Span{},
 				Deletes:   []v0.Span{},
 				ReadBack:  nil,
 			}),
@@ -102,11 +109,12 @@ var _ = Describe("Codec", func() {
 				Deleted:   []channel.Key{},
 				Lost:      []channel.Key{},
 				Thinned:   []channel.Key{},
+				Adopted:   []v0.Span{},
 				Deletes:   []v0.Span{},
 				ReadBack: new(v0.ReadBack{
-					TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(16), End: telem.TimeStamp(17)},
 					Deletes:   []v0.Span{},
-					Missing:   "test_17",
+					Missing:   "test_18",
 				}),
 			}),
 		)
@@ -213,21 +221,27 @@ func BenchmarkEncodeDecodeMemory(b *testing.B) {
 		Deleted: []channel.Key{channel.Key(17)},
 		Lost:    []channel.Key{channel.Key(18)},
 		Thinned: []channel.Key{channel.Key(19)},
-		Deletes: []v0.Span{
+		Adopted: []v0.Span{
 			{
 				Channels:  []channel.Key{channel.Key(21)},
 				TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
 			},
 		},
+		Deletes: []v0.Span{
+			{
+				Channels:  []channel.Key{channel.Key(26)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(28), End: telem.TimeStamp(29)},
+			},
+		},
 		ReadBack: new(v0.ReadBack{
-			TimeRange: telem.TimeRange{Start: telem.TimeStamp(27), End: telem.TimeStamp(28)},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
 			Deletes: []v0.Span{
 				{
-					Channels:  []channel.Key{channel.Key(30)},
-					TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
+					Channels:  []channel.Key{channel.Key(35)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(37), End: telem.TimeStamp(38)},
 				},
 			},
-			Missing: "test_33",
+			Missing: "test_38",
 		}),
 	}
 	w := orc.NewWriter(0)
@@ -331,21 +345,27 @@ func FuzzDecodeMemory(f *testing.F) {
 			Deleted: []channel.Key{channel.Key(17)},
 			Lost:    []channel.Key{channel.Key(18)},
 			Thinned: []channel.Key{channel.Key(19)},
-			Deletes: []v0.Span{
+			Adopted: []v0.Span{
 				{
 					Channels:  []channel.Key{channel.Key(21)},
 					TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
 				},
 			},
+			Deletes: []v0.Span{
+				{
+					Channels:  []channel.Key{channel.Key(26)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(28), End: telem.TimeStamp(29)},
+				},
+			},
 			ReadBack: new(v0.ReadBack{
-				TimeRange: telem.TimeRange{Start: telem.TimeStamp(27), End: telem.TimeStamp(28)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
 				Deletes: []v0.Span{
 					{
-						Channels:  []channel.Key{channel.Key(30)},
-						TimeRange: telem.TimeRange{Start: telem.TimeStamp(32), End: telem.TimeStamp(33)},
+						Channels:  []channel.Key{channel.Key(35)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(37), End: telem.TimeStamp(38)},
 					},
 				},
-				Missing: "test_33",
+				Missing: "test_38",
 			}),
 		}
 		w := orc.NewWriter(0)
@@ -366,6 +386,7 @@ func FuzzDecodeMemory(f *testing.F) {
 			Deleted:   []channel.Key{},
 			Lost:      []channel.Key{},
 			Thinned:   []channel.Key{},
+			Adopted:   []v0.Span{},
 			Deletes:   []v0.Span{},
 			ReadBack:  nil,
 		}
@@ -387,11 +408,12 @@ func FuzzDecodeMemory(f *testing.F) {
 			Deleted:   []channel.Key{},
 			Lost:      []channel.Key{},
 			Thinned:   []channel.Key{},
+			Adopted:   []v0.Span{},
 			Deletes:   []v0.Span{},
 			ReadBack: new(v0.ReadBack{
-				TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(16), End: telem.TimeStamp(17)},
 				Deletes:   []v0.Span{},
-				Missing:   "test_17",
+				Missing:   "test_18",
 			}),
 		}
 		w := orc.NewWriter(0)
