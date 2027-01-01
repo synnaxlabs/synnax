@@ -13,6 +13,7 @@ import "schemas/synnax/versions/enumeration/v1"
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/symbol/v5"
 import "schemas/synnax/versions/text/v0"
 import "schemas/synnax/versions/vis/v0"
@@ -1128,7 +1129,10 @@ Schematic struct extends v13.Schematic {
             folder.
         """
     }
-    name
+    name   resource.Name {
+        @doc value           "is a human-readable name for the schematic."
+        @validate min_length 1
+    }
     ends   Ends?         {
         @doc value """
             is how pipes join a symbol or tank that sets no ends of its own. Absent

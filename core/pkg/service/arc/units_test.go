@@ -1105,6 +1105,7 @@ var _ = Describe("Units", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, doc, raw)
 			return server, client
 		}

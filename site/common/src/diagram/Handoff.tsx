@@ -71,14 +71,14 @@ const controllers = (writers: HandoffWriter[], count: number): (number | null)[]
 
 const bars = (authority: (number | null)[], controlling: boolean[]): Bar[] => {
   const result: Bar[] = [];
-  authority.forEach((a, i) => {
-    if (a == null) return;
+  for (const [i, a] of authority.entries()) {
+    if (a == null) continue;
     const last = result.at(-1);
     if (last?.end === i && last.authority === a && last.controlling === controlling[i])
       last.end = i + 1;
     else
       result.push({ start: i, end: i + 1, authority: a, controlling: controlling[i] });
-  });
+  }
   return result;
 };
 

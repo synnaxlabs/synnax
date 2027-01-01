@@ -438,10 +438,10 @@ describe("Schematic Slice", () => {
   });
 
   describe("recordSymbolUse", () => {
-    const record = (...symbols: string[]) =>
-      symbols.forEach((symbol) =>
-        store.dispatch(Schematic.recordSymbolUse({ symbol })),
-      );
+    const record = (...symbols: string[]) => {
+      for (const symbol of symbols)
+        store.dispatch(Schematic.recordSymbolUse({ symbol }));
+    };
 
     it("should list the symbols placed last, newest first, for every window", () => {
       record("tank", "ball_valve");
@@ -504,7 +504,7 @@ describe("persistence", () => {
         recentSymbols: ["tank", "ball_valve"],
       },
     };
-    Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Schematic.PERSIST_EXCLUDE) exclude(stored);
     const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
     const { copied, recentSymbols } = stored[Schematic.SLICE_NAME];
     return Object.assign(purged, { copied, recentSymbols });

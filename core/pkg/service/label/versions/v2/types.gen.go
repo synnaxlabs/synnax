@@ -16,11 +16,14 @@ import (
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/label/versions/v1"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a label, represented as a UUID.
 type Key = v1.Key
@@ -33,7 +36,7 @@ type Label struct {
 	// Handle names the label in files, links, and scripts. It is unique in the Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the label.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Color is the display color for visual identification of the label, a named color
 	// or a fixed color.
 	Color color.Ref `json:"color" msgpack:"color"`
@@ -46,6 +49,9 @@ func (l Label) Validate() error {
 	v.MaxLength("handle", l.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
+	if l.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(l.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(l.Color.Validate(), "color") })
 	return v.Error()
 }
