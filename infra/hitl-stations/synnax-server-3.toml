@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -33,3 +33,9 @@ minimum = "2.338.2"
 read = "runner"
 name = "actions-runner-2"
 minimum = "2.338.2"
+
+# Many sessions build here. Cron starts `scripts/clean_caches.py --cap-gb 180` every hour.
+[items.free-disk-space]
+read = "free-space"
+name = "/System/Volumes/Data"
+minimum = "100 GB"

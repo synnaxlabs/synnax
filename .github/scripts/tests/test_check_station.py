@@ -251,6 +251,16 @@ class TestReaders:
             ("opkg", {"opkg": "echo 'ntp - 4.2.8p17-r0.160 - Time'"}, Reading(OPKG)),
             ("opkg", {"opkg": "exit 0"}, Reading()),
             ("opkg", {"opkg": "echo no list >&2; exit 255"}, Reading(error="no list")),
+            (
+                "free-space",
+                {"df": "echo Filesystem; echo /dev/sda5 861000000 1 158000000 80% /"},
+                Reading("150 GB"),
+            ),
+            (
+                "free-space",
+                {"df": "echo no such disk >&2; exit 1"},
+                Reading(error="no such disk"),
+            ),
             ("unit", {"systemctl": "echo enabled"}, Reading("enabled")),
             ("unit", {"systemctl": "echo"}, Reading()),
             ("unit", {"systemctl": "echo no bus >&2; exit 1"}, Reading(error="no bus")),

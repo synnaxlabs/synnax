@@ -74,6 +74,11 @@ show() {
 }
 cd
 """
+# The free space of the disk that holds a path.
+_FREE_SPACE = (
+    "v=$(df -Pk {name}) || exit;"
+    " printf '%s\\n' \"$v\" | awk 'NR == 2 { printf \"%d GB\\n\", $4 / 1048576 }'"
+)
 _LINUX = {
     "os": '. /etc/os-release && known "${VERSION%% *}" "os-release has no version"',
     # It exits with 1 when no package has the name, and with 2 for an error.
@@ -87,6 +92,7 @@ _LINUX = {
     ' "the target of the link has no version"',
     # Only below /sys, so a definition cannot print a key into the log.
     "sys": "need /sys/{name}; cat /sys/{name}",
+    "free-space": _FREE_SPACE,
     "unit": "systemctl show -P UnitFileState {name}",
     # The version of a module for the kernel that GRUB starts next, its first entry.
     "next-kernel-module": "g=$(sudo -n cat /boot/grub/grub.cfg) || exit;"
@@ -101,6 +107,7 @@ _LINUX = {
 }
 _MACOS = {
     "os": "sw_vers -productVersion",
+    "free-space": _FREE_SPACE,
     "sshd": 'v=$(/usr/sbin/sshd -V 2>&1) || fail "$v";'
     " known \"$(printf '%s\\n' \"$v\" | sed -nE 's/^OpenSSH_([^ ,]+).*/\\1/p')\""
     ' "sshd printed no version"',
