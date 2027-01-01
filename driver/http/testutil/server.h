@@ -169,6 +169,8 @@ struct RawResponse {
     std::string bytes;
     /// @brief delay before the bytes are sent, or before the connection ends.
     x::telem::TimeSpan delay;
+    /// @brief when true, the connection ends after the bytes.
+    bool hangs_up = false;
 };
 
 /// @brief a keep-alive response with no body, for HangupConfig::answers.

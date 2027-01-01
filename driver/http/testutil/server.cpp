@@ -534,10 +534,11 @@ struct HangupServer::Impl {
                     conn.write(cut);
                 return;
             }
-            const auto &[bytes, delay] = this->config.answers[i];
+            const auto &[bytes, delay, hangs_up] = this->config.answers[i];
             std::this_thread::sleep_for(delay.chrono());
             if (bytes.empty()) return;
             conn.write(bytes);
+            if (hangs_up) return;
             if (this->config.single_use) {
                 read_request(conn);
                 return;

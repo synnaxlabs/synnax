@@ -1271,6 +1271,7 @@ TEST(HTTPScanTask, TestConnectionDigestLogin) {
     EXPECT_EQ(refused.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(refused.message, "Health check failed");
     EXPECT_EQ(refused.description, "The server responded with HTTP 401.");
+    EXPECT_FALSE(refused.details.data.has_value());
 }
 
 /// @brief it should say that a server refuses the request but asks for no Digest login.
@@ -1285,6 +1286,28 @@ TEST(HTTPScanTask, TestConnectionDigestLoginOfBasicServer) {
         status.description,
         "the device refused the request with HTTP 401 and did not ask for a Digest "
         "login"
+    );
+    EXPECT_FALSE(status.details.data.has_value());
+}
+
+/// @brief it should mark the health check as failed when the server takes the Digest
+/// login but has no such path.
+TEST(HTTPScanTask, TestConnectionHealthCheckFailedAfterDigestLogin) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.path = "/health", .status_code = 404}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.message, "Health check failed");
+    ASSERT_TRUE(status.details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(status.details.data.value()),
+        x::json::json({{"health_check_failed", true}})
     );
 }
 

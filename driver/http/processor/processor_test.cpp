@@ -2058,13 +2058,15 @@ TEST(DigestTest, SampleTimeExcludesChallenge) {
     EXPECT_LE(resp.sample_time, resp.time_range.end - answer_delay / 4);
 }
 
-/// @returns the keep-alive response of a device that asks for a Digest login.
-testutil::RawResponse challenge_answer() {
+/// @returns the keep-alive response of a device that asks for a Digest login, with the
+/// headers of a body of length bytes.
+testutil::RawResponse challenge_answer(const int length = 0) {
     return {
         .bytes = "HTTP/1.1 401 Unauthorized\r\n"
                  "WWW-Authenticate: Digest realm=\"d\", nonce=\"n\", "
                  "algorithm=SHA-256, qop=\"auth\"\r\n"
-                 "Content-Length: 0\r\n\r\n",
+                 "Content-Length: " +
+                 std::to_string(length) + "\r\n\r\n",
     };
 }
 
@@ -2099,6 +2101,66 @@ TEST(DigestTest, LoginAfterUnannouncedClose) {
         EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
         EXPECT_EQ(server.requests(), 2);
     }
+}
+
+/// @brief it should log in when the body of the challenge ends early, since a device
+/// that refuses a command does not run it.
+TEST(DigestTest, LoginAfterCutChallenge) {
+    auto challenge = challenge_answer(10);
+    challenge.bytes += "abc";
+    challenge.hangs_up = true;
+    for (const bool secure: {false, true}) {
+        testutil::HangupServer server(
+            testutil::Hangup::CLOSE,
+            {
+                .answers = {challenge, testutil::OK_ANSWER},
+                .cert_path = secure ? CERT_PATH : "",
+                .key_path = secure ? KEY_PATH : "",
+                .tls_close = true,
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto req = make_request(server.base_url(), "/r", Method::POST);
+        req.tls.verification_disabled = true;
+        req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+        Processor proc;
+        EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+        EXPECT_EQ(server.requests(), 2);
+    }
+}
+
+/// @brief it should fail a command as temporary when the response to its login ends
+/// early, and send it only once. Over TLS this holds with no TLS close too, since the
+/// challenge shows that the device took the client certificate.
+TEST(DigestTest, CutResponseAfterLoginIsTemporary) {
+    for (const bool secure: {false, true})
+        for (const bool tls_close: {false, true})
+            for (const auto &cut: CUT_ANSWERS) {
+                testutil::HangupServer server(
+                    testutil::Hangup::CLOSE,
+                    {
+                        .answers = {challenge_answer()},
+                        .cut_answer = cut,
+                        .cert_path = secure ? CERT_PATH : "",
+                        .key_path = secure ? KEY_PATH : "",
+                        .tls_close = tls_close,
+                    }
+                );
+                ASSERT_NIL(server.start());
+                auto req = make_request(server.base_url(), "/r", Method::POST);
+                req.tls.verification_disabled = true;
+                req.digest = curl::DigestLogin{
+                    .username = USERNAME,
+                    .password = PASSWORD,
+                };
+                Processor proc;
+                const auto resp = ASSERT_OCCURRED_AS_P(
+                    proc.execute(req),
+                    errors::TEMPORARY_ERROR
+                );
+                EXPECT_TRUE(resp.sent);
+                EXPECT_EQ(server.requests(), 2);
+            }
 }
 
 /// @brief it should count the timeout of a request from its first try.
