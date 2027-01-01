@@ -292,6 +292,32 @@ describe("Editor", () => {
       });
     });
 
+    it("should show line numbers and fold controls unless it is plain", () => {
+      renderEditor();
+      const options = monaco.editor.create.mock.calls[0][1];
+      expect(options).toMatchObject({ folding: true });
+      expect(options).not.toHaveProperty("lineNumbers");
+    });
+
+    it("should leave out the line numbers, the fold controls, and the ruler when plain", () => {
+      renderEditor({ plain: true, initialValue: "hello" });
+      expect(monaco.editor.create.mock.calls[0][1]).toMatchObject({
+        value: "hello",
+        automaticLayout: true,
+        lineNumbers: "off",
+        glyphMargin: false,
+        folding: false,
+        overviewRulerLanes: 0,
+      });
+    });
+
+    it("should keep the scrollBeyondLastLine override when plain", () => {
+      renderEditor({ plain: true, scrollBeyondLastLine: true });
+      expect(monaco.editor.create.mock.calls[0][1]).toMatchObject({
+        scrollBeyondLastLine: true,
+      });
+    });
+
     it("should create a regular model from value and language when not a block", () => {
       renderEditor({ initialValue: "x" });
       expect(monaco.editor.createModel).not.toHaveBeenCalled();

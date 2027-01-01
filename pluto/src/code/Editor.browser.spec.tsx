@@ -30,6 +30,7 @@ import {
   vi,
 } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
+import { cleanup } from "vitest-browser-react";
 
 import { Code } from "@/code";
 import { CSS } from "@/css";
@@ -268,6 +269,68 @@ describe("Editor", () => {
       </div>,
     );
     expect(await selectedByTripleClick(getByText(CODE).element())).toContain(CODE);
+  });
+
+  describe("plain", () => {
+    const frame = (): Element => {
+      const el = document.querySelector(`.${CSS.B("editor")}`);
+      if (el == null) throw new Error("no editor frame");
+      return el;
+    };
+
+    /** Renders an editor and resolves once Monaco draws its code. */
+    const renderDrawn = async (props: Partial<Code.EditorProps>): Promise<void> => {
+      await renderEditor({ bordered: true, ...props });
+      await expect
+        .poll(() => document.querySelector(".monaco-editor .view-line > span"))
+        .not.toBeNull();
+    };
+
+    /** @returns the distance of the code from the left and the top of the frame. */
+    const inset = (): { left: number; top: number } => {
+      const [code, box] = [codeLine(), frame()].map((e) => e.getBoundingClientRect());
+      return { left: code.left - box.left, top: code.top - box.top };
+    };
+
+    const lineNumbers = (): string[] =>
+      Array.from(
+        document.querySelectorAll(".monaco-editor .line-numbers"),
+        (e) => e.textContent,
+      );
+
+    it("should show line numbers and a fold column only when it is off", async () => {
+      await renderDrawn({ plain: false });
+      await expect.poll(lineNumbers).toEqual(["1"]);
+      const numbered = inset();
+      await cleanup();
+      await renderDrawn({ plain: true });
+      expect(lineNumbers().join("")).toBe("");
+      expect(inset().left).toBeLessThan(numbered.left);
+    });
+
+    it("should start the code at the padding of the frame, with no column beside it", async () => {
+      await renderDrawn({ plain: true });
+      const side = (edge: "left" | "top"): number =>
+        parseFloat(computed(frame(), `padding-${edge}`)) +
+        parseFloat(computed(frame(), `border-${edge}-width`));
+      expect(inset().left).toBeCloseTo(side("left"), 0);
+      expect(inset().top).toBeCloseTo(side("top"), 0);
+      expect(side("left")).toBeGreaterThan(side("top"));
+    });
+
+    it.each([true, false])(
+      "should keep the code in its place when it takes the focus, with plain %s",
+      async (plain) => {
+        await renderDrawn({ plain });
+        const idle = inset();
+        await userEvent.click(codeLine());
+        await expect
+          .poll(() => computed(frame(), "border-top-color"))
+          .toBe(resolve("var(--pluto-primary-z)"));
+        expect(inset().left).toBeCloseTo(idle.left, 1);
+        expect(inset().top).toBeCloseTo(idle.top, 1);
+      },
+    );
   });
 
   it.each(["error", "warning"] as const)(
