@@ -45,9 +45,6 @@ const readBackReqZ = z.object({
 const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
-export const DESTINATION_SET_CHANNEL_NAME = "sy_replication_destination_set";
-export const DESTINATION_DELETE_CHANNEL_NAME = "sy_replication_destination_delete";
-
 /** Selects the links whose destinations to read. */
 export type RetrieveDestinationsParams = z.input<typeof retrieveDestinationsReqZ>;
 

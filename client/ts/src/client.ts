@@ -330,10 +330,8 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
-  replication_destination: changes(
-    replication.DESTINATION_SET_CHANNEL_NAME,
-    replication.DESTINATION_DELETE_CHANNEL_NAME,
-  ),
+  // No search shows a destination, and its changes hold its link in place of a key.
+  replication_destination: null,
   replication_rule: changes(
     replication.ACTION_CHANNEL_NAME,
     replication.DELETE_CHANNEL_NAME,

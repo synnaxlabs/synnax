@@ -9,7 +9,7 @@
 
 import { TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
@@ -198,6 +198,27 @@ describe("replication", () => {
       await expect(
         client.replication.retrieveDestinations({ links: [link] }),
       ).resolves.toEqual([{ link, from, keepDeleted: true, projects: [] }]);
+    });
+
+    it("should leave a live search alone when one is set", async () => {
+      const link = await createLink();
+      const errors: Error[] = [];
+      const reader = createTestClient({ onInternalError: (err) => errors.push(err) });
+      const name = uniqueName("after_destination");
+      const list = reader.resources.watch({ searchTerm: name, types: ["label"] });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await waitForStreamLive(reader.connection);
+      await client.replication.setDestination({ link, keepDeleted: true });
+      // The label comes over the same stream, after the destination.
+      await client.labels.create({
+        name,
+        color: { type: "fixed", value: "#E774D0" },
+      });
+      await expect
+        .poll(() => list.getCached()?.records.map((r) => r.name))
+        .toEqual([name]);
+      expect(errors).toEqual([]);
     });
 
     it("should find no link to a Core that none leads to", async () => {
