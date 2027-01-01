@@ -91,7 +91,7 @@ var _ = Describe("Handles", func() {
 			Expect(a.Base().Handle).To(Equal(expected))
 			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal(expected))
 		},
-			Entry("that is a handle", "PumpStart", "pumpstart"),
+			Entry("that is a handle", "Pump_Start", "pump_start"),
 			Entry("with a space", "Pump Start (2)", "pump_start_2"),
 			Entry("with no letter of a handle", "\u538b\u529b", "arc"),
 			Entry("that is a reserved word", "Con", "_con"),
