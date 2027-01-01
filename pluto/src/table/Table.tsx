@@ -601,7 +601,7 @@ export const Table = ({
                                 editable={editable}
                                 last={rowIndex === rows.length - 1}
                                 corners={corners}
-                                bottomInsets={drawn.bottomInsets[rowIndex]}
+                                bottomInsetOf={drawn.bottomInsetOf}
                                 showIndicator={showIndicators}
                                 onSelect={handleRowSelect}
                                 onResizeStart={resize.startRow}
