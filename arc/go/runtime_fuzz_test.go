@@ -126,6 +126,7 @@ func newFuzzHarness(
 	prog arc.Program,
 	digests []channels.Digest,
 ) (*fuzzHarness, error) {
+	GinkgoHelper()
 	groups := outputGroups(prog, digests)
 	h := &fuzzHarness{
 		runtimeHarness: &runtimeHarness{
@@ -159,7 +160,9 @@ func newFuzzHarness(
 	mathMod := MustSucceed(stlmath.NewHost(ctx, h.wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, h.wasmRT, nil))
 	guest := h.instantiate(ctx, prog.WASM, stringsMod, errorsMod)
-	h.budget = guest.ExportedGlobal(guestwasm.LoopBudgetExport).(api.MutableGlobal)
+	budget, ok := guest.ExportedGlobal(guestwasm.LoopBudgetExport).(api.MutableGlobal)
+	Expect(ok).To(BeTrue())
+	h.budget = budget
 	factory := append(
 		statelessHosts(),
 		channelMod, statefulMod, h.timeMod, control.NewHost(h.authorityState), mathMod,
