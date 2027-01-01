@@ -150,8 +150,11 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
     const saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
     // The check reads the stored configs, so it comes after the save.
-    if (saved.deploy.length > 0 && !(await confirmDeploy(client, saved.deploy)))
-      return { changes: saved, deployed: false };
+    if (saved.deploy.length > 0) {
+      if (!(await confirmDeploy(client, saved.deploy)))
+        return { changes: saved, deployed: false };
+      saved.deploy = await PlatformTask.retrieveRunning(client, saved.deploy);
+    }
     try {
       await client.tasks.redeploy(saved);
       return { changes: saved, deployed: true };

@@ -519,6 +519,16 @@ describe("ChangeSource", () => {
     expect(dataType.isFloat).toBe(true);
   });
 
+  it("should leave a task alone that stops while the question is open", async () => {
+    const { dialog, notices, question, input, read } = await openStopping();
+    await setRunning(read, false);
+    fireEvent.click(within(question).getByRole("button", { name: /^Deploy/ }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(notices()).toMatchObject([{ message: "Changed source" }]);
+    const { dataType } = await client.channels.retrieve(input.key);
+    expect(dataType.toString()).toBe("int16");
+  });
+
   it("should not ask when the task stopped after the plan", async () => {
     const on = await createRack();
     const [ch] = await createChannels(1);

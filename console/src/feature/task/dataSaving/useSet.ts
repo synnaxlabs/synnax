@@ -77,13 +77,14 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
       return saved.status === "fulfilled" && saved.value;
     });
     // The check reads the stored configs, so it comes after the saves.
-    const restarts =
-      running.length > 0 && (await confirmDeploy(client, running))
-        ? await Promise.allSettled(
-            running.map(async (key) => await restart(client, key)),
-          )
-        : [];
-    throwFailures([...saves, ...restarts]);
+    const confirmed = running.length > 0 && (await confirmDeploy(client, running));
+    const restarts = confirmed
+      ? await PlatformTask.retrieveRunning(client, running)
+      : [];
+    const results = await Promise.allSettled(
+      restarts.map(async (key) => await restart(client, key)),
+    );
+    throwFailures([...saves, ...results]);
     return data;
   },
 });

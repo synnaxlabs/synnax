@@ -12,6 +12,7 @@ import {
   arc,
   channel,
   type connection,
+  type DataType,
   lineplot,
   NotFoundError,
   panel,
@@ -1100,6 +1101,12 @@ describe("task/Toolbar", () => {
       });
     });
 
+    const retrieveInputType = async (key: task.Key): Promise<DataType> => {
+      const { config } = await createTestClient().tasks.retrieve({ key });
+      const { channels } = config as { channels: { channel: channel.Key }[] };
+      return (await client.channels.retrieve(channels[0].channel)).dataType;
+    };
+
     it("saves the setting, then asks once before restarts that stop automations", async () => {
       const created = [await createStoppingRead(), await createStoppingRead()];
       const tasks = created.map(({ read }) => read);
@@ -1136,10 +1143,24 @@ describe("task/Toolbar", () => {
       await screen.findByRole("dialog");
       fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const { config } = await createTestClient().tasks.retrieve({ key });
-      const { channels } = config as { channels: { channel: channel.Key }[] };
-      const { dataType } = await client.channels.retrieve(channels[0].channel);
-      expect(dataType.toString()).toBe("int16");
+      expect((await retrieveInputType(key)).toString()).toBe("int16");
+    });
+
+    it("leaves a task alone that stops while the question is open", async () => {
+      const { read: stopped } = await createStoppingRead();
+      const { read: running } = await createStoppingRead();
+      for (const t of [stopped, running]) await setRunning(t, true);
+      await renderToolbar();
+      await selectRows(stopped.name, running.name);
+      await openContextMenuUntil(running.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      await setRunning(stopped, false);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      await awaitCommand(streamer, running.key, "start");
+      expect((await retrieveInputType(stopped.key)).toString()).toBe("int16");
     });
 
     it("hides the data saving items for a task without the config field", async () => {
