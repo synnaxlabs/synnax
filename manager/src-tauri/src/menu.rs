@@ -17,10 +17,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility as _, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlSize, NSFont,
-    NSFontWeight, NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
-    NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString,
-    NSProgressIndicator, NSTextField, NSView,
+    NSAccessibility as _, NSAutoresizingMaskOptions, NSColor, NSControlSize, NSFont, NSFontWeight,
+    NSFontWeightRegular, NSFontWeightSemibold, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard,
+    NSPasteboardTypeString, NSProgressIndicator, NSTextField, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use serde::Deserialize;
@@ -44,7 +43,6 @@ const TEXT_SIDE: f64 = SIDE - 2.0;
 const GAP: f64 = 6.0;
 const TEXT_SIZE: f64 = 13.0;
 const SMALL_SIZE: f64 = 11.0;
-const DOT_SIZE: f64 = 8.0;
 
 /// The colors of a status, as the pages name them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -346,25 +344,8 @@ fn draw_state(
         &NSColor::secondaryLabelColor(),
         mtm,
     );
-    let dot = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str("circle.fill"),
-        None,
-    )
-    .map(|dot| {
-        let view = NSImageView::imageViewWithImage(&dot, mtm);
-        let size =
-            NSImageSymbolConfiguration::configurationWithPointSize_weight(DOT_SIZE, regular());
-        view.setSymbolConfiguration(Some(&size));
-        view.setContentTintColor(Some(&variant.color()));
-        view.sizeToFit();
-        view
-    });
-    let mut end: Vec<&NSView> = Vec::new();
-    if let Some(dot) = &dot {
-        end.push(dot);
-    }
-    end.push(&title);
-    draw_line(&name, &end, 5.0, 2.0, mtm)
+    let dot = draw_text("●", SMALL_SIZE, regular(), &variant.color(), mtm);
+    draw_line(&name, &[&dot, &title], 5.0, 2.0, mtm)
 }
 
 fn draw_title(text: &str, mtm: MainThreadMarker) -> Retained<NSView> {
@@ -505,13 +486,6 @@ pub fn copy(text: &str) {
     if !clipboard.setString_forType(&NSString::from_str(text), kind) {
         eprintln!("failed to copy {text}");
     }
-}
-
-/// Makes the tool the active program, so that its next dialog is in front.
-pub fn activate() {
-    // `activate` is only on macOS 14 and later.
-    #[expect(deprecated)]
-    NSApplication::sharedApplication(main_thread()).activateIgnoringOtherApps(true);
 }
 
 fn main_thread() -> MainThreadMarker {

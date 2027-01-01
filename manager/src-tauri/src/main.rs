@@ -402,24 +402,18 @@ fn open_window(
 
 /// Returns a small dialog of the system. Windows shows its title only small, in the
 /// title bar, so the message goes above the detail there.
-fn dialog(app: &AppHandle, message: String, detail: &str) -> MessageDialogBuilder<tauri::Wry> {
+fn dialog(app: &AppHandle, message: String, detail: String) -> MessageDialogBuilder<tauri::Wry> {
     #[cfg(target_os = "macos")]
-    {
-        if let Err(e) = app.run_on_main_thread(menu::activate) {
-            eprintln!("failed to bring the dialog to the front: {e}");
-        }
-        app.dialog().message(detail).title(message)
-    }
+    let (title, text) = (message, detail);
     #[cfg(windows)]
-    app.dialog()
-        .message(format!("{message}\n\n{detail}"))
-        .title("Synnax Core Manager")
+    let (title, text) = ("Synnax Core Manager", format!("{message}\n\n{detail}"));
+    app.dialog().message(text).title(title)
 }
 
 /// Asks the person a question, and returns whether the answer is `confirm`.
 #[tauri::command(async)]
 fn ask(app: AppHandle, message: String, detail: String, confirm: String) -> bool {
-    dialog(&app, message, &detail)
+    dialog(&app, message, detail)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             confirm,
@@ -433,7 +427,7 @@ fn ask(app: AppHandle, message: String, detail: String, confirm: String) -> bool
 fn tell(app: AppHandle, message: String, detail: String) {
     let in_view = |page: &WebviewWindow| page.is_visible().unwrap_or_default();
     if !app.webview_windows().values().any(in_view) {
-        dialog(&app, message, &detail)
+        dialog(&app, message, detail)
             .kind(MessageDialogKind::Error)
             .blocking_show();
     }
