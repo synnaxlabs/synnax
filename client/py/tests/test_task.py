@@ -1327,6 +1327,26 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).handle == handle
 
+    def test_configure_with_no_handle_keeps_the_stored_one(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should leave the handle of a stored task when a new task object with its key
+        gives none."""
+        handle = f"t_{uuid4().hex}"
+        stored = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            handle=handle,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(stored)
+        tsk = sy.Task(
+            key=stored.key, name=stored.name, type=stored.type, config=stored.config
+        )
+        client.tasks.configure(tsk)
+        assert tsk.handle == handle
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
+
     def test_configure_restores_a_deleted_task(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:

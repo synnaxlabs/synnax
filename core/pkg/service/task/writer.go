@@ -85,13 +85,12 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // key in its type's config store; the task row itself carries only the config hash.
 // Create puts the task on the rack of the devices that its config uses. It returns an
 // error wrapping validate.ErrValidation when a task with the key exists, when another
-// task holds the name in its project or in Global, when its channel folder belongs to
-// another project, or when those devices sit on more than one rack. Internal tasks and
-// the tasks of Arcs can share a name. A provided status is persisted as given. Without
-// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
-// either with an error status. Create clears the tares of t, because only Tare stores
-// them. After the transaction commits, Create broadcasts a create action that carries
-// the stored task.
+// task holds the name in its project or in Global, or when those devices sit on more
+// than one rack. Internal tasks and the tasks of Arcs can share a name. A provided
+// status is persisted as given. Without one, the task gets a "not deployed"
+// placeholder. A config that cannot start replaces either with an error status. Create
+// clears the tares of t, because only Tare stores them. After the transaction commits,
+// Create broadcasts a create action that carries the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -194,11 +193,10 @@ func renameStatus(
 // transaction of w, so its commit broadcasts them with the dispatch key of w, then a
 // set of the stored config when storing changed it, such as by filling a default, then
 // a set of the new config hash, then a set of the rack when the edited config moves the
-// task to the rack of its devices, then a remove of the channel folder when the task
-// moves to a project that cannot use it. Apply returns the actions it added. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create, the
-// result fails to decode or validate, or the devices of the config sit on more than one
-// rack, and an error wrapping query.ErrNotFound when no task has the key.
+// task to the rack of its devices. Apply returns the actions it added. Apply returns an
+// error wrapping validate.ErrValidation when an action is a create, the result fails to
+// decode or validate, or the devices of the config sit on more than one rack, and an
+// error wrapping query.ErrNotFound when no task has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	added, err := w.apply(ctx, key, acts)
 	if err != nil {

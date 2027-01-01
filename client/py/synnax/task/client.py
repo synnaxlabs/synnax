@@ -765,10 +765,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does, and its handle and channel
-        folder when the script changed them. The Core makes a channel for each enabled
-        entry of the config that has none, in the same step: when one part fails, the
-        Core keeps none of it.
+        the name, rack, and config of a task that does, and its handle when the script
+        changed it. The Core makes a channel for each enabled entry of the config that
+        has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.

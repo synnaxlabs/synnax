@@ -817,9 +817,9 @@ export class Client extends query.Retriever<
   /**
    * Edits the task with the key, then makes each channel that its config leaves out,
    * all in one step: when one part fails, the Core keeps none of it. An enabled entry
-   * with no channel gets a new one in the channel folder of the task. An entry with a
-   * channel keeps it, and its data type changes when the entry needs another one. The
-   * Driver gets the config on the next start command.
+   * with no channel gets a new one in the folder that its name gives, or at the top
+   * level. An entry with a channel keeps it, and its data type changes when the entry
+   * needs another one. The Driver gets the config on the next start command.
    * @param acts - The edits, in the form that {@link dispatch} takes.
    * @returns the stored task.
    * @throws {NotFoundError} if no task has the key.
@@ -918,10 +918,8 @@ export class Client extends query.Retriever<
   /**
    * Saves the task to the cluster, and makes each channel that its config leaves out,
    * as {@link provision} does. Creates the task when no task has its key. Otherwise it
-   * sets the name, the config, and, when given, the rack and the channel folder. A
-   * {@link Task} that the client returned keeps the folder that the Core has now; to
-   * change it, give a plain object with the folder. The Driver gets the config on the
-   * next start command. A task whose config names devices goes on their rack.
+   * sets the name, the config, and, when given, the rack. The Driver gets the config on
+   * the next start command. A task whose config names devices goes on their rack.
    * @returns the saved task.
    * @throws {ValidationError} if the config names a device that does not exist, if the
    * devices are on different racks, if the config does not fit the task's type, or if
