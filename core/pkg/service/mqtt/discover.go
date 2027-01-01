@@ -97,7 +97,7 @@ func (s *scanner) connect(
 		if oErr == nil {
 			return client, disconnect, nil
 		}
-		err = connectFailure(oErr)
+		err = connectFailure(cfg, oErr)
 	}
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
@@ -109,11 +109,20 @@ func (s *scanner) connect(
 // cannot open a client.
 func settingsFailure(err error) error { return driver.SettingsFailure("broker", err) }
 
-func connectFailure(err error) error {
+// connectFailure returns the failure for err, the reason that the broker of cfg refused
+// a client.
+func connectFailure(cfg clientConfig, err error) error {
 	reason := stringer.Sentence(err.Error())
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised),
 		errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
+		if cfg.username == "" {
+			return driver.Failure{
+				Message: "Broker needs a login",
+				Description: "The broker refused a client with no login. Set the " +
+					"username and the password of the broker.",
+			}
+		}
 		return driver.Failure{
 			Message:     "Authentication failed",
 			Description: reason + " Check the username and the password.",
