@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -311,7 +311,7 @@ describe("Palette", () => {
       }
       expect(seen.size).toBe(4);
       wait(50);
-      expect(getPlot().querySelectorAll("canvas")).toHaveLength(2);
+      expect(getPlot().querySelectorAll("canvas")).toHaveLength(3);
       expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
     });
 

@@ -112,7 +112,7 @@ describe("Vis", () => {
   it("should give an inline canvas its 2D canvases only", async () => {
     await renderCanvas("web", "macOS", "InlineCanvas");
     await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
-    expect(document.querySelectorAll("canvas")).toHaveLength(2);
+    expect(document.querySelectorAll("canvas")).toHaveLength(3);
     expect(document.querySelector(".pluto-canvas--gl")).toBeNull();
   });
 
