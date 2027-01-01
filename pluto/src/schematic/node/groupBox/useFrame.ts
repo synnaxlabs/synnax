@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import {
   type Frame,
   frameOf,
   labelOf,
-  partBox,
+  withIconRoom,
 } from "@/schematic/node/groupBox/frame";
 import type { Item } from "@/schematic/node/groupBox/slots";
 import { Diagram } from "@/vis/diagram";
@@ -63,7 +63,8 @@ export const useFrame = ({
         // A tee has no extent. It is part of its lines, so a layout gives it no place.
         if (laidOut && extents != null && extent == null) continue;
         const icon = laidOut ? extent?.icon : undefined;
-        parts.push({ key, box: names ? partBox(body, extent, icon) : body });
+        const reach = names ? withIconRoom(extent, icon) : undefined;
+        parts.push({ key, box: body, reach });
       }
       const position = self.internals.positionAbsolute;
       return frameOf({ config, name, position, parts, label, held });

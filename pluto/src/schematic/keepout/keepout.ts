@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,12 +24,17 @@ export interface Part {
   drawing: boolean;
 }
 
-/** Extent is what a node draws past its box, in diagram units. */
-export interface Extent {
-  /** above is how far its name, its readout, or its frame reaches above the box. */
+/** Reach is how far the name, the readout, or the frame of a node draws past each side
+ * of its box, in diagram units. */
+export interface Reach {
   above: number;
-  /** below is how far they reach below the box. */
   below: number;
+  left: number;
+  right: number;
+}
+
+/** Extent is what a node draws past its box, in diagram units. */
+export interface Extent extends Reach {
   /** label is the size of the label that a group draws inside its frame. */
   label?: dimensions.Dimensions;
   /** icon is the side that the node keeps free for a control icon that floats. */
@@ -114,6 +119,10 @@ const ICON =
  * control icon. */
 const SLOT = `.${CSS.BE("grid", "item")}`;
 
+/** WIDE selects what widens a node. The badges beside a name do not, as they come and
+ * go with live data. */
+const WIDE = `${SLOT} .pluto-symbol__label, ${READOUT}`;
+
 /** FRAME_CLASS marks the frame that a group draws around its parts and its label. */
 export const FRAME_CLASS = CSS.BE("group-box", "frame");
 
@@ -121,16 +130,13 @@ export const FRAME_CLASS = CSS.BE("group-box", "frame");
 export const LABEL_CLASS = CSS.BE("group-box", "label");
 
 /**
- * reachOf reads how far the names, the readout, and the frame of a node reach above and
- * below its box now, in diagram units.
+ * reachOf reads how far the names, the readout, and the frame of a node reach past its
+ * box now, in diagram units.
  * @param scale - The pixels on the screen in one diagram unit.
  */
-export const reachOf = (
-  nodeEl: HTMLElement,
-  scale: number,
-): Pick<Extent, "above" | "below"> => {
+export const reachOf = (nodeEl: HTMLElement, scale: number): Reach => {
   const rect = nodeEl.getBoundingClientRect();
-  let { top, bottom } = rect;
+  let { top, bottom, left, right } = rect;
   const join = (el: Element): void => {
     const r = el.getBoundingClientRect();
     top = Math.min(top, r.top);
@@ -145,7 +151,18 @@ export const reachOf = (
   }
   const frame = nodeEl.querySelector(`.${FRAME_CLASS}`);
   if (frame != null) join(frame);
-  return { above: (rect.top - top) / scale, below: (bottom - rect.bottom) / scale };
+  for (const el of nodeEl.querySelectorAll(WIDE)) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) continue;
+    left = Math.min(left, r.left);
+    right = Math.max(right, r.right);
+  }
+  return {
+    above: (rect.top - top) / scale,
+    below: (bottom - rect.bottom) / scale,
+    left: (rect.left - left) / scale,
+    right: (right - rect.right) / scale,
+  };
 };
 
 /**
@@ -157,8 +174,13 @@ export const extentOf = (nodeEl: HTMLElement): Extent | null => {
   const { offsetWidth } = nodeEl;
   if (offsetWidth === 0) return null;
   const scale = nodeEl.getBoundingClientRect().width / offsetWidth;
-  const { above, below } = reachOf(nodeEl, scale);
-  const extent: Extent = { above: Math.round(above), below: Math.round(below) };
+  const { above, below, left, right } = reachOf(nodeEl, scale);
+  const extent: Extent = {
+    above: Math.round(above),
+    below: Math.round(below),
+    left: Math.round(left),
+    right: Math.round(right),
+  };
   const label = nodeEl.querySelector<HTMLElement>(`.${LABEL_CLASS}`);
   if (label != null)
     extent.label = { width: label.offsetWidth, height: label.offsetHeight };

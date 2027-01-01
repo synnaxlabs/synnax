@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -359,8 +359,14 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect((await s.stored()).nodes.at(-1)?.parent).toBe("g"),
       );
-      await expectPlaces(s, { a: first });
-      expect((await placeOf(s)).c.x).toBeGreaterThan(third.x);
+      const added = (await s.stored()).nodes.at(-1)!.key;
+      // The new symbol has a name above it, so the bodies line up under the name.
+      await waitFor(async () =>
+        expect((await placeOf(s)).a.y).toBeGreaterThan(first.y),
+      );
+      const { a, c, [added]: put } = await placeOf(s);
+      expect([a.x, a.y]).toEqual([first.x, put.y]);
+      expect(c.x).toBeGreaterThan(third.x);
       await act(async () => await sleep.sleep(SETTLED));
       s.undo();
       await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(6));

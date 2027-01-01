@@ -22,6 +22,7 @@ import {
   TOP_PADDING,
 } from "@/schematic/node/groupBox/config";
 import {
+  drawnBox,
   type Gap,
   type Item,
   slotsOf,
@@ -52,25 +53,24 @@ export const fitsNames = (config: Config): boolean =>
     config.fillColor != null ||
     config.strokeColor != null);
 
+const NO_REACH: Keepout.Reach = { above: 0, below: 0, left: 0, right: 0 };
+
 /**
- * partBox returns the box that a part draws in, which its names and its readout can
- * make higher than its body.
- * @param icon - The side that the part keeps free for its control icon, whoever has
- * control.
+ * withIconRoom returns the reach of a part that also keeps a side free for its control
+ * icon, whoever has control.
  */
-export const partBox = (
-  body: box.Box,
-  extent: Pick<Keepout.Extent, "above" | "below"> | undefined,
+export const withIconRoom = (
+  reach: Keepout.Reach = NO_REACH,
   icon?: Keepout.IconRoom,
-): box.Box => {
+): Keepout.Reach => {
   const roomOn = (side: Keepout.IconRoom): number =>
     icon === side ? Control.ICON_ROOM : 0;
-  const above = Math.max(extent?.above ?? 0, roomOn("top"));
-  const below = Math.max(extent?.below ?? 0, roomOn("bottom"));
-  return box.construct(xy.translateY(box.topLeft(body), -above), {
-    width: box.width(body),
-    height: box.height(body) + above + below,
-  });
+  return {
+    left: reach.left,
+    right: reach.right,
+    above: Math.max(reach.above, roomOn("top")),
+    below: Math.max(reach.below, roomOn("bottom")),
+  };
 };
 
 /** Frame is what a group draws around its parts, in the pixels of the diagram. */
@@ -88,7 +88,7 @@ export interface FrameParams {
   name: string;
   /** position is the stored position of the group. */
   position: xy.XY;
-  /** parts are the boxes that the parts of the group draw in. */
+  /** parts are the parts of the group as they draw. */
   parts: readonly Item[];
   /** label is the size of the label of the group, once the canvas draws it. */
   label?: dimensions.Dimensions;
@@ -106,15 +106,12 @@ const placed = (
 ): Pick<Frame, "content" | "gaps"> => {
   // A held part has the place that it takes when the person lets go.
   const isHeld = (key: string): boolean => held.has(key);
-  const { size, gaps } = slotsOf(
-    withMoving(parts, isHeld, origin, layout).map((p) => box.dims(p.box)),
-    layout,
-  );
+  const { size, gaps } = slotsOf(withMoving(parts, isHeld, origin, layout), layout);
   // At rest the content is where the parts are, so a live value that outgrows its place
   // widens it only by what it covers.
   const content = parts.some((p) => held.has(p.key))
     ? box.construct(origin, size)
-    : box.bound([origin, ...parts.map((p) => p.box)]);
+    : box.bound([origin, ...parts.map(drawnBox)]);
   return {
     content,
     gaps: gaps.map((g) => ({ ...g, box: box.translate(g.box, origin) })),
@@ -140,7 +137,7 @@ export const frameOf = ({
     const b = box.construct(position, EMPTY);
     return { box: b, content: b, gaps: [] };
   }
-  let content = box.bound(parts.map((p) => p.box));
+  let content = box.bound(parts.map(drawnBox));
   let gaps: Gap[] = [];
   if (isLaidOut(config)) ({ content, gaps } = placed(config, origin, parts, held));
   else if (!fitsNames(config))

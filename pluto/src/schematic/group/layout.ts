@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,15 +18,16 @@ const {
   ancestorsOf,
   cornerOf,
   depthOf,
+  drawnBox,
   fitsNames,
   frameOf,
   isConfig,
   isContainer,
   isLaidOut,
   paddingOf,
-  partBox,
   slotsOf,
   inOrder,
+  withIconRoom,
   withMoving,
 } = Node.GroupBox;
 
@@ -68,9 +69,9 @@ class Boxes {
     this.children = childrenOf(parentOf);
   }
 
-  /** of returns the box that a node draws in, or null when the canvas does not draw all
-   * of it. */
-  of(key: string, { laidOut = false, names = true } = {}): box.Box | null {
+  /** of returns what a node draws at its place, or null when the canvas does not draw
+   * all of it. */
+  of(key: string, { laidOut = false, names = true } = {}): Node.GroupBox.Part | null {
     const node = this.nodes.get(key);
     const position = this.at.get(key);
     if (node == null || position == null) return null;
@@ -79,13 +80,14 @@ class Boxes {
       const drawn = this.drawnOf(key);
       if (drawn == null) return null;
       const body = box.construct(position, drawn.size);
-      if (!names) return body;
-      return partBox(body, drawn, laidOut ? Node.iconRoomOf(config) : undefined);
+      if (!names) return { box: body };
+      const icon = laidOut ? Node.iconRoomOf(config) : undefined;
+      return { box: body, reach: withIconRoom(drawn, icon) };
     }
     const parts = this.partsOf(key, config);
     if (parts == null) return null;
     const label = this.drawnOf(key)?.label;
-    return frameOf({ config, name, position, parts, label, held: this.held }).box;
+    return frameOf({ config, name, position, parts, label, held: this.held });
   }
 
   /** partsOf returns the parts that the frame of a group fits, or null when the canvas
@@ -97,9 +99,9 @@ class Boxes {
     for (const k of this.children.get(key) ?? []) {
       // A tee is part of its lines, so it takes no place in a layout.
       if (laidOut && Node.isJunction(this.nodes.get(k)?.config)) continue;
-      const b = this.of(k, { laidOut, names });
-      if (b == null) return null;
-      parts.push({ key: k, box: b });
+      const part = this.of(k, { laidOut, names });
+      if (part == null) return null;
+      parts.push({ key: k, ...part });
     }
     return parts;
   }
@@ -262,7 +264,7 @@ class Plan {
     );
     const origin =
       was == null
-        ? box.topLeft(box.bound(parts.map((p) => p.box)))
+        ? box.topLeft(box.bound(parts.map(drawnBox)))
         : xy.translate(position, { x: left, y: top });
     const order =
       was?.type === layout.type
@@ -273,10 +275,7 @@ class Plan {
             layout,
           )
         : inOrder(parts, was?.type ?? null);
-    const slots = slotsOf(
-      order.map((p) => box.dims(p.box)),
-      layout,
-    );
+    const slots = slotsOf(order, layout);
     for (const [i, part] of order.entries()) {
       // What a person drags stays under the pointer, and so does the group around it.
       if ([part.key, ...this.boxes.within(part.key)].some((k) => held.has(k))) continue;

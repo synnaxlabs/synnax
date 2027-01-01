@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,22 @@ const createFrames = () => {
     count: () => reads.length,
   };
 };
+
+describe("Keepout.extentOf", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("should read how far a wide name reaches past each side", () => {
+    const { el, name } = createNode();
+    name.style.left = "-30px";
+    name.style.width = "110px";
+    expect(Keepout.extentOf(el)).toEqual({ above: 20, below: 0, left: 30, right: 30 });
+  });
+
+  it("should not widen a node for a badge, which comes and goes with live data", () => {
+    const { el } = createNode();
+    expect(Keepout.extentOf(el)).toMatchObject({ left: 0, right: 0 });
+  });
+});
 
 const NAME = box.construct({ x: 0, y: -20 }, { width: 40, height: 16 });
 

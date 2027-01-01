@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,8 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 
-const { createConfig, fitsNames, frameOf, labelOf, paddingOf, partBox } = Node.GroupBox;
+const { createConfig, fitsNames, frameOf, labelOf, paddingOf, withIconRoom } =
+  Node.GroupBox;
 
 const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
 const HIDDEN = schematic.labelConfigZ.parse({ hidden: true });
@@ -61,26 +62,25 @@ describe("GroupBox.paddingOf", () => {
   });
 });
 
-describe("GroupBox.partBox", () => {
-  const body = box.construct({ x: 10, y: 20 }, { width: 40, height: 40 });
+describe("GroupBox.withIconRoom", () => {
+  const reach = { above: 18, below: 6, left: 5, right: 7 };
 
-  it("should hold what the part draws above and below its body", () => {
-    expect(partBox(body, { above: 18, below: 6 })).toEqual(
-      box.construct({ x: 10, y: 2 }, { width: 40, height: 64 }),
-    );
+  it("should keep what the part draws when it has no control icon", () => {
+    expect(withIconRoom(reach)).toEqual(reach);
   });
 
   it("should keep room for a control icon on its side", () => {
-    expect(partBox(body, { above: 18, below: 6 }, "bottom")).toEqual(
-      box.construct({ x: 10, y: 2 }, { width: 40, height: 82 }),
-    );
-    expect(partBox(body, { above: 0, below: 18 }, "top")).toEqual(
-      box.construct({ x: 10, y: -4 }, { width: 40, height: 82 }),
-    );
+    expect(withIconRoom(reach, "bottom")).toEqual({ ...reach, below: 24 });
+    expect(withIconRoom(reach, "top")).toEqual({ ...reach, above: 24 });
   });
 
-  it("should be the body before the canvas reads the part", () => {
-    expect(partBox(body, undefined)).toEqual(body);
+  it("should keep only the room of the icon before the canvas reads the part", () => {
+    expect(withIconRoom(undefined, "bottom")).toEqual({
+      above: 0,
+      below: 24,
+      left: 0,
+      right: 0,
+    });
   });
 });
 
@@ -155,6 +155,19 @@ describe("GroupBox.frameOf", () => {
     });
     expect(box.width(b)).toBe(120);
     expect(box.width(content)).toBe(40);
+  });
+
+  it("should hold a name that is wider than its part", () => {
+    const named = {
+      ...part("a", 0, 0),
+      reach: { above: 18, below: 0, left: 25, right: 25 },
+    };
+    const { box: b } = frameOf({
+      ...base,
+      config: createConfig({ fillColor: RED }),
+      parts: [named],
+    });
+    expect(box.width(b)).toBe(16 + 25 + 40 + 25 + 16);
   });
 
   it("should fit a live value that outgrows its place", () => {

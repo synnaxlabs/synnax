@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,11 +48,13 @@ const doc = (...nodes: NodeInput[]): schematic.Schematic =>
 
 const SQUARE: dimensions.Dimensions = { width: 40, height: 40 };
 
+const REST: Group.Drawn = { size: SQUARE, above: 0, below: 0, left: 0, right: 0 };
+
 // drawn draws each node as a square, but for the ones given.
 const drawn =
   (others: Record<string, Partial<Group.Drawn> | null> = {}): Group.DrawnOf =>
   (key) =>
-    others[key] === null ? null : { size: SQUARE, above: 0, below: 0, ...others[key] };
+    others[key] === null ? null : { ...REST, ...others[key] };
 
 const at = (key: string, x: number, y: number): schematic.Action =>
   schematic.setNodePosition({ key, position: { x, y } });
@@ -214,13 +216,24 @@ describe("Group.layOut", () => {
     expect(run(s, [at("g", 0, 0)])).toMatchObject({ b: [0, 40 + 24 + 10] });
   });
 
-  it("should count the name of a part at the top of a row", () => {
+  it("should line up the bodies of a row under the name of one of them", () => {
     const drawnOf = drawn({ b: { above: 18 } });
     expect(run(row(), [at("g", 0, 0)], { drawnOf })).toMatchObject({
       g: [0, 0],
-      a: [0, 0],
+      a: [0, 18],
       b: [50, 18],
-      c: [100, 0],
+      c: [100, 18],
+    });
+  });
+
+  it("should keep the wide names of a row apart", () => {
+    const wide = { left: 20, right: 20 };
+    const drawnOf = drawn({ a: wide, b: wide });
+    expect(run(row(), [at("g", 0, 0)], { drawnOf })).toMatchObject({
+      g: [0, 0],
+      a: [20, 0],
+      b: [110, 0],
+      c: [180, 0],
     });
   });
 

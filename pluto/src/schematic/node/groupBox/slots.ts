@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,13 +8,30 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, type direction, xy } from "@synnaxlabs/x";
+import { box, type dimensions, direction, xy } from "@synnaxlabs/x";
 
-/** Item is a part of a group, and the box that it draws in. */
-export interface Item {
-  key: string;
+import type { Keepout } from "@/schematic/keepout";
+
+/** Part is the body of a part of a group, and how far it draws past the body. */
+export interface Part {
   box: box.Box;
+  reach?: Keepout.Reach;
 }
+
+/** Item is a part of a group, by its key. */
+export interface Item extends Part {
+  key: string;
+}
+
+/** drawnBox returns the box that a part draws in, with its names and its readout. */
+export const drawnBox = ({ box: body, reach }: Part): box.Box => {
+  if (reach == null) return body;
+  const { above, below, left, right } = reach;
+  return box.construct(xy.translate(box.topLeft(body), { x: -left, y: -above }), {
+    width: box.width(body) + left + right,
+    height: box.height(body) + above + below,
+  });
+};
 
 /** Gap is the space between two columns, or between two lines, of a layout. */
 export interface Gap {
@@ -24,13 +41,13 @@ export interface Gap {
   index: number;
   /** box is where the gap is, from the top left of the layout. */
   box: box.Box;
-  /** mid is the middle of the first part beside the gap, along the gap. */
+  /** mid is the middle of the first body beside the gap, along the gap. */
   mid: number;
 }
 
 /** Slots are the places that a layout gives to parts. */
 export interface Slots {
-  /** at holds the top left of each part, in their order, from that of the layout. */
+  /** at holds the top left of each body, in their order, from that of the layout. */
   at: xy.XY[];
   gaps: Gap[];
   size: dimensions.Dimensions;
@@ -43,68 +60,88 @@ const columnsOf = (layout: schematic.GroupLayout, count: number): number => {
   return layout.type === "column" ? 1 : layout.columns;
 };
 
-// startsOf returns where each track starts, and then where one after the last would.
-const startsOf = (sizes: number[], gap: number): number[] => {
-  const starts = [0];
-  for (const size of sizes) starts.push(starts[starts.length - 1] + size + gap);
-  return starts;
+/** Span is a body along an axis, and how far its part draws before and after it. */
+interface Span {
+  size: number;
+  before: number;
+  after: number;
+}
+
+const spanOf = ({ box: body, reach }: Part, axis: direction.Direction): Span =>
+  axis === "x"
+    ? { size: box.width(body), before: reach?.left ?? 0, after: reach?.right ?? 0 }
+    : { size: box.height(body), before: reach?.above ?? 0, after: reach?.below ?? 0 };
+
+/** Track is the room of a column, or of a line, in which the bodies line up. */
+interface Track extends Span {
+  /** start is where the room starts, from the start of the layout. */
+  start: number;
+}
+
+// tracksOf lines up the bodies of each track by the share, and leaves room for what the
+// parts draw past the largest of them.
+const tracksOf = (tracks: Span[][], share: number, gap: number): Track[] => {
+  let start = 0;
+  return tracks.map((spans) => {
+    const size = Math.max(...spans.map((s) => s.size));
+    const room = (past: number, body: number, side: number): number =>
+      Math.max(0, past - (size - body) * side);
+    const before = Math.max(...spans.map((s) => room(s.before, s.size, share)));
+    const after = Math.max(...spans.map((s) => room(s.after, s.size, 1 - share)));
+    const track = { size, before, after, start };
+    start += before + size + after + gap;
+    return track;
+  });
 };
 
+const endOf = (track: Track | undefined): number =>
+  track == null ? 0 : track.start + track.before + track.size + track.after;
+
 /**
- * slotsOf places parts of the given sizes in their order. A column is as wide as its
- * widest part, and a line as high as its highest. The parts align across the layout: a
- * column aligns them from left to right, and a row and a grid from top to bottom.
+ * slotsOf places the parts in their order. Their bodies line up, so a line that joins
+ * two of them stays straight, and no name or readout draws over the part beside it. The
+ * parts align across the layout: a column aligns them from left to right, and a row and
+ * a grid from top to bottom.
  */
 export const slotsOf = (
-  sizes: readonly dimensions.Dimensions[],
+  parts: readonly Part[],
   layout: schematic.GroupLayout,
 ): Slots => {
   const { gap, align } = layout;
-  const columns = columnsOf(layout, sizes.length);
-  const widths: number[] = [];
-  const heights: number[] = [];
-  for (const [i, { width, height }] of sizes.entries()) {
-    const [column, line] = [i % columns, Math.floor(i / columns)];
-    widths[column] = Math.max(widths[column] ?? 0, width);
-    heights[line] = Math.max(heights[line] ?? 0, height);
-  }
-  const lefts = startsOf(widths, gap);
-  const tops = startsOf(heights, gap);
-  const size = {
-    width: Math.max(0, lefts[widths.length] - gap),
-    height: Math.max(0, tops[heights.length] - gap),
+  const columns = columnsOf(layout, parts.length);
+  const trackOf = (i: number, axis: direction.Direction): number =>
+    axis === "x" ? i % columns : Math.floor(i / columns);
+  const shareOf = (axis: direction.Direction): number =>
+    (axis === "x") === (layout.type === "column") ? SHARE[align] : 0;
+  const along = (axis: direction.Direction): Track[] => {
+    const spans: Span[][] = [];
+    for (const [i, part] of parts.entries())
+      (spans[trackOf(i, axis)] ??= []).push(spanOf(part, axis));
+    return tracksOf(spans, shareOf(axis), gap);
   };
-  const across = layout.type === "column";
+  const tracks = { x: along("x"), y: along("y") };
+  const placeOf = (i: number, axis: direction.Direction): number => {
+    const { start, before, size } = tracks[axis][trackOf(i, axis)];
+    const body = spanOf(parts[i], axis).size;
+    return Math.round(start + before + (size - body) * shareOf(axis));
+  };
+  const size = { width: endOf(tracks.x.at(-1)), height: endOf(tracks.y.at(-1)) };
+  const gapsOf = (axis: direction.Direction): Gap[] => {
+    const side = tracks[direction.swap(axis)][0];
+    return tracks[axis].slice(1).map(({ start }, index) => ({
+      axis,
+      index,
+      box:
+        axis === "x"
+          ? box.construct({ x: start - gap, y: 0 }, { ...size, width: gap })
+          : box.construct({ x: 0, y: start - gap }, { ...size, height: gap }),
+      mid: side.before + side.size / 2,
+    }));
+  };
   return {
     size,
-    at: sizes.map(({ width, height }, i) => {
-      const [column, line] = [i % columns, Math.floor(i / columns)];
-      const share = SHARE[align];
-      return {
-        x: Math.round(lefts[column] + (across ? (widths[column] - width) * share : 0)),
-        y: Math.round(tops[line] + (across ? 0 : (heights[line] - height) * share)),
-      };
-    }),
-    gaps: [
-      ...widths.slice(1).map((_, index): Gap => ({
-        axis: "x",
-        index,
-        box: box.construct(
-          { x: lefts[index + 1] - gap, y: 0 },
-          { width: gap, height: size.height },
-        ),
-        mid: heights[0] / 2,
-      })),
-      ...heights.slice(1).map((_, index): Gap => ({
-        axis: "y",
-        index,
-        box: box.construct(
-          { x: 0, y: tops[index + 1] - gap },
-          { width: size.width, height: gap },
-        ),
-        mid: widths[0] / 2,
-      })),
-    ],
+    at: parts.map((_, i) => ({ x: placeOf(i, "x"), y: placeOf(i, "y") })),
+    gaps: [...gapsOf("x"), ...gapsOf("y")],
   };
 };
 
@@ -157,10 +194,7 @@ const insert = (
   let least = Infinity;
   for (let i = 0; i <= items.length; i++) {
     const next = items.toSpliced(i, 0, item);
-    const { at } = slotsOf(
-      next.map((n) => box.dims(n.box)),
-      layout,
-    );
+    const { at } = slotsOf(next, layout);
     const slot = box.construct(xy.translate(origin, at[i]), size);
     const distance = xy.distance(box.center(slot), box.center(item.box));
     if (distance < least) [best, least] = [next, distance];
