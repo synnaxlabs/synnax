@@ -94,7 +94,8 @@ var (
 		doc.Paragraph(
 			"Applies a high-pass filter at the low cutoff, then a low-pass filter at "+
 				"the high cutoff. It passes the changes between the two cutoffs. "+
-				"Output is always f64, one value for each input sample.",
+				"Output is always f64 in the unit of the input, one value for each "+
+				"input sample.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.band_pass(low=1hz, high=20hz) -> output"),
