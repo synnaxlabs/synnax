@@ -22,7 +22,6 @@ import {
 import { styleStand } from "./common/panels";
 
 export const viewport = { width: 1280, height: 800 };
-export const live = true;
 
 const CAMPAIGN = "LOX campaign";
 const TEST = "Coldflow 12";

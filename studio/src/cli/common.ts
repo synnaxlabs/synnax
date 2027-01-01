@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import { filter, type Manifest } from "@/manifest";
 export const ROOT = path.resolve(import.meta.dirname, "../..");
 export const OUT_ROOT = path.join(ROOT, "out");
 export const THEMES = ["light", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
 
 /** VIDEOS is the docs site's file of the version and size of each uploaded video. */
 export const VIDEOS = path.resolve(ROOT, "../site/common/src/media/videos.json");

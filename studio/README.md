@@ -56,9 +56,9 @@ capture core as the embedded one. A capture fails if the Console asks the shell 
 anything else. A script that exports `os = "Windows"` shows the Console as it looks on
 Windows, with its shortcut keys. The default is macOS.
 
-A script that exports `live = true` gives every recorded frame 170 ms of real time. Use
-it when a script waits on a live event, such as a valve that an Arc automation opens, so
-the video is equally long on a fast and a slow machine.
+A script that exports `live = true` gives every recorded frame at least 170 ms of real
+time. Use it when a script waits on a live event, such as a valve that an Arc automation
+opens, so a faster capture does not make the video longer.
 
 The studio manages the core itself. Each capture spawns a fresh in-memory one
 (`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the

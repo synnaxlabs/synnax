@@ -13,7 +13,7 @@ produce.
 stepper advance app time one frame at a time; CDP `Page.captureScreenshot` writes a
 lossless PNG per tick at `deviceScaleFactor` 2. The motion of the Console is independent
 of machine load. Live data arrives in real time, so a script that waits on it exports
-`live`, which holds each frame to the same real time on every machine.
+`live`, which gives each frame a least share of real time.
 
 **Capture draws on the GPU.** Playwright's default headless browser draws in software,
 where reading back one 3200x1800 frame took 150 ms of a 167 ms tick. The full browser in

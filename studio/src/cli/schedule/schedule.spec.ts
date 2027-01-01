@@ -48,25 +48,22 @@ describe("eachTheme", () => {
   });
 
   it.each([
-    ["is serial", { serial: true }, 9095],
-    ["pins a port", { port: 9090 }, 9090],
-  ])(
-    "should record one theme at a time when the entry %s",
-    async (_, extra, expected) => {
-      const { calls, record } = log();
-      await eachTheme(
-        entry("a", extra),
-        9095,
-        async (theme, port) => await record(`${theme} ${port}`),
-      );
-      expect(calls).toEqual([
-        `start light ${expected}`,
-        `end light ${expected}`,
-        `start dark ${expected}`,
-        `end dark ${expected}`,
-      ]);
-    },
-  );
+    ["is serial", { serial: true }],
+    ["pins a port", { port: 9090 }],
+  ])("should record one theme at a time when the entry %s", async (_, extra) => {
+    const { calls, record } = log();
+    await eachTheme(
+      entry("a", extra),
+      9090,
+      async (theme, port) => await record(`${theme} ${port}`),
+    );
+    expect(calls).toEqual([
+      "start light 9090",
+      "end light 9090",
+      "start dark 9090",
+      "end dark 9090",
+    ]);
+  });
 
   it("should let the other theme finish before it throws", async () => {
     const { calls, record } = log();
@@ -77,6 +74,17 @@ describe("eachTheme", () => {
       }),
     ).rejects.toThrow("the light capture failed");
     expect(calls).toEqual(["start dark", "end dark"]);
+  });
+
+  it("should throw both failures when both themes fail", async () => {
+    const failures = { light: new Error("light"), dark: new Error("dark") };
+    await expect(
+      eachTheme(
+        entry("a"),
+        9095,
+        async (theme) => await Promise.reject(failures[theme]),
+      ),
+    ).rejects.toMatchObject({ errors: [failures.light, failures.dark] });
   });
 });
 
@@ -94,6 +102,19 @@ describe("schedule", () => {
     expect(ports).toEqual({ a: 9100, b: 9102, c: 9104 });
   });
 
+  it("should give an entry the port it pins", async () => {
+    const ports: number[] = [];
+    await schedule(
+      [entry("a", { port: 9090 })],
+      { jobs: 1, port: 9100 },
+      async (_, port) => {
+        ports.push(port);
+        await Promise.resolve();
+      },
+    );
+    expect(ports).toEqual([9090]);
+  });
+
   it("should finish the entries that bind a fixed port before the others", async () => {
     const { calls, record } = log();
     await schedule(
@@ -106,16 +127,17 @@ describe("schedule", () => {
 
   it("should report a failed entry and go on with the others", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("the capture failed");
     const result = await schedule(
       [entry("a"), entry("b")],
       { jobs: 1, port: 9100 },
       async ({ id }) => {
-        if (id === "a") throw new Error("the capture failed");
+        if (id === "a") throw failure;
         await Promise.resolve();
       },
     );
     expect(result).toEqual({ finished: ["b"], failed: ["a"] });
-    expect(error).toHaveBeenCalledWith("a: FAILED: the capture failed");
+    expect(error).toHaveBeenCalledWith("a: FAILED", failure);
     error.mockRestore();
   });
 });

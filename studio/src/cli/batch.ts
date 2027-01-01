@@ -23,11 +23,12 @@ import {
   select,
   type Stamp,
   stampFile,
+  type Theme,
   THEMES,
 } from "@/cli/common";
 import { entryHash, versionOf } from "@/cli/hash";
 import { loadTimeline, runRender, STUDIO_PORT } from "@/cli/pipeline";
-import { eachTheme, schedule, type Theme } from "@/cli/schedule";
+import { eachTheme, schedule } from "@/cli/schedule";
 import { type Entry, stillsDir, videoName } from "@/manifest";
 
 const usage = `usage: pnpm batch [filter] [options]
@@ -78,8 +79,8 @@ interface CaptureOptions extends Options {
   theme: Theme;
   port: number;
   outDir: string;
-  /** How far the produce command goes. */
-  mode: "--capture-only" | "--rehearse";
+  /** Plays the script without recording it. */
+  rehearsal?: boolean;
 }
 
 /**
@@ -92,7 +93,7 @@ const capture = async ({
   theme,
   port,
   outDir,
-  mode,
+  rehearsal = false,
   url,
   desktopUrl,
   coreBin,
@@ -100,7 +101,7 @@ const capture = async ({
   const args = [
     ...process.execArgv,
     PRODUCE,
-    mode,
+    rehearsal ? "--rehearse" : "--capture-only",
     "--script",
     path.resolve(ROOT, entry.script),
     "--out",
@@ -135,14 +136,7 @@ const produceVideo = async (
   await mkdir(path.dirname(p.video("light")), { recursive: true });
   await eachTheme(entry, port, async (theme, port) => {
     const captureDir = p.captureDir(theme);
-    await capture({
-      ...opts,
-      entry,
-      theme,
-      port,
-      outDir: captureDir,
-      mode: "--capture-only",
-    });
+    await capture({ ...opts, entry, theme, port, outDir: captureDir });
     const outputLocation = p.video(theme);
     await runRender({
       timeline: await loadTimeline(captureDir),
@@ -168,8 +162,7 @@ const produceStills = async (
   await rm(p.stills, { recursive: true, force: true });
   await eachTheme(entry, port, async (theme, port) => {
     await rm(dir(theme), { recursive: true, force: true });
-    const outDir = p.captureDir(theme);
-    await capture({ ...opts, entry, theme, port, outDir, mode: "--capture-only" });
+    await capture({ ...opts, entry, theme, port, outDir: p.captureDir(theme) });
   });
   const stills: Record<string, Buffer> = {};
   const regions: string[] = [];
@@ -259,14 +252,7 @@ const main = async (): Promise<void> => {
   if (values.rehearse) {
     const { finished, failed } = await schedule(entries, slots, async (entry, port) => {
       const outDir = paths(entry).rehearsalDir;
-      await capture({
-        ...opts,
-        entry,
-        theme: "light",
-        port: entry.port ?? port,
-        outDir,
-        mode: "--rehearse",
-      });
+      await capture({ ...opts, entry, theme: "light", port, outDir, rehearsal: true });
     });
     finish(`${finished.length} played`, failed);
     return;

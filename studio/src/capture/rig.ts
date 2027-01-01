@@ -81,9 +81,9 @@ export interface CaptureOptions {
    */
   rehearsal?: boolean;
   /**
-   * Gives each recorded frame a fixed share of real time, except in a rehearsal. Set it
-   * for a script that waits on live events, so its video is equally long however fast
-   * frames are captured.
+   * Gives each recorded frame at least LIVE_FRAME_MS of real time, except in a
+   * rehearsal. Set it for a script that waits on live events, so a faster capture does
+   * not make its video longer.
    */
   live?: boolean;
 }
@@ -210,8 +210,8 @@ const JUMP_STEP_BUDGET = 10;
 const WORKER_CLOSE_GRACE_MS = 1000;
 
 /**
- * Real time that each recorded frame of a live capture takes. The live scripts were
- * written at this pace, so a change to it changes how long their videos are.
+ * Least real time that each recorded frame of a live capture takes. The live scripts
+ * were written at this pace, so a change to it changes how long their videos are.
  */
 const LIVE_FRAME_MS = 170;
 

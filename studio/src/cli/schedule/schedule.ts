@@ -9,10 +9,8 @@
 
 import { errors } from "@synnaxlabs/x";
 
-import { THEMES } from "@/cli/common";
+import { type Theme, THEMES } from "@/cli/common";
 import type { Entry } from "@/manifest";
-
-export type Theme = (typeof THEMES)[number];
 
 /** alone returns true for an entry that binds a fixed port, so it records alone. */
 const alone = (entry: Entry): boolean => entry.port != null || entry.serial === true;
@@ -29,14 +27,17 @@ export const eachTheme = async (
   fn: (theme: Theme, port: number) => Promise<void>,
 ): Promise<void> => {
   if (alone(entry)) {
-    for (const theme of THEMES) await fn(theme, entry.port ?? port);
+    for (const theme of THEMES) await fn(theme, port);
     return;
   }
   const results = await Promise.allSettled(
     THEMES.map(async (theme, i) => await fn(theme, port + i)),
   );
-  for (const result of results)
-    if (result.status === "rejected") throw errors.fromUnknown(result.reason);
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [errors.fromUnknown(result.reason)] : [],
+  );
+  if (failures.length > 1) throw new AggregateError(failures, "both themes failed");
+  if (failures.length === 1) throw failures[0];
 };
 
 export interface ScheduleOptions {
@@ -54,9 +55,9 @@ export interface ScheduleResult {
 }
 
 /**
- * schedule calls fn for every entry with the first port of its job. Entries that bind a
- * fixed port go first, one at a time. A failed entry is logged and does not stop the
- * others.
+ * schedule calls fn for every entry with the port it pins, or else the first port of
+ * its job. Entries that bind a fixed port go first, one at a time. A failed entry is
+ * logged and does not stop the others.
  */
 export const schedule = async (
   entries: Entry[],
@@ -67,10 +68,10 @@ export const schedule = async (
   const work = async (queue: Entry[], port: number): Promise<void> => {
     for (let entry = queue.shift(); entry != null; entry = queue.shift())
       try {
-        await fn(entry, port);
+        await fn(entry, entry.port ?? port);
         result.finished.push(entry.id);
       } catch (err) {
-        console.error(`${entry.id}: FAILED: ${errors.fromUnknown(err).message}`);
+        console.error(`${entry.id}: FAILED`, err);
         result.failed.push(entry.id);
       }
   };
