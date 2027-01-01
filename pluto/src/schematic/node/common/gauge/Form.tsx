@@ -99,7 +99,7 @@ const TargetField = (): ReactElement => {
     <Input.Item label="Channel" padHelpText={false}>
       <Channel.SelectSingle
         value={value}
-        query={Value.SPARKLINE_CHANNEL_QUERY}
+        query={Value.NUMBER_CHANNEL_QUERY}
         onChange={(key: channel.Key | null) => onChange(key ?? 0)}
         allowNone
       />
