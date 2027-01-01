@@ -424,6 +424,8 @@ describe("ICD.Write.useTree", () => {
   describe("folders", () => {
     const setpoint = createSetpoint();
     const ramp = createRamp();
+    // The Core needs a default for a field that is off.
+    const offRamp = icd.jsonFieldZ.parse({ ...ramp, default: 0 });
 
     const createFolder = async () =>
       await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
@@ -511,7 +513,7 @@ describe("ICD.Write.useTree", () => {
       });
       const { retrieveTargets } = await renderTargets(
         ["a"],
-        [setpoint, ramp, mode],
+        [setpoint, offRamp, mode],
         () => [{ type: "channel", field: setpoint.key, channel, name: "" }, auto],
         [{ type: "channel", field: ramp.key, channel: 0, name: "tank.ramp" }],
       );
@@ -531,7 +533,7 @@ describe("ICD.Write.useTree", () => {
     it("should add a field in the folder of a selected field that is off", async () => {
       const { retrieveTargets } = await renderTargets(
         ["a"],
-        [setpoint, ramp],
+        [setpoint, offRamp],
         () => [{ type: "channel", field: setpoint.key, channel: 0, name: "set" }],
         [{ type: "channel", field: ramp.key, channel: 0, name: "tank.ramp" }],
       );
