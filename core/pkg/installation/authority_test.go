@@ -59,7 +59,9 @@ var _ = Describe("Authority", func() {
 		}
 
 		It("Should tell to check a clock that is behind", func() {
-			Expect(warnAt(time.Date(2010, 1, 1, 12, 0, 0, 0, time.UTC))).To(Equal(
+			Expect(
+				warnAt(time.Date(2010, time.January, 1, 12, 0, 0, 0, time.UTC)),
+			).To(Equal(
 				"The date of this computer, 2010-01-01, is before the CA certificate " +
 					"was made, so no client can connect with TLS, which other " +
 					"computers need. This computer still records data. Check its " +
