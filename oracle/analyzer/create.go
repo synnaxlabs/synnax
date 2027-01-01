@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -93,12 +93,6 @@ func synthesizeCreateTypes(c *analysisCtx) {
 func structNewType(
 	c *analysisCtx, typ resolution.Type, form resolution.StructForm,
 ) resolution.Type {
-	var omitted []string
-	for _, f := range form.Fields {
-		if _, ok := f.Domains["output"]; ok {
-			omitted = append(omitted, f.Name)
-		}
-	}
 	return resolution.Type{
 		Name:          "New",
 		Namespace:     c.namespace,
@@ -107,7 +101,7 @@ func structNewType(
 		Form: resolution.StructForm{
 			TypeParams:    form.TypeParams,
 			Extends:       []resolution.TypeRef{{Name: typ.QualifiedName}},
-			OmittedFields: omitted,
+			OmittedFields: outputFields(typ, c.table),
 		},
 		Domains: newTypeDomains(typ),
 	}
@@ -123,21 +117,23 @@ func unionCreateOmittedFields(
 ) []string {
 	var omitted []string
 	for _, ext := range form.Extends {
-		base, _, ok := resolution.Dealias(ext, table)
-		if !ok {
-			continue
-		}
-		baseForm, ok := base.Form.(resolution.StructForm)
-		if !ok {
-			continue
-		}
-		for _, f := range baseForm.Fields {
-			if _, ok := f.Domains["output"]; ok {
-				omitted = append(omitted, f.Name)
-			}
+		if base, _, ok := resolution.Dealias(ext, table); ok {
+			omitted = append(omitted, outputFields(base, table)...)
 		}
 	}
 	return omitted
+}
+
+// outputFields returns the names of the @output fields of a struct, inherited fields
+// included.
+func outputFields(typ resolution.Type, table *resolution.Table) []string {
+	var names []string
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if _, ok := f.Domains["output"]; ok {
+			names = append(names, f.Name)
+		}
+	}
+	return names
 }
 
 // newTypeDomains builds the domains for a synthesized New. It inherits the base type's

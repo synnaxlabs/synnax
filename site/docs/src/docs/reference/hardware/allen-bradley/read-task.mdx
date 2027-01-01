@@ -206,6 +206,13 @@ The task keeps running and reads the tags again at the next sample. While a tag 
 bad value, the task stores no sample for any of its channels. To keep the others,
 disable the channel, or turn on NaN fill in the task.
 
+### "Values lose their fraction"
+
+A `REAL` or `LREAL` tag goes to an integer channel, so the task drops the fraction of
+each value. This happens when an entry has no `data_type`, or one that is not the type
+of its tag. Set `data_type` to the type of the tag, and deploy the task again. The Core
+then changes the channel to that type.
+
 ### The connection dropped
 
 The task keeps running and shows the warning "Failed to read data". The Driver connects
