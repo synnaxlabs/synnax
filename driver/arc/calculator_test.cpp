@@ -129,6 +129,7 @@ TEST_F(CalculatorTest, WarnsOnceOfAUnitConversionThatStopsAtItsBounds) {
         [&warnings](const common::Warning &w) { warnings.push_back(w); }
     );
     auto stamp = x::telem::Timestamp::now();
+    std::uint32_t sample = 0;
     const auto compute = [&](const std::int64_t minutes) {
         constexpr std::uint32_t clock = 900;
         x::telem::Series data(minutes);
@@ -136,6 +137,9 @@ TEST_F(CalculatorTest, WarnsOnceOfAUnitConversionThatStopsAtItsBounds) {
         stamp = stamp + x::telem::SECOND;
         x::telem::Series time(stamp);
         time.clock = clock;
+        // The runtime drops a sample at an alignment that it already took.
+        data.alignment = x::telem::Alignment(1, sample++);
+        time.alignment = data.alignment;
         x::telem::Frame frame(1);
         frame.emplace(base.key, std::move(data));
         frame.emplace_time(x::telem::NO_GROUP, std::move(time));

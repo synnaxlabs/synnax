@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import synnax as sy
 from framework.utils import create_virtual_channels
 from tests.arc.arc import ArcCase
+from x import random_name
 
 
 @dataclass
@@ -280,13 +281,17 @@ import time
 func seconds() i64 s {{
     return i64 s({PERIOD_CHANNEL})
 }}
-every := 1s
-{PERIOD_CHANNEL} -> seconds() -> every
-time.interval(period=every) -> {TICK_CHANNEL}
+sequence main() {{
+    every i64 s := 1s
+    stage run {{
+        {PERIOD_CHANNEL} -> seconds() -> every
+        time.interval(period=every) -> {TICK_CHANNEL}
+    }}
+}}
+1 => main()
 """
 
 CALC_INPUT = "series_unit_calc_input"
-CALC_OUTPUT = "series_unit_calc_output"
 CALC_EXPRESSION = f"m := i8 min({CALC_INPUT})\ns i8 s := m\nreturn i64(s)"
 
 
@@ -321,9 +326,13 @@ func made() series i64 ms {
                 (CALC_INPUT, sy.DataType.INT64),
             ],
         )
-        self.client.calculations.create(name=CALC_OUTPUT, expression=CALC_EXPRESSION)
+        # The run on each rack needs a calculation with its own warning.
+        self.calc_output = f"series_unit_calc_{random_name()}"
+        self.client.calculations.create(
+            name=self.calc_output, expression=CALC_EXPRESSION
+        )
         super().setup()
-        self.subscribe([TICK_CHANNEL, CALC_OUTPUT])
+        self.subscribe([TICK_CHANNEL, self.calc_output])
 
     def verify_sequence_execution(self) -> None:
         for case in CASES:
@@ -350,13 +359,19 @@ func made() series i64 ms {
     def _verify_calculated_channel(self) -> None:
         self.log("[calculated] Expecting 120, then 127 and a warning")
         self.writer.write(CALC_INPUT, 2)
-        self.wait_for_eq(CALC_OUTPUT, 120)
+        self.wait_for_eq(self.calc_output, 120)
         self.writer.write(CALC_INPUT, 3)
-        self.wait_for_eq(CALC_OUTPUT, 127)
+        self.wait_for_eq(self.calc_output, 127)
 
         def warned() -> bool | None:
-            statuses = self.client.statuses.retrieve(search_term=CALC_OUTPUT)
-            return any(s.message == OVERFLOW_MESSAGE for s in statuses) or None
+            statuses = self.client.statuses.retrieve(search_term=self.calc_output)
+            return (
+                any(
+                    s.message == OVERFLOW_MESSAGE and self.calc_output in s.description
+                    for s in statuses
+                )
+                or None
+            )
 
         if sy.poll(warned, timeout=5, interval=0.05) is None:
             self.fail("[calculated] no warning for a value past the bounds of i8")

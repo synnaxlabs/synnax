@@ -6859,9 +6859,14 @@ var _ = Describe("Task", func() {
 					func seconds() i64 s {
 						return i64 s(IN)
 					}
-					d := 1s
-					IN -> seconds() -> d
-					time.interval(period=d) -> OUT
+					sequence main() {
+						d i64 s := 1s
+						stage run {
+							IN -> seconds() -> d
+							time.interval(period=d) -> OUT
+						}
+					}
+					1 => main()
 				`),
 			}, "test-period-overflow")
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{

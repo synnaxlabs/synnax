@@ -320,11 +320,12 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 		calc, wide    = calculationType(op, left, ctx.TypeMap[operand])
 		err           error
 	)
-	if inCalculation {
+	switch {
+	case inCalculation:
 		emitWideScalar(ctx, left)
-	} else if wide {
+	case wide:
 		err = emitWideOperand(ctx, left, calc, unit, false)
-	} else {
+	default:
 		err = emitOperandScale(ctx, op, left, unit)
 	}
 	if err != nil {

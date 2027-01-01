@@ -310,13 +310,19 @@ func (r *Resolver) EmitSeriesCalculation(
 	if !ok || op == "/" || op == "%" {
 		return errors.Newf("no calculation with two units for the operator %s", op)
 	}
-	prefix, left, right := "unit_series_", types.I32(), types.I32()
+	var (
+		prefix      string
+		left, right types.Type
+	)
 	switch operands {
 	case SeriesLeft:
-		prefix, right = "unit_element_", types.I64()
+		prefix, left, right = "unit_element_", types.I32(), types.I64()
 	case SeriesRight:
-		prefix, left = "unit_element_r", types.I64()
+		prefix, left, right = "unit_element_r", types.I64(), types.I32()
 	case SeriesBoth:
+		fallthrough
+	default:
+		prefix, left, right = "unit_series_", types.I32(), types.I32()
 	}
 	r.emitImportCallWithSuffix(
 		w,
