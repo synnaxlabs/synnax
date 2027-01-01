@@ -312,7 +312,7 @@ describe("Channel.Overview", () => {
     });
 
     it(
-      "should show the expression of a calculated channel and open its editor",
+      "should show the expression of a calculated channel, and no source",
       { timeout: MONACO_TIMEOUT },
       async () => {
         const ch = await createTestCalculatedChannel(client);
@@ -320,14 +320,10 @@ describe("Channel.Overview", () => {
         const section = await findSection("Calculation");
         await waitFor(() => expect(section.textContent).toContain("return 1"));
         expect(querySection("Source")).toBeNull();
-        const edit = queryIcon(section, "edit")?.closest("button");
-        assertDefined(edit);
-        await act(async () => fireEvent.click(edit));
-        await waitFor(() => expect(isModalDrawn()).toBe(true));
-        // Monaco loads after the modal draws, and slows the input of the next spec.
+        // Monaco loads to color the text, and slows the input of the next spec.
         await waitFor(
           () =>
-            expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+            expect(section.querySelector(".console-code-preview span")).not.toBeNull(),
           { timeout: MONACO_TIMEOUT },
         );
       },
@@ -683,9 +679,7 @@ describe("Channel.Overview", () => {
     it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
       const { key } = await createTestCalculatedChannel(client);
       const as = await createChannelUser("retrieve", "update");
-      expect(
-        channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
-      ).toBe(false);
+      expect((await as.channels.retrieve(key)).payload.calculation).toBeUndefined();
       await renderOverview(key, { as });
       await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");

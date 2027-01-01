@@ -45,6 +45,7 @@ var _ = Describe("Codec", func() {
 				Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Path:               "test_5",
 				Channel:            channel.Key(7),
+				ChannelName:        "test_7",
 			}),
 			Entry("zero values", v0.ReadConfig{
 				Key:                uuid.Nil(),
@@ -53,6 +54,7 @@ var _ = Describe("Codec", func() {
 				Device:             nil,
 				Path:               "",
 				Channel:            channel.Key(0),
+				ChannelName:        "",
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -97,6 +99,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Path:               "test_5",
 		Channel:            channel.Key(7),
+		ChannelName:        "test_7",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -143,6 +146,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             new(camera.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Path:               "test_5",
 			Channel:            channel.Key(7),
+			ChannelName:        "test_7",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -158,6 +162,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             nil,
 			Path:               "",
 			Channel:            channel.Key(0),
+			ChannelName:        "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -177,11 +177,6 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
       onBack={props.onBack}
     >
       <ConnectionSections />
-      {props.deviceKey != null && (
-        <Form.Section title="Diagnostics">
-          <Diagnostics />
-        </Form.Section>
-      )}
       <Form.OptionalSection
         title="Timing"
         paths={TIMING_PATHS}
@@ -236,6 +231,11 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           padHelpText={false}
         />
       </Form.OptionalSection>
+      {props.deviceKey != null && (
+        <Form.Section title="Diagnostics">
+          <Diagnostics />
+        </Form.Section>
+      )}
     </PlatformDevice.ConnectForm>
   );
 };

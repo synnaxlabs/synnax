@@ -451,6 +451,16 @@ describe("Schematic.Node.channelsOf", () => {
     ).toEqual([12]);
   });
 
+  it.each(["gauge", "scale"] as const)(
+    "should return the target of a %s after its value",
+    (variant) => {
+      const channelsOf = (targetChannel: number) =>
+        Node.channelsOf(Node.createConfig({ variant, channel: 12, targetChannel }));
+      expect(channelsOf(9)).toEqual([12, 9]);
+      expect(channelsOf(0)).toEqual([12]);
+    },
+  );
+
   it("should return the state channel and leave out the command channel", () => {
     expect(
       Node.channelsOf(createSetpoint({ stateChannel: 3, commandChannel: 4 })),

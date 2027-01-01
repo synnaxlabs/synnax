@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2477,6 +2477,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
 			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
+			{Table: "schematic", Name: "nodes.config.target_channel"}:        retarget,
 			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
 			{Table: "schematic", Name: "edges.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "edges.config.states.source.key"}:     retarget,
@@ -2543,6 +2544,7 @@ var streamedChannels = gorp.ReferenceID{
 var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.channel"},
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.state_channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.target_channel"},
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
