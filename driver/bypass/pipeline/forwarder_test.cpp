@@ -847,9 +847,6 @@ constexpr size_t FRAME_SIZE = FRAME_OVERHEAD + SERIES_OVERHEAD + sizeof(float);
 /// @brief a drain timeout short enough that a stop against an unreachable Core ends
 /// soon, since the forwarder tries the Core until the timeout passes.
 const x::telem::TimeSpan SHORT_DRAIN = 10 * x::telem::MILLISECOND;
-/// @brief a stall floor that a fake Core on a loaded machine never reaches, for specs
-/// of pacing that a false stall would break.
-const x::telem::TimeSpan NO_STALL = x::telem::SECOND;
 
 std::shared_ptr<::driver::pipeline::testutil::WriterFactory>
 factory(std::vector<x::errors::Error> open_errors = {}) {
@@ -1999,11 +1996,13 @@ TEST(ForwarderTest, StopsDrainingASlowCoreAtTheDrainTimeout) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->reachable = true;
     forwarder.retry();
-    const auto start = std::chrono::steady_clock::now();
+    // A close before the writer opens drops the queue and drains nothing.
+    ASSERT_AWAITED(server->written > 0);
     ASSERT_NIL(forwarder.close());
-    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
     const auto dropped = forwarder.dropped();
-    ASSERT_GT(dropped.stopped, 0);
+    // The Core takes about 5 frames before the timeout. A count does not grow when the
+    // scheduler stalls the forwarder, as a time does.
+    ASSERT_GT(dropped.stopped, frames - 100);
     ASSERT_EQ(dropped.full, 0);
     ASSERT_EQ(server->written.load() + dropped.stopped, frames);
     EXPECT_EQ(
@@ -2064,13 +2063,16 @@ TEST(ForwarderTest, SendsALoneFrameAtOnce) {
 /// task writes them, so the queue holds only a few milliseconds of frames.
 TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
+    // The Core moves the clock, so a slow scheduler does not look like a stall.
+    const auto clock = std::make_shared<TestClock>();
+    server->clock = clock;
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drain_timeout = SHORT_DRAIN,
-         .warn = record(warnings),
-         .stall_floor = NO_STALL}
+        {.drain_timeout = SHORT_DRAIN, .warn = record(warnings), .clock = [clock] {
+             return clock->now();
+         }}
     );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
@@ -2125,22 +2127,36 @@ TEST(ForwarderTest, EndsTheWaitOfAPacedWriteOnceTheCoreTakesTheFrameBefore) {
 /// @brief it should not make a write wait for the frames that queued during an outage
 /// to reach the Core once it returns.
 TEST(ForwarderTest, DoesNotPaceWritesOnTheBacklogOfAnOutage) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
-    server->reachable = false;
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    const auto clock = std::make_shared<TestClock>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.drain_timeout = SHORT_DRAIN,
-         .breaker = {.base_interval = x::telem::MILLISECOND}}
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .clock = [clock] { return clock->now(); }}
     );
-    constexpr size_t backlog = 2000;
+    constexpr size_t backlog = 100;
     for (size_t i = 0; i < backlog; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    server->reachable = true;
-    ASSERT_AWAITED(server->written > 10);
-    for (int i = 0; i < 10; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    EXPECT_LT(server->written.load(), backlog / 2);
+    std::future<x::errors::Error> task;
+    // Without this, a failed assertion leaves a thread at the gate.
+    x::defer::defer release([&server] { server->allow_all(); });
+    server->restore();
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
+    task = std::async(std::launch::async, [&forwarder] {
+        for (size_t i = 0; i < 10; i++)
+            if (auto err = forwarder.write(frame(static_cast<float>(backlog + i))))
+                return err;
+        return x::errors::NIL;
+    });
+    // The Core takes no frame and the clock stands still, so nothing ends the wait of
+    // a write that waits.
+    ASSERT_EQ(task.wait_for(AWAIT_LIMIT), std::future_status::ready);
+    ASSERT_NIL(task.get());
+    EXPECT_EQ(server->written.load(), 0);
+    server->allow_all();
     ASSERT_NIL(forwarder.close());
 }
 
@@ -2148,6 +2164,9 @@ TEST(ForwarderTest, DoesNotPaceWritesOnTheBacklogOfAnOutage) {
 /// backlog of an outage and the frames that queued behind it reach the Core.
 TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
+    // The Core moves the clock, so a slow scheduler does not look like a stall.
+    const auto clock = std::make_shared<TestClock>();
+    server->clock = clock;
     server->reachable = false;
     Forwarder forwarder(
         server,
@@ -2155,7 +2174,7 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
         {.budget = std::make_shared<Budget>(200 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::MILLISECOND},
-         .stall_floor = NO_STALL}
+         .clock = [clock] { return clock->now(); }}
     );
     for (int i = 0; i < 50; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -2296,25 +2315,50 @@ TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
 /// @brief it should not learn the cost of the first frame a Core writer takes, which
 /// can be much slower than the frames after it, so a later stall still ends a wait.
 TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
-    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(100));
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    const auto server = std::make_shared<GatedFactory>();
+    const auto clock = std::make_shared<TestClock>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .clock = [clock] { return clock->now(); }}
+    );
+    std::future<x::errors::Error> task;
+    // Without this, a failed assertion leaves a thread at the gate.
+    x::defer::defer release([&server] { server->allow_all(); });
     ASSERT_NIL(forwarder.opened());
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_AWAITED_SAME(server->written.load(), 1);
-    server->delay = std::chrono::milliseconds(0);
-    const Deadline deadline("100 written frames");
-    while (server->written < 100) {
-        ASSERT_TRUE(deadline.check());
-        ASSERT_NIL(forwarder.write(frame(0)));
+    size_t frames = 0;
+    // The Core starts the next frame, once it takes the one before.
+    const auto start_frame = [&] {
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
+        frames++;
+        ASSERT_AWAITED_SAME(server->started.load(), frames);
+    };
+    const auto take_frame = [&](const std::chrono::nanoseconds cost) {
+        clock->advance(cost);
+        server->allow(1);
+    };
+    ASSERT_NO_FATAL_FAILURE(start_frame());
+    take_frame(std::chrono::milliseconds(100));
+    for (int i = 0; i < 3; i++) {
+        ASSERT_NO_FATAL_FAILURE(start_frame());
+        take_frame(std::chrono::microseconds(100));
     }
-    server->delay = std::chrono::milliseconds(60);
+    ASSERT_NO_FATAL_FAILURE(start_frame());
     const size_t before = server->written;
-    for (int i = 0; i < 5; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
+    task = std::async(std::launch::async, [&forwarder, frames] {
+        for (size_t i = 0; i < 5; i++)
+            if (auto err = forwarder.write(frame(static_cast<float>(frames + i))))
+                return err;
+        return x::errors::NIL;
+    });
+    ASSERT_EQ(task.wait_for(BLOCKED), std::future_status::timeout);
+    clock->advance(std::chrono::milliseconds(60));
     // A stall bound learned from the first frame would hold each write until the Core
-    // took the slow frame ahead of it.
-    EXPECT_LE(server->written - before, 1);
-    server->delay = std::chrono::milliseconds(0);
+    // took the frame ahead of it.
+    ASSERT_EQ(task.wait_for(AWAIT_LIMIT), std::future_status::ready);
+    ASSERT_NIL(task.get());
+    EXPECT_EQ(server->written.load(), before);
+    server->allow_all();
     ASSERT_NIL(forwarder.close());
 }
 
