@@ -25,7 +25,6 @@ from pydantic import (
 
 from synnax import (
     channel as channel_,
-    group,
     project as project_,
     rack as rack_,
     resource,
@@ -327,10 +326,6 @@ class Payload(BaseModel):
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.
-        channel_group: Is the group that takes the channels a deploy creates for the
-            task. Without one, they go to the top of the channel tree. An exported task
-            file does not carry it, and a task that creates no channels, such as an Arc
-            or a scan task, does not read it.
         channel_slots: Are the places in the config that hold a channel, in deploy
             order. Only a retrieve that asks for them fills them.
     """
@@ -348,7 +343,6 @@ class Payload(BaseModel):
     internal: bool = False
     status: Status | None = None
     project: project_.Key | None = None
-    channel_group: group.Key | None = None
     channel_slots: list[ChannelSlot] | None = None
 
     @_override

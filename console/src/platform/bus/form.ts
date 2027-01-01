@@ -9,7 +9,7 @@
 
 import type { task } from "@synnaxlabs/client";
 import type { record } from "@synnaxlabs/x";
-import type { FC, ReactElement } from "react";
+import type { FC } from "react";
 import * as z from "zod";
 
 import type { DeviceModule } from "@/platform/bus/device";
@@ -65,14 +65,8 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
     useNoneSelected,
     Content,
   });
-  const Properties = (): ReactElement => (
-    <>
-      <Select />
-      <Task.FolderField />
-    </>
-  );
   return Task.wrapForm({
-    Properties,
+    Properties: Select,
     Form,
     schemas,
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),

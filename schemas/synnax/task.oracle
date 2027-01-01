@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/resource"
@@ -216,19 +215,6 @@ Task struct<
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    channel_group group.Key?          {
-        @cpp omit
-        @doc value     """
-            is the group that takes the channels a deploy creates for the task. Without
-            one, they go to the top of the channel tree. An exported task file does not
-            carry it, and a task that creates no channels, such as an Arc or a scan
-            task, does not read it.
-        """
-        @patch
-        @pb omit
-        @ref kind      use
-        @ref on_delete detach
     }
     channel_slots ChannelSlot[]?      {
         @doc value  """

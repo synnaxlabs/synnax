@@ -25,7 +25,6 @@ export * from "@/platform/task/CreateMenuItem";
 export { useDeploys } from "@/platform/task/deploys";
 export * from "@/platform/task/EnabledCheckbox";
 export * from "@/platform/task/fields";
-export * from "@/platform/task/FolderField";
 export * from "@/platform/task/Form";
 export * from "@/platform/task/getChannelNameID";
 export * from "@/platform/task/integration";
