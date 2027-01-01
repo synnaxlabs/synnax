@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1251,6 +1251,34 @@ type Outer struct {
 					)).To(Succeed())
 				},
 			)
+		})
+
+		Context("lists and maps of a defaulted type param", func() {
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Span struct<T extends numeric = int64> {
+						start  T
+						marks  T[]
+						byName map<string, T>
+						pair   T[2]?
+					}
+				`, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Span struct {
+	Start  int64
+	Marks  []int64
+	ByName map[string]int64
+	Pair   *[2]int64
+}
+`,
+				)).To(Succeed())
+			})
 		})
 
 		Context("map field nil preservation", func() {

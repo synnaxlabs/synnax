@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -231,7 +231,9 @@ func (fo *encoderFileOutput) addStructCodec(
 			})
 		}
 	}
-	fields := resolution.UnifiedFields(e.Type, b.table)
+	fields := substituteDefaultTypeParams(
+		form, resolution.UnifiedFields(e.Type, b.table),
+	)
 	if len(typeParams) == 0 {
 		recv, err := b.processReceiverFields(e.GoName, fields)
 		if err != nil {
