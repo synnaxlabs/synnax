@@ -67,19 +67,21 @@ const (
 func (c core) applier() *session.Applier {
 	GinkgoHelper()
 	return MustSucceed(session.NewApplier(session.ApplierConfig{
-		ImEx:        c.ImEx,
-		Channel:     c.Channel,
-		Calculation: c.Calculation,
-		Resource:    c.Resource,
-		Project:     c.Project,
-		Group:       c.Group,
-		Arc:         c.Arc,
-		Task:        c.Task,
-		ChannelTree: c.Tree,
-		Impact:      c.Impact,
-		Commit:      c.Commit,
-		Rack:        c.Rack,
-		Status:      c.Status,
+		ImEx:             c.ImEx,
+		Retention:        c.Retention,
+		Channel:          c.Channel,
+		Calculation:      c.Calculation,
+		Resource:         c.Resource,
+		Project:          c.Project,
+		Group:            c.Group,
+		Arc:              c.Arc,
+		Task:             c.Task,
+		RetentionRuntime: c.RetentionRuntime,
+		ChannelTree:      c.Tree,
+		Impact:           c.Impact,
+		Commit:           c.Commit,
+		Rack:             c.Rack,
+		Status:           c.Status,
 	}))
 }
 
@@ -246,6 +248,8 @@ var _ = Describe("Applier", func() {
 		It("Should name each missing service", func() {
 			Expect(session.NewApplier()).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("imex")),
+				MatchError(ContainSubstring("retention: ")),
+				MatchError(ContainSubstring("retention_runtime")),
 				MatchError(ContainSubstring("channel_tree")),
 				MatchError(ContainSubstring("impact")),
 				MatchError(ContainSubstring("commit")),
