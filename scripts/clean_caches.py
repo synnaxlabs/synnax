@@ -22,7 +22,9 @@ tools write into them:
 It leaves the home folders of other users alone, and the output bases of the workspaces
 in them.
 
-It looks in the home folder and the temp folder unless it gets other folders.
+It looks in the home folder and the temp folder unless it gets other folders. On macOS,
+it skips the folders that macOS asks the user about, such as Documents, and looks only
+in Caches in a Library folder.
 
 Usage: clean_caches.py [<folder>...] --cap-gb <size> [--dry-run]
 """
