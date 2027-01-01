@@ -16,6 +16,7 @@
 
 @import url("@synnaxlabs/lyra/dist/base.css") layer(lyra.base);
 @import url("@synnaxlabs/lyra/dist/theme.css") layer(lyra.base);
+@import url("@synnaxlabs/site-common/fonts.css");
 
 * {
     box-sizing: border-box;

@@ -1,0 +1,51 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { describe, expect, it } from "vitest";
+
+const SAMPLE =
+  "A month ago we released the first version of Arc, a language for control systems.";
+
+const width = (font: string): number => {
+  const context = document.createElement("canvas").getContext("2d");
+  if (context == null) throw new Error("no canvas context");
+  context.font = font;
+  return context.measureText(SAMPLE).width;
+};
+
+// A system without Arial keeps its own font, so there is no width to compare.
+const installed = async (name: string): Promise<boolean> =>
+  await new FontFace("Probe", `local("${name}")`).load().then(
+    () => true,
+    () => false,
+  );
+
+describe("fonts", () => {
+  it("should fall back from Inter to the font that stands in for it", () => {
+    expect(getComputedStyle(document.body).fontFamily).toBe(
+      '"Inter Variable", "Inter Fallback", sans-serif',
+    );
+  });
+
+  it.each([
+    [350, "Arial"],
+    [600, "Arial Bold"],
+  ])("should keep the width of Inter at weight %i", async (weight, name) => {
+    if (!(await installed(name))) return;
+    await Promise.all(
+      ["Inter Variable", "Inter Fallback"].map((family) =>
+        document.fonts.load(`${weight} 100px "${family}"`),
+      ),
+    );
+    const ratio =
+      width(`${weight} 100px "Inter Fallback"`) /
+      width(`${weight} 100px "Inter Variable"`);
+    expect(Math.abs(ratio - 1)).toBeLessThan(0.02);
+  });
+});

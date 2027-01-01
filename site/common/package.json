@@ -28,6 +28,7 @@
     "./diagram": "./src/diagram/index.ts",
     "./diagram/Block.css": "./src/diagram/Block.css",
     "./diagram/Diagram.astro": "./src/diagram/Diagram.astro",
+    "./fonts.css": "./src/fonts.css",
     "./hero": "./src/hero/index.ts",
     "./hero/Index.astro": "./src/hero/Index.astro",
     "./hero/stills/console/visualize/hero.json": "./src/hero/stills/console/visualize/hero.json",
