@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color } from "@synnaxlabs/client";
+import { color as clientColor } from "@synnaxlabs/client";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { color as xcolor, uuid, xy } from "@synnaxlabs/x";
+import { color, uuid, xy } from "@synnaxlabs/x";
 import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -122,7 +122,7 @@ describe("Schematic editing", () => {
     it("should draw only the symbol that shows a color that changes", async () => {
       const { key } = await client.colors.create({
         name: `render_${uuid.create()}`,
-        light: "#112233",
+        light: "#CC3333",
       });
       const { drawn } = await renderCounted(undefined, [
         {
@@ -136,14 +136,22 @@ describe("Schematic editing", () => {
           },
         },
       ]);
+      const expectPainted = async (shown: string) =>
+        await waitFor(() => {
+          const shape = query(`.react-flow__node[data-id="e"] [style*="stroke:"]`);
+          expect(getComputedStyle(shape).stroke).toBe(shown);
+        });
+      await expectPainted("rgb(204, 51, 51)");
+      drawn();
       await act(
         async () =>
           await client.colors.dispatch(
             key,
-            color.set({ path: ["light"], value: xcolor.construct("#445566") }),
+            clientColor.set({ path: ["light"], value: color.construct("#3366CC") }),
           ),
       );
-      await waitFor(() => expect(Object.keys(drawn())).toEqual(["e"]));
+      await expectPainted("rgb(51, 102, 204)");
+      expect(Object.keys(drawn())).toEqual(["e"]);
     });
 
     it("should draw only the symbol that a click selects", async () => {
