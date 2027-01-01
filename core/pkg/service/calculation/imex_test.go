@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -140,7 +142,8 @@ var _ = Describe("ImEx", func() {
 			output(ctx, channel.Channel{Name: "double"})
 			id := MustSucceed(importOne(ctx, read(double), imex.ImportOptions{}))
 			Expect(json.Marshal(MustSucceed(svc.Export(ctx, node.DB, id)))).
-				To(MatchJSON(double))
+				To(MatchJSON(strings.TrimSuffix(double, "}") +
+					`, "units": [{"channel": ` + supply.Key().String() + `, "unit": ""}]}`))
 		})
 
 		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
@@ -550,7 +553,8 @@ var _ = Describe("ImEx", func() {
 					return channels.NewWriter(tx).
 						AddUnits(ctx, map[channel.Key]string{out: "psi"})
 				})).To(Succeed())
-				Expect(versions.DecodeUnits(read(string(exported(ctx))))).To(BeEmpty())
+				Expect(versions.DecodeUnits(read(string(exported(ctx))))).
+					To(ConsistOf(channelversions.FileUnit{Channel: supply.Key()}))
 			})
 		})
 

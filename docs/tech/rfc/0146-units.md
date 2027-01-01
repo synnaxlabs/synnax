@@ -394,11 +394,13 @@ named is no such change: it gives the channel its first unit (§3.4).
 - **Records that come in later**: A file, a commit of a project, and a copy on a linked
   Core can hold numbers from before the change. An export writes the text of the unit
   that each number is in, and an import writes it into `units` when the channel is in
-  another one. It adds the entry when the channel never had that unit. An entry of 65535
-  (§3.8) is an empty text in the file. A file that states none is from before files had
-  units, so its numbers are in the first unit of the channel, and the import writes that
-  one when the channel has changed since. An imported automation compiles once for this,
-  to find its channels.
+  another one. It adds the entry when the channel never had that unit. An export names
+  each number channel of the program, with empty text when the channel has no unit or
+  when its entry is 65535 (§3.8). An import of empty text writes 65535 when the channel
+  has a unit by then. A new channel that the file does not name has the unit that it has
+  now, since a person can add a line to the program by hand. A file of v0.62 names no
+  units, so its import writes 65535 for each channel that the program names and that has
+  one.
 - **A new channel at the path of a deleted one**: It takes over the links of the old
   one, and its keys can name other units. So the Core matches each entry by its text,
   and adds a unit that the new channel never had. When the new channel has no unit, the
@@ -544,11 +546,12 @@ entry for a channel in `units` of the Arc or calculation sets what the compiler 
   label to the unit that the results are in, and then sets the unit to show. A module
   also keeps its entries when a value that it exports would get another unit, because an
   automation that imports the value then converts other numbers.
-- Otherwise **Redeploy** asks. It lists each number that changes, with its line, and the
-  person uses the units or keeps the numbers. The entries of a program go together or
-  not at all. A program that does not compile with the units keeps them, and the
-  question names each error. A deploy by a script keeps them unless it asks for the
-  units (`use_units`), and so does a person who may not edit the automation.
+- Otherwise **Redeploy** asks. It lists each channel that the program then takes in
+  another unit, and each number that changes, with its line. The person uses the units
+  or keeps the numbers. The entries of a program go together or not at all. A program
+  that does not compile with the units keeps them, and the question names each error. A
+  deploy by a script keeps them unless it asks for the units (`use_units`), and so does
+  a person who may not edit the automation.
 - The editor warns at each line that would change, with a fix that keeps the number and
   one that keeps the limit.
 - Phase 6 compiles each Arc in the docs, specs, and examples both ways, and lists each
