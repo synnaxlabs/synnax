@@ -37,9 +37,9 @@ type HeldError struct {
 	resize  bool
 }
 
-// NewHeldError returns the refusal of refused, which reaches timeRange, held by
-// holders.
-// With resize set, as for a commit, the refusal also matches validate.ErrValidation.
+// NewHeldError returns the refusal of refused, which reaches timeRange that holders
+// hold. With resize set, as for a commit, the refusal also matches
+// validate.ErrValidation.
 func NewHeldError(
 	timeRange, refused telem.TimeRange,
 	holders []any,
