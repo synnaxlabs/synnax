@@ -89,7 +89,7 @@ func (s *Service) sourceChannels(
 	if err != nil {
 		return nil, err
 	}
-	// scope collects the names that the compile looks up, also when it fails.
-	s.compileArc(ctx, scope.root, a)
+	// scope collects the names that the analysis looks up, also when it fails.
+	analyzeSource(ctx, scope.root, a)
 	return slices.Collect(maps.Keys(scope.named)), ctx.Err()
 }
