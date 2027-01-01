@@ -453,10 +453,10 @@ class TestCherryPicks:
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
         train.git("revert", "--no-edit", revert)
-        reland = train.git("rev-parse", "HEAD")
-        train.cherry_pick(train.stall, revert, reland)
+        restore = train.git("rev-parse", "HEAD")
+        train.cherry_pick(train.stall, revert, restore)
         train.gh.serve(f"api */commits/{revert}/pulls")
-        train.gh.serve(f"api */commits/{reland}/pulls")
+        train.gh.serve(f"api */commits/{restore}/pulls")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
@@ -519,10 +519,10 @@ class TestCherryPicks:
         revert = train.commit(
             f'Revert "Fix a stall (#11)" (#16)\n\nThis reverts commit {train.stall}.'
         )
-        reland = train.commit(
+        restore = train.commit(
             f"Re-land the stall fix (#17)\n\nThis reverts commit {revert}."
         )
-        train.cherry_pick(train.stall, revert, reland)
+        train.cherry_pick(train.stall, revert, restore)
         train.gh.serve("api */releases/generate-notes", {"body": WITH_REVERTS})
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         for pr in (11, 16, 17):
