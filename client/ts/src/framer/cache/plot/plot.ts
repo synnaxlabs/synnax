@@ -577,6 +577,13 @@ export class Plot {
   // the channel for good.
   private async readStored(): Promise<void> {
     const read = { ...this.newest };
+    // The window keeps its end until the read lands.
+    if (
+      this.dynamic &&
+      read.end !== undefined &&
+      this.streamedTo.after(read.end ?? TimeStamp.MIN)
+    )
+      read.end = this.streamedTo;
     this.newest = read;
     this.streamedTo = TimeStamp.MIN;
     const current = (): boolean =>

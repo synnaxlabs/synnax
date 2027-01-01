@@ -1451,6 +1451,35 @@ describe("Plot", () => {
         await holdsAll(core, points, span);
       });
 
+      it("should keep its end while it reads the newest sample again", async () => {
+        const core = createCore();
+        const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+        let gated = false;
+        await using h = createPlot(core, {
+          onLatest: async () => {
+            if (gated) await gate;
+          },
+        });
+        const { key } = core.index;
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await loads(points);
+        for (let i = 0; i < 10; i++) {
+          core.advance(TimeSpan.minutes(1));
+          points.value();
+          await sleep.sleep(DEBOUNCE);
+        }
+        gated = true;
+        const reads = h.latest.length;
+        h.store.invalidate(key, TimeRange.MAX);
+        await expect.poll(() => h.latest.length, POLL).toBeGreaterThan(reads);
+        await sleep.sleep(QUIET);
+        const from = core.now().sub(TimeSpan.minutes(1));
+        expect(points.value().series.bounds.lower).toBeGreaterThan(Number(from));
+        release();
+        await holdsAll(core, points, TimeSpan.seconds(30));
+      });
+
       it("should drop the samples before a pause once the writer goes on", async () => {
         const core = createCore();
         await using h = createPlot(core);
