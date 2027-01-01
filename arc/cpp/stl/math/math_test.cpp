@@ -3175,7 +3175,7 @@ TEST(MathFilterTest, SettlesOverAStallAtEachOrder) {
         auto source = setup.make_source_node();
         write_source_f64(source, values, stamps);
         auto ctx = make_context();
-        EXPECT_FALSE(node->next(ctx));
+        EXPECT_NIL(node->next(ctx));
         return setup.make_target_node().output(0)->at<double>(
             static_cast<int>(values.size()) - 1
         );

@@ -35,8 +35,7 @@ using testutil::param;
 constexpr int64_t BATCH = 1024;
 
 /// @brief measures one pass of a filter node over a batch of BATCH samples 1 ms apart,
-/// and reports the time per sample.
-/// @brief runs a filter over samples 1 ms apart, give or take jitter nanoseconds.
+/// each up to 4 times jitter nanoseconds late, and reports the time per sample.
 void bench_filter(
     benchmark::State &bench,
     const std::string &node_type,

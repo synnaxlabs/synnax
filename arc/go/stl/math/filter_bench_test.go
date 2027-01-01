@@ -74,13 +74,12 @@ func newBenchFilter(
 
 // benchFilter measures one pass of a filter node over a batch of benchBatch samples
 // 1 ms apart, and reports the time per sample.
-// benchFilter runs a filter over samples 1 ms apart.
 func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
 	b.Helper()
 	benchJitter(b, 0, nodeType, cutoffs...)
 }
 
-// benchJitter runs a filter over samples 1 ms apart, give or take jitter.
+// benchJitter is benchFilter for samples that are up to 4 times jitter late.
 func benchJitter(
 	b *testing.B,
 	jitter telem.TimeStamp,

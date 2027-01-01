@@ -11,7 +11,6 @@ package math_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"os"
 
@@ -295,48 +294,73 @@ var _ = Describe("Filters", func() {
 			})
 		}
 
-		// stalled returns the output for a step from 0 to 10 whose next sample comes
-		// 200
-		// ms later, and the output when samples of 10 fill that time.
-		stalled := func(
+		// last returns the last output for the input values at stamps.
+		last := func(
 			ctx SpecContext,
 			filter string,
-			inputs ...types.Param,
-		) (gap, filled float64) {
+			inputs []types.Param,
+			values []float64,
+			stamps []telem.TimeStamp,
+		) float64 {
 			GinkgoHelper()
-			last := func(values []float64, stamps []telem.TimeStamp) float64 {
-				GinkgoHelper()
-				s := open(ctx, filter, types.F64(), inputs...)
-				send(ctx, s, telem.NewSeriesV(values...), telem.NewSeriesV(stamps...))
-				out := s.state.Node("math").Output(0).Unmarshal[float64]()
-				return out[len(out)-1]
-			}
-			ms := telem.MillisecondTS
-			gap = last(
-				[]float64{0, 0, 10, 10},
-				[]telem.TimeStamp{0, 1 * ms, 2 * ms, 202 * ms},
-			)
-			values, stamps := []float64{0, 0}, []telem.TimeStamp{0, 1 * ms}
-			for i := range telem.TimeStamp(201) {
-				values, stamps = append(values, 10), append(stamps, (2+i)*ms)
-			}
-			return gap, last(values, stamps)
+			s := open(ctx, filter, types.F64(), inputs...)
+			send(ctx, s, telem.NewSeriesV(values...), telem.NewSeriesV(stamps...))
+			out := s.state.Node("math").Output(0).Unmarshal[float64]()
+			return out[len(out)-1]
 		}
+		const ms = telem.MillisecondTS
+		// The input steps from 0 to 10, and its next sample comes 200 ms later.
+		stallValues := []float64{0, 0, 10, 10}
+		stallStamps := []telem.TimeStamp{0, 1 * ms, 2 * ms, 202 * ms}
 
-		for n := range int64(8) {
-			n++
-			It(fmt.Sprintf("Should settle over a stall at order %d", n),
-				func(ctx SpecContext) {
-					for _, filter := range []string{"low_pass", "high_pass"} {
-						gap, filled := stalled(ctx, filter, hz("cutoff", 5), order(n))
-						Expect(gap).To(BeNumerically("~", filled, 1e-11), filter)
+		DescribeTable("Should settle over a stall as over samples that fill it",
+			func(ctx SpecContext, filter string, n int) {
+				inputs := []types.Param{hz("cutoff", 5), order(int64(n))}
+				values := make([]float64, 203)
+				stamps := make([]telem.TimeStamp, 203)
+				for i := range values {
+					stamps[i] = telem.TimeStamp(i) * ms
+					if i > 1 {
+						values[i] = 10
 					}
-					gap, _ := stalled(
-						ctx, "band_pass", hz("low", 0.5), hz("high", 5), order(n),
-					)
-					Expect(gap).To(BeNumerically("~", 0, 11.7), "band_pass")
-				})
-		}
+				}
+				want := last(ctx, filter, inputs, values, stamps)
+				Expect(last(ctx, filter, inputs, stallValues, stallStamps)).
+					To(BeNumerically("~", want, 1e-11))
+			},
+			Entry("low_pass at order 1", "low_pass", 1),
+			Entry("low_pass at order 2", "low_pass", 2),
+			Entry("low_pass at order 3", "low_pass", 3),
+			Entry("low_pass at order 4", "low_pass", 4),
+			Entry("low_pass at order 5", "low_pass", 5),
+			Entry("low_pass at order 6", "low_pass", 6),
+			Entry("low_pass at order 7", "low_pass", 7),
+			Entry("low_pass at order 8", "low_pass", 8),
+			Entry("high_pass at order 1", "high_pass", 1),
+			Entry("high_pass at order 2", "high_pass", 2),
+			Entry("high_pass at order 3", "high_pass", 3),
+			Entry("high_pass at order 4", "high_pass", 4),
+			Entry("high_pass at order 5", "high_pass", 5),
+			Entry("high_pass at order 6", "high_pass", 6),
+			Entry("high_pass at order 7", "high_pass", 7),
+			Entry("high_pass at order 8", "high_pass", 8),
+		)
+
+		DescribeTable("Should keep band_pass below the step over a stall",
+			func(ctx SpecContext, n int) {
+				inputs := []types.Param{hz("low", 0.5), hz("high", 5), order(int64(n))}
+				Expect(last(ctx, "band_pass", inputs, stallValues, stallStamps)).
+					To(BeNumerically("~", 0, 7))
+			},
+			Entry("order 1", 1),
+			Entry("order 2", 2),
+			Entry("order 3", 3),
+			Entry("order 4", 4),
+			Entry("order 5", 5),
+			Entry("order 6", 6),
+			Entry("order 7", 7),
+			Entry("order 8", 8),
+		)
 
 		DescribeTable("Should stay finite at an extreme cutoff",
 			func(ctx SpecContext, cutoff, want float64) {
@@ -351,7 +375,6 @@ var _ = Describe("Filters", func() {
 
 		It("Should skip NaN, infinity, and stamps that are not later",
 			func(ctx SpecContext) {
-				ms := telem.MillisecondTS
 				plain := open(ctx, "low_pass", types.F64(), hz("cutoff", 50), order(3))
 				send(ctx, plain,
 					telem.NewSeriesV(2.0, 4.0, 5.0), telem.NewSeriesV(0, 1*ms, 5*ms))
