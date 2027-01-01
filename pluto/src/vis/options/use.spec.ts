@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,5 +107,17 @@ describe("Options.optionName", () => {
     ["its value when it has no name", { name: "", value: 2 }, "Option 2"],
   ])("should show a state by %s", (_, state, expected) => {
     expect(Options.optionName(state)).toBe(expected);
+  });
+});
+
+describe("Options.hasColors", () => {
+  const RED = color.construct("#FF0000");
+
+  it.each([
+    ["no states", [], false],
+    ["states with no color", [{}, { color: undefined }], false],
+    ["one state with a color", [{}, { color: RED }], true],
+  ])("should tell for %s", (_, states, expected) => {
+    expect(Options.hasColors(states)).toBe(expected);
   });
 });

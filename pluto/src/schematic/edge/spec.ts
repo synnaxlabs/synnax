@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,13 +43,14 @@ export interface Stroke {
 }
 
 /**
- * Draw is how the line layer draws an edge: as a tube that merges with every tube it
- * meets, as such a tube inside a jacket or as a hose, or as a thin signal stroke.
+ * Tube names the kinds of line that the line layer draws as a tube: a plain tube, a
+ * jacketed tube, a hose, or a hydraulic, pneumatic, or vacuum line.
  */
 type Tube = "tube" | "jacketed" | "hose" | "hydraulic" | "pneumatic" | "vacuum";
+/** Draw is how the line layer draws an edge: as a tube, or as a thin signal stroke. */
 export type Draw = Tube | Stroke;
 
-/** tubular returns true when draw is a tube, with or without a jacket. */
+/** tubular returns true when draw is a tube of any kind. */
 export const tubular = (draw: Draw): draw is Tube => typeof draw === "string";
 
 export interface Spec<

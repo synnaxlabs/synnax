@@ -10,8 +10,10 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -45,6 +47,16 @@ Socket struct {
         @doc value "uniquely identifies the socket."
         @key
     }
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the socket in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack    rack.Key        {
         @doc value         "is the key of the rack whose Driver opens the socket."
         @patch
@@ -52,16 +64,14 @@ Socket struct {
         @ref on_delete     restrict
         @validate required
     }
-    name    string          {
-        @doc value         "is a human-readable name for the socket."
+    name    resource.Name   {
+        @doc value     "is a human-readable name for the socket."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     local   net.BindAddress = {} {
         @doc value """
@@ -131,6 +141,7 @@ Socket struct {
 
 Where filter Socket {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -244,7 +245,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Range](
 			"search",
 			func(e *Range) []string {
-				return []string{e.Name}
+				return []string{string(e.Name)}
 			},
 		),
 	}
@@ -300,7 +301,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Range] {
@@ -404,7 +405,7 @@ func MatchKeys(keys ...Key) Filter {
 // MatchNames returns a filter for
 // ranges whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {

@@ -1218,8 +1218,9 @@ field of its typed device in a new schema version:
    - A new entry gets a new channel. A port never brings an old channel back.
    - A blank name becomes the device name and the port, such as `daq_left_ai_0`. A taken
      name gets a number, such as `daq_left_ai_0_2`.
-   - A task has one folder for its new channels. With none, they go to the top level.
-     There is no automatic folder for a device.
+   - The name of a new channel holds its folder, such as `engine.fuel.level`. A deploy
+     makes the folders that do not exist, in the project of the task. A name with no
+     folder goes to the top level. There is no automatic folder for a device.
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types within a project's path space: the project's own devices
    and the Core-wide ones. Two projects may each hold a device named `mod1`, and a

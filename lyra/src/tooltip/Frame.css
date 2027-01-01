@@ -10,6 +10,8 @@
  */
 
 .lyra-tooltip {
+    --pluto-status-inset: 0rem;
+
     position: fixed;
     top: 0;
     left: 0;

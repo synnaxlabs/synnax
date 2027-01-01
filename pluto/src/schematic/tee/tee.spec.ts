@@ -454,6 +454,7 @@ describe("tee", () => {
     };
     const current = (edges: schematic.Edge[]): schematic.Schematic => ({
       key: "s",
+      handle: "s",
       name: "s",
       nodes: [node("a"), node("b"), node("c"), J],
       edges,
@@ -674,6 +675,7 @@ describe("tee", () => {
     describe("a removed symbol", () => {
       const doc = (edges: schematic.Edge[]): schematic.Schematic => ({
         key: "s",
+        handle: "s",
         name: "s",
         nodes: [node("a"), node("b"), node("c"), node("v"), node("w"), J],
         edges,

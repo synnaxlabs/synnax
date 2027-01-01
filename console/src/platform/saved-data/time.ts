@@ -35,6 +35,10 @@ export const viewOf = ({ start, end }: TimeRange): View => ({
   end: Number(end.valueOf()),
 });
 
+/** Tells time ranges apart to the nanosecond. Their text stops at the millisecond. */
+export const timeKey = ({ start, end }: TimeRange): string =>
+  `${start.valueOf()} ${end.valueOf()}`;
+
 const toTimeStamp = (time: number): TimeStamp =>
   new TimeStamp(BigInt(Math.round(time)));
 

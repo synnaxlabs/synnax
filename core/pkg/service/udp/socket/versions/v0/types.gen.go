@@ -15,15 +15,19 @@ import (
 	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a UDP socket.
 type Key = uuid.UUID
@@ -43,10 +47,13 @@ type Status = status.Status[StatusDetails]
 type Socket struct {
 	// Key uniquely identifies the socket.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the socket in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver opens the socket.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the socket.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Local is the local address and port to bind. An absent port is valid only on a
 	// socket with a remote.
 	Local net.BindAddress `json:"local" msgpack:"local"`
@@ -65,10 +72,12 @@ type Socket struct {
 // schema constraints.
 func (s Socket) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.Exec(func() error { return validate.PathedError(s.Local.Validate(), "local") })
 	if s.Remote != nil {

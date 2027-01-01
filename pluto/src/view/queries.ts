@@ -56,14 +56,12 @@ export type FormValues =
   | optional.Optional<view.StatusView, "key">
   | optional.Optional<view.ChannelView, "key">;
 
-const nameZ = z.string().trim().min(1, "Name is required");
-
 // TypeScript cannot name the recursive where types inside an inferred schema type, so
 // the schema carries its value type by hand.
 export const formSchema: z.ZodType<FormValues> = z.discriminatedUnion("type", [
-  view.rangeViewZ.partial({ key: true }).extend({ name: nameZ }),
-  view.statusViewZ.partial({ key: true }).extend({ name: nameZ }),
-  view.channelViewZ.partial({ key: true }).extend({ name: nameZ }),
+  view.rangeViewZ.partial({ key: true }),
+  view.statusViewZ.partial({ key: true }),
+  view.channelViewZ.partial({ key: true }),
 ]);
 
 export const formPath = deep.path<FormValues>();
@@ -88,8 +86,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   isNew: ({ key }) => key == null,
   update: async ({ client, value, reset, stored }) => {
     const { key } = value();
-    // The form holds the text as typed, so the schema trims it. It also gives a new
-    // view its key.
+    // The schema gives a new view its key.
     const values = formSchema.parse(value());
     if (key == null) {
       reset(await client.views.create(values));

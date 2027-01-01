@@ -16,7 +16,7 @@ import { Borders } from "@/table/borders";
 import { setCellFillColor } from "@/table/format";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
-import { drawnOf } from "@/table/testutil";
+import { drawnOf, lanesOf } from "@/table/testutil";
 
 const LINE: table.Line = {
   style: "solid",
@@ -62,8 +62,8 @@ describe("useDrawn", () => {
     for (const t of [BOXED, FILLED]) {
       const plan = { ...move, ...Move.landingOf(t, dir, move) };
       const actions = Merge.settle(t, Move.actionsOf(t, dir, plan));
-      expect(drawnOf(t, { [dir]: plan }).strokes).toEqual(
-        drawnOf(after(t, actions)).strokes,
+      expect(lanesOf(drawnOf(t, { [dir]: plan }).strokes)).toEqual(
+        lanesOf(drawnOf(after(t, actions)).strokes),
       );
     }
   });

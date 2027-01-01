@@ -22,17 +22,36 @@ import { Session } from "@/session";
 export const useSelected = (): string[] =>
   Schematic.useExistingKeys({ keys: Session.Schematic.useSelectSelected() });
 
+/**
+ * useSoleElement returns the key of the one element whose settings the toolbar shows:
+ * the only selected one, or the group that the selection takes as a whole. It returns
+ * null for any other selection.
+ */
+export const useSoleElement = (selected: string[]): string | null => {
+  const group = Schematic.useWholeGroup({ keys: selected });
+  return selected.length === 1 ? selected[0] : group;
+};
+
 // Group boxes come only from grouping, so a change of symbol skips them.
-export const useChangeableSymbols = (
+const useChangeableSymbols = (
   selected: string[],
 ): Map<string, Schematic.Node.Config> => {
   const configs = Schematic.useConfigs({ keys: selected });
   const out = new Map<string, Schematic.Node.Config>();
-  configs.forEach((config, key) => {
+  for (const [key, config] of configs)
     if (Schematic.Node.isConfig(config) && !Schematic.Node.GroupBox.isConfig(config))
       out.set(key, config);
-  });
   return out;
+};
+
+/**
+ * useSelectedSymbols returns the selected symbols that can change. A group selected as
+ * a whole shows its own settings, so its symbols do not count.
+ */
+export const useSelectedSymbols = (): Map<string, Schematic.Node.Config> => {
+  const selected = Session.Schematic.useSelectSelected();
+  const group = Schematic.useWholeGroup({ keys: selected });
+  return useChangeableSymbols(group == null ? selected : []);
 };
 
 export interface SymbolName {

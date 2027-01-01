@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _New(BaseModel):
     key: Key | None = None
+    handle: str = ""
     name: str
     parent: Key
     project: project_.Key | None = None
@@ -70,28 +71,41 @@ class Client:
         name: str,
         *,
         parent: Key,
+        handle: str = "",
         key: Key | None = None,
         project: project_.Key | None = None,
     ) -> Folder:
         """Creates a folder in the folder parent.
 
-        :param name: The name of the new folder, one segment of an import path.
+        :param name: The name of the new folder.
         :param parent: The key of the folder to create the new folder in.
+        :param handle: The segment of an import path that names the new folder. The
+            Core makes one from the name when empty.
         :param key: The key of the new folder. The Core generates one when absent.
         :param project: The key of the project that holds the new folder. When parent
             is not the root, the new folder takes the project of parent instead.
-        :returns: The created folder with its key populated.
+        :returns: The created folder with its key and handle populated.
+        :raises ValidationError: If the name or the handle is taken in parent, or if
+            the handle is invalid.
         """
         return self._client.send(
             "/arc/folder/create",
             _CreateRequest(
-                folders=[_New(key=key, name=name, parent=parent, project=project)]
+                folders=[
+                    _New(
+                        key=key,
+                        handle=handle,
+                        name=name,
+                        parent=parent,
+                        project=project,
+                    )
+                ]
             ),
             _CreateResponse,
         ).folders[0]
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames the folder with key."""
+        """Renames the folder with key. Its handle, which import paths use, stays."""
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         self._client.send(
             "/arc/folder/dispatch",

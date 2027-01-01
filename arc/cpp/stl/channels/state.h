@@ -47,10 +47,14 @@ struct Digest {
     /// from before the channel had a unit, and has no text until a person labels them.
     std::unordered_map<std::uint16_t, std::string> units;
 
-    /// @brief returns whether samples in the unit from are no numbers in the unit that
-    /// the program reads. The Core converts each sample that it can, so from is then a
-    /// unit that does not convert. Samples with no known unit are never mixed.
-    [[nodiscard]] bool mixes(std::uint16_t from) const;
+    /// @brief makes the program read and write the channel in the unit key. Whole
+    /// numbers in another unit than the channel has become float64, as the compiler
+    /// of the Core has them.
+    void use_unit(std::uint16_t key);
+    /// @brief converts series to the unit that the program reads, in a new buffer when
+    /// a number changes. Samples with no known unit count as in that unit.
+    /// @returns false when the samples do not convert, and series then stays as it is.
+    [[nodiscard]] bool convert_unit(x::telem::Series &series) const;
     /// @brief returns the text of key, or empty text when the digest does not have it.
     [[nodiscard]] std::string unit_text(std::uint16_t key) const;
 };

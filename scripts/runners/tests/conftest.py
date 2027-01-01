@@ -9,6 +9,7 @@
 
 import datetime as dt
 import signal
+import sys
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -143,6 +144,12 @@ def disabled_log(client: Client) -> Log:
     return Log(
         client=client, channels=Channels(client=client, enabled=False), channel="log"
     )
+
+
+needs_go_cache_floor = pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="go-cache-floor.sh runs on Ubuntu only: it needs GNU find and xargs",
+)
 
 
 def write_df(bin_dir: Path, free_mb: int | None) -> Path:

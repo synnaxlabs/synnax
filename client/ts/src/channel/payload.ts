@@ -96,13 +96,6 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
 };
 
 /**
- * @returns whether the caller can retrieve the calculation that writes the channel. The
- * Core sends the key of the calculation only to such a caller.
- */
-export const isCalculationReadable = ({ calculation }: Payload): boolean =>
-  calculation != null;
-
-/**
  * @returns the lookup that a property of a record names. JavaScript makes a number
  * property a string, so text that holds only digits and fits a key is a key, and any
  * other text is a path. Outside a record, a string is always a path.

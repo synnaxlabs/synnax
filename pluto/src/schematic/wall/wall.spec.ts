@@ -134,14 +134,14 @@ describe("nearest", () => {
 
     it("should keep a new nozzle clear of the wide pipe, whatever the order", () => {
       expect(wall.halfOf(wide) - wall.halfOf(thin)).toBeGreaterThan(4);
-      [
+      for (const pipes of [
         [thin, wide],
         [wide, thin],
-      ].forEach((pipes) => {
+      ]) {
         const near = nearestAt(pipes, half, between);
         expect(near?.handle?.free).toBe(false);
         expect(near?.handle?.port.position).toEqual(POINT);
-      });
+      }
     });
   });
 });

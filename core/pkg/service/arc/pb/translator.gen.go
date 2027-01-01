@@ -42,6 +42,7 @@ func BaseToPB(r arc.Base) (*Base, error) {
 	}
 	pb := &Base{
 		Name:   r.Name,
+		Handle: r.Handle,
 		Reads:  lo.Map(r.Reads, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Writes: lo.Map(r.Writes, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Key:    r.Key.String(),
@@ -81,6 +82,7 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 		return arc.Base{}, err
 	}
 	r.Name = pb.Name
+	r.Handle = pb.Handle
 	r.Reads = lo.Map(pb.Reads, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	r.Writes = lo.Map(pb.Writes, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	if pb.Folder != nil {
@@ -291,6 +293,13 @@ func WhereToPB(r arc.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -337,6 +346,13 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 			return arc.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return arc.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
@@ -397,11 +413,16 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 	if err != nil {
 		return nil, err
 	}
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Calculation{
-		Channel:    uint32(r.Channel),
-		Primary:    uint32(r.Primary),
-		Cumulative: r.Cumulative,
-		Program:    programVal,
+		Channel:      uint32(r.Channel),
+		Primary:      uint32(r.Primary),
+		Cumulative:   r.Cumulative,
+		Program:      programVal,
+		ProgramUnits: programUnitsVal,
 	}
 	return pb, nil
 }
@@ -422,6 +443,10 @@ func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 		if err != nil {
 			return arc.Calculation{}, err
 		}
+	}
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.Calculation{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
 	r.Primary = channel.Key(pb.Primary)
@@ -576,12 +601,17 @@ func GraphSourcesFromPB(pbs []*SourceGraphPayload) ([]arc.GraphSource, error) {
 
 // AutomationArcToPB converts AutomationArc to ArcAutomationPayload.
 func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	changesVal, err := ChangesToPB(r.Changes)
 	if err != nil {
 		return nil, err
 	}
 	pb := &ArcAutomationPayload{
-		Changes: changesVal,
+		ProgramUnits: programUnitsVal,
+		Changes:      changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -600,6 +630,10 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 		return r, nil
 	}
 	var err error
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.AutomationArc{}, err
+	}
 	r.Changes, err = ChangesFromPB(pb.Changes)
 	if err != nil {
 		return arc.AutomationArc{}, err

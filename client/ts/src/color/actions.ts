@@ -26,6 +26,7 @@ import { project } from "@/project";
 const documentZ = z
   .object({
     name: z.string(),
+    handle: z.string(),
     light: color.colorZ,
     // A set of undefined reaches the Core as null, and its echo carries null.
     dark: color.colorZ.nullish(),
@@ -39,6 +40,7 @@ const applyPath = (state: Draft<Named>, action: patch.Action): HandlerResult => 
   // The copies of the colors keep draft proxies out of the inverse.
   const doc: record.Unknown = {
     name: state.name,
+    handle: state.handle,
     light: [...state.light],
     ...(state.dark != null ? { dark: [...state.dark] } : {}),
     ...(state.group != null ? { group: state.group } : {}),
@@ -50,6 +52,7 @@ const applyPath = (state: Draft<Named>, action: patch.Action): HandlerResult => 
   const next = zod.parse(documentZ, doc, { label: "named color" });
   const path = patch.pathOf(action);
   if (path[0] === "name") state.name = next.name;
+  else if (path[0] === "handle") state.handle = next.handle;
   else if (path[0] === "light") state.light = next.light;
   else if (path[0] === "group") state.group = next.group;
   else if (path[0] === "position") state.position = next.position;
@@ -67,8 +70,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a named color in order. Path actions edit only its name, light
- * value, dark value, group, position, and project.
+ * Applies actions to a named color in order. Path actions edit only its name,
+ * handle, light value, dark value, group, position, and project.
  * @throws {Error} if the named color cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

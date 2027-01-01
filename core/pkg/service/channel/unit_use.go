@@ -10,22 +10,90 @@
 package channel
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 )
 
-// UnitOf returns the text of the unit that a program reads and writes c in: the unit
-// that uses name for it, or else the unit of c, as UnitTexts gives it. It is empty for
-// a channel with no unit, and for one whose unit the program ignores.
-func UnitOf(c Channel, uses []UnitUse) string {
+// UnitOf returns the key and the text of the unit that a program reads and writes c in:
+// the unit that uses names for it, or else the unit of c, as UnitTexts gives it. A
+// program from before c had a unit ignores the unit, so it gets no text, and the key of
+// the first unit, which says what the numbers already were. A channel with no unit
+// gives UnlabeledUnit and no text. A unit that lost its text keeps its key.
+func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	for _, u := range uses {
-		if u.Channel == c.Key() {
-			return c.Units[u.Unit]
+		if u.Channel != c.Key() {
+			continue
 		}
+		text, ok := c.Units[u.Unit]
+		if !ok {
+			return channel.FirstUnit(c.Units), ""
+		}
+		return u.Unit, text
 	}
-	return unitText(c)
+	key := unitEntry(c)
+	return key, c.Units[key]
+}
+
+// IsFirstUnit reports whether key is the first unit of c, or UnlabeledUnit when c has
+// none. A program that reads c in its first unit gets the numbers that it got when c
+// had no unit.
+func IsFirstUnit(c Channel, key UnitKey) bool {
+	return key == channel.FirstUnit(c.Units)
+}
+
+// DataTypeIn returns the data type that a program reads and writes c in when it takes c
+// in the unit with key. A whole number does not hold a converted one, so a channel of
+// whole numbers whose new samples are in another unit gives float64.
+func DataTypeIn(c Channel, key UnitKey) telem.DataType {
+	now, asked := c.UnitText(), c.Units[key]
+	if now == asked || now == "" || asked == "" ||
+		c.DataType == telem.Float32T || !unit.Measures(c.DataType) {
+		return c.DataType
+	}
+	return telem.Float64T
+}
+
+// TypeOf returns the data type that a program with uses reads and writes c in, as
+// DataTypeIn does.
+func TypeOf(c Channel, uses []UnitUse) telem.DataType {
+	key, _ := UnitOf(c, uses)
+	return DataTypeIn(c, key)
+}
+
+// conversionOf returns the conversion of the new samples of c for a program with uses,
+// and false when the program takes them as they are or skips them.
+func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
+	key, _ := UnitOf(c, uses)
+	from, okFrom := unit.Find(c.UnitText())
+	to, okTo := unit.Find(c.Units[key])
+	if !okFrom || !okTo {
+		return unit.Conversion{}, false
+	}
+	conversion, ok := unit.NewConversion(from, to)
+	if same, _ := unit.NewConversion(to, to); !ok || conversion == same {
+		return unit.Conversion{}, false
+	}
+	return conversion, true
+}
+
+func describeConversion(c Channel, uses []UnitUse) string {
+	key, _ := UnitOf(c, uses)
+	return fmt.Sprintf(
+		"converts each new sample from %s to %s", c.UnitText(), c.Units[key],
+	)
+}
+
+// skipped returns the unit of the new samples of c, the unit that a program with uses
+// takes c in, and whether the first does not convert to the second.
+func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
+	key, _ := UnitOf(c, uses)
+	gives, takes = c.UnitText(), c.Units[key]
+	return gives, takes, gives != "" && takes != "" && !unit.Converts(gives, takes)
 }
 
 // FirstUnits returns the entries of labels that give a channel its first unit.
@@ -41,17 +109,21 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 // first and that uses do not name. A program with these uses reads the numbers of the
 // channel as it did before the channel had a unit.
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
-	uses = slices.Clone(uses)
 	for _, k := range used {
-		named := slices.ContainsFunc(
-			uses,
-			func(u UnitUse) bool { return u.Channel == k },
-		)
-		if _, ok := first[k]; ok && !named {
-			uses = append(uses, UnitUse{Channel: k, Unit: UnitKey(telem.UnknownUnit)})
+		if _, ok := first[k]; ok {
+			uses = PinUnit(uses, k, UnitKey(telem.UnknownUnit))
 		}
 	}
 	return uses
+}
+
+// PinUnit returns uses with an entry that takes the channel with key in unit, unless
+// uses name the channel.
+func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
+	if slices.ContainsFunc(uses, func(u UnitUse) bool { return u.Channel == key }) {
+		return uses
+	}
+	return append(slices.Clone(uses), UnitUse{Channel: key, Unit: unit})
 }
 
 // FollowUnits returns uses without the entries that ignore the unit of a channel. A
@@ -62,8 +134,15 @@ func FollowUnits(uses []UnitUse) []UnitUse {
 	})
 }
 
-// KeepUnits returns the entries of uses whose channel is in used.
-func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
+// DropUnit returns uses without the entry of the channel with key.
+func DropUnit(uses []UnitUse, key Key) []UnitUse {
+	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
+		return u.Channel == key
+	})
+}
+
+// UsedUnits returns the entries of uses whose channel is in used.
+func UsedUnits(uses []UnitUse, used []Key) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
 		return !slices.Contains(used, u.Channel)
 	})

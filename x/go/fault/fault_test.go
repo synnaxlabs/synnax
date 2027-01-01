@@ -129,7 +129,7 @@ var _ = Describe("Guard", func() {
 					panic(value)
 				}),
 			)
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 			Expect(func() { h.ServeHTTP(httptest.NewRecorder(), req) }).
 				To(PanicWith(value))
 		}
@@ -160,7 +160,7 @@ var _ = Describe("Guard", func() {
 				}),
 			)
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
 			Expect(rec.Code).To(Equal(http.StatusTeapot))
 			Expect(exits.Codes()).To(BeEmpty())
 		})

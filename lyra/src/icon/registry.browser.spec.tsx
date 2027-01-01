@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Flex } from "@/flex";
@@ -27,7 +28,10 @@ describe("Icon registry", () => {
         <Icon.Search />
       </Flex.Box>,
     );
-    const [filled, outlined, search] = Array.from(container.querySelectorAll("svg"));
+    const icons = container.querySelectorAll("svg");
+    const filled = mustAt(icons, 0);
+    const outlined = mustAt(icons, 1);
+    const search = mustAt(icons, 2);
     // The ink of a star sits 3.6% of its box below the middle of the box.
     const offset = 0.036 * filled.getBoundingClientRect().height;
     expect(middle(search) - middle(filled)).toBeCloseTo(offset, 1);
