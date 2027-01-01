@@ -14,7 +14,7 @@ import { mkdir } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 
-import { breaker, sleep, TimeSpan } from "@synnaxlabs/x";
+import { breaker, errors, sleep, TimeSpan } from "@synnaxlabs/x";
 
 export interface CoreOptions {
   /** Path to the synnax core binary. Defaults to $SYNNAX_CORE_BIN, then the
@@ -118,17 +118,17 @@ export const startCore = async ({
   const proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
   proc.stdout.pipe(log);
   proc.stderr.pipe(log);
-  await waitReady(port, proc);
-  return {
-    port,
-    stop: async () => {
-      if (proc.exitCode != null) return;
-      proc.kill("SIGTERM");
-      await Promise.race([
-        once(proc, "exit"),
-        sleep.sleep(TimeSpan.milliseconds(5000)),
-      ]);
-      if (proc.exitCode == null) proc.kill("SIGKILL");
-    },
+  const stop = async (): Promise<void> => {
+    if (proc.exitCode != null) return;
+    proc.kill("SIGTERM");
+    await Promise.race([once(proc, "exit"), sleep.sleep(TimeSpan.milliseconds(5000))]);
+    if (proc.exitCode == null) proc.kill("SIGKILL");
   };
+  try {
+    await waitReady(port, proc);
+  } catch (err) {
+    await stop();
+    throw errors.fromUnknown(err);
+  }
+  return { port, stop };
 };

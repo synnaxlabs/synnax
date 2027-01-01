@@ -532,15 +532,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # The CAN scripts connect to this interface.
-      - name: Bring up the virtual CAN interface
-        run: |
-          if ! sudo modprobe vcan; then
-            .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
-            sudo modprobe vcan
-          fi
-          sudo ip link add dev vcan0 type vcan
-          sudo ip link set vcan0 up
+      - name: Set up Studio
+        uses: ./.github/actions/setup-studio
+        timeout-minutes: 30
 
       # The Core image of CI holds neither the Console nor the Driver. This Core holds
       # both.
@@ -550,20 +544,6 @@ jobs:
           name: synnax-core-linux
           path: ${{ runner.temp }}/core
           run-id: ${{ needs.ci.outputs.integration_build_run_id }}
-
-      - name: Set up pnpm and Node.js
-        uses: ./.github/actions/setup-pnpm
-        timeout-minutes: 10
-
-      - name: Build the packages of Studio
-        timeout-minutes: 15
-        run: pnpm turbo build --filter "@synnaxlabs/studio^..."
-
-      - name: Install browsers
-        uses: ./.github/actions/setup-browsers
-        timeout-minutes: 20
-        with:
-          package: studio
 
       # The batch fails while any script is broken, so the next step judges the result.
       # When no script played, the Core or the browser is at fault, not the scripts.

@@ -73,14 +73,9 @@ jobs:
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
-      - name: Bring up the virtual CAN interface
-        run: |
-          if ! sudo modprobe vcan; then
-            .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
-            sudo modprobe vcan
-          fi
-          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
-          sudo ip link set vcan0 up
+      - name: Set up Studio
+        uses: ./.github/actions/setup-studio
+        timeout-minutes: 30
 
       - name: Download the Core
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -93,21 +88,6 @@ jobs:
           core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*' | head -n 1)
           chmod +x "$core"
           echo "SYNNAX_CORE_BIN=$core" >> "$GITHUB_ENV"
-
-      - name: Set up pnpm and Node.js
-        uses: ./.github/actions/setup-pnpm
-        timeout-minutes: 10
-
-      - name: Build the packages of Studio
-        run: pnpm turbo build --filter "@synnaxlabs/studio^..."
-
-      - name: Install Chromium
-        timeout-minutes: 20
-        run: |
-          playwright=(pnpm --filter @synnaxlabs/studio exec playwright)
-          .github/scripts/apt_install.sh --playwright \
-            "${playwright[@]}" install-deps chromium
-          "${playwright[@]}" install chromium
 
       - name: Capture
         working-directory: studio

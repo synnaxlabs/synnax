@@ -119,18 +119,26 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     );
   const desktop = mod.desktop ?? false;
   const { desktopUrl = DESKTOP_URL } = opts;
+  // An error that nothing catches, such as one from a helper process, would end this
+  // process and leave the Core on its port. It fails the script instead.
+  const escaped = Promise.withResolvers<never>();
+  const handleEscaped = (err: Error): void => {
+    console.error(err);
+    escaped.reject(err);
+  };
+  process.on("uncaughtException", handleEscaped);
   let core: Core | undefined;
-  if (opts.core !== "external") {
-    const { startCore } = await import("@/fixtures");
-    core = await startCore({
-      outDir: opts.outDir,
-      binary: opts.coreBin,
-      port,
-      driver: mod.driver ?? false,
-      integrations: mod.integrations,
-    });
-  }
   try {
+    if (opts.core !== "external") {
+      const { startCore } = await import("@/fixtures");
+      core = await startCore({
+        outDir: opts.outDir,
+        binary: opts.coreBin,
+        port,
+        driver: mod.driver ?? false,
+        integrations: mod.integrations,
+      });
+    }
     const width = opts.width ?? mod.viewport?.width;
     const height = opts.height ?? mod.viewport?.height;
     const session = await CaptureSession.launch({
@@ -151,7 +159,7 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     });
     let timeline: Timeline;
     try {
-      await mod.default(session);
+      await Promise.race([mod.default(session), escaped.promise]);
     } catch (err) {
       await session.saveScreen(FAILURE).catch(console.error);
       throw errors.fromUnknown(err);
@@ -161,6 +169,7 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     return timeline;
   } finally {
     await core?.stop();
+    process.off("uncaughtException", handleEscaped);
   }
 };
 

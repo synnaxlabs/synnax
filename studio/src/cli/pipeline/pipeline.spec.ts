@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -18,6 +19,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runCapture } from "@/cli/pipeline";
+import { portInUse } from "@/fixtures";
+
+const freePort = async (): Promise<number> => {
+  const server = createServer().listen(0, "localhost");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return port;
+};
 
 // A capture starts a browser, which takes seconds on a busy computer.
 describe("runCapture", { timeout: 30_000 }, () => {
@@ -105,5 +116,45 @@ describe("runCapture", { timeout: 30_000 }, () => {
         "<title>Synnax Console</title>",
       );
     });
+  });
+
+  it("should stop the Core when an error escapes the script", async () => {
+    const coreBin = path.join(dir, "core.mjs");
+    await writeFile(
+      coreBin,
+      `#!/usr/bin/env node
+import { createServer } from "node:http";
+const port = process.argv.at(process.argv.indexOf("-l") + 1).split(":")[1];
+createServer((req, res) => {
+  res.setHeader("Content-Type", "text/html").end("<title>Synnax Console</title>");
+}).listen(Number(port), "localhost");
+`,
+      { mode: 0o755 },
+    );
+    const scriptPath = path.join(dir, "script.mjs");
+    await writeFile(
+      scriptPath,
+      `import { spawn } from "node:child_process";
+export default async (session) => {
+  spawn("no-such-program");
+  await session.settleWall(20_000);
+};
+`,
+    );
+    const port = await freePort();
+    // The error must reach the process, so the capture needs one of its own.
+    const proc = spawn(
+      process.execPath,
+      [
+        ...["--import", "tsx", "src/cli/produce.ts", "--rehearse"],
+        ...["--script", scriptPath, "--out", dir],
+        ...["--core-bin", coreBin, "--port", String(port)],
+      ],
+      { cwd: path.resolve(import.meta.dirname, "../../.."), stdio: "ignore" },
+    );
+    const [code] = await once(proc, "exit");
+    expect(code).toBe(1);
+    expect(existsSync(path.join(dir, "failure.png"))).toBe(true);
+    expect(await portInUse(port)).toBe(false);
   });
 });
