@@ -1109,7 +1109,7 @@ describe("channel explorer", () => {
       await createProgram(client, ch.name);
       await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
       const name = await renameLine(ch);
-      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await screen.findByRole("region", { name: "Text edited to the new handle" });
       fireEvent.click(findLastButton("Cancel"));
       const line = await screen.findByRole("listitem", { name: ch.name });
       await waitFor(() => expect(within(line).queryByText(name)).toBeNull());

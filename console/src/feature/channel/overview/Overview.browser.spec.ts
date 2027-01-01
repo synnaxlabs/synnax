@@ -28,7 +28,6 @@ import { preloadOverview, renderOverview } from "@/feature/channel/overview/test
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
 import { createIntegerCopier } from "@/platform/arc/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
-import { isModalDrawn } from "@/platform/modals/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
