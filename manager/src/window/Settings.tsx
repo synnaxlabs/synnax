@@ -245,12 +245,6 @@ const Summary = ({ changes, saving }: SummaryProps): ReactElement => {
     return <Status.Summary level="small" variant={variant} message={title} />;
   if (saving)
     return <Status.Summary level="small" variant="loading" message="Saving" />;
-  if (core.condition === "held" && Core.mustRestart(changes))
-    return (
-      <Text.Text level="small" status="warning" overflow="wrap">
-        An administrator stopped the Core. Start it first.
-      </Text.Text>
-    );
   const interrupted = Core.listInterrupted(core);
   if (interrupted.length > 0 && Core.mustRestart(changes))
     return (
@@ -326,9 +320,9 @@ export const Settings = ({ edits, onEdit, close }: SettingsProps): ReactElement 
   const blocked =
     !changed ||
     isReserveTooLarge(changes, core) ||
+    Core.isPortBlocked(changes) ||
     Core.describe(core).variant === "loading" ||
-    Core.isMoving(core) ||
-    (restarts && core.condition === "held");
+    Core.isMoving(core);
   return (
     <Page close={close}>
       <div className={CSS.BE("settings", "page")}>
