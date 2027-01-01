@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -61,7 +61,7 @@ export const useReported = ({
   if (loading) return { on: false, unmatched: false, stale, received };
   const entry = states.find((s) => s.key === key);
   const on = named ? entry != null && entry.value !== 0 : unmatched;
-  const colored = states.some((s) => s.color != null);
+  const colored = Options.hasColors(states);
   return {
     color: entry?.color ?? (on && !colored ? t.colors.primary.z : undefined),
     on,

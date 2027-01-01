@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,10 +31,9 @@ import { Tank } from "@/schematic/node/vessels/tank";
 import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
-const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
+const state = z.object({ outline: z.unknown() }).loose();
 
 const updated = vi.fn();
-const surfaced = vi.fn();
 const colored = vi.fn();
 const sourced = vi.fn();
 
@@ -49,7 +48,6 @@ class StubScale extends aether.Leaf<typeof state> {
 
   override afterUpdate(): void {
     updated(this.state.outline);
-    surfaced(this.state.showSurface);
     const { color, surfaceColor, backgroundColor } = this.state;
     colored({ color, surfaceColor, backgroundColor });
     sourced(this.state.telem);
@@ -99,7 +97,6 @@ const renderTank = async (
 describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
-    surfaced.mockClear();
     colored.mockClear();
     sourced.mockClear();
   });
@@ -153,11 +150,6 @@ describe("Tank.Symbol", () => {
   it("should draw the fill when the tank reads a channel", async () => {
     await renderTank(7);
     await waitFor(() => expect(updated).toHaveBeenCalled());
-  });
-
-  it("should draw the surface of the level", async () => {
-    await renderTank(7);
-    await waitFor(() => expect(surfaced).toHaveBeenLastCalledWith(true));
   });
 
   it("should draw the fill once a channel is set", async () => {

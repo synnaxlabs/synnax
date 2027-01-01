@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,9 +60,8 @@ func (*Service) Format(string) imex.Format {
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. The file
 // names the unit that the Arc reads each of its channels in, and the file of an Arc
-// with a
-// task holds the settings of the task. Export returns
-// query.ErrNotFound if no Arc has id.Key.
+// with a task holds the settings of the task. Export returns query.ErrNotFound if no
+// Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,

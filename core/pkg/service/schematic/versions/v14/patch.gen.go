@@ -1434,8 +1434,8 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "bar_width":
 		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarWidth, c.Next())
-	case "limits_width":
-		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
 	case "shape":
 		return patch.Defaulted(&gnc.GaugeSymbolConfig.Shape, c.Next(), func(def *GaugeNodeConfig) {
 			gnc.GaugeSymbolConfig.Shape = def.GaugeSymbolConfig.Shape
@@ -1790,8 +1790,8 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "bar_width":
 		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarWidth, c.Next())
-	case "limits_width":
-		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
 	case "orientation":
 		return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
 			snc.ScaleSymbolConfig.LabeledConfig.Orientation = def.ScaleSymbolConfig.LabeledConfig.Orientation

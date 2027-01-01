@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,7 +68,15 @@ const PARTS: Array<[string, Part]> = [
       },
     },
   ],
-  ["a scale", { type: scale.Scale.TYPE, registry: scale.REGISTRY, samples: NUMBERS }],
+  [
+    "a scale",
+    {
+      type: scale.Scale.TYPE,
+      registry: scale.REGISTRY,
+      samples: NUMBERS,
+      state: { outline: "M0,0H200V200H0Z" },
+    },
+  ],
   [
     "a band strip",
     {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,8 @@ type FieldProcessor struct {
 	// OutputPath is the consumer's TS output directory. Used to compute
 	// relative import paths for same-namespace types.
 	OutputPath string
+	// Aliases holds the name that the file gives each import that it renames.
+	Aliases map[imports.Key]string
 	// Request is the active plugin Request, providing access to the
 	// resolution table and other generation state.
 	Request *plugin.Request
@@ -82,6 +84,7 @@ func (fp *FieldProcessor) data() *templateData {
 		Namespace:       fp.Namespace,
 		OutputPath:      fp.OutputPath,
 		Request:         fp.Request,
+		aliases:         fp.Aliases,
 		importsDeclared: true,
 	}
 }

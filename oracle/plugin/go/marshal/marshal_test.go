@@ -263,6 +263,65 @@ type Outer struct {
 			)
 		})
 
+		Context("lists and maps of a defaulted type param", func() {
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Span struct<T extends numeric = int64> {
+						start  T
+						marks  T[]
+						byName map<string, T>
+						pair   T[2]?
+					}
+				`, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Span struct {
+	Start  int64
+	Marks  []int64
+	ByName map[string]int64
+	Pair   *[2]int64
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should encode the default beside a param with no default", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Span struct<T?, N extends numeric = int64> {
+						value  T?
+						marks  N[]
+						byName map<string, N>
+						pair   N[2]
+					}
+				`, "test", loader, marshalPlugin)
+				codec := MustContentOf(resp, "codec.gen.go")
+				Expect(typeCheck(codec, `package test
+
+type Span[T any] struct {
+	Value  *T
+	Marks  []int64
+	ByName map[string]int64
+	Pair   [2]int64
+}
+`)).To(Succeed())
+				Expect(codec).To(ContainSubstring("w.Int64(int64(s.Marks[i]))"))
+				Expect(codec).To(ContainSubstring("w.Int64(int64(val))"))
+				Expect(codec).To(ContainSubstring("w.Int64(int64(s.Pair[i]))"))
+				// Only the value of T goes as JSON.
+				Expect(codec).To(ContainSubstring("json.Marshal(s.Value)"))
+				Expect(codec).ToNot(MatchRegexp(`json\.Marshal\((val|s\.[MP])`))
+				Expect(codec).ToNot(ContainSubstring("orc.SelfEncoder"))
+			})
+		})
+
 		Context("map field nil preservation", func() {
 			It("Should generate a codec that compiles for a map of maps", func() {
 				source := `

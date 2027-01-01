@@ -45,7 +45,14 @@ from synnax.arc.actions_gen import (
     set_node_inputs,
     set_node_position,
 )
-from synnax.arc.client import AffectedPrograms, Arc, Automation, Client, Module
+from synnax.arc.client import (
+    AffectedPrograms,
+    Arc,
+    Automation,
+    Client,
+    Module,
+    UnitMove,
+)
 from synnax.arc.graph import Edge as GraphEdge, Graph, Node as GraphNode
 from synnax.arc.ir import Edge, Handle
 from synnax.arc.task import Task, TaskConfig
@@ -112,6 +119,7 @@ __all__ = [
     "TaskConfig",
     "Text",
     "TextSource",
+    "UnitMove",
     "Where",
     "WhereInput",
     "add_edge",
