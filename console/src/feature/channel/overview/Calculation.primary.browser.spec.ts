@@ -161,7 +161,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       const [first, second] = await createInputs(client);
       const calc = await create(`return ${first.name} + ${second.name}`, first);
       await openEdit(calc);
-      // The language server finds no channels in an expression that ends in an operator.
+      // The language server finds no channels in a text that ends in an operator.
       await replaceAtEnd(second.name, " ");
       await findDialogTriggerByText(EMPTY);
       await replaceAtEnd(" ", "1");
