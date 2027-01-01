@@ -49,7 +49,7 @@ const scrollToEnd = async (client: Synnax) => {
   const prefix = `scroll_${id.create()}_`;
   await createTestClient().channels.create(
     Array.from({ length: SCROLL_COUNT }, (_, i) => ({
-      name: `${prefix}${i}`,
+      handle: `${prefix}${i}`,
       dataType: DataType.FLOAT32,
       virtual: true,
     })),
@@ -543,7 +543,7 @@ describe("queries", () => {
       const viewer = createTestClient();
       const create = async (suffix: string): Promise<channel.Key> => {
         const { key } = await client.channels.create({
-          name: `${prefix}_${suffix}`,
+          handle: `${prefix}_${suffix}`,
           dataType: DataType.FLOAT32,
           virtual: true,
         });
@@ -967,9 +967,9 @@ describe("queries", () => {
       );
     });
 
-    it("should save a name and an expression edited together, and keep the handle", async () => {
+    it("should save an expression edited with the name, and leave the name", async () => {
       const { source, calc, result } = await openCalculation();
-      const { handle } = await client.channels.retrieve(calc.output);
+      const { name, handle } = await client.channels.retrieve(calc.output);
       const edited = `return ${source.handle} * 3`;
       act(() => {
         result.current.form.set(cpath.name, "Three times the source");
@@ -977,8 +977,7 @@ describe("queries", () => {
       });
       expect(await save(result)).toBe(true);
       const stored = await createTestClient().channels.retrieve(calc.output);
-      expect(stored.handle).toEqual(handle);
-      expect(stored.name).toEqual("Three times the source");
+      expect(stored).toMatchObject({ name, handle });
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 

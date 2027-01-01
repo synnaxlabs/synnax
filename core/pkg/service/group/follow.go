@@ -127,8 +127,8 @@ func followGroup(
 // setPayload is the payload of the set action of a record type.
 type setPayload interface {
 	~struct {
-		Path   []string      `json:"path" msgpack:"path"`
-		Value  any           `json:"value" msgpack:"value"`
+		Path   []string      `json:"path" msgpack:"path"`   //nolint:tagalign // the generated tags
+		Value  any           `json:"value" msgpack:"value"` //nolint:tagalign // the generated tags
 		Guards []patch.Guard `json:"guards" msgpack:"guards"`
 	}
 }

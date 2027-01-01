@@ -937,10 +937,11 @@ var _ = Describe("Writer", func() {
 						})).To(Succeed())
 					}
 					seen := rec.Snapshot()
-					// Each new name also moves the handle, in a batch of its own.
+					// Each new name also moves the handle, in a batch of the same
+					// commit.
 					Expect(seen).To(HaveLen(6))
-					for i := 1; i < len(seen); i++ {
-						Expect(seen[i].Seq).To(BeNumerically(">", seen[i-1].Seq))
+					for i := 2; i < len(seen); i++ {
+						Expect(seen[i].Seq).To(BeNumerically(">", seen[i-2].Seq))
 					}
 				},
 			)

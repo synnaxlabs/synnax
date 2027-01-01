@@ -211,10 +211,11 @@ func (s *Service) ChangeGroupHandle(
 		},
 		write: func(ctx context.Context, tx gorp.Tx, _ channel.Writer) error {
 			// One apply sets the handle and the name, so the handle does not follow.
-			acts := []group.Action{group.NewSetAction(group.SetPayload{
-				Path: []string{"handle"}, Value: to,
-			})}
-			return s.cfg.Group.NewWriter(tx).Apply(ctx, key, append(acts, edits...)...)
+			set := group.NewSetAction(
+				group.SetPayload{Path: []string{"handle"}, Value: to},
+			)
+			return s.cfg.Group.NewWriter(tx).
+				Apply(ctx, key, append([]group.Action{set}, edits...)...)
 		},
 	}
 }
