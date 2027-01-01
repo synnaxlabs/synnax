@@ -265,7 +265,7 @@ const FillForm = (): ReactElement => {
   const [stroke] = Color.useValues([strokeColor]);
   return (
     <Base.Sections x>
-      <Scale.TelemForm allowNone />
+      <Scale.TelemForm />
       {primitive.isNonZero(channel) && (
         <>
           <Base.Section title="Display">

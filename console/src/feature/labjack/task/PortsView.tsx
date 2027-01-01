@@ -149,14 +149,14 @@ export const PortsView = <C extends Channel, P extends Device.Port>({
   onSelect,
 }: PortsViewProps<C, P>): ReactElement => {
   const { get } = Form.useContext();
-  const { push } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const portClaims = claims(channels, model);
   const types = unique.unique(ports.map(({ type }) => type));
   const add = (port: P) => {
     const channel = create(get(path).value, port);
-    push(channel);
+    addChannels([channel], selected[0]);
     onSelect([channel.key]);
   };
   return (

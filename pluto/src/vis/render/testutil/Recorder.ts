@@ -57,22 +57,28 @@ export interface RecordedContext {
   calls: Call[];
   /** Records the call and returns a gradient that records each stop added to it. */
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient;
+  /** Records the call and returns a gradient that records each stop added to it. */
+  createConicGradient(startAngle: number, x: number, y: number): CanvasGradient;
   [op: string]: unknown;
 }
 
 /** @returns a context that records every call made on it. */
 const recordContext = (width = 800, height = 600): RecordedContext => {
   const calls: Call[] = [];
-  const target: Record<string, unknown> = {
-    canvas: { width, height },
-    calls,
-    createLinearGradient: (...args: number[]): CanvasGradient => {
-      calls.push({ op: "createLinearGradient", args });
+  const recordGradient =
+    (op: string) =>
+    (...args: number[]): CanvasGradient => {
+      calls.push({ op, args });
       return {
         addColorStop: (...stop: unknown[]) =>
           calls.push({ op: "addColorStop", args: stop }),
       };
-    },
+    };
+  const target: Record<string, unknown> = {
+    canvas: { width, height },
+    calls,
+    createLinearGradient: recordGradient("createLinearGradient"),
+    createConicGradient: recordGradient("createConicGradient"),
     ...STYLE_DEFAULTS,
   };
   const handler: ProxyHandler<Record<string, unknown>> = {

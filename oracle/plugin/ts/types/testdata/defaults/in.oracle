@@ -1,0 +1,42 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@ts output "client/ts/src/defaults"
+
+Mode enum {
+	a = 1
+	b = 2
+}
+
+Scale union on type {
+	linear {
+		slope  float64
+		offset float64 = 0
+		mode   Mode    = a
+	}
+	log {
+		base float64 = 10
+	}
+	exp {}
+}
+
+Axis struct {
+	mode  Mode
+	scale Scale
+}
+
+Plot struct {
+	axis      Axis      = { mode = b, scale = log }
+	zoomed    Axis      = { mode = a, scale = { type = "linear", slope = 2, mode = b } }
+	scale     Scale     = exp
+	scales    Scale[]   = [log, exp]
+	mixed     Scale[]   = [log, { type = "linear", slope = 2 }]
+	axes      Axis[]    = [{ mode = b, scale = exp }]
+	modes     Mode[]    = [a, b]
+}

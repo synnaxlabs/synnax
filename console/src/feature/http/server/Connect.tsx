@@ -14,9 +14,12 @@ import { Input } from "@synnaxlabs/lyra/input";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
-import { HealthCheckFields } from "@/feature/http/server/HealthCheck";
+import { HealthCheckSection } from "@/feature/http/server/HealthCheck";
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/http/server/queries";
-import { testConnection } from "@/feature/http/server/testConnection";
+import {
+  isHealthCheckFailure,
+  testConnection,
+} from "@/feature/http/server/testConnection";
 import { Device as PlatformDevice } from "@/platform/device";
 import { HTTP } from "@/platform/http";
 import { TLS } from "@/platform/tls";
@@ -78,11 +81,11 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           padHelpText={false}
           inputProps={BASE_PATH_INPUT_PROPS}
         />
-        <HealthCheckFields />
       </Form.Section>
       <Form.Section title="Security">
         <SecurityFields />
       </Form.Section>
+      <HealthCheckSection failed={isHealthCheckFailure(result.error)} />
       <Form.OptionalSection
         title="Timing"
         paths={TIMING_PATHS}

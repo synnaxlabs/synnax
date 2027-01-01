@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <string>
 // GCC 13 reports a false maybe-uninitialized warning in <regex>.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -22,9 +21,11 @@
 #pragma GCC diagnostic pop
 #endif
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/udp/socket/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
@@ -53,7 +54,7 @@ inline Socket Socket::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .local = parser.field<::x::net::BindAddress>("local", ::x::net::BindAddress{}),
         .remote = parser.field<std::optional<::x::net::Endpoint>>("remote"),
         .status = parser.field<std::optional<Status>>("status"),
@@ -67,6 +68,8 @@ inline Socket Socket::parse(x::json::Parser parser) {
         );
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
         parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
@@ -111,7 +114,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 
