@@ -717,8 +717,10 @@ func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err 
 			return resource.ID{}, false, err
 		}
 	}
-	id, err = w.write(rec, env, nil)
-	return id, whole, err
+	if id, err = w.write(rec, env, nil); err != nil {
+		return resource.ID{}, false, err
+	}
+	return id, whole, nil
 }
 
 // complete writes rec to stored, the record that createOne made for it, with its links
@@ -744,7 +746,10 @@ func (w *copyWriter) open(rec fileRecord) (imex.Envelope, imex.Format, error) {
 		return imex.Envelope{}, imex.Format{}, err
 	}
 	env, err := openFile(rec.env, format, rec.beside)
-	return env, format, err
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, err
+	}
+	return env, format, nil
 }
 
 // resolve returns env, the file of rec, with the key of each record that it names. It
@@ -773,7 +778,10 @@ func (w *copyWriter) resolve(
 		})
 		return true
 	})
-	return env, unmatched, err
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	return env, unmatched, nil
 }
 
 // write writes env, the file of rec with its links resolved, to the record at, or to a
