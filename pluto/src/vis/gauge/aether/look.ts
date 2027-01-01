@@ -163,5 +163,5 @@ export const STRAIGHT: Record<Size, StraightLook> = {
   huge: { ...HUGE, unit: 16, track: 13, value: 32, side: 58, pad: 16 },
 };
 
-/** @returns whether a gauge and a scale of a size have room for numbers on the track. */
+/** @returns whether a gauge and a scale of a size have room for numbers. */
 export const takesNumbers = (size: Size): boolean => ROUND[size].numbered;

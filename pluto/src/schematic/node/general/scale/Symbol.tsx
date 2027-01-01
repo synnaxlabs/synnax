@@ -12,7 +12,7 @@ import { type direction, location } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { Gauge } from "@/schematic/node/common/gauge";
-import { Grid } from "@/schematic/node/common/grid";
+import type { Grid } from "@/schematic/node/common/grid";
 import type { NodeProps } from "@/schematic/node/spec";
 
 const MIN_LENGTH = 20;

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -26,7 +26,7 @@ const SHAPES: { key: schematic.GaugeShape; name: string }[] = [
 ];
 
 const ShapeField = (): ReactElement => (
-  <Base.Field<schematic.GaugeShape> path={path.shape} padHelpText={false}>
+  <Form.Field<schematic.GaugeShape> path={path.shape} padHelpText={false}>
     {({ value, onChange }) => (
       <Select.Buttons value={value} onChange={onChange}>
         {SHAPES.map(({ key, name }) => (
@@ -36,17 +36,17 @@ const ShapeField = (): ReactElement => (
         ))}
       </Select.Buttons>
     )}
-  </Base.Field>
+  </Form.Field>
 );
 
 export const GaugeForm = (props: FormProps): ReactElement => (
   <Gauge.GaugeForm {...props}>
     <ShapeField />
-    <Base.SwitchField
+    <Form.SwitchField
       path={path.scaleVisible}
       label="Scale"
       padHelpText={false}
-      visible={VisGauge.takesNumbers(Base.useFieldValue(path.size))}
+      visible={VisGauge.takesNumbers(Form.useFieldValue(path.size))}
     />
   </Gauge.GaugeForm>
 );
