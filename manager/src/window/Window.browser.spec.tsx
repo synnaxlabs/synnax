@@ -93,6 +93,18 @@ describe("Window", () => {
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
   });
 
+  it("should draw the icon of the stop in red, but not its shield", async () => {
+    const { getByRole } = await renderWindow(
+      pretendSnapshot("running", { state: { activities: [] } }),
+      { platform: "windows" },
+    );
+    const stop = getByRole("button", { name: /Stop/ }).element();
+    const [shield, icon] = stop.querySelectorAll("svg");
+    const { color } = getComputedStyle(stop);
+    expect(getComputedStyle(shield).color).toBe(color);
+    expect(getComputedStyle(icon).color).not.toBe(color);
+  });
+
   const measureOverflow = (el: Element | null): number => {
     if (el == null) throw new Error("the window has no such part");
     return el.scrollHeight - el.clientHeight;

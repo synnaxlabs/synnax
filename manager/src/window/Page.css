@@ -119,7 +119,7 @@
     cursor: text;
 }
 
-.manager-page__stop > svg {
+.manager-page__stop {
     color: var(--pluto-error-z);
 }
 
