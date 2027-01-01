@@ -74,6 +74,12 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
+	It("Should name the channel of each entry as a link", func() {
+		Expect(svc.Format("log").Links).To(ContainElement(imex.Link{
+			Path: "channels.*.channel", Type: resource.TypeChannel,
+		}))
+	})
+
 	Describe("Export", func() {
 		It(
 			"Should export a created log as a versioned envelope",

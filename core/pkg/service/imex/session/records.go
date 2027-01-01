@@ -41,6 +41,8 @@ type records struct {
 	byID map[resource.ID]record
 	// byPlace holds each record of types that a path may name.
 	byPlace map[place][]record
+	// matched holds the records that match gave a path, by the type and that path.
+	matched map[place][]record
 	// siblings holds each record of types in the project of the files.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
@@ -67,6 +69,7 @@ func newRecords(
 		types:     make(map[resource.Type][]record),
 		byID:      make(map[resource.ID]record),
 		byPlace:   make(map[place][]record),
+		matched:   make(map[place][]record),
 		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
 		listed:    make(set.Set[resource.Type]),
@@ -130,9 +133,21 @@ func (r *records) at(
 	return id, ok, nil
 }
 
-// named returns the records of type t that path names in a file of the project: each
-// one at path in the project or outside every project.
+// match makes path name the record id, in project or outside every project for the zero
+// ID, and no other stored record. A record of a copy can have another path here than in
+// the files, such as a built-in color that a person renamed.
+func (r *records) match(path string, id, project resource.ID) {
+	at := place{typ: id.Type, path: path}
+	r.matched[at] = append(r.matched[at], record{ID: id, project: project})
+}
+
+// named returns the records of type t that path names in a file of the project: those
+// that match gave the path, or else each one at path in the project or outside every
+// project.
 func (r *records) named(t resource.Type, path string) ([]record, error) {
+	if matched := r.matched[place{typ: t, path: path}]; len(matched) > 0 {
+		return matched, nil
+	}
 	found, err := r.namedIn(t, path, resource.ID{})
 	if err != nil || r.project.IsZero() {
 		return found, err

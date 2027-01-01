@@ -859,9 +859,17 @@ func (w Writer) allocateAndWrite(
 	return KeysFromChannels(toCreate), nil
 }
 
-// recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeClock is true, it then gives storage the recorded clocks.
+// recordCreated counts keys toward the channel limit in each later create of the
+// transaction, and keeps them in the external non-virtual set when it commits. When
+// madeClock is true, it then gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
+	w.svc.mu.Lock()
+	created := &w.svc.mu.created
+	if created.tx != w.tx {
+		created.tx, created.count = w.tx, 0
+	}
+	created.count += len(keys)
+	w.svc.mu.Unlock()
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
@@ -869,15 +877,17 @@ func (w Writer) recordCreated(keys Keys, madeClock bool) {
 		return nil
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			if madeClock {
-				w.svc.syncRecordedClocks(context.Background())
-			}
-			return
-		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		if created.tx == w.tx {
+			created.tx, created.count = nil, 0
+		}
+		if !committed {
+			w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		}
 		w.svc.mu.Unlock()
+		if committed && madeClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 	})
 }
 
@@ -919,9 +929,12 @@ func (w Writer) checkLimit(
 		return nil
 	}
 	w.svc.mu.RLock()
-	count := w.svc.mu.externalNonVirtualSet.Size()
+	count := int(w.svc.mu.externalNonVirtualSet.Size())
+	if w.svc.mu.created.tx == w.tx {
+		count += w.svc.mu.created.count
+	}
 	w.svc.mu.RUnlock()
-	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
+	return w.svc.cfg.Limit(types.Uint20(count + externalNewCount))
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one

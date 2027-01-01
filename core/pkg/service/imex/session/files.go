@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // typeFolders are the folders of a tree that hold the files of each type.
@@ -88,6 +89,10 @@ type Unnamed struct {
 type Tree struct {
 	export *Export
 	recs   *records
+	// named takes each record that a file names. Nil keeps none.
+	named set.Set[resource.ID]
+	// only are the records that Files writes. Nil means all of them.
+	only set.Set[resource.ID]
 }
 
 // NewTree returns a Tree for the records of project in snap, or for the global records
@@ -131,7 +136,8 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		}
 		top := new(treeFolder)
 		for _, rec := range all {
-			if rec.project == t.recs.project {
+			if rec.project == t.recs.project &&
+				(t.only == nil || t.only.Contains(rec.ID)) {
 				top.add(rec)
 			}
 		}
@@ -144,10 +150,14 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		}
 		files = append(files, written...)
 	}
+	sortFiles(files)
+	return files, nil
+}
+
+func sortFiles(files []TreeFile) {
 	slices.SortFunc(files, func(a, b TreeFile) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
-	return files, nil
 }
 
 // withTexts returns files with each text that belongs in a file of its own
@@ -416,8 +426,14 @@ func (t *Tree) file(
 			return from, true, nil
 		}
 		to, err := t.recs.nameOf(l, from.Text)
-		if err != nil || to != (imex.Name{}) {
-			return to, err == nil, err
+		if err != nil {
+			return imex.Name{}, false, err
+		}
+		if to != (imex.Name{}) {
+			if t.named != nil {
+				t.named.Add(resource.ID{Type: l.Type, Key: from.Text})
+			}
+			return to, true, nil
 		}
 		unnamed = append(unnamed, Unnamed{
 			Record: id,

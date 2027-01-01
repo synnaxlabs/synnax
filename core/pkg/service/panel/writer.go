@@ -192,10 +192,10 @@ func checkProject(p *Panel) error {
 func (w Writer) checkTabs(ctx context.Context, prev, next *Panel) error {
 	var held []resource.ID
 	if prev != nil {
-		held = ResourceRefs(prev.Root)
+		held = tabResources(prev.Root)
 	}
 	var added []gorp.Target
-	for _, id := range ResourceRefs(next.Root) {
+	for _, id := range tabResources(next.Root) {
 		if !slices.Contains(held, id) {
 			added = append(added, gorp.Target{Table: string(id.Type), Key: id.Key})
 		}

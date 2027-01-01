@@ -1851,7 +1851,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
-	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
+	// When a Driver stops reporting, each device of its rack gets the outage.
+	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(resource.DeviceTypes()...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -2021,13 +2022,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Bundle, err = bundle.NewService(bundle.Config{
-		Resource: l.Resource,
-		Project:  l.Project,
-		Group:    l.Group,
-		Panel:    l.Panel,
-		ImEx:     l.ImEx,
-		Channel:  l.Channel,
-		DB:       cfg.Distribution.DB,
+		Resource:    l.Resource,
+		Project:     l.Project,
+		Group:       l.Group,
+		Panel:       l.Panel,
+		ImEx:        l.ImEx,
+		Channel:     l.Channel,
+		Calculation: l.Calculation,
+		Arc:         l.Arc,
+		Task:        l.Task,
+		Status:      l.Status,
+		DB:          cfg.Distribution.DB,
+
+		Instrumentation: cfg.Child("bundle"),
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -2415,29 +2422,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		func(context.Context, string) { l.Channel.RecheckLimit() },
 	)))
 	return l, nil
-}
-
-// rackedDevices are the resource types of the records that a rack's Driver connects
-// to. When the Driver stops reporting, each of them gets the outage of its rack.
-var rackedDevices = []resource.Type{
-	resource.TypeNIChassis,
-	resource.TypeNIDevice,
-	resource.TypeOPCUAServer,
-	resource.TypeModbusServer,
-	resource.TypeLabjackDevice,
-	resource.TypeHTTPServer,
-	resource.TypeEtherCATMaster,
-	resource.TypeEtherCATSlave,
-	resource.TypeMqttBroker,
-	resource.TypeKafkaCluster,
-	resource.TypeSiftEnvironment,
-	resource.TypeTCPServer,
-	resource.TypeUDPSocket,
-	resource.TypeSerialPort,
-	resource.TypeCANBus,
-	resource.TypeWebsocketServer,
-	resource.TypeLogixController,
-	resource.TypeRTSPCamera,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also

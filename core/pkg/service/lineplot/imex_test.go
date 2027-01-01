@@ -59,6 +59,19 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
+	DescribeTable("Should name each channel as a link", func(path string) {
+		Expect(svc.Format("lineplot").Links).To(ContainElement(imex.Link{
+			Path: path, Type: resource.TypeChannel,
+		}))
+	},
+		Entry("of the x1 axis", "channels.x1"),
+		Entry("of the y1 axis", "channels.y1.*"),
+		Entry("of the y2 axis", "channels.y2.*"),
+		Entry("of the y3 axis", "channels.y3.*"),
+		Entry("of the y4 axis", "channels.y4.*"),
+		Entry("of a line", "lines.*.y_channel"),
+	)
+
 	Describe("Export", func() {
 		It("Should export a line plot as a versioned envelope", func(ctx SpecContext) {
 			lp := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "exported"})

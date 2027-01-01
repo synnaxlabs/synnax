@@ -148,13 +148,17 @@ var _ = Describe("Import link checks", func() {
 				},
 			})).To(Succeed())
 			s := MustSucceed(bundle.NewService(bundle.Config{
-				Resource: resourceSvc,
-				Project:  projectSvc,
-				Group:    groupSvc,
-				Panel:    panelSvc,
-				ImEx:     registry,
-				Channel:  channelSvc,
-				DB:       db,
+				Resource:    resourceSvc,
+				Project:     projectSvc,
+				Group:       groupSvc,
+				Panel:       panelSvc,
+				ImEx:        registry,
+				Channel:     channelSvc,
+				Calculation: calculationSvc,
+				Arc:         arcSvc,
+				Task:        taskSvc,
+				Status:      statusSvc,
+				DB:          db,
 			}))
 			files := zip.Files{
 				"manifest.json": bundleManifest("Links"),

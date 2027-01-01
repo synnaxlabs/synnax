@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -148,7 +149,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			err = withoutOutput(w.Create(ctx, &c))
 		}
 		if err != nil {
-			return resource.ID{}, err
+			return resource.ID{}, uncompiled(err)
 		}
 		output, err = s.output(ctx, tx, c)
 		if err != nil {
@@ -164,6 +165,69 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		return ResourceID(c.Key), nil
 	}, nil
+}
+
+// ImportFile is the file of a calculation in a tree, and the options of its import.
+type ImportFile struct {
+	Envelope imex.Envelope
+	Options  imex.ImportOptions
+}
+
+// ImportOrder returns the indexes of files in the order in which the writes that Decode
+// returns for them succeed: each calculation after those of files that it reads. The
+// channels of files must exist in tx. The place of a calculation that is not valid, or
+// that reads itself through others, means nothing, and its write returns the error.
+func (s *Service) ImportOrder(
+	ctx context.Context,
+	tx gorp.Tx,
+	files []ImportFile,
+) ([]int, error) {
+	var (
+		reads    = make([][]channel.Key, len(files))
+		byOutput = make(map[channel.Key]int, len(files))
+		analyzer = s.NewWriter(tx).newAnalyzer()
+	)
+	for i, f := range files {
+		c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
+		if err != nil {
+			continue
+		}
+		output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		byOutput[output.Key()] = i
+		// The reads need no units: the result names them also when units do not match.
+		result, err := analyzer.AnalyzeExpression(
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations), nil,
+		)
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
+			return nil, err
+		}
+		reads[i] = slices.Concat(result.Deps, Resets(c.Operations))
+	}
+	order := make([]int, 0, len(files))
+	seen := make(set.Set[int], len(files))
+	var add func(i int)
+	add = func(i int) {
+		if seen.Contains(i) {
+			return
+		}
+		seen.Add(i)
+		for _, read := range reads[i] {
+			if j, ok := byOutput[read]; ok {
+				add(j)
+			}
+		}
+		order = append(order, i)
+	}
+	for i := range files {
+		add(i)
+	}
+	return order, nil
 }
 
 // outputAt returns the channel with name at the place of opts.
@@ -251,6 +315,19 @@ func (w Writer) update(
 	// Also with no action, Apply gives the output the data type of the expression.
 	_, err = w.Apply(ctx, c.Key, acts...)
 	return err
+}
+
+// uncompiled returns err as a validation error of the expression when err says that the
+// expression does not compile, since the file is wrong then. It returns every other
+// error unchanged.
+func uncompiled(err error) error {
+	d, ok := errors.AsType[*diagnostics.Diagnostics](err)
+	if !ok {
+		return err
+	}
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, d.Error()), "expression",
+	)
 }
 
 // fileChannels returns the channels whose units the file of c names: the ones that c

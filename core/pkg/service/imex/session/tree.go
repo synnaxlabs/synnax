@@ -42,23 +42,12 @@ func readTree(
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	if env.Name == "" {
-		return imex.Envelope{}, nil, validate.PathedError(validate.ErrRequired, "name")
-	}
-	if err = checkVersion(env, format); err != nil {
+	if env, err = openFile(env, format, f.Beside); err != nil {
 		return imex.Envelope{}, nil, err
-	}
-	if env, err = env.WithoutFields(format.Carried...); err != nil {
-		return imex.Envelope{}, nil, err
-	}
-	if format.Text != (imex.TextFile{}) {
-		if env, err = env.PutText(format.Text, f.Beside); err != nil {
-			return imex.Envelope{}, nil, err
-		}
 	}
 	links := recordLinks(format)
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
-	if env, err = resolveLinks(env, links, recs); err != nil {
+	if env, err = resolveLinks(env, links, recs, nil); err != nil {
 		return imex.Envelope{}, nil, err
 	}
 	id, ok, err := recordOf(env, format, opts, recs)
@@ -83,6 +72,27 @@ func readTree(
 		return imex.Envelope{}, nil, err
 	}
 	return env, &id, nil
+}
+
+// openFile returns env, a file of a tree, as its importer takes it: with beside, the
+// text of the file beside it, and without copies of other records. It returns a
+// validation error when env has no name or is not at the version of format.
+func openFile(
+	env imex.Envelope,
+	format imex.Format,
+	beside *string,
+) (imex.Envelope, error) {
+	if env.Name == "" {
+		return imex.Envelope{}, validate.PathedError(validate.ErrRequired, "name")
+	}
+	if err := checkVersion(env, format); err != nil {
+		return imex.Envelope{}, err
+	}
+	env, err := env.WithoutFields(format.Carried...)
+	if err != nil || format.Text == (imex.TextFile{}) {
+		return env, err
+	}
+	return env.PutText(format.Text, beside)
 }
 
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
@@ -161,11 +171,13 @@ func checkVersion(env imex.Envelope, format imex.Format) error {
 }
 
 // resolveLinks returns env with the key of the record in place of the path of each of
-// links. The error names every link that names no record.
+// links. The error names every link that names no record, except each one that leave
+// accepts, which resolveLinks leaves out. A nil leave accepts none.
 func resolveLinks(
 	env imex.Envelope,
 	links []imex.Link,
 	recs *records,
+	leave func(l imex.Link, at []string, name imex.Name) bool,
 ) (imex.Envelope, error) {
 	wrong := make([]error, 0, len(links)+1)
 	env, err := env.MapLinks(links, func(
@@ -178,6 +190,9 @@ func resolveLinks(
 		}
 		id, err := recs.resolve(l, name)
 		if errors.Is(err, validate.ErrValidation) {
+			if leave != nil && leave(l, at, name) {
+				return imex.Name{}, false, nil
+			}
 			wrong = append(wrong, validate.PathedError(err, at...))
 			return name, true, nil
 		}

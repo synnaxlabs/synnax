@@ -239,6 +239,12 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// created counts the channels toward the channel limit that the transaction tx
+		// created and has not committed. Only the limit check of tx reads it.
+		created struct {
+			tx    gorp.Tx
+			count int
+		}
 		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
 		owedTimes map[Key]owedCopy
 	}

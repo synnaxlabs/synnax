@@ -42,7 +42,7 @@ func (p Part) Join(record, part Envelope) (Envelope, error) {
 		return Envelope{}, err
 	}
 	value, err := joined('{', slices.DeleteFunc(fields, func(c child) bool {
-		return p.outside(c.name)
+		return p.Outside(c.name)
 	}))
 	if err != nil {
 		return Envelope{}, err
@@ -60,8 +60,8 @@ func (p Part) Join(record, part Envelope) (Envelope, error) {
 	})
 }
 
-// outside reports whether the field name of the part stands outside p.Field.
-func (p Part) outside(name string) bool {
+// Outside reports whether the field name of the part stands outside p.Field.
+func (p Part) Outside(name string) bool {
 	return isHeader(name) || slices.Contains(p.Shared, name)
 }
 
@@ -126,7 +126,7 @@ func (p Part) ownFields(held child) ([]child, error) {
 		return nil, err
 	}
 	for _, c := range fields {
-		if p.outside(c.name) {
+		if p.Outside(c.name) {
 			return nil, newFieldError(
 				c.name, "the %s stands outside the %s", c.name, p.Field,
 			)
