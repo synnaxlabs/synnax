@@ -308,10 +308,13 @@ describe("Editor", () => {
       expect(inset().left).toBeLessThan(numbered.left);
     });
 
-    it("should draw the code in the typeface of a code preview", async () => {
+    it("should draw the code in the typeface and size of a code preview", async () => {
       await renderDrawn({ plain: true });
       expect(computed(codeLine(), "font-family")).toContain(
         resolve("var(--pluto-code-font-family)", "font-family").split(",")[0],
+      );
+      expect(computed(codeLine(), "font-size")).toBe(
+        resolve("var(--pluto-small-size)", "font-size"),
       );
     });
 

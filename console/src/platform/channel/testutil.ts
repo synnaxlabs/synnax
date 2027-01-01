@@ -16,7 +16,6 @@ import {
 } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { userEvent } from "vitest/browser";
 
 import { FOLDERS } from "@/platform/channel/folders";
 import { findDialogTriggerByText, MONACO_TIMEOUT } from "@/testutil";
@@ -105,6 +104,8 @@ export const findExpressionEditor = async (): Promise<HTMLElement> =>
 
 /** Replaces from, at the end of the expression, with to. */
 export const replaceAtEnd = async (from: string, to: string): Promise<void> => {
+  // jsdom specs import this file too, and vitest/browser loads only in a browser.
+  const { userEvent } = await import("vitest/browser");
   await userEvent.click(await findExpressionEditor());
   await userEvent.keyboard("{End}");
   for (const _ of from) await userEvent.keyboard("{Backspace}");
