@@ -66,7 +66,8 @@ export class Bands<S extends State = State> {
   /** The bands, in ascending order of threshold. */
   readonly sorted: color.Band[];
   private readonly scale: color.Scale;
-  private readonly leaf: Leaf<S>;
+  private readonly isStale: () => boolean;
+  private readonly report: (offNominal: boolean) => void;
   private readonly live: live.Live<number>;
   private readonly clock: telem.NumberSource;
   private readonly stopClock: destructor.Destructor;
@@ -78,14 +79,18 @@ export class Bands<S extends State = State> {
    */
   constructor(
     ctx: aether.Context,
-    prev: Bands<S> | undefined,
+    prev: Bands | undefined,
     leaf: Leaf<S>,
     live: live.Live<number>,
   ) {
     const { scale, clock } = leaf.state;
     this.sorted = color.sortBands(scale.bands);
     this.scale = { ...scale, bands: this.sorted };
-    this.leaf = leaf;
+    this.isStale = () => leaf.state.stale;
+    this.report = (offNominal) => {
+      if (offNominal !== leaf.state.offNominal)
+        leaf.setState((s) => ({ ...s, offNominal }));
+    };
     this.live = live;
     this.sync();
     this.clock = telem.useSource(ctx, clock, prev?.clock);
@@ -108,13 +113,11 @@ export class Bands<S extends State = State> {
    */
   sync(): void {
     const band = this.match()?.band;
-    const offNominal = band != null && color.isOffNominal(band);
-    if (offNominal !== this.leaf.state.offNominal)
-      this.leaf.setState((s) => ({ ...s, offNominal }));
+    this.report(band != null && color.isOffNominal(band));
   }
 
   private flashes(match: color.ScaleMatch | null): boolean {
-    return match?.band.flashing === true && !this.leaf.state.stale;
+    return match?.band.flashing === true && !this.isStale();
   }
 
   /**
@@ -123,7 +126,7 @@ export class Bands<S extends State = State> {
    */
   paint(c: color.Color, match: color.ScaleMatch | null): color.Color {
     const { gray } = this.live.theme.colors;
-    if (this.leaf.state.stale) return weaken(c, gray.l1, staleness.OPACITY);
+    if (this.isStale()) return weaken(c, gray.l1, staleness.OPACITY);
     if (this.flashes(match) && this.clock.value().data % 2 === 1)
       return weaken(c, gray.l1, FLASH_OPACITY);
     return c;
