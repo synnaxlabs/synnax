@@ -247,9 +247,8 @@ it, the copy stays.
 Before you delete samples on Engine to free disk space, look at the policy of the
 channel. A copy keeps what the policy said when the samples crossed: if it copied
 averages then, Central has only averages of that time, also when you change the policy
-later.
-
-{/* TODO: say here what "copy everything again" brings back, once the spec of Links on a copy that holds averages is in. */}
+later. To keep all samples on Central, change the policy, copy everything again, and
+wait until Central has them. Then delete the samples on Engine.
 
 - **You delete samples on Engine** -> they are deleted on Central too, when a policy
   covers the channel. To keep them there, first set `keep_deleted` (`keepDeleted`) in
@@ -265,9 +264,10 @@ later.
 A delete on Engine that no policy covers never reaches Central, also when you add a
 policy later. Delete the samples on Central too.
 
-To bring back what was deleted on Central, copy everything again. Central gets all that
-the policies cover and that it does not hold. Deletes that you made on Engine still
-reach it:
+Copy everything again to bring back what was deleted on Central, or after you changed
+how much detail a policy copies. The old data on Central becomes what your policies say
+now, wherever Engine still has the samples. What only Central still has stays there.
+Deletes that you made on Engine still reach Central:
 
 <Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
 
@@ -289,8 +289,9 @@ await client.replication.copyAgain(central.key);
 
 </Client.Tabs>
 
-If a policy now copies averages, this call also puts averages in place of the full
-samples that Central got before.
+If a policy now copies less detail, such as averages in place of all samples, this call
+deletes the full samples on Central that Engine still has, and puts the averages there.
+You can get them back only while Engine has them.
 
 To stop the copy, delete the policy. Central keeps what it has, and can get samples for
 about one more second:
