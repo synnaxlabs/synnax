@@ -356,7 +356,7 @@ public:
 };
 
 /// @brief the ApplicationUri of the mock server, which its certificate must carry.
-const std::string SERVER_APPLICATION_URI = "urn:open62541.server.application";
+inline const std::string SERVER_APPLICATION_URI = "urn:open62541.server.application";
 
 /// @brief makes a certificate for the mock server.
 inline std::pair<certificate::Identity, x::errors::Error>

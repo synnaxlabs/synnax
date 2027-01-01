@@ -36,11 +36,14 @@ describe("changeSource", () => {
       model: "t7",
     });
 
-  const createChannels = async (count: number): Promise<channel.Channel[]> =>
+  const createChannels = async (
+    count: number,
+    dataType: DataType = DataType.FLOAT32,
+  ): Promise<channel.Channel[]> =>
     await client.channels.create(
       Array.from({ length: count }, () => ({
         name: uniqueName("c").replaceAll("-", "_"),
-        dataType: DataType.FLOAT32,
+        dataType,
         virtual: true,
       })),
     );
@@ -70,6 +73,53 @@ describe("changeSource", () => {
     const { config } = await client.tasks.retrieve(key);
     const { channels } = config as { channels: { port: string }[] };
     return channels.map(({ port }) => port);
+  };
+
+  const setRunning = async (
+    key: task.Key,
+    running: boolean,
+    cmd?: string,
+  ): Promise<void> => {
+    await client.statuses.set({
+      owner: task.resourceID(key),
+      name: "Task status",
+      variant: "success",
+      message: running ? "Running" : "Stopped",
+      time: TimeStamp.now(),
+      details: { running, cmd, data: {} },
+    });
+  };
+
+  /**
+   * Answers the next count commands to the tasks as a Driver does, while act runs.
+   * @returns the task and the type of each command.
+   */
+  const drive = async (
+    tasks: task.Key[],
+    count: number,
+    act: () => Promise<unknown>,
+    onCommand?: () => Promise<void>,
+  ): Promise<[task.Key, string][]> => {
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    const sent: [task.Key, string][] = [];
+    const answer = async (): Promise<void> => {
+      while (sent.length < count)
+        for (const raw of (await streamer.read())
+          .get(task.COMMAND_CHANNEL_NAME)
+          .toStrings()) {
+          const cmd = task.commandZ.parse(JSON.parse(raw));
+          if (!tasks.includes(cmd.task)) continue;
+          sent.push([cmd.task, cmd.type]);
+          await onCommand?.();
+          await setRunning(cmd.task, cmd.type === "start", cmd.key);
+        }
+    };
+    try {
+      await Promise.all([answer(), act()]);
+    } finally {
+      streamer.close();
+    }
+    return sent;
   };
 
   it("should change the source of a channel and cache the task", async () => {
@@ -226,44 +276,62 @@ describe("changeSource", () => {
     const old = await createRead((await createDevice()).key, [a]);
     const other = await createDevice();
     const next = await createRead(other.key, [b]);
-    const setRunning = async (key: task.Key, running: boolean, cmd?: string) =>
-      await client.statuses.set({
-        owner: task.resourceID(key),
-        name: "Task status",
-        variant: "success",
-        message: running ? "Running" : "Stopped",
-        time: TimeStamp.now(),
-        details: { running, cmd, data: {} },
-      });
     await setRunning(old.key, true);
-    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
-    const sent: [task.Key, string][] = [];
-    const drive = async (): Promise<void> => {
-      while (sent.length < 2)
-        for (const raw of (await streamer.read())
-          .get(task.COMMAND_CHANNEL_NAME)
-          .toStrings()) {
-          const cmd = task.commandZ.parse(JSON.parse(raw));
-          if (cmd.task !== old.key && cmd.task !== next.key) continue;
-          sent.push([cmd.task, cmd.type]);
-          await setRunning(cmd.task, cmd.type === "start", cmd.key);
-        }
-    };
-    try {
-      await Promise.all([
-        drive(),
-        client.tasks.changeSource(
+    const sent = await drive(
+      [old.key, next.key],
+      2,
+      async () =>
+        await client.tasks.changeSource(
           { channel: a.key, address: 4, device: other.name },
           { deploy: true },
         ),
-      ]);
-    } finally {
-      streamer.close();
-    }
+    );
     expect(sent).toEqual([
       [old.key, "stop"],
       [next.key, "start"],
     ]);
+  });
+
+  it("should deploy a task before it starts it", async () => {
+    const [ch] = await createChannels(1, DataType.INT32);
+    const { key } = await createRead((await createDevice()).key, [ch]);
+    await setRunning(key, true);
+    const types: string[] = [];
+    await drive(
+      [key],
+      1,
+      async () =>
+        await client.tasks.changeSource(
+          { channel: ch.key, address: 4 },
+          { deploy: true },
+        ),
+      async () => {
+        const { dataType } = await createTestClient().channels.retrieve(ch.key);
+        types.push(dataType.toString());
+      },
+    );
+    expect(types).toEqual(["float32"]);
+  });
+
+  it("should stop no task when the Core refuses a deploy", async () => {
+    const [ch] = await createChannels(1);
+    const [text] = await createChannels(1, DataType.STRING);
+    const old = await createRead((await createDevice()).key, [ch]);
+    const other = await createDevice();
+    const next = await createRead(other.key, [text]);
+    await setRunning(old.key, true);
+    const sent = await drive([old.key, next.key], 1, async () => {
+      await expect(
+        client.tasks.changeSource(
+          { channel: ch.key, address: 4, device: other.name },
+          { deploy: true },
+        ),
+      ).rejects.toThrow(`channel ${text.name} holds string`);
+      await client.tasks.executeCommand({ task: next.key, type: "start" });
+    });
+    // Commands arrive in order, so a stop would come before this start.
+    expect(sent).toEqual([[next.key, "start"]]);
+    expect(await ports(next.key)).toEqual(["AIN0", "AIN4"]);
   });
 
   it("should fail for a channel that does not exist", async () => {

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -39,7 +40,7 @@ var _ = Describe("PebbleKV", func() {
 			ShouldNotLeakGoroutines()
 			dbPath = filepath.Join(os.TempDir(), "pebblekv-test")
 			DeferCleanup(func() { Expect(os.RemoveAll(dbPath)).To(Succeed()) })
-			logger := pebblekv.NewNoopLogger()
+			logger := NewNoopLogger()
 			pdb := MustSucceed(pebble.Open(dbPath, &pebble.Options{Logger: logger}))
 			db = DeferClose(pebblekv.Wrap(pdb, pebblekv.Config{Logger: logger}))
 		})
@@ -192,7 +193,7 @@ var _ = Describe("PebbleKV", func() {
 
 	Describe("OnApplied", func() {
 		It("Should call OnApplied after the commit applies", func(ctx SpecContext) {
-			logger := pebblekv.NewNoopLogger()
+			logger := NewNoopLogger()
 			pdb := MustSucceed(pebble.Open(
 				GinkgoT().TempDir(),
 				&pebble.Options{Logger: logger},
