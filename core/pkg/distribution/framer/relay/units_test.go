@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,8 +52,7 @@ var _ = Describe("Units", func() {
 		channels = records{pt2: {RawKey: pt2, Name: "pt_2"}}
 		give(kPa)
 		writes = confluence.NewStream[relay.Response](1)
-		r = MustSucceed(relay.Open(relay.Config{Writes: writes}))
-		r.SetChannelResolver(channels)
+		r = openRelay(relay.Config{Writes: writes, Resolver: channels})
 		StartRun(r.Run)
 	})
 
@@ -218,14 +217,10 @@ var _ = Describe("Units", func() {
 		))
 	})
 
-	It("Should fail the streamers of a relay with no channel resolver", func() {
-		r = MustSucceed(relay.Open(relay.Config{
-			Writes: confluence.NewStream[relay.Response](1),
-		}))
-		StartRun(r.Run)
-		_, _, sCtx := flow(units.Selection{})
-		Expect(sCtx.Wait()).To(MatchError(ContainSubstring(
-			"cannot open a streamer: no channel resolver configured",
-		)))
+	It("Should not open a relay with no channel resolver", func() {
+		Expect(relay.Open(relay.Config{Writes: writes})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("resolver: must be non-nil")),
+		))
 	})
 })

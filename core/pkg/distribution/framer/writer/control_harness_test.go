@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -195,12 +195,12 @@ func newTestDBOn(
 	}
 	tdb.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:           db,
+		Resolver:     tdb,
 		Writes:       r,
 		RelayStopped: r.stopped,
 		Clock:        now,
 		DiskFull:     tdb.full.Load,
 	}))
-	tdb.svc.SetChannelResolver(tdb)
 	return tdb
 }
 
