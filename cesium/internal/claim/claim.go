@@ -19,27 +19,27 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrHeld marks the refusal of a writer or a commit that reaches a time range that
-// another writer or a delete holds.
+// ErrHeld marks the refusal of a writer, a commit, or a delete that reaches a time
+// range that another writer or a delete holds.
 var ErrHeld = errors.New("held by another writer")
 
-// HeldError refuses a writer or a commit that reaches the claim of another writer or of
-// a delete. It matches ErrHeld, and a refused commit also matches
-// validate.ErrValidation.
+// HeldError refuses a writer, a commit, or a delete that reaches the claim of another
+// writer or of a delete, or samples of another writer that are not durable yet. It
+// matches ErrHeld, and a refused commit also matches validate.ErrValidation.
 type HeldError struct {
-	// TimeRange is the time range that the claim holds.
+	// TimeRange is the time range that the claim or the samples hold.
 	TimeRange telem.TimeRange
-	// Holders holds the WriterConfig.Holder of the writer of the claim. It is empty for
-	// the claim of a delete.
+	// Holders holds the WriterConfig.Holder of the writer that holds TimeRange. It is
+	// empty for the claim of a delete, or for samples that no writer holds.
 	Holders []any
 	// Reached is the part of the refused time range that TimeRange holds.
 	Reached telem.TimeRange
 	resize  bool
 }
 
-// NewHeldError returns the refusal of refused, which a claim of timeRange with holders
-// reaches. With resize set, as for a commit, the refusal also matches
-// validate.ErrValidation.
+// NewHeldError returns the refusal of refused, which reaches timeRange, held by
+// holders.
+// With resize set, as for a commit, the refusal also matches validate.ErrValidation.
 func NewHeldError(
 	timeRange, refused telem.TimeRange,
 	holders []any,
