@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,7 +70,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
-  it("should show no expression and no edit when the user cannot retrieve the calculation", async () => {
+  it("should show no expression when the user cannot retrieve the calculation", async () => {
     await renderCalculatedPane(
       await createTestClientWithGrants(client, {
         retrieve: [channel.TYPE_RESOURCE_ID],
@@ -78,24 +78,6 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Calculated")).toBeTruthy();
     expect(document.querySelector(".console-code-preview")).toBeNull();
-    expect(screen.queryByText("Edit calculation")).toBeNull();
-  });
-
-  it("should edit the calculation of a calculated channel in place of a rename", async () => {
-    await renderCalculatedPane();
-    expect(await screen.findByText("Edit calculation")).toBeTruthy();
-    expect(screen.queryByText("Rename")).toBeNull();
-  });
-
-  it("should rename in place of an edit when the user cannot retrieve the calculation", async () => {
-    await renderCalculatedPane(
-      await createTestClientWithGrants(client, {
-        retrieve: [channel.TYPE_RESOURCE_ID],
-        update: [channel.TYPE_RESOURCE_ID],
-      }),
-    );
-    expect(await screen.findByText("Rename")).toBeTruthy();
-    expect(screen.queryByText("Edit calculation")).toBeNull();
   });
 
   it("should offer the page and a new plot for a stored channel", async () => {
@@ -374,54 +356,61 @@ describe("channel/search menu", () => {
     const item = createResource(channel.resourceID(ch.key), ch.name);
     await renderResourceMenu(createElement(Item.ContextMenu, { item }), { client });
     await screen.findByText("Move to folder");
-    await screen.findByText(/^(Create log|Edit calculation)$/);
+    await screen.findByText(/^Create (log|plot)$/);
   };
 
-  it("should offer the rename of the palette once", async () => {
-    await renderMenu(await newVirtualChannel(client));
-    expect(screen.getAllByText("Rename")).toHaveLength(1);
-  });
-
-  it("should offer Rename beside the edit of a calculation", async () => {
-    await renderMenu(await createTestCalculatedChannel(client));
-    expect(screen.getAllByText("Edit calculation")).toHaveLength(1);
+  it.each([
+    ["channel", newVirtualChannel],
+    ["calculated channel", createTestCalculatedChannel],
+  ])("should offer the rename of the palette once on a %s", async (_, create) => {
+    await renderMenu(await create(client));
     expect(screen.getAllByText("Rename")).toHaveLength(1);
   });
 });
 
 describe("channel/search rename", () => {
-  it("should show a taken name in the rename dialog, with no change dialog", async () => {
-    const [ch, taken] = [
-      await newVirtualChannel(client),
-      await newVirtualChannel(client),
-    ];
-    await renderChannelPane(ch);
-    fireEvent.click(await screen.findByText("Rename"));
-    const input = await screen.findByRole("textbox");
-    fireEvent.change(input, { target: { value: taken.name } });
-    fireEvent.click(findLastButton("Save"));
-    await screen.findByText(`A channel named ${taken.name} already exists`);
-    expect(screen.queryByText(`Rename channel ${ch.name} to ${taken.name}`)).toBeNull();
-    expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
-  });
+  const KINDS = [
+    ["channel", newVirtualChannel],
+    ["calculated channel", createTestCalculatedChannel],
+  ] as const;
 
-  it("should ask before a rename edits a program that names the channel", async () => {
-    const ch = await newVirtualChannel(client);
-    await createProgram(client, ch.name);
-    await renderChannelPane(ch);
-    fireEvent.click(await screen.findByText("Rename"));
-    const name = `renamed_${id.create()}`;
-    fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText(`Rename channel ${ch.name} to ${name}`);
-    await waitFor(() =>
-      expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
-    );
-    fireEvent.click(findLastButton("Rename"));
-    await waitFor(async () =>
-      expect((await client.channels.retrieve(ch.key)).name).toBe(name),
-    );
-  });
+  it.each(KINDS)(
+    "should show a taken name in the rename dialog of a %s, with no change dialog",
+    async (_, create) => {
+      const [ch, taken] = [await create(client), await newVirtualChannel(client)];
+      await renderChannelPane(ch);
+      fireEvent.click(await screen.findByText("Rename"));
+      const input = await screen.findByRole("textbox");
+      fireEvent.change(input, { target: { value: taken.name } });
+      fireEvent.click(findLastButton("Save"));
+      await screen.findByText(`A channel named ${taken.name} already exists`);
+      expect(
+        screen.queryByText(`Rename channel ${ch.name} to ${taken.name}`),
+      ).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    },
+  );
+
+  it.each(KINDS)(
+    "should ask before a rename edits a program that names the %s",
+    async (_, create) => {
+      const ch = await create(client);
+      await createProgram(client, ch.name);
+      await renderChannelPane(ch);
+      fireEvent.click(await screen.findByText("Rename"));
+      const name = `renamed_${id.create()}`;
+      fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
+    },
+  );
 });
 
 interface Shown {

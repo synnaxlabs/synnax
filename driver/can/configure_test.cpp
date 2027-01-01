@@ -37,7 +37,6 @@
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
-#include "driver/can/scan_task.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 

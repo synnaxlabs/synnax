@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -200,6 +200,16 @@ describe("Licenses.License", () => {
   it("should not offer a rename on a Desktop license", () => {
     renderLicense({ license: { ...LICENSE, edition: "desktop" } });
     expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should say a new login issues a new license on an unlinked Desktop license", () => {
+    renderLicense({ license: { ...LICENSE, edition: "desktop", revokedAt: NOW } });
+    expect(
+      screen.getByText("Its machine logged out. A new login issues a new license."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Activate a machine to give a Core its license key."),
+    ).toBeNull();
   });
 
   describe("failed email", () => {

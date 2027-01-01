@@ -111,15 +111,18 @@ describe("queries", () => {
 
     type Values = z.infer<typeof Certificate.createFormSchema>;
 
-    const renderCreateForm = (values: Partial<Values>) =>
-      renderHook(
+    const renderCreateForm = ({ name = "", ...values }: Partial<Values>) => {
+      const { result } = renderHook(
         () =>
           Certificate.useCreateForm({
             query: null,
             initialValues: { ...Certificate.ZERO_CREATE_FORM_VALUES, ...values },
           }),
         { wrapper },
-      ).result;
+      );
+      act(() => result.current.form.set(path.name, name));
+      return result;
+    };
 
     it("should create a stored certificate with the trimmed name and its private key", async () => {
       const name = `new certificate ${id.create()}`;

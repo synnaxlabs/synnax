@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { describeFailure } from "@/arc/describeFailure";
 import { Scope } from "@/arc/scope";
+import { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Task } from "@/task";
@@ -102,6 +103,8 @@ export const useType = Scope.bindHook(createSelector(({ type }) => type));
 /** Whether the Arc in scope ignores the unit of a channel. */
 export const useIgnoresUnits = Scope.bindHook(createSelector(arc.ignoresUnits));
 
+export const useUnits = Scope.bindHook(createSelector(({ units }) => units));
+
 export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
@@ -117,23 +120,12 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   },
 });
 
-export const formSchema = z
-  .object({
-    key: arc.keyZ.optional(),
-    name: resource.nameZ,
-    mode: arc.modeZ,
-    type: arc.typeZ,
-  })
-  .superRefine(({ name, type }, ctx) => {
-    if (type !== "module" || name === "") return;
-    const res = arc.identifierZ.safeParse(name);
-    if (!res.success)
-      ctx.addIssue({
-        code: "custom",
-        path: ["name"],
-        message: res.error.issues[0].message,
-      });
-  });
+export const formSchema = z.object({
+  key: arc.keyZ.optional(),
+  name: resource.nameZ,
+  mode: arc.modeZ,
+  type: arc.typeZ,
+});
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -284,17 +276,22 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
 
-/**
- * What a new unit changes in the programs that read the channel, or in an Arc that
- * ignores the units of its channels. Reads nothing while the query is null.
- */
+/** An Arc that starts to use the units of its channels, or an edit of a channel. */
+export type AffectedProgramsQuery = { arc: arc.Key } | { channel: Channel.EditParams };
+
+/** The programs that a change affects. Reads nothing while the query is null. */
 export const {
-  useResult: useResultUnitChanges,
+  useResult: useResultAffectedPrograms,
   /** Discards an answer, so that the next read of its query asks the Core again. */
-  useInvalidate: useInvalidateUnitChanges,
-} = Flux.createRetrieve<arc.UnitChangesParams, arc.UnitChanges>({
-  name: "Unit changes",
-  retrieve: async ({ client, query }) => await client.arcs.retrieveUnitChanges(query),
+  useInvalidate: useInvalidateAffectedPrograms,
+} = Flux.createRetrieve<AffectedProgramsQuery, arc.AffectedPrograms>({
+  name: "Affected programs",
+  retrieve: async ({ client, query }) =>
+    await client.arcs.retrieveAffectedPrograms(
+      "arc" in query
+        ? query
+        : { channel: query.channel.key, actions: Channel.editActions(query.channel) },
+    ),
 });
 
 const notDeployed = (name: string) =>

@@ -14,10 +14,12 @@ import { Input } from "@synnaxlabs/lyra/input";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
-import { HealthCheckFields } from "@/feature/http/server/HealthCheck";
+import { HealthCheckSection } from "@/feature/http/server/HealthCheck";
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/http/server/queries";
-import { testConnection } from "@/feature/http/server/testConnection";
-import { Address } from "@/platform/address";
+import {
+  isHealthCheckFailure,
+  testConnection,
+} from "@/feature/http/server/testConnection";
 import { Device as PlatformDevice } from "@/platform/device";
 import { HTTP } from "@/platform/http";
 import { TLS } from "@/platform/tls";
@@ -39,16 +41,6 @@ const REQUEST_PATHS = [formPath.maxConcurrentRequests];
 
 const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) =>
   `${get(formPath.maxConcurrentRequests).value} at once`;
-
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(formPath.transport.type);
-  return (
-    <Address.Field
-      path={formPath.address}
-      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
 
 const SecurityFields = (): ReactElement => {
   const name = Form.useFieldValue(formPath.name) || TITLE;
@@ -76,18 +68,24 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
-        <AddressField />
+        <TLS.AddressField
+          path={formPath.address}
+          transport={formPath.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPath={formPath.basePath}
+        />
         <Form.TextField
           path={formPath.basePath}
           label="Base path"
           padHelpText={false}
           inputProps={BASE_PATH_INPUT_PROPS}
         />
-        <HealthCheckFields />
       </Form.Section>
       <Form.Section title="Security">
         <SecurityFields />
       </Form.Section>
+      <HealthCheckSection failed={isHealthCheckFailure(result.error)} />
       <Form.OptionalSection
         title="Timing"
         paths={TIMING_PATHS}
@@ -142,9 +140,9 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Device.INTEGRATION_KEY,
 );
 
-const PLAINTEXT_PORT = 80;
+const PORTS = { plaintext: 80, tls: 443 } as const;
 
-const TLS_PORT = 443;
+const SCHEMES = { plaintext: "http", tls: "https" } as const;
 
 const BASE_PATH_INPUT_PROPS = { placeholder: "None" } as const;
 

@@ -105,12 +105,6 @@ var _ = Describe("Folders", func() {
 			sub := createFolder(ctx, "sub", lib.Key)
 			Expect(parentsOf(ctx, sub.ResourceID())).To(ConsistOf(lib.ResourceID()))
 		})
-		It("Should reject a name that is not an identifier", func(ctx SpecContext) {
-			d := folder.Folder{Name: "my lib"}
-			Expect(w.CreateFolder(ctx, &d, root)).To(MatchError(ContainSubstring(
-				"must contain only letters, digits, and underscores",
-			)))
-		})
 		It("Should reject a name used in the folder", func(ctx SpecContext) {
 			createArc(ctx, "shared", arc.TypeModule)
 			d := folder.Folder{Name: "shared"}
@@ -124,16 +118,18 @@ var _ = Describe("Folders", func() {
 			createFolder(ctx, "same", b.Key)
 		})
 		It(
-			"Should reject a standard module name directly under the root",
+			"Should reject the handle of a standard module directly under the root",
 			func(ctx SpecContext) {
-				d := folder.Folder{Name: "time"}
+				d := folder.Folder{Name: "Time", Handle: "time"}
 				Expect(w.CreateFolder(ctx, &d, root)).
 					To(MatchError(ContainSubstring("is a standard module name")))
 			},
 		)
-		It("Should allow a standard module name in a folder", func(ctx SpecContext) {
+		It("Should allow the handle of a standard module in a folder", func(
+			ctx SpecContext,
+		) {
 			lib := createFolder(ctx, "lib", root)
-			createFolder(ctx, "time", lib.Key)
+			Expect(createFolder(ctx, "time", lib.Key).Handle).To(Equal("time"))
 		})
 	})
 
@@ -318,13 +314,13 @@ var _ = Describe("Folders", func() {
 				To(ConsistOf(folder.ResourceID(root)))
 		})
 		It(
-			"Should reject a standard module name directly under the root",
+			"Should reject the handle of a standard module directly under the root",
 			func(ctx SpecContext) {
 				lib := createFolder(ctx, "lib", root)
 				// A new Arc goes in the root, so the spec stores this one directly.
-				m := newModule(
-					arc.Base{Key: uuid.New(), Name: "time", Folder: &lib.Key},
-				)
+				m := newModule(arc.Base{
+					Key: uuid.New(), Name: "Time", Handle: "time", Folder: &lib.Key,
+				})
 				m = defaults.Fill(m)
 				Expect(gorp.NewCreate[arc.Key, *arc.Arc]().
 					Entry(&m).
@@ -342,22 +338,12 @@ var _ = Describe("Folders", func() {
 	})
 
 	Describe("Arc names", func() {
-		It("Should reject a module whose name is not an identifier", func(
-			ctx SpecContext,
-		) {
-			a := newModule(
-				arc.Base{
-					Name:   "my module",
-					Source: arc.Source{Variant: arc.TextSource{}},
-				},
-			)
-			Expect(w.Create(ctx, &a)).To(MatchError(ContainSubstring(
-				"must contain only letters, digits, and underscores",
-			)))
-		})
-		It("Should accept any automation name", func(ctx SpecContext) {
-			createArc(ctx, "My Automation", arc.TypeAutomation)
-		})
+		DescribeTable("Should accept any name", func(ctx SpecContext, t arc.Type) {
+			Expect(createArc(ctx, "My Arc (2)", t).Base().Name).To(Equal("My Arc (2)"))
+		},
+			Entry("of an automation", arc.TypeAutomation),
+			Entry("of a module", arc.TypeModule),
+		)
 		It("Should reject a new Arc whose name is used in the root", func(
 			ctx SpecContext,
 		) {

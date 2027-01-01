@@ -182,10 +182,10 @@ const rps = await client.calculations.create({
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Edit calculation**. Change
-the **Channel name**, **Description**, expression, or **Operation**. Click **Save**. If
-the Console shows the changes that the rename will make, review them and click
-**Rename**.
+Right-click the channel in the channels toolbar and select **Open**. In the
+**Calculation** section of its page, click the pencil. Change the expression, the
+**Operation**, or the [primary input](#primary-input), then click **Save**. The channel
+keeps its old calculation until you save.
 
 <Video
   id="client/calculated-channels/edit"
@@ -440,13 +440,15 @@ times that Synnax sets, dispatch a `remove` action for `primary`.
 
   <Fragment slot="console">
 
-1. [Create](#create-a-calculated-channel) or [edit](#edit-a-calculated-channel) a
-   calculated channel.
-2. Under **Primary input**, select the channel. The list shows only the channels that
-   the expression reads.
-3. Click **Create** or **Save**.
+1. Start a [new calculated channel](#create-a-calculated-channel), or open the page of
+   an [existing one](#edit-a-calculated-channel) and click the pencil in its
+   **Calculation** section.
+2. For **Primary input**, select the channel. The list shows only the channels that the
+   expression reads.
+3. Click **Create** for a new channel, or **Save** for an existing one.
 
-To go back to the times that Synnax sets, select **Auto**.
+To go back to the times that Synnax sets, select **Auto** in the same list, then save.
+When the **Calculation** section shows no **Primary input**, Synnax sets the times.
 
   </Fragment>
 

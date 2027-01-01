@@ -116,8 +116,8 @@ export interface TableConfig<
 
 interface RegisteredTable {
   name: string;
-  /** Drops the records past cap. A derived table drops what its source drops. */
-  trim?: (cap: number) => void;
+  /** Drops the records past the cap. A derived table drops what its source drops. */
+  trim?: () => void;
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
@@ -178,7 +178,6 @@ export class Cache implements References {
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
-  private trimScheduled = false;
 
   /**
    * Stable error sink for machinery built on this cache (dispatch
@@ -208,7 +207,7 @@ export class Cache implements References {
       throw new Error(`cannot create table ${config.name} after streaming has started`);
     const { name, listen, inline, ...params } = config;
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
-    this.register(table);
+    const trim = this.register(table);
     if (inline != null)
       this.inlineSources.push({
         held: (key) => {
@@ -226,9 +225,7 @@ export class Cache implements References {
       });
     this.tables.push({
       name,
-      trim: (cap) => {
-        if (table.size > cap) table.trim(Math.floor(cap * TRIM_FLOOR));
-      },
+      trim,
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
@@ -312,38 +309,36 @@ export class Cache implements References {
     return undefined;
   }
 
-  /** Trims the cache after a write that grows the table past the cap, and tells the
-   *  subscribers of {@link onRecordChange}. */
+  /**
+   * Trims the table after a write that grows it past the cap, and tells the subscribers
+   * of {@link onRecordChange}. A write to one table never trims another: a trim leaves
+   * the version of its table, so only the write tells an unmaintained answer that it
+   * may lack an entry. Nothing drops while the change stream is down, so a view
+   * reopened offline still shows what it showed.
+   * @returns a function that trims the table now.
+   */
   private register<Key extends record.Key, Value extends state.State>(
     table: Table<Key, Value>,
-  ): void {
+  ): () => void {
     const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
+    let scheduled = false;
+    const trim = (): void => {
+      scheduled = false;
+      if (this._live && table.size > cap) table.trim(Math.floor(cap * TRIM_FLOOR));
+    };
     this.detachers.push(
       table.subscribeBatch((events) => {
-        if (table.size > cap) this.scheduleTrim();
+        if (table.size > cap && !scheduled) {
+          scheduled = true;
+          // On the next task, when the list that fetched the records holds them. WebKit
+          // can land several replies in one task.
+          setTimeout(trim, 0);
+        }
         for (const event of events)
           if (isChange(event)) this.recordObserver.notify(event.key);
       }),
     );
-  }
-
-  private scheduleTrim(): void {
-    if (this.trimScheduled) return;
-    this.trimScheduled = true;
-    queueMicrotask(() => {
-      this.trimScheduled = false;
-      this.trim();
-    });
-  }
-
-  /**
-   * Drops records past the cap from every table. Nothing drops while the change stream
-   * is down, so a view reopened offline still shows what it showed.
-   */
-  private trim(): void {
-    if (!this._live) return;
-    const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
-    this.tables.forEach(({ trim }) => trim?.(cap));
+    return trim;
   }
 
   /**
@@ -616,7 +611,7 @@ export class Cache implements References {
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
-    this.trim();
+    for (const { trim } of this.tables) trim?.();
   }
 
   // Runs one reconcile at a time. A request during a reconcile runs one more after it,

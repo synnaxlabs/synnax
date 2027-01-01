@@ -79,6 +79,12 @@ describe("ICD commands", () => {
     expect(created.messages.map((m) => m.name)).toEqual(["Engine"]);
   });
 
+  it("should name an ICD without the space at the end of the name of its file", async () => {
+    const name = uniqueName("engine");
+    const palette = await importFile(fakePickedFile(`${name} .csv`, ENGINE_CSV));
+    expect((await retrieveFocusedICD(palette)).name).toBe(name);
+  });
+
   it("should import an XTCE file picked by its .xml extension", async () => {
     const name = uniqueName("spacecraft");
     const palette = await importFile(fakePickedFile(`${name}.xml`, SPACECRAFT_XTCE));
