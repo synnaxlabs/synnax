@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -103,7 +103,7 @@ const describeCost = (
 /** Says what the update does to a Core, or why it cannot update from here. */
 export const describePlanned = (core: link.PlannedCore, plan: Plan): Words => {
   const { cores, updated, to } = plan;
-  const { name, version, obstacles, drivers, hasUnreadLinks } = core;
+  const { name, version, obstacles, hasUnreadLinks } = core;
   const route = link.planRoute(core, cores, updated, to);
   let message = name;
   if (version != null) {
@@ -118,8 +118,6 @@ export const describePlanned = (core: link.PlannedCore, plan: Plan): Words => {
         ? describeCost(core, route, plan)
         : ["It has this release."]),
     );
-  if (drivers == null && obstacles.length === 0)
-    sentences.push("Its Drivers cannot be read from here.");
   if (route.cutOffBy.length > 0)
     sentences.push(
       `After this, it is out of reach from here until ${namesOf(route.cutOffBy)} ${has(route.cutOffBy)} this release too.`,
@@ -127,6 +125,15 @@ export const describePlanned = (core: link.PlannedCore, plan: Plan): Words => {
   if (hasUnreadLinks && canUpdate(core, to))
     sentences.push("Cores that only it links to can be missing here.");
   return { message, description: sentences.join(" ") };
+};
+
+/** Names the Cores whose Drivers cannot be read. Returns null when there are none. */
+export const describeUnreadDrivers = (cores: link.PlannedCore[]): string | null => {
+  const unread = cores.filter(
+    ({ drivers, obstacles }) => drivers == null && obstacles.length === 0,
+  );
+  if (unread.length === 0) return null;
+  return `The Drivers of ${namesOf(unread)} cannot be read from here.`;
 };
 
 const isSameMinor = (a: string, b: string): boolean =>

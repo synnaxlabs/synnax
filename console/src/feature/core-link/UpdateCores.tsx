@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import {
   describePlanned,
   describeProgress,
   describeReload,
+  describeUnreadDrivers,
   needsLine,
 } from "@/feature/core-link/update";
 import { Core } from "@/platform/core";
@@ -201,6 +202,7 @@ const Update = ({
         to: version,
       })
     : null;
+  const unreadDrivers = describeUnreadDrivers(cores ?? []);
   const checkAgain = (): void => {
     setCores(null);
     setError(null);
@@ -260,6 +262,11 @@ const Update = ({
             left={left}
             onLeave={setLeft}
           />
+        )}
+        {phase === "plan" && unreadDrivers != null && (
+          <Text.Text level="small" color={10}>
+            {unreadDrivers}
+          </Text.Text>
         )}
         {phase === "plan" && reload != null && (
           <Text.Text weight={450}>{reload}</Text.Text>

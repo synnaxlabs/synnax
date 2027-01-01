@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -380,8 +380,12 @@ describe("the update of every Core", () => {
   it("should offer the update in the details of a Core that needs one", async () => {
     const { key, name } = await createIdleLink(client, uniqueName("Valves"));
     names.push(name);
-    const { status } = await client.links.retrieve({ key, includeStatus: true });
-    assert(status != null);
+    // The Core writes this status too, until it knows that nothing answers.
+    const status = await vi.waitFor(async () => {
+      const { status } = await client.links.retrieve({ key, includeStatus: true });
+      assert(status?.details.state === "disconnected");
+      return status;
+    });
     await client.statuses.set({
       ...status,
       variant: "warning",
@@ -572,12 +576,14 @@ describe("the update of every Core", () => {
     expect(within(await openUpdate()).queryByText(/This page loads again/)).toBeNull();
   });
 
-  it("should say that the Drivers of a Core cannot be read", async () => {
-    await renderCores(
+  it("should say once which Cores have Drivers that cannot be read", async () => {
+    const { name } = await renderCores(
       createScripted(),
       createScripted({ driver: await createDriver({ isDenied: true }) }),
     );
-    within(await openUpdate()).getByText(/Its Drivers cannot be read from here\.$/);
+    within(await openUpdate()).getByText(
+      `The Drivers of ${name} cannot be read from here.`,
+    );
   });
 
   it("should stop before a Core where something started after the check", async () => {
