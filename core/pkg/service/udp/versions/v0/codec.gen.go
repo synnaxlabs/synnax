@@ -87,6 +87,20 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (sc ScanConfig) EncodeOrc(w *orc.Writer) error {
+	w.Write(sc.Key[:])
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (sc *ScanConfig) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(sc.Key[:]); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)

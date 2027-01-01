@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can } from "@synnaxlabs/client";
+import { can, type rack, type task } from "@synnaxlabs/client";
 import {
-  createCANScanDriver,
   createListInterfacesReply,
   createRunningRack,
   createTestClient,
@@ -20,10 +19,21 @@ import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
-import { commitFieldInput } from "@/platform/task/testutil";
+import { answerCommandsUntil, commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
+
+const TEST_CONNECTION = Device.TEST_CONNECTION_COMMAND_TYPE;
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: can.SCAN_TYPE, rack }),
+  );
 
 const SETTINGS = {
   adapter: { backend: "socketcan", interface: "can1" },
@@ -90,7 +100,8 @@ describe("CAN.Bus.useConnectModal", () => {
       await screen.findByDisplayValue<HTMLInputElement>("2000000"),
       "4000000",
     );
-    pressSubmit();
+    const { args } = await submitAndPass(rack.key);
+    expect(args).toEqual({ device: { ...SETTINGS, name, rack: rack.key } });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a bus");
     expect(await client.can.buses.retrieve({ key })).toMatchObject({
@@ -116,7 +127,7 @@ describe("CAN.Bus.useConnectModal", () => {
       await screen.findByDisplayValue<HTMLInputElement>("250000"),
       "1000000",
     );
-    pressSubmit();
+    await submitAndPass(bus.rack);
     expect(await result()).toBe(bus.key);
     const stored = await client.can.buses.retrieve({ key: bus.key });
     expect(stored).toMatchObject({ ...SETTINGS, name: bus.name, bitrate: 1000000 });
@@ -131,7 +142,7 @@ describe("CAN.Bus.useConnectModal", () => {
     );
     fireEvent.click(await screen.findByRole("checkbox", { name: "CAN FD" }));
     expect(screen.queryByDisplayValue("4000000")).toBeNull();
-    pressSubmit();
+    await submitAndPass(bus.rack);
     expect(await result()).toBe(bus.key);
     const stored = await client.can.buses.retrieve({ key: bus.key });
     expect(stored.fd).toBeUndefined();
@@ -153,7 +164,7 @@ describe("CAN.Bus.useConnectModal", () => {
       can.bus.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(bus.rack);
     expect(await result()).toBe(bus.key);
     const stored = await client.can.buses.retrieve({ key: bus.key });
     expect(stored).toMatchObject({
@@ -205,11 +216,13 @@ describe("CAN.Bus.useConnectModal", () => {
       { name: "gs_usb", found: CANABLE },
     ])("should create a bus on the picked $name interface", async ({ name, found }) => {
       const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
-      const driver = await createCANScanDriver(
-        client,
-        rack,
-        createListInterfacesReply([found]),
-      );
+      const scan = await createScanTask(client, {
+        type: can.SCAN_TYPE,
+        rack: rack.key,
+      });
+      const { answered } = await answerCommandsUntil(client, [scan], TEST_CONNECTION, {
+        list_interfaces: createListInterfacesReply([found]),
+      });
       const { result } = await renderModalOpener(
         CAN.Bus.useConnectModal,
         [{ rack: rack.key }],
@@ -224,8 +237,10 @@ describe("CAN.Bus.useConnectModal", () => {
       await waitFor(() => expect(input.disabled).toBe(false));
       fireEvent.click(input);
       fireEvent.mouseDown(await screen.findByRole("option"));
-      await driver.answered;
       pressSubmit();
+      expect((await answered).at(-1)?.args).toMatchObject({
+        device: { adapter: found.adapter },
+      });
       const key = await result();
       if (key == null) throw new Error("the modal closed without a bus");
       const { adapter } = await client.can.buses.retrieve({ key });

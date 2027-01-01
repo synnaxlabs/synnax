@@ -75,6 +75,10 @@ more than one interface also shows the number of each one, such as CH 1. When th
 does not show an adapter, select its **Backend**, then click <Icon.Search /> again to
 see why. When <Icon.Search /> is off, hover over it for the reason.
 
+Before it saves, the Console has the Driver check that it can open the interface. The
+check never joins the bus. If it fails, the dialog shows the reason and keeps your
+entries. To save a bus whose adapter is not plugged in, click **Save anyway**.
+
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
   </Fragment>

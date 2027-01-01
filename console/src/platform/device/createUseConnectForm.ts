@@ -41,10 +41,10 @@ export interface CreateUseConnectFormParams<
   initialValues: z.infer<Schema>;
   /**
    * Tries the connection that the values describe, from their rack. The form saves only
-   * once it passes, or when the user saves anyway. A form with no test always saves.
+   * once it passes, or when the user saves anyway.
    * @throws the reason that the connection fails.
    */
-  test?: (client: Synnax, values: z.infer<Schema>) => Promise<void>;
+  test: (client: Synnax, values: z.infer<Schema>) => Promise<void>;
 }
 
 /** @returns the values that a test depends on. A name changes no connection. */
@@ -99,7 +99,6 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
       value,
     }: Flux.FormBeforeSaveParams<Query, Schema>): Promise<boolean> => {
       setFailure(null);
-      if (test == null) return true;
       const values = value();
       const connection = connectionOf(values);
       if (deep.equal(accepted.current, connection)) return true;

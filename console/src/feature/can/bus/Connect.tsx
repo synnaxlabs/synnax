@@ -94,6 +94,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "CAN",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, can.SCAN_TYPE, values),
 });
 
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
