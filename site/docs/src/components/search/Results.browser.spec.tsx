@@ -68,6 +68,12 @@ describe("Results", () => {
     expect(within(list).getAllByRole("option")).not.toEqual([]);
   });
 
+  it("should have no list when nothing matches", async () => {
+    await openWith([]);
+    expect(await screen.findByText("No results")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("should keep the latest results when an older query answers last", async () => {
     const pending: ((titles: string[]) => void)[] = [];
     vi.stubGlobal(

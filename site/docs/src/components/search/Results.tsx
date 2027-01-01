@@ -234,8 +234,9 @@ export const Results = (): ReactElement => {
         full="x"
       />
       <List.Scroll
-        role="listbox"
-        aria-label="Results"
+        // A list of options may not hold the text that shows when there are none.
+        role={items.length > 0 ? "listbox" : undefined}
+        aria-label={items.length > 0 ? "Results" : undefined}
         className="styled-scrollbar search-results__list"
         background={0}
         bordered
