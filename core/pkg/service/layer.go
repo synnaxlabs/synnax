@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2339,7 +2339,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:   l.Channel,
 		Group:     l.Group,
 		Retention: l.Retention,
-		RecordOf:  l.TaskHolders.RecordOf,
+		RecordOf:  recordOf(l.TaskHolders),
 		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
@@ -2349,7 +2349,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
-		RecordOf: l.TaskHolders.RecordOf,
+		RecordOf: recordOf(l.TaskHolders),
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: map[resource.Type]impact.Deleter{
@@ -2489,6 +2489,18 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			_, ok := holders.TaskOf(gorp.Target{Table: table})
 			return ok
 		},
+	}
+}
+
+// recordOf returns the function that gives the record that a holder stands for: the
+// rule
+// of a retention coverage, which no client knows, or else what holders gives.
+func recordOf(holders *taskconfig.Holders) func(gorp.Target) resource.ID {
+	return func(holder gorp.Target) resource.ID {
+		if holder.Table == retention.CoverageTable {
+			return resource.ID{Type: resource.TypeRetentionRule, Key: holder.Key}
+		}
+		return holders.RecordOf(holder)
 	}
 }
 

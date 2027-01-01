@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import {
   status,
   type Synnax,
   task as taskClient,
+  TimeSpan,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -156,19 +157,43 @@ describe("impact dialog", () => {
       await within(group).findByText(name);
     });
 
-    it("lists the calculation of a deleted output by the output's name", async () => {
+    it("does not list a calculated channel under its own delete", async () => {
       const output = await createTestCalculatedChannel(client);
       await openDelete(client, [output]);
+      await screen.findByText(NOTHING_ELSE);
+      expect(screen.queryByRole("region", { name: "Deleted with it" })).toBeNull();
+      await clickDelete();
+      await expectGone(async () => await client.channels.retrieve(output.key));
+    });
+
+    it("says that a status with the name of the channel is its status", async () => {
+      const ch = await createVirtualChannel(client);
+      await createAlarm(client, ch.key, ch.name);
+      await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
-      await within(group).findByText(output.name);
-      await waitForDelete();
+      await within(group).findByText(`Status of ${ch.name}`);
+    });
+
+    it("says that the retention rule of the channel is a rule", async () => {
+      const ch = await createVirtualChannel(client);
+      await client.retentionRules.create({
+        target: channel.resourceID(ch.key),
+        keep: TimeSpan.days(2),
+      });
+      await openDelete(client, [ch]);
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      await within(group).findByText(`Retention rule of ${ch.name}`);
+      expect(within(group).getByText("1")).toBeTruthy();
+      await clickDelete();
+      await expectGone(async () => await client.channels.retrieve(ch.key));
     });
 
     it("lines up a heading with the records below it", async () => {
-      const output = await createTestCalculatedChannel(client);
-      await openDelete(client, [output]);
+      const ch = await createVirtualChannel(client);
+      const { name } = await createAlarm(client, ch.key);
+      await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
-      const record = await within(group).findByText(output.name);
+      const record = await within(group).findByText(name);
       const title = within(group).getByText("Deleted with it");
       const icon = getBySelector(record.parentElement!, "svg");
       expect(Math.abs(centerOf(getCaret(title)) - centerOf(icon))).toBeLessThan(1);

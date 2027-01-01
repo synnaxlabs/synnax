@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,10 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-const coverageTableName = "retention_coverage"
+// CoverageTable is the table that holds what each rule covered in the last day. An
+// entry
+// has the key of its rule.
+const CoverageTable = "retention_coverage"
 
 // Grace is how long a person has to correct a mistake before a rule deletes for it: a
 // new or shorter rule, and data that loses its range, its label, or its folder.
@@ -44,7 +47,7 @@ func openCoverages(
 ) (*gorp.Table[Key, *Coverage], error) {
 	return gorp.OpenTable(ctx, gorp.TableConfig[Key, *Coverage]{
 		DB:              db,
-		Name:            coverageTableName,
+		Name:            CoverageTable,
 		Instrumentation: ins,
 		References: []gorp.Reference[Key, *Coverage]{
 			gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Coverage, Key]{
