@@ -877,7 +877,7 @@ describe("cURL", () => {
       "curl -X PUT https://api.example.com/valve",
     );
     await selectField("Field 1");
-    await screen.findByDisplayValue(
+    await screen.findByPlaceholderText(
       `${channel.escapeInvalidName(httpServer.name)}_valve_Field_1_cmd`,
     );
     const deploy = async () =>

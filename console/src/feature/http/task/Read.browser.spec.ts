@@ -1934,7 +1934,7 @@ describe("cURL", () => {
     );
     const name = `${channel.escapeInvalidName(httpServer.name)}_api_v1_data_Field_1`;
     fireEvent.click(await screen.findByRole("treeitem", { name: /^Field 1/ }));
-    await screen.findByDisplayValue(name);
+    await screen.findByPlaceholderText(name);
     const deployed = await deploy(container, draft.key);
     const [binding] = deployed.config.endpoints[0].messages[0].bindings;
     expect(binding.channel).not.toBe(0);
