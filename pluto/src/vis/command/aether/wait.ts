@@ -17,14 +17,14 @@ const SHOWN_AFTER = TimeSpan.milliseconds(200);
 // How long after the send the light stops, also with no response.
 const LIMIT = TimeSpan.seconds(5);
 
-/** waitZ is what a control shows of the value that a person sent from it. */
-export const waitZ = z.enum(["idle", "waiting", "unapplied"]);
+/** waitPhaseZ is what a control shows of the value that a person sent from it. */
+export const waitPhaseZ = z.enum(["idle", "waiting", "unapplied"]);
 
 /**
  * What a control shows of the value that a person sent from it. It is waiting while the
  * device can still respond, and unapplied once the device did not.
  */
-export type WaitPhase = z.infer<typeof waitZ>;
+export type WaitPhase = z.infer<typeof waitPhaseZ>;
 
 /** Sent is the value that a person sent last from a control. */
 export interface Sent<V> {
@@ -35,6 +35,10 @@ export interface Sent<V> {
   /** waits is false once nothing can answer the value, as when another follows it. */
   waits: boolean;
 }
+
+/** @returns the schema of a {@link Sent} that holds a value of the given schema. */
+export const sentZ = <V extends z.ZodType>(value: V) =>
+  z.object({ value: value.nullable(), sends: z.number(), waits: z.boolean() });
 
 interface Open<V> {
   value: V;

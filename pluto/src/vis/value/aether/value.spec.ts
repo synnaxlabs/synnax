@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1287,6 +1287,24 @@ describe("value/aether/Value", () => {
       expect(s.wait()).toBe("idle");
     });
 
+    it("should end for a number that shows the same as the one sent", () => {
+      const s = setupSent(0, { precision: 0 });
+      s.send(0.6);
+      vi.advanceTimersByTime(200);
+      s.source.setValue(0.51);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should read a number that looks the same as the last one", () => {
+      const s = setupSent(0, { precision: 0 });
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.source.setValue(94.6);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(95.4);
+      expect(s.wait()).toBe("idle");
+    });
+
     it("should not wait on a number of another kind of unit", () => {
       const source = telemTest.source<number>(0);
       const reading = { ...source.value(), mismatched: true } as const;
@@ -1299,11 +1317,10 @@ describe("value/aether/Value", () => {
 
     it("should leave no timer after it is deleted", () => {
       const s = setupSent(0);
-      const before = vi.getTimerCount();
       s.send(100);
-      expect(vi.getTimerCount()).toBe(before + 1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
       s.h.deleteChild("v");
-      expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 

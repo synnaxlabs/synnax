@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, color, id } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -37,6 +38,7 @@ import { value } from "@/vis/value/aether";
 
 const COMMAND = 11;
 const STATE = 12;
+const OTHER = 13;
 const LIGHT = ".pluto-command-light";
 
 type Config = z.input<typeof schematic.nodeConfigZ>;
@@ -69,32 +71,40 @@ const setup = async (
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const parsed = schematic.nodeConfigZ.parse(config);
-  const Symbol = Node.REGISTRY[parsed.variant].Node as typeof Node.REGISTRY.button.Node;
-  const { container, unmount } = await renderThemed(
-    <Wrapper>
-      <ReactFlowProvider>
-        <Haul.Provider>
-          <TestProvider>
-            <div className="react-flow__node" data-id="n1">
-              <Symbol
-                nodeKey="n1"
-                name="XV-1"
-                selected={false}
-                onNameChange={vi.fn()}
-                onConfigChange={vi.fn()}
-                config={parsed as schematic.ButtonNodeConfig}
-              />
-            </div>
-          </TestProvider>
-        </Haul.Provider>
-      </ReactFlowProvider>
-    </Wrapper>,
-  );
+  const element = (config: Config): ReactElement => {
+    const parsed = schematic.nodeConfigZ.parse(config);
+    const Symbol = Node.REGISTRY[parsed.variant]
+      .Node as typeof Node.REGISTRY.button.Node;
+    return (
+      <Wrapper>
+        <ReactFlowProvider>
+          <Haul.Provider>
+            <TestProvider>
+              <div className="react-flow__node" data-id="n1">
+                <Symbol
+                  nodeKey="n1"
+                  name="XV-1"
+                  selected={false}
+                  onNameChange={vi.fn()}
+                  onConfigChange={vi.fn()}
+                  config={parsed as schematic.ButtonNodeConfig}
+                />
+              </div>
+            </TestProvider>
+          </Haul.Provider>
+        </ReactFlowProvider>
+      </Wrapper>
+    );
+  };
+  const { container, unmount, rerender } = await renderThemed(element(config));
   await act(async () => {});
   return {
     container,
     unmount,
+    configure: async (next: Config) => {
+      await rerender(element(next));
+      await act(async () => {});
+    },
     control,
     find: (selector: string): Element => {
       const el = container.querySelector(selector);
@@ -264,6 +274,21 @@ describe("the wait of a control for its device", () => {
       expect(s.badge()).toBeNull();
     });
 
+    it.each(["commandChannel", "stateChannel"])(
+      "should end when a person picks another %s",
+      async (channel) => {
+        const s = await start();
+        await send();
+        await s.advance(5000);
+        expect(s.badge()).not.toBeNull();
+        await s.configure({ ...config, [channel]: OTHER });
+        expect(s.badge()).toBeNull();
+        await s.advance(10_000);
+        expect(s.light()).toBeNull();
+        expect(s.badge()).toBeNull();
+      },
+    );
+
     it("should not show without a state channel", async () => {
       const s = await start({ stateChannel: 0 });
       await send();
@@ -317,15 +342,12 @@ describe("the wait of a control for its device", () => {
     expect(s.badge()?.closest(".pluto-node-indicator")).not.toBeNull();
   });
 
-  it("should turn the lines of a colored control gray", async () => {
-    const s = await setup(
-      {
-        ...CHANNELS,
-        variant: "setpoint",
-        fillColor: { type: "fixed", value: "#ffaa00" },
-      },
-      OFF,
-    );
+  const AMBER = { type: "fixed", value: "#ffaa00" } as const;
+  const headOf = (s: Setup): string =>
+    computed(s.find(`${LIGHT} .pluto--head`), "stroke");
+
+  it("should turn the lines of a colored control gray, and take their color", async () => {
+    const s = await setup({ ...CHANNELS, variant: "setpoint", fillColor: AMBER }, OFF);
     s.stopClock();
     const lines = () =>
       [".pluto-command-field__control", ".pluto-symbol-readout-tray"].map((selector) =>
@@ -337,8 +359,23 @@ describe("the wait of a control for its device", () => {
     await s.advance(200);
     const gray = resolve("var(--pluto-gray-l6)");
     expect(lines()).toEqual([gray, gray]);
+    expect(headOf(s)).toBe(colored[0]);
     await s.receive(STATE, 40);
     expect(lines()).toEqual(colored);
+  });
+
+  it("should turn the strip of a colored button gray, and contrast with its fill", async () => {
+    const [, { config, options, send }] = CASES[0];
+    const s = await setup({ ...config, fillColor: AMBER } as Config, options);
+    s.stopClock();
+    const line = () => computed(s.find(".pluto-symbol-strip"), "border-bottom-color");
+    const colored = line();
+    await send();
+    await s.advance(200);
+    expect(line()).toBe(resolve("var(--pluto-gray-l6)"));
+    expect(headOf(s)).toBe(computed(s.find("button"), "color"));
+    await s.receive(STATE, 1);
+    expect(line()).toBe(colored);
   });
 
   it("should end for a number within 5% of the change, and ignore its noise", async () => {
@@ -390,7 +427,7 @@ describe("the wait of a control for its device", () => {
     ]);
   });
 
-  it("should wait for the option that a person set", async () => {
+  it("should wait for the option that a person set, until control or a channel goes", async () => {
     const client = createTestClient();
     const channels = await client.channels.create(
       ["command", "state"].map((name) => ({
@@ -408,10 +445,14 @@ describe("the wait of a control for its device", () => {
       }),
       createEntry("Fast", 2),
     ]);
-    const s = await setup(
-      { variant: "select", commandChannel, stateChannel, enumeration },
-      { client, values: { [commandChannel]: 1, [stateChannel]: 1 } },
-    );
+    const config = {
+      variant: "select",
+      commandChannel,
+      stateChannel,
+      enumeration,
+    } as const;
+    const values = { [commandChannel]: 1, [stateChannel]: 1 };
+    const s = await setup(config, { client, values });
     const field = s.find(".pluto-command-field");
     await expect.poll(() => field.textContent).toContain("Slow");
     await click(field.querySelector(".lyra-dialog__trigger"));
@@ -423,6 +464,23 @@ describe("the wait of a control for its device", () => {
     await s.advance(4800);
     expect(s.badge()).not.toBeNull();
     await s.receive(stateChannel, 2);
+    expect(s.badge()).toBeNull();
+
+    await s.receive(stateChannel, 1);
+    const choose = async (): Promise<void> => {
+      await click(field.querySelector(".lyra-dialog__trigger"));
+      await click(screen.getByRole("option", { name: "Fast" }));
+      await click(screen.getByText("Set"));
+      await s.advance(5000);
+      expect(s.badge()).not.toBeNull();
+    };
+    await s.control.hold({ channel: commandChannel, key: SELF });
+    await choose();
+    await s.control.hold({ channel: commandChannel, key: "sequence" });
+    expect(s.badge()).toBeNull();
+    await s.control.hold({ channel: commandChannel, key: SELF });
+    await choose();
+    await s.configure({ ...config, commandChannel: stateChannel });
     expect(s.badge()).toBeNull();
   });
 });

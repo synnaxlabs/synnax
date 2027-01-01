@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,33 +75,34 @@ const WITHIN = { type: "within" as const, bounds: { lower: -2, upper: 2 } };
 
 type Config = Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">;
 
-const renderNode = (
+const nodeOf = (
   config: Config,
   Wrapper: FC<PropsWithChildren> = LocalWrapper,
   onConfigChange = vi.fn(),
-) =>
-  render(
-    <Wrapper>
-      <ReactFlowProvider>
-        {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
-        <Mode>
-          <div className="react-flow__node">
-            <Node.REGISTRY.symbol.Node
-              nodeKey="s1"
-              selected={false}
-              name=""
-              onNameChange={() => {}}
-              onConfigChange={onConfigChange}
-              config={schematic.symbolNodeConfigZ.parse({
-                variant: "symbol",
-                ...config,
-              })}
-            />
-          </div>
-        </Mode>
-      </ReactFlowProvider>
-    </Wrapper>,
-  );
+): ReactElement => (
+  <Wrapper>
+    <ReactFlowProvider>
+      {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
+      <Mode>
+        <div className="react-flow__node">
+          <Node.REGISTRY.symbol.Node
+            nodeKey="s1"
+            selected={false}
+            name=""
+            onNameChange={() => {}}
+            onConfigChange={onConfigChange}
+            config={schematic.symbolNodeConfigZ.parse({
+              variant: "symbol",
+              ...config,
+            })}
+          />
+        </div>
+      </Mode>
+    </ReactFlowProvider>
+  </Wrapper>
+);
+
+const renderNode = (...args: Parameters<typeof nodeOf>) => render(nodeOf(...args));
 
 const createCustomSymbol = async (
   markup: string,
@@ -436,6 +437,10 @@ describe("Symbol node", () => {
       return {
         ...result,
         control,
+        configure: async (next: Config) => {
+          result.rerender(nodeOf(next, Wrapper));
+          await act(async () => {});
+        },
         light: () => container.querySelector(LIGHT),
         badge: () => result.queryByRole("img", { name: "Not applied" }),
         press: async () => {
@@ -520,6 +525,24 @@ describe("Symbol node", () => {
       await s.control.hold({ channel: COMMAND, key: "sequence" });
       expect(s.light()).toBeNull();
       await s.advance(10_000);
+      expect(s.badge()).toBeNull();
+    });
+
+    it.each([
+      ["command", { key: STATE, command: 9 }],
+      ["state", { key: 9, command: COMMAND }],
+    ])("should end when a person picks another %s channel", async (_, channels) => {
+      const s = await renderLight();
+      await s.press();
+      await s.advance(5000);
+      expect(s.badge()).not.toBeNull();
+      await s.configure({
+        ...VALVE,
+        states: [{ key: "active", source: { type: "channel", ...channels } }],
+      });
+      expect(s.badge()).toBeNull();
+      await s.advance(10_000);
+      expect(s.light()).toBeNull();
       expect(s.badge()).toBeNull();
     });
 

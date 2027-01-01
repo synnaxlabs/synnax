@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,14 +15,14 @@ import { Command } from "@/vis/command";
 const setup = (initial: number | null = 0) => {
   const { result, rerender } = renderHook(
     (props: Command.UseSentProps<number>) => Command.useSent(props),
-    { initialProps: { reported: { a: initial }, lost: false } },
+    { initialProps: { reported: { a: initial }, lost: false, channels: [1, 2] } },
   );
   return {
     sent: () => result.current.sent,
     send: (value: number, key = "a") => act(() => result.current.record(key, value)),
     release: () => act(() => result.current.release()),
-    report: (value: number | null, lost = false) =>
-      rerender({ reported: { a: value }, lost }),
+    report: (value: number | null, lost = false, channels = [1, 2]) =>
+      rerender({ reported: { a: value }, lost, channels }),
   };
 };
 
@@ -123,6 +123,19 @@ describe("Command.useSent", () => {
     h.send(1);
     h.release();
     expect(h.sent()).toEqual({ value: 1, sends: 1, waits: false });
+    h.send(1);
+    expect(h.sent()).toEqual({ value: 1, sends: 2, waits: true });
+  });
+
+  it("should end when a channel of the control changes, until the next send", () => {
+    const h = setup();
+    h.send(1);
+    h.report(0, false, [1, 2]);
+    expect(h.sent().waits).toBe(true);
+    h.report(0, false, [1, 3]);
+    expect(h.sent().waits).toBe(false);
+    h.report(0, false, [1, 2]);
+    expect(h.sent().waits).toBe(false);
     h.send(1);
     expect(h.sent()).toEqual({ value: 1, sends: 2, waits: true });
   });

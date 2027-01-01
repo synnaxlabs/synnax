@@ -56,6 +56,7 @@ import { value } from "@/vis/value/aether";
 
 const COMMAND = 11;
 const STATE = 12;
+const OTHER = 13;
 
 const LAYOUT = {
   region: box.construct(xy.ZERO, 260, 36),
@@ -152,7 +153,7 @@ const setup = async (
     telemFactories: [core == null ? factory : telemTest.createRemoteFactory(core)],
     renderContext: canvasTest.record(),
   });
-  const { container, unmount } = await renderThemed(
+  const element = (config: Partial<Control> & Pick<Control, "variant">) => (
     <Wrapper>
       <TestProvider>
         <div className="pluto-table-frame">
@@ -175,14 +176,19 @@ const setup = async (
           </table>
         </div>
       </TestProvider>
-    </Wrapper>,
+    </Wrapper>
   );
+  const { container, unmount, rerender } = await renderThemed(element(config));
   await act(async () => {});
   await control.hold(...held);
   return {
     ...screen,
     container,
     unmount,
+    configure: async (next: Partial<Control> & Pick<Control, "variant">) => {
+      await rerender(element(next));
+      await act(async () => {});
+    },
     control,
     onClick,
     find: (selector: string): Element => {
@@ -1048,6 +1054,21 @@ describe("the wait of a control cell for its device", () => {
       expect(s.badge()).toBeNull();
     });
 
+    it.each(["commandChannel", "stateChannel"])(
+      "should end when a person picks another %s",
+      async (channel) => {
+        const s = await setupWait(config, { values: OFF });
+        await send(s);
+        await s.advance(5000);
+        expect(s.badge()).not.toBeNull();
+        await s.configure({ ...config, [channel]: OTHER });
+        expect(s.badge()).toBeNull();
+        await s.advance(10_000);
+        expect(s.light()).toBeNull();
+        expect(s.badge()).toBeNull();
+      },
+    );
+
     it("should not show without a state channel", async () => {
       const values = { [COMMAND]: 0 };
       const s = await setupWait({ ...config, stateChannel: 0 }, { values });
@@ -1113,6 +1134,7 @@ describe("the wait of a control cell for its device", () => {
   it("should tell of a number that the cell has no room for", async () => {
     const s = await setupWait(SETPOINT, { values: OFF, width: WIDTHS.units });
     expect(s.container.querySelector(".pluto-table__control-state")).toBeNull();
+    expect(s.number()).toBeUndefined();
     await s.send("100");
     await s.advance(1000);
     expect(s.light()).not.toBeNull();
@@ -1146,6 +1168,58 @@ describe("the wait of a control cell for its device", () => {
     expect(s.queryByRole("img", { name: "Not applied" })).not.toBeNull();
     await s.receive(stateChannel, 2);
     expect(s.queryByRole("img", { name: "Not applied" })).toBeNull();
+  });
+
+  it("should end for an option when control or a channel of the select goes", async () => {
+    const [stateChannel, commandChannel, other] = await createChannels(3);
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const config = {
+      variant: "select",
+      stateChannel,
+      commandChannel,
+      enumeration,
+    } as const;
+    const s = await setup(config, {
+      client,
+      values: { [stateChannel]: 1, [commandChannel]: 1 },
+      held: [{ channel: commandChannel, key: SELF }],
+    });
+    const field = s.find(".pluto-table__field");
+    await expect.poll(() => field.textContent).toBe("Slow");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const badge = () => s.queryByRole("img", { name: "Not applied" });
+    const choose = async (): Promise<void> => {
+      await click(field.querySelector(".lyra-dialog__trigger"));
+      await click(s.getByRole("option", { name: "Fast" }));
+      await click(s.getByText("Set"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(badge()).not.toBeNull();
+    };
+    await choose();
+    await s.control.hold({ ...SEQUENCE, channel: commandChannel });
+    expect(badge()).toBeNull();
+    await s.control.hold({ channel: commandChannel, key: SELF });
+    await choose();
+    await s.configure({ ...config, commandChannel: other });
+    expect(badge()).toBeNull();
+  });
+
+  it("should go round the whole field of a setpoint, and keep its corners", async () => {
+    const s = await setupWait(SETPOINT, { values: OFF });
+    const control = s.find(".pluto-command-field__control");
+    const corner = () => getComputedStyle(control).borderBottomLeftRadius;
+    const before = corner();
+    await s.send("100");
+    await s.advance(200);
+    expect(box.construct(s.light()!)).toEqual(
+      box.construct(s.find(".pluto-command-field")),
+    );
+    expect(corner()).toBe(before);
   });
 
   // A cell this narrow has no room to keep the switch in its middle.
@@ -1271,6 +1345,14 @@ describe("control cells", () => {
       await expect.poll(s.copied).toBe(text);
     },
   );
+
+  it("should leave a number with no room out of a copy, also with no command", async () => {
+    const s = await setup(
+      { variant: "setpoint", stateChannel: STATE },
+      { width: WIDTHS.state - 1, values: { [STATE]: 1 } },
+    );
+    expect(s.copied()).toBe("");
+  });
 
   it.each([
     [0, "Slow"],

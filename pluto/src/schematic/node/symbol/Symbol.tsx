@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -403,16 +403,20 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     commands: targets,
     stalenessTimeout,
   });
-  const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
-  // The state of the command that a person sent last.
-  const [asked, setAsked] = useState<string>();
-  const hasState = ({ key }: Pick<schematic.symbol.State, "key">): boolean =>
-    key === asked;
-  const source = states.find(hasState)?.source;
+  const lastSent = Command.useLastSent({
+    reported: commanded,
+    lost: taken,
+    channels: Bind.channels(states),
+  });
+  // The key of the state of the command that a person sent last.
+  const [askedState, setAskedState] = useState<string>();
+  const isAsked = ({ key }: Pick<schematic.symbol.State, "key">): boolean =>
+    key === askedState;
+  const source = states.find(isAsked)?.source;
   const wait = useWait({
     sent: lastSent.sent,
-    own: resolved.spec?.states.find(hasState),
-    bound: bound.spec?.states.find(hasState),
+    own: resolved.spec?.states.find(isAsked),
+    bound: bound.spec?.states.find(isAsked),
     reports: source?.type === "channel" && source.key != null,
     readings,
   });
@@ -425,7 +429,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       const key = Bind.targetKey(target);
       set(key, v);
       lastSent.record(key, v);
-      setAsked(command.state);
+      setAskedState(command.state);
     } else
       onConfigChange({
         states: states.map((s) =>

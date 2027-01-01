@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import { useState } from "react";
 
 import type { command } from "@/vis/command/aether";
-import { useSent } from "@/vis/command/useSent";
+import { useSent, type UseSentProps } from "@/vis/command/useSent";
 
 /** Draft is the state of a field that edits a value and sends it to a target. */
 export interface Draft<V> {
@@ -64,6 +65,8 @@ interface Pending<V> {
 
 const TARGET = "target";
 
+const NONE: channel.Key[] = [];
+
 const noop = (): void => {};
 
 /**
@@ -82,18 +85,29 @@ export const previewDraft = <V>(value: V | null, dirty: boolean = false): Draft<
   send: noop,
 });
 
+/** UseDraftOptions tell when the field waits no more for what it sent. */
+export interface UseDraftOptions extends Partial<
+  Pick<UseSentProps<unknown>, "lost" | "channels">
+> {}
+
 /**
  * useDraft tracks a field that edits and sends a value to a target, such as a command
  * channel. Without an edit or a pending send, the field follows the target.
  *
  * @param target - is the value the target reports, or null when none is known.
- * @param lost - is true when another took control of the target. Nothing waits then.
  */
-export const useDraft = <V>(target: V | null, lost: boolean = false): Draft<V> => {
+export const useDraft = <V>(
+  target: V | null,
+  { lost = false, channels = NONE }: UseDraftOptions = {},
+): Draft<V> => {
   const [edited, setEdited] = useState<Edited<V> | null>(null);
   const [pending, setPending] = useState<Pending<V> | null>(null);
   const [typing, setTyping] = useState(false);
-  const { sent, record } = useSent<V>({ reported: { [TARGET]: target }, lost });
+  const { sent, record } = useSent<V>({
+    reported: { [TARGET]: target },
+    lost,
+    channels,
+  });
   // Any new report settles a send, since the target can hold a value other than the
   // one sent, such as a rounded number. A set during render, behind a guard, makes
   // React retry before it commits.

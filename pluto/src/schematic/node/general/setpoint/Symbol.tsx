@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -116,7 +116,10 @@ export const Symbol = (
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const part = Control.useCommand(props);
   const { guard, disabled, lost } = part;
-  const draft = Command.useDraft(value, lost);
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const {
     valueRef,
     units: readbackUnit,

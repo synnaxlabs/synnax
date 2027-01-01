@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ const setup = (initial: number | null = null) => {
   const { result, rerender } = renderHook(
     (props: Command.UseLastSentProps) => Command.useLastSent(props),
     {
-      initialProps: { reported: { a: initial }, lost: false },
+      initialProps: { reported: { a: initial }, lost: false, channels: [1] },
       wrapper: ({ children }) =>
         createElement(ClockProvider, { value: clock }, children),
     },
@@ -30,7 +30,8 @@ const setup = (initial: number | null = null) => {
     sent: () => result.current.sent,
     get: (key = "a") => result.current.get(key),
     send: (value: number) => act(() => result.current.record("a", value)),
-    report: (value: number, lost = false) => rerender({ reported: { a: value }, lost }),
+    report: (value: number, lost = false, channels = [1]) =>
+      rerender({ reported: { a: value }, lost, channels }),
     wait: (span: TimeSpan) => {
       now = now.add(span);
     },
@@ -60,6 +61,9 @@ describe("Command.useLastSent", () => {
     expect(h.sent()).toEqual({ value: 1, sends: 1, waits: true });
     h.report(0, true);
     expect(h.sent()).toEqual({ value: 1, sends: 1, waits: false });
+    h.send(1);
+    h.report(0, false, [2]);
+    expect(h.sent()).toEqual({ value: 1, sends: 2, waits: false });
   });
 
   it("should follow the channel again once it reports the sent value", () => {

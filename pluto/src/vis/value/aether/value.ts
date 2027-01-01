@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,13 +53,6 @@ const askedZ = z.object({
   value: z.number(),
   // sends is how many values the field has sent. A rise marks a new request.
   sends: z.number(),
-});
-
-// sentZ is the value that a person sent last from a control.
-const sentZ = z.object({
-  value: z.number().nullable(),
-  sends: z.number(),
-  waits: z.boolean(),
 });
 
 const missingZ = z.enum(["samples", "numbers"]);
@@ -120,9 +113,9 @@ const valueState = live.stateZ.extend({
   asked: askedZ.optional(),
   // sent is the value that a person sent last from the control that this value belongs
   // to. Absent, the value waits for nothing.
-  sent: sentZ.optional(),
+  sent: command.sentZ(z.number()).optional(),
   // wait is what the control shows of sent.
-  wait: command.waitZ.default("idle"),
+  wait: command.waitPhaseZ.default("idle"),
   // sparkline draws the recent samples of the value beside it or behind it.
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.

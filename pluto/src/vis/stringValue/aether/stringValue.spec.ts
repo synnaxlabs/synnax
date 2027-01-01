@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -149,6 +149,22 @@ describe("stringValue.StringValue", () => {
       expect(s.component.state.wait).toBe("unapplied");
       s.source.setValue("ARM");
       expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should not take a first text as a move of the device", () => {
+      const s = setup({ state: { sent: NOTHING } });
+      send(s, "ARM");
+      s.source.setValue("SAFE");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+    });
+
+    it("should leave no timer after it is deleted", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      s.h.deleteChild("s");
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it("should report no wait with no sent text", () => {

@@ -12,14 +12,13 @@ import { describe, expect, it } from "vitest";
 
 import { Command } from "@/vis/command";
 
-interface DraftProps {
+interface DraftProps extends Command.UseDraftOptions {
   target: number | null;
-  lost?: boolean;
 }
 
 const setup = (target: number | null) => {
   const initialProps: DraftProps = { target };
-  return renderHook(({ target, lost }) => Command.useDraft(target, lost), {
+  return renderHook(({ target, ...options }) => Command.useDraft(target, options), {
     initialProps,
   });
 };
@@ -188,7 +187,7 @@ describe("Command.useDraft", () => {
       expect(result.current.sent).toEqual({ value: 5, sends: 1, waits: true });
     });
 
-    it("should end with a command of another writer, or with control", () => {
+    it("should end with a command of another writer, a lost control, or a new channel", () => {
       const { result, rerender } = sendFive(3);
       rerender({ target: 5 });
       expect(result.current.sent.waits).toBe(true);
@@ -197,6 +196,11 @@ describe("Command.useDraft", () => {
       act(() => result.current.send());
       expect(result.current.sent.waits).toBe(true);
       rerender({ target: 9, lost: true });
+      expect(result.current.sent.waits).toBe(false);
+      rerender({ target: 9 });
+      act(() => result.current.send());
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9, channels: [2] });
       expect(result.current.sent.waits).toBe(false);
     });
   });

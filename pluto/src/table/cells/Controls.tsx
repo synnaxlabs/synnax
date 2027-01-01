@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -388,7 +388,11 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
   const channel = commandChannel.toString();
-  const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
+  const lastSent = Command.useLastSent({
+    reported: { [channel]: value },
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const wait = Command.useWait({
     sent: lastSent.sent,
     reports: primitive.isNonZero(stateChannel),
@@ -596,7 +600,10 @@ export const Setpoint = (
     ...props,
     units,
   });
-  const draft = Command.useDraft(value, lost);
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const widths = SETPOINT_WIDTHS[level];
   const width = box.width(props.box);
   const hasState = showsState(props, widths.state);
@@ -703,7 +710,14 @@ const OptionState = ({
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, enumeration, stateChannel, stalenessTimeout, onClickDelay } = props;
+  const {
+    cellKey,
+    enumeration,
+    commandChannel,
+    stateChannel,
+    stalenessTimeout,
+    onClickDelay,
+  } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
   // The bar has the color of the state also in a cell with no room for its name.
   const reported = Readout.useEntry({
@@ -716,7 +730,10 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
   const { states: options, ready, entry, stale, received } = reported;
   const { deleted, lost, disabled, value, send } = useSettable("select", props);
   const sent = stateIndicator.optionOf(options, value);
-  const draft = Command.useDraft(sent?.key ?? null, lost);
+  const draft = Command.useDraft(sent?.key ?? null, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const wait = Command.useWait({
     sent: draft.sent,
     reports: primitive.isNonZero(stateChannel),

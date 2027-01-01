@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,11 +39,9 @@ export const stateZ = live.stateZ.extend({
   asked: z.string().optional(),
   // sent is the text that a person sent last from the control that this value belongs
   // to. Absent, the value waits for nothing.
-  sent: z
-    .object({ value: z.string().nullable(), sends: z.number(), waits: z.boolean() })
-    .optional(),
+  sent: command.sentZ(z.string()).optional(),
   // wait is what the control shows of sent.
-  wait: command.waitZ.default("idle"),
+  wait: command.waitPhaseZ.default("idle"),
 });
 
 // Lyra fades overflowing text over its last 2.25rem.
