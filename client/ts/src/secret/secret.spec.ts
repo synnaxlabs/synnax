@@ -1192,8 +1192,8 @@ describe("Secret", () => {
       const q = { key: held, includeUses: true };
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await secrets.retrieve(q);
-      // The fifth read trims once. The sixth trims again and drops the oldest uses. Each
-      // trim runs on the next task.
+      // The fifth read trims once. The sixth trims again and drops the oldest uses.
+      // Each trim runs on the next task.
       for (const key of others) {
         await secrets.retrieve({ key, includeUses: true });
         await scheduler.nextTask();
