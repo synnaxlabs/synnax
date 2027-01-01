@@ -212,6 +212,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
 		lines:      s.lines,
@@ -227,6 +228,11 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored schematic with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of schematics.

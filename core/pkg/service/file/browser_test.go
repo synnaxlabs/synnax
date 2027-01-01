@@ -178,7 +178,7 @@ var _ = Describe("List", func() {
 		It(
 			"Should give the size and modified time of each entry",
 			func(ctx SpecContext) {
-				modified := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+				modified := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 				path := filepath.Join(dir, "notes.txt")
 				write(path, []byte("hello"))
 				Expect(os.Chtimes(path, modified, modified)).To(Succeed())

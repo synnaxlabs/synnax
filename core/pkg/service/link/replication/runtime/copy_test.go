@@ -2309,6 +2309,26 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 3, 5, 6)
 		})
 
+		It("Should cross for each of many channels, and not when a rule took the "+
+			"samples", func(ctx SpecContext) {
+			// A delete takes from at most 500 channels at once.
+			keys := here.channels(ctx, nil, lo.Times(501, func(i int) string {
+				return fmt.Sprintf("p_%03d", i)
+			})...)
+			here.store(ctx, keys, 1, 2, 3)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 3)
+			Expect(here.Framer.ExpireTimeRange(
+				ctx, keys, (1 * telem.SecondTS).Range(2*telem.SecondTS),
+			)).To(Succeed())
+			remove(ctx, keys)
+			here.store(ctx, keys, 9)
+			here.arrive(ctx, other, keys, 1, 3, 9)
+			for _, key := range []channel.Key{keys[0], keys[500]} {
+				Expect(here.Stored(ctx, key)).To(Equal([]int64{3, 9}))
+			}
+		})
+
 		It("Should not cross when the other Core keeps deleted samples", func(
 			ctx SpecContext,
 		) {

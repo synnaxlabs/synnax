@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -188,8 +188,8 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				Group:       folder,
 			}
 		}
-		folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv1.Group {
-			f := groupv1.Group{Key: key, Name: name, Scope: resource.TypeChannel}
+		folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv2.Group {
+			f := groupv2.Group{Key: key, Name: name, Scope: resource.TypeChannel}
 			if parent != nil {
 				f.Parent = &resource.ID{Type: resource.TypeGroup, Key: parent.String()}
 			}
@@ -200,14 +200,14 @@ var _ = Describe("Rewriter of a folder rename", func() {
 		migrate := func(
 			ctx context.Context,
 			channels []v1.Channel,
-			folders ...groupv1.Group,
+			folders ...groupv2.Group,
 		) string {
 			GinkgoHelper()
 			calc := channel(4, "doubled", nil)
 			calc.Expression = "return pt * 2"
 			Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).
 				Set(ctx, lo.ToSlicePtr(append(channels, calc))...)).To(Succeed())
-			Expect(gorp.WrapWriter[groupv1.Key, *groupv1.Group](db).
+			Expect(gorp.WrapWriter[groupv2.Key, *groupv2.Group](db).
 				Set(ctx, lo.ToSlicePtr(folders)...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
@@ -230,7 +230,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 		run := func(
 			ctx context.Context,
 			at uuid.UUID,
-			folders ...groupv1.Group,
+			folders ...groupv2.Group,
 		) string {
 			GinkgoHelper()
 			builtin := channel(1, "pt", &at)

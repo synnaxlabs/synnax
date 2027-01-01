@@ -69,7 +69,7 @@ export const construct = (marks: Marked[][]): Merges => {
     if (covered.length === 0 || !isWhole || covered.some((c) => !c.isEmpty)) continue;
     const cells = [first, ...covered].map(({ key }) => key);
     const merged: Merged = { ...block, mark, cells };
-    cells.forEach((key) => merges.set(key, merged));
+    for (const key of cells) merges.set(key, merged);
   }
   return merges;
 };

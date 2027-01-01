@@ -90,24 +90,26 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v6.Panel{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
 				Root: v6.Node{Variant: v6.LeafNode{
 					Tabs: []v6.Tab{
 						{Variant: v6.ResourceTab{
 							TabBase:  fullyPopulatedTabBase,
-							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
-							Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+							Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 						}},
 					},
 				}},
-				Icon:    new(string("test_9")),
-				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
-				Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Icon:    new(string("test_10")),
+				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v6.Panel{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Name:    "",
 				Root:    v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{}}},
 				Icon:    nil,
@@ -169,21 +171,22 @@ func BenchmarkEncodeDecodeNode(b *testing.B) {
 
 func BenchmarkEncodeDecodePanel(b *testing.B) {
 	seed := v6.Panel{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
 		Root: v6.Node{Variant: v6.LeafNode{
 			Tabs: []v6.Tab{
 				{Variant: v6.ResourceTab{
 					TabBase:  fullyPopulatedTabBase,
-					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
-					Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+					Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				}},
 			},
 		}},
-		Icon:    new(string("test_9")),
-		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
-		Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Icon:    new(string("test_10")),
+		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -292,21 +295,22 @@ func FuzzDecodeNode(f *testing.F) {
 func FuzzDecodePanel(f *testing.F) {
 	{
 		seed := v6.Panel{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
 			Root: v6.Node{Variant: v6.LeafNode{
 				Tabs: []v6.Tab{
 					{Variant: v6.ResourceTab{
 						TabBase:  fullyPopulatedTabBase,
-						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
-						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 					}},
 				},
 			}},
-			Icon:    new(string("test_9")),
-			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
-			Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Icon:    new(string("test_10")),
+			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -317,6 +321,7 @@ func FuzzDecodePanel(f *testing.F) {
 	{
 		seed := v6.Panel{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Name:    "",
 			Root:    v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{}}},
 			Icon:    nil,

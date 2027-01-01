@@ -578,9 +578,8 @@ describe("Container face", () => {
     if (node == null) throw new Error("no node");
     await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
     const got = await middleOf(wall);
-    got.forEach((c, i) =>
-      expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4),
-    );
+    for (const [i, c] of got.entries())
+      expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4);
   };
 
   const CABINET = createWall(

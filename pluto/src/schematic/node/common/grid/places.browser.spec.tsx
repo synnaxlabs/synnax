@@ -86,17 +86,17 @@ describe("Grid places", () => {
       await renderThemed(<Host places={allOn(side, direction)} />);
       const boxes = KEYS.map(boxOf);
       const body = boxOf("body");
-      boxes.slice(1).forEach((b, i) => {
+      for (const [i, b] of boxes.slice(1).entries()) {
         const prev = boxes[i];
         if (direction === "x") expect(box.left(b)).toBeGreaterThan(box.right(prev));
         else expect(box.top(b)).toBeGreaterThan(box.bottom(prev));
-      });
-      boxes.forEach((b) => {
+      }
+      for (const b of boxes) {
         if (side === "top") expect(box.bottom(b)).toBeLessThan(box.top(body));
         if (side === "bottom") expect(box.top(b)).toBeGreaterThan(box.bottom(body));
         if (side === "left") expect(box.right(b)).toBeLessThan(box.left(body));
         if (side === "right") expect(box.left(b)).toBeGreaterThan(box.right(body));
-      });
+      }
     },
   );
 
@@ -114,12 +114,12 @@ describe("Grid places", () => {
       expect(first).toBeCloseTo(start(body), 0);
       // Items that stack across the body's edge each line up.
       if (direction !== along)
-        KEYS.forEach((k) => expect(start(boxOf(k))).toBeCloseTo(start(body), 0));
+        for (const k of KEYS) expect(start(boxOf(k))).toBeCloseTo(start(body), 0);
       await rerender(<Host places={allOn(side, direction, "end")} />);
       const last = Math.max(...KEYS.map((k) => end(boxOf(k))));
       expect(last).toBeCloseTo(end(body), 0);
       if (direction !== along)
-        KEYS.forEach((k) => expect(end(boxOf(k))).toBeCloseTo(end(body), 0));
+        for (const k of KEYS) expect(end(boxOf(k))).toBeCloseTo(end(body), 0);
     },
   );
 
@@ -131,7 +131,7 @@ describe("Grid places", () => {
     async (side, edge) => {
       await renderThemed(<Host places={allOn(side, "y")} />);
       const [first, ...rest] = KEYS.map((k) => edge(boxOf(k)));
-      rest.forEach((at) => expect(at).toBeCloseTo(first, 0));
+      for (const at of rest) expect(at).toBeCloseTo(first, 0);
     },
   );
 
@@ -162,10 +162,10 @@ describe("Grid places", () => {
       const places = allOn("bottom", "y");
       places.items[1].nudge = { x: 17, y: -6 };
       await rerender(<Host places={places} editable={editable} />);
-      KEYS.map(boxOf).forEach((b, i) => {
+      for (const [i, b] of KEYS.map(boxOf).entries()) {
         expect(box.left(b) - box.left(before[i])).toBeCloseTo(i === 1 ? 17 : 0);
         expect(box.top(b) - box.top(before[i])).toBeCloseTo(i === 1 ? -6 : 0);
-      });
+      }
     },
   );
 
@@ -205,10 +205,10 @@ describe("Grid places", () => {
     const { rerender } = await renderThemed(<Host places={places} />);
     const before = KEYS.map(boxOf);
     await rerender(<Host places={places} editable allowRotate={false} />);
-    KEYS.map(boxOf).forEach((b, i) => {
+    for (const [i, b] of KEYS.map(boxOf).entries()) {
       expect(box.left(b)).toBeCloseTo(box.left(before[i]), 0);
       expect(box.top(b)).toBeCloseTo(box.top(before[i]), 0);
-    });
+    }
   });
 
   describe("label", () => {

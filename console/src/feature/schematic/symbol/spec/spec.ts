@@ -202,52 +202,6 @@ export const setOwn = <F extends Field>(
   };
 };
 
-const CLIP_STYLE = /(^|;)\s*clip-path\s*:\s*(?!none\s*(;|$))[^;\s]/;
-
-const clipped = (el: Element): boolean => {
-  const clip = el.getAttribute("clip-path")?.trim() ?? "none";
-  return (
-    !["", "none"].includes(clip) || CLIP_STYLE.test(el.getAttribute("style") ?? "")
-  );
-};
-
-/**
- * LevelIssue is why a level motion cannot draw a part. Level clips each outermost shape
- * or group of the part by its own box, so "shapes" is a part of more than one. It also
- * replaces the clip-path of the shape, so "clip" is a shape that has its own.
- */
-export type LevelIssue = "shapes" | "clip";
-
-/** @returns each part whose level motion cannot draw, mapped to the reason. */
-export const levelIssues = (
-  spec: Pick<Spec, "drawing" | "parts" | "looks">,
-): Map<string, LevelIssue> => {
-  const issues = new Map<string, LevelIssue>();
-  const levels = new Set(
-    spec.looks.flatMap((l) =>
-      // A look on no value never applies, and the editor cannot reach it.
-      l.motion?.type === "level" && l.part != null && l.when?.values.length !== 0
-        ? [l.part]
-        : [],
-    ),
-  );
-  if (levels.size === 0) return issues;
-  const root = parseDrawing(spec.drawing.markup);
-  for (const p of spec.parts) {
-    if (!levels.has(p.key)) continue;
-    const matched = [
-      ...new Set(p.selectors.flatMap((s) => [...root.querySelectorAll(s)])),
-    ];
-    // The renderer moves only the outermost elements of a part.
-    const shapes = matched.filter(
-      (el) => !matched.some((o) => o !== el && o.contains(el)),
-    );
-    if (shapes.length > 1) issues.set(p.key, "shapes");
-    else if (shapes.some(clipped)) issues.set(p.key, "clip");
-  }
-  return issues;
-};
-
 // freeName returns prefix N with the lowest N from first that taken lacks.
 const freeName = (prefix: string, taken: string[], first = 1): string => {
   let n = first;

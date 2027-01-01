@@ -54,12 +54,12 @@ describe("Drawing", () => {
     { x: 200, y: 20 },
   ];
 
-  it("should draw a pipe as a wall and a core", () => {
-    expect(widths(draw([line("a", "tube", across)]))).toEqual([10, 7]);
+  it("should draw a pipe as a wall, a core, and a tint", () => {
+    expect(widths(draw([line("a", "tube", across)]))).toEqual([10, 7, 7]);
   });
 
   it("should draw a jacketed line as a pipe inside a jacket", () => {
-    expect(widths(draw([line("a", "jacketed", across)]))).toEqual([19, 16, 10, 7]);
+    expect(widths(draw([line("a", "jacketed", across)]))).toEqual([19, 16, 10, 7, 7]);
   });
 
   it("should fade the wall and the wall mark of only the faded lines", () => {

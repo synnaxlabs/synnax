@@ -7,12 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import threading
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 
 import synnax as sy
 from synnax import opcua
+from tests.driver import Driver, read_command, set_reply
 
 
 def new_server(rack: sy.Rack, name: str | None = None) -> opcua.server.Server:
@@ -21,6 +24,45 @@ def new_server(rack: sy.Rack, name: str | None = None) -> opcua.server.Server:
         name=name or f"PLC {uuid4()}",
         connection=opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
     )
+
+
+def new_scan_driver(
+    client: sy.Synnax,
+    server: opcua.server.Server,
+    variant: sy.status.Variant,
+    message: str,
+    description: str = "",
+    data: dict[str, JsonValue] | None = None,
+    node_id: str = "",
+    command: str = "browse",
+) -> Driver:
+    """Creates the OPC UA scan task of the rack of server, and answers its next command,
+    a command of node_id, with a status."""
+    scan = client.tasks.create(
+        sy.Task(name="OPC UA Scanner", type="opc_scan", rack=server.rack, internal=True)
+    )
+
+    def answer(ready: threading.Event) -> None:
+        cmd = read_command(client, ready)
+        assert cmd.task == scan.key
+        assert cmd.type == command
+        args = {"device": str(server.key), "node_id": node_id}
+        if command == "browse":
+            args["field"] = ""
+        assert cmd.args == args
+        set_reply(client, cmd, variant, message, description, data)
+
+    return Driver(answer)
+
+
+TANK: dict[str, JsonValue] = {
+    "node_id": "ns=2;s=Tank",
+    "name": "Tank",
+    "node_class": "Variable",
+    "data_type": "float32",
+    "is_array": False,
+    "field": "",
+}
 
 
 def new_command_channel(client: sy.Synnax) -> sy.Channel:
@@ -83,6 +125,149 @@ class TestServerClient:
     def test_retrieve_missing(self, client: sy.Synnax) -> None:
         with pytest.raises(sy.NotFoundError):
             client.opcua.servers.retrieve(uuid4())
+
+    def test_browse_missing_server(self, client: sy.Synnax) -> None:
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse(uuid4())
+
+    def test_browse_without_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse(server)
+
+    def test_browse_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client,
+            server,
+            sy.status.VARIANT_SUCCESS,
+            "Browsed nodes",
+            data={"channels": [TANK], "truncated": True},
+            node_id="ns=2;s=Line1",
+        )
+        result = client.opcua.servers.browse(server, node_id="ns=2;s=Line1")
+        driver.join()
+        assert [n.name for n in result.nodes] == ["Tank"]
+        assert result.nodes[0].data_type == sy.DataType.FLOAT32
+        assert result.truncated
+        assert result.warning is None
+
+    def test_browse_warning_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client,
+            server,
+            sy.status.VARIANT_WARNING,
+            "Failed to list structure members",
+            "BadTypeDefinitionInvalid",
+            data={"channels": [TANK]},
+        )
+        result = client.opcua.servers.browse(server)
+        driver.join()
+        assert len(result.nodes) == 1
+        assert result.warning == "BadTypeDefinitionInvalid"
+
+    def test_browse_error_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client,
+            server,
+            sy.status.VARIANT_ERROR,
+            "Failed to browse nodes",
+            "BadNodeIdUnknown",
+        )
+        with pytest.raises(
+            RuntimeError, match=r"^Failed to browse nodes: BadNodeIdUnknown$"
+        ):
+            client.opcua.servers.browse(server)
+        driver.join()
+
+    def test_browse_reply_without_data(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client, server, sy.status.VARIANT_SUCCESS, "Browsed nodes"
+        )
+        with pytest.raises(RuntimeError):
+            client.opcua.servers.browse(server)
+        driver.join()
+
+    def test_browse_node_types(self) -> None:
+        result = opcua.server.BrowseResult.model_validate(
+            {
+                "nodes": [
+                    {
+                        "node_id": "ns=2;s=Tank",
+                        "name": "Tank",
+                        "node_class": "Variable",
+                        "data_type": "float32",
+                        "is_array": False,
+                        "field": "",
+                    },
+                    {
+                        "node_id": "ns=2;s=Folder",
+                        "name": "Folder",
+                        "node_class": "Object",
+                        "data_type": "",
+                        "is_array": False,
+                    },
+                ]
+            }
+        )
+        assert result.nodes[0].data_type == sy.DataType.FLOAT32
+        assert result.nodes[1].data_type is None
+        assert not result.truncated
+
+    def test_browse_variables_missing_server(self, client: sy.Synnax) -> None:
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(uuid4())
+
+    def test_browse_variables_without_scan_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(server)
+
+    def test_browse_variables_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client,
+            server,
+            sy.status.VARIANT_SUCCESS,
+            "Found variables",
+            data={
+                "channels": [{**TANK, "path": ["Line1", "Tank"]}],
+                "truncated": True,
+                "skipped": ["BadNodeIdUnknown"],
+            },
+            node_id="ns=2;s=Line1",
+            command="browse_variables",
+        )
+        result = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+        driver.join()
+        assert [v.name for v in result.variables] == ["Tank"]
+        assert result.variables[0].data_type == sy.DataType.FLOAT32
+        assert result.variables[0].path == ["Line1", "Tank"]
+        assert result.truncated
+        assert result.skipped == ["BadNodeIdUnknown"]
+
+    def test_browse_variables_error_reply(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client,
+            server,
+            sy.status.VARIANT_ERROR,
+            "Failed to find variables",
+            "BadNodeIdUnknown",
+            command="browse_variables",
+        )
+        with pytest.raises(
+            RuntimeError, match=r"^Failed to find variables: BadNodeIdUnknown$"
+        ):
+            client.opcua.servers.browse_variables(server)
+        driver.join()
 
     def test_create_invalid_endpoint(self, client: sy.Synnax, rack: sy.Rack) -> None:
         server = new_server(rack)

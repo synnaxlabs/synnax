@@ -54,14 +54,16 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Style{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
-				Size:    4,
-				Weight:  5,
-				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Handle:  "test_2",
+				Name:    "test_3",
+				Size:    5,
+				Weight:  6,
+				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 			Entry("zero values", v0.Style{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Name:    "",
 				Size:    0,
 				Weight:  0,
@@ -70,11 +72,12 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v0.Style{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
-				Size:    4,
-				Weight:  5,
-				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Handle:  "test_2",
+				Name:    "test_3",
+				Size:    5,
+				Weight:  6,
+				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -104,11 +107,12 @@ func BenchmarkEncodeDecodeRef(b *testing.B) {
 func BenchmarkEncodeDecodeStyle(b *testing.B) {
 	seed := v0.Style{
 		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:    "test_2",
-		Size:    4,
-		Weight:  5,
-		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Handle:  "test_2",
+		Name:    "test_3",
+		Size:    5,
+		Weight:  6,
+		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -168,11 +172,12 @@ func FuzzDecodeStyle(f *testing.F) {
 	{
 		seed := v0.Style{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
-			Size:    4,
-			Weight:  5,
-			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Handle:  "test_2",
+			Name:    "test_3",
+			Size:    5,
+			Weight:  6,
+			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -183,6 +188,7 @@ func FuzzDecodeStyle(f *testing.F) {
 	{
 		seed := v0.Style{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Name:    "",
 			Size:    0,
 			Weight:  0,
@@ -198,11 +204,12 @@ func FuzzDecodeStyle(f *testing.F) {
 	{
 		seed := v0.Style{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
-			Size:    4,
-			Weight:  5,
-			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Handle:  "test_2",
+			Name:    "test_3",
+			Size:    5,
+			Weight:  6,
+			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -114,6 +114,9 @@ type Calculation struct {
 	Primary channel.Key `json:"primary" msgpack:"primary"`
 	// Program is the compiled module that computes the channel.
 	Program program.Program `json:"program" msgpack:"program"`
+	// ProgramUnits is the unit that program reads and writes each of its channels in,
+	// as program_units of an automation.
+	ProgramUnits []channel.UnitUse `json:"program_units" msgpack:"program_units"`
 	// Cumulative is true when a value of the channel depends on every sample since the
 	// calculation started, so a read of stored samples cannot give a live value.
 	Cumulative bool `json:"cumulative" msgpack:"cumulative"`

@@ -1,6 +1,7 @@
 absl
 acdt
 acontext
+acreateserial
 acst
 actiongraph
 actool
@@ -217,6 +218,7 @@ ethcat
 ethercat
 etimes
 excit
+extfile
 failf
 fanout
 fasthttp
@@ -308,6 +310,8 @@ handlepos
 hascomponent
 hasdc
 hashers
+hcertchainengine
+hcertstore
 headerless
 historizing
 historyless
@@ -387,6 +391,7 @@ libmodbus
 libopenblas
 libplctag
 librsvg
+libtoolize
 libwebkit
 lifecycles
 lineplot
@@ -514,6 +519,7 @@ nrconf
 nrse
 nsis
 ntdll
+nvme
 nzdt
 nzst
 objcopy
@@ -641,6 +647,7 @@ rockwellautomation
 rockyou
 rodata
 rotameter
+rposition
 rsaoaep
 rsapss
 rsasha
@@ -667,6 +674,7 @@ sddl
 sdset
 sdshow
 seccomp
+secp
 secrettestutil
 SECUREBITS
 sedosaur
@@ -682,6 +690,7 @@ shapekind
 shiki
 shownormal
 siftstack
+signkey
 siifind
 siigetbyte
 siistring
@@ -921,3 +930,4 @@ yakt
 zeroable
 zidx
 zitadel
+zram

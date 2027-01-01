@@ -20,6 +20,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -91,6 +92,9 @@ struct Calculation {
     ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, as program_units of an automation.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief cumulative is true when a value of the channel depends on every sample
     /// since the calculation started, so a read of stored samples cannot give a live
     /// value.
@@ -162,7 +166,7 @@ struct Cursor {
     /// @brief key is the key of the arc at the position.
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -257,7 +261,7 @@ struct Base {
     /// @brief key is the unique identifier for this module.
     Key key;
     /// @brief name is a human-readable name for the module.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
     /// @brief folder is the key of the folder that holds the Arc.
@@ -352,6 +356,11 @@ struct AutomationArc : public Base {
     /// @brief program is the compiled module output including IR and WebAssembly
     /// bytecode.
     std::optional<::arc::program::Program> program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, and is empty without program. A stream or a writer of the program
+    /// names these units, so a later unit of a channel does not change the numbers of a
+    /// running program.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
 

@@ -487,8 +487,9 @@ describe("Readout", () => {
     const GREEN = color.construct("#00ff00");
     const BLUE = color.construct("#0000ff");
 
-    const setReading = (s: Setup, reading: number): void =>
-      [...s.sources.values()].forEach((source) => source.setValue(reading));
+    const setReading = (s: Setup, reading: number): void => {
+      for (const source of [...s.sources.values()]) source.setValue(reading);
+    };
 
     it("should show the name of the entry that the channel matches", async () => {
       const s = await named(1);

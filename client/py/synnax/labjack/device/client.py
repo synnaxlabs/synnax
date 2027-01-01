@@ -181,6 +181,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         serial: filter.OrderedInput[int] = ...,
         model: filter.SetInput[Model] = ...,
@@ -199,6 +200,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         serial: filter.OrderedInput[int] = ...,
         model: filter.SetInput[Model] = ...,
@@ -217,6 +219,26 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        serial: filter.OrderedInput[int] = ...,
+        model: filter.SetInput[Model] = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Device: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         serial: filter.OrderedInput[int] = ...,
         model: filter.SetInput[Model] = ...,
@@ -236,6 +258,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         serial: filter.OrderedInput[int] = ...,
         model: filter.SetInput[Model] = ...,
@@ -268,11 +291,12 @@ class Client:
     ) -> Device | list[Device]:
         """Retrieves devices. With no arguments, retrieves every device.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        device must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one device.
+        Each filter field takes a value, a list of values, or an operator, and a device
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one device.
 
         :param key: Keeps devices with this key.
+        :param handle: Keeps devices with this handle.
         :param name: Keeps devices with this name.
         :param serial: Keeps devices with this serial number.
         :param model: Keeps devices of this model.
@@ -288,8 +312,8 @@ class Client:
         :param after: Retrieves the devices strictly past this position in their order.
         :param include_status: Whether to fill the status of each device.
         :param one: Returns one device for any filter.
-        :returns: One device for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of devices.
+        :returns: One device for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of devices.
         :raises NotFoundError: If one device is wanted and none matches.
         :raises MultipleFoundError: If one device is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one device is wanted

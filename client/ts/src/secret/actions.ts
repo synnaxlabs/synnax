@@ -13,7 +13,7 @@ import { actions } from "@/actions";
 import { type Action, createReduceAll, type Handlers } from "@/secret/actions.gen";
 import type { Secret } from "@/secret/types.gen";
 
-const documentZ = z.object({ name: z.string() });
+const documentZ = z.object({ name: z.string(), handle: z.string() });
 
 const handlers: Handlers = {
   create: (state, { secret }) => actions.replace(state, secret),
@@ -27,7 +27,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a secret in order. Path actions edit only the secret's name.
+ * Applies actions to a secret in order. Path actions edit only the secret's
+ * name and handle.
  * @throws {Error} if the secret cannot hold an action, such as a set of its value.
  */
 export const reduceAll = createReduceAll(handlers);

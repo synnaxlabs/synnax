@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -148,8 +149,8 @@ describe("Tree", () => {
       document.getElementById(key)!.getBoundingClientRect(),
     );
     for (let i = 1; i < rows.length; i++) {
-      expect(rows[i].height).toBe(rows[0].height);
-      expect(rows[i].top).toBe(rows[i - 1].bottom);
+      expect(mustAt(rows, i).height).toBe(mustAt(rows, 0).height);
+      expect(mustAt(rows, i).top).toBe(mustAt(rows, i - 1).bottom);
     }
   });
 
@@ -170,9 +171,10 @@ describe("Tree", () => {
 
   it("should keep the caret at one size and color at every text level", async () => {
     await renderThemed(<CaretComponent />);
-    const [p, small] = ["p", "small"].map((key) =>
-      document.getElementById(key)!.querySelector(".lyra-caret-disclosure")!,
-    );
+    const caretOf = (key: string): Element =>
+      document.getElementById(key)!.querySelector(".lyra-caret-disclosure")!;
+    const p = caretOf("p");
+    const small = caretOf("small");
     expect(computed(small, "width")).toBe(computed(p, "width"));
     for (const caret of [p, small])
       expect(computed(caret, "color")).toBe(resolve("var(--pluto-gray-l9)"));
@@ -357,7 +359,9 @@ describe("Tree keys", () => {
   it("should ring a run of contiguous selected items as one box", async () => {
     await renderThemed(<Component selected={["parent", "child", "grandchild"]} />);
     await userEvent.tab();
-    const [first, middle, last] = ["parent", "child", "grandchild"].map(ring);
+    const first = ring("parent");
+    const middle = ring("child");
+    const last = ring("grandchild");
     await expect.poll(() => first.borderLeftStyle).toBe("solid");
     const side = parseFloat(first.borderLeftWidth);
     expect(side).toBeGreaterThan(0);

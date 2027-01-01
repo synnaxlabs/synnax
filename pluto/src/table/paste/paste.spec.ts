@@ -82,10 +82,10 @@ describe("a paste of text on a table", () => {
   describe("parse", () => {
     const rowsOf = (clipboard: string): string[][] => {
       const rows: string[][] = [];
-      Paste.parse(clipboard).forEach(({ row, col, text }) => {
+      for (const { row, col, text } of Paste.parse(clipboard)) {
         rows[row] ??= [];
         rows[row][col] = text;
-      });
+      }
       return rows;
     };
 

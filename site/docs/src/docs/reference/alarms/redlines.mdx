@@ -8,6 +8,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import Image from "@synnaxlabs/site-common/media/Image.astro";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A redline shows a color when a value passes a threshold. Use redlines to show an
@@ -31,8 +32,8 @@ redline notifies no one. To alert an operator, use an
 ## Add a redline
 
 1. Turn on editing for the table or the schematic.
-2. Select the readout cell or the readout symbol, then press **Alt+B** (**Option+B** on
-   macOS) to open the component toolbar.
+2. Select the readout cell or the readout symbol, then press <Keys keys="Alt+B" /> to
+   open the component toolbar.
 3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
    to **Telemetry**, **Style**, and **Label**.
 4. Under **Bands**, click **Add band**.

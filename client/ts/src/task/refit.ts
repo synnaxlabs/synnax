@@ -103,10 +103,9 @@ export const sendRefit = async (
         );
   const changes: z.input<typeof sourceChangeReqZ>[] = [];
   const disable: channel.Key[] = [];
-  ports.forEach(({ port }, i) => {
+  for (const [i, { port }] of ports.entries())
     if (port == null) disable.push(channels[i].key);
     else changes.push({ channel: channels[i].key, to: port.toString() });
-  });
   return await unary.send(
     path,
     { key, replacement, changes, disable, dryRun },

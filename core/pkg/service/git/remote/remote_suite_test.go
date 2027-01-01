@@ -93,7 +93,7 @@ func openEnvOn(
 	GinkgoHelper()
 	e := &env{db: db, status: stat, ticks: make(chan time.Time)}
 	e.now.Store(int64(telem.NewTimeStamp(
-		time.Date(2026, 12, 27, 18, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 27, 18, 0, 0, 0, time.UTC),
 	)))
 	e.secrets = secrettestutil.OpenService(ctx, db)
 	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{

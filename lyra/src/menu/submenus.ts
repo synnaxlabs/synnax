@@ -35,14 +35,15 @@ interface Aim {
 
 const inside = (polygon: xy.XY[], p: xy.XY): boolean => {
   let result = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i];
-    const b = polygon[j];
+  let b = polygon.at(-1);
+  for (const a of polygon) {
     if (
+      b != null &&
       a.y > p.y !== b.y > p.y &&
       p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
     )
       result = !result;
+    b = a;
   }
   return result;
 };

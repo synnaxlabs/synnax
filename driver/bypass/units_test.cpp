@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -137,6 +138,40 @@ TEST(UnitReaderTest, KeepsTheNumbersOfOneKeyThroughACorrectedLabel) {
     );
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
     EXPECT_EQ(out.series->at(0).unit_key, 1);
+}
+
+/// @brief it should give a reader from before the channel had a unit the first unit of
+/// the channel, also when the first frame that it gets is in a later one.
+TEST(UnitReaderTest, ReadsInTheFirstUnitWithNoUnitOfItsOwn) {
+    UnitReader reader({{5, {}}});
+    const auto read_in = [&](const synnax::channel::Unit &unit) {
+        auto frame = frame_of(5, {1});
+        const Units from{{5, unit}};
+        reader.convert(frame, from);
+        return std::pair{
+            frame.series->at(0).at<float>(0),
+            frame.series->at(0).unit_key
+        };
+    };
+    const synnax::channel::Unit bar{
+        .key = 2,
+        .text = "bar",
+        .first_key = 1,
+        .first_text = "psi"
+    };
+    const synnax::channel::Unit psi{
+        .key = 1,
+        .text = "psi",
+        .first_key = 1,
+        .first_text = "psi"
+    };
+    auto [value, key] = read_in(bar);
+    EXPECT_FLOAT_EQ(value, 14.503774F);
+    EXPECT_EQ(key, 1);
+    std::tie(value, key) = read_in(psi);
+    EXPECT_FLOAT_EQ(value, 1);
+    std::tie(value, key) = read_in(bar);
+    EXPECT_FLOAT_EQ(value, 14.503774F);
 }
 
 /// @brief it should convert a new unit of a channel by that unit, not by the last one.

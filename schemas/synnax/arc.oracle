@@ -13,6 +13,7 @@ import "schemas/arc/program"
 import "schemas/arc/text"
 import "schemas/synnax/channel"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/crdt"
 import "schemas/x/filter"
@@ -67,12 +68,11 @@ Base struct {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name    string            {
-        @doc value         "is a human-readable name for the module."
+    name    resource.Name     {
+        @doc value    "is a human-readable name for the module."
         @filter
         @index sorted
         @search
-        @validate required
     }
     source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."
@@ -118,14 +118,24 @@ Base struct {
 
 Arc union on type Type extends Base {
     automation {
-        program program.Program? {
+        program       program.Program?  {
             @doc value  """
                 is the compiled module output including IR and WebAssembly bytecode.
             """
             @go marshal omit
             @include
         }
-        changes Change[]         {
+        program_units channel.UnitUse[] {
+            @doc value  """
+                is the unit that program reads and writes each of its channels in, and
+                is empty without program. A stream or a writer of the program names
+                these units, so a later unit of a channel does not change the numbers of
+                a running program.
+            """
+            @go marshal omit
+            @pb number  5
+        }
+        changes       Change[]          {
             @doc value  "is what changed in the automation since its task was deployed."
             @go marshal omit
             @include
@@ -352,10 +362,10 @@ Where filter Arc {
 }
 
 Calculation struct {
-    channel    channel.Key     {
+    channel       channel.Key       {
         @doc value "is the key of the calculated channel."
     }
-    primary    channel.Key     {
+    primary       channel.Key       {
         @doc value """
             is the key of the input whose stamps time the channel: each output takes the
             clock of the series of primary that it came from. It is zero when the
@@ -363,10 +373,16 @@ Calculation struct {
             outputs have no clock.
         """
     }
-    program    program.Program {
+    program       program.Program   {
         @doc value "is the compiled module that computes the channel."
     }
-    cumulative bool = false {
+    program_units channel.UnitUse[] {
+        @doc value """
+            is the unit that program reads and writes each of its channels in, as
+            program_units of an automation.
+        """
+    }
+    cumulative    bool = false {
         @doc value """
             is true when a value of the channel depends on every sample since the
             calculation started, so a read of stored samples cannot give a live value.

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigratePanel lifts a v5 panel to v6, which stores the icon color as a reference. A
@@ -40,3 +41,11 @@ func MigrateTab(ctx context.Context, old v5.Tab) (Tab, error) {
 
 // Migration lifts stored panels from v5 to v6.
 var Migration = migrate.NewEntry("v63_color_ref", MigratePanel)
+
+// NameMigration corrects the name of each stored panel that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Panel",
+	func(p *Panel) string { return p.Name },
+	func(p *Panel, name string) { p.Name = name },
+)

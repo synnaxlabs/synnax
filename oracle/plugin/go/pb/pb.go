@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/samber/lo"
@@ -478,7 +477,7 @@ func (p *Plugin) addEnumTranslators(
 	for k := range data.usedEnums {
 		enumKeys = append(enumKeys, k)
 	}
-	sort.Strings(enumKeys)
+	slices.Sort(enumKeys)
 	for _, k := range enumKeys {
 		enumTranslator := p.generateEnumTranslator(data.usedEnums[k], data)
 		if enumTranslator != nil {

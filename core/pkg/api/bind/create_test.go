@@ -52,7 +52,7 @@ type labelsRequest struct {
 
 var (
 	_ bind.Named = labelsRequest{}
-	_ bind.Copy  = labelsRequest{}
+	_ bind.Reads = labelsRequest{}
 )
 
 func (r labelsRequest) Named() []resource.ID { return r.Names }

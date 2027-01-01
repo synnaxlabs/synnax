@@ -38,20 +38,25 @@ const ICON = <Icon.Channel />;
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
-const VIEW_LABELS: Record<Open.View, string> = {
-  plot: "Plot",
-  log: "Log",
-  video: "Video",
+const viewOf = (ch?: channel.Channel): Open.View =>
+  ch == null ? "plot" : Open.viewOf(ch.payload);
+
+/** Returns the focused view that Enter adds the channel to, if any. */
+const useTarget = (item: resource.Resource): Open.View | undefined => {
+  const ch = useChannel(item);
+  const focused = Panel.useFocusedResource();
+  const editable = Access.useUpdateGranted(focused ?? item.id);
+  const selected = Session.Project.useSelectOptionalSelected();
+  if (!editable || (ch?.project != null && ch.project !== selected)) return undefined;
+  return Open.targetOf(viewOf(ch), focused);
 };
 
 /**
- * Enter adds the channel to a focused log the user can edit, or to a focused plot that
- * fits it. Otherwise Enter opens it in a new view, as Cmd+Enter always does, and as
- * both do for a video channel and for a channel of another project.
+ * Enter adds the channel to the target, or opens the page of the channel when there is
+ * none. Cmd+Enter always creates a view.
  */
-const useActions = (item: resource.Resource): Palette.Action[] => {
+const useActions = (item: resource.Resource, target?: Open.View): Palette.Action[] => {
   const ch = useChannel(item);
-  const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
   const plan = Impact.useDialog();
@@ -61,16 +66,10 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   };
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
-  const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
-  const selected = Session.Project.useSelectOptionalSelected();
-  const view = ch == null ? "plot" : Open.viewOf(ch.payload);
-  const addable = view !== "video" && (ch?.project == null || ch.project === selected);
-  let target: Open.View | undefined;
-  if (addable && focused?.type === "log" && focusedEditable) target = "log";
-  else if (addable && view === "plot" && focused?.type === "lineplot") target = "plot";
+  const view = viewOf(ch);
   const enter: Palette.Action = {
     slot: "enter",
-    label: target != null ? `Add to ${target}` : VIEW_LABELS[view],
+    label: target != null ? `Add to ${target}` : "Open",
     onClick: () => open(item),
   };
   const beside: Palette.Action = {
@@ -165,7 +164,7 @@ const Facts = ({ channel: ch }: FactsProps): ReactElement => {
 
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const ch = useChannel(item);
-  const actions = useActions(item);
+  const actions = useActions(item, useTarget(item));
   return (
     <>
       <Search.Detail
@@ -194,15 +193,17 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
+const ADD_REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
+const OPEN_REPLACED_ITEMS: MenuItemKey[] = [...ADD_REPLACED_ITEMS, "open"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
-  const actions = useActions(item);
+  const target = useTarget(item);
+  const actions = useActions(item, target);
   return (
     <ChannelContextMenu
       keys={[Number(item.id.key)]}
       primaryMenuItems={<Palette.ActionItems actions={actions} />}
-      replacedItems={REPLACED_ITEMS}
+      replacedItems={target == null ? OPEN_REPLACED_ITEMS : ADD_REPLACED_ITEMS}
     />
   );
 };

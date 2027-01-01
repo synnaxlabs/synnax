@@ -103,6 +103,10 @@ constexpr bool is_idempotent(const Method m) {
     return m != Method::POST && m != Method::PATCH;
 }
 
+/// @brief the name and the value of each query parameter of a request, in the order
+/// that the request sends them. A name can repeat.
+using QueryParams = std::vector<std::pair<std::string, std::string>>;
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.
@@ -110,7 +114,7 @@ struct RequestConfig {
     /// @brief URL path (appended to base_url).
     std::string path;
     /// @brief query parameters.
-    std::map<std::string, std::string> query_params;
+    QueryParams query_params;
     /// @brief per-request headers.
     std::map<std::string, std::string> headers;
     /// @brief request body Content-Type; omitted when empty.
@@ -209,8 +213,9 @@ struct MessageRequest {
 
 /// @brief builds the request that sends msg with the values of bindings. A parameter
 /// takes the string of its value binding, or else its default. A header or a query
-/// parameter with neither is not sent. A {name} in the path of a path parameter takes
-/// its value as one encoded segment, and any other {name} stays.
+/// parameter with neither is not sent. The query parameters keep the order of msg, and
+/// a repeated name sends each value. A {name} in the path of a path parameter takes its
+/// value as one encoded segment, and any other {name} stays.
 /// A binding of a parameter that is not a string value is not read. The Core refuses
 /// such a binding and the other problems of the parameters at save.
 /// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns

@@ -101,7 +101,9 @@ var _ = Describe("Options", func() {
 			"when they pass the part size",
 		func(ctx SpecContext, size telem.Size, moved bool) {
 			mem := fs.NewMem()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			db := MustSucceed(cesium.Open(
 				ctx,

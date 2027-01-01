@@ -90,6 +90,7 @@ func ControllerToPB(r controller.Controller) (*Controller, error) {
 		return nil, err
 	}
 	pb := &Controller{
+		Handle:  r.Handle,
 		Rack:    uint32(r.Rack),
 		Name:    r.Name,
 		Path:    r.Path,
@@ -131,6 +132,7 @@ func ControllerFromPB(pb *Controller) (controller.Controller, error) {
 			return controller.Controller{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Path = pb.Path
@@ -336,6 +338,13 @@ func WhereToPB(r controller.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -392,6 +401,13 @@ func WhereFromPB(pb *Where) (controller.Where, error) {
 			return controller.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return controller.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

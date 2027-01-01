@@ -171,8 +171,10 @@ const fillOf = (container: Element, fill: string): number[] => {
   return rgb;
 };
 
-const expectNear = (got: number[], want: number[]): void =>
-  got.forEach((c, i) => expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4));
+const expectNear = (got: number[], want: number[]): void => {
+  for (const [i, c] of got.entries())
+    expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4);
+};
 
 /** crosses reports whether any run of a line passes through the inside of a box. */
 const crosses = (points: xy.XY[], b: box.Box): boolean =>
@@ -490,7 +492,7 @@ describe("Tank supports", () => {
       ).toBe(true);
       const { points } = lines(lugs).get("ab")!;
       expect(points.some((p) => p.x < 80)).toBe(true);
-      lugs.forEach((lug) => expect(crosses(points, lug.box)).toBe(false));
+      for (const lug of lugs) expect(crosses(points, lug.box)).toBe(false);
     });
 
     it("should report the supports again when they change", async () => {

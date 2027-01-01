@@ -39,7 +39,9 @@ const useChanges = (ranges?: ranger.Range[]): number => {
   const client = Synnax.use();
   const [count, setCount] = useState(0);
   const seen = useRef(new Set<ranger.Key>());
-  useEffect(() => ranges?.forEach(({ key }) => seen.current.add(key)), [ranges]);
+  useEffect(() => {
+    for (const { key } of ranges ?? []) seen.current.add(key);
+  }, [ranges]);
   useEffect(() => {
     if (client == null) return;
     const handleChange = (key: ranger.Key): void => {

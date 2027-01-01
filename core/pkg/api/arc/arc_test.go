@@ -746,6 +746,35 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should give the unit that a calculation takes each channel in", func(
+			ctx SpecContext,
+		) {
+			base, inner, outer := createCalculated(ctx, "calc_units")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					base.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+				)
+				return err
+			})).To(Succeed())
+			grantChannels(ctx, base, inner, outer)
+			res := MustSucceed(calculations(
+				AuthedCtx(ctx, author),
+				apiarc.CalculationsRequest{Channels: channel.Keys{inner.Key()}},
+			))
+			Expect(res.Calculations).To(HaveLen(1))
+			var stored channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(base.Key())).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.UnitText()).To(Equal("psi"))
+			Expect(res.Calculations[0].ProgramUnits).To(ContainElement(
+				channel.UnitUse{Channel: base.Key(), Unit: stored.Unit},
+			))
+		})
+
 		It("Should mark a calculation that needs all earlier samples, and each that "+
 			"reads it", func(ctx SpecContext) {
 			base, inner, outer := createNested(

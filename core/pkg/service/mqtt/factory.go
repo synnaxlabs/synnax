@@ -830,13 +830,14 @@ func (f *Factory) configureEdge(
 		task:              t,
 		authority:         cfg.Authority,
 		clock:             telem.MonoClock{Source: f.cfg.Now},
+		turn:              make(chan struct{}, 1),
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	edge.edge = sparkplug.NewEdge(node, declared)
-	edge.mu.seq = sparkplug.NewSequence(edge.edge)
+	edge.seq = sparkplug.NewSequence(edge.edge)
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: edge.ins,
 		Sink:            edge,

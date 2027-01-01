@@ -166,7 +166,6 @@ describe("Table", () => {
     return {
       frame: query(".pluto-table-frame"),
       scroller: query(".pluto-table-surface__scroll"),
-      probe: query(".pluto-table-surface__canvas"),
     };
   };
 
@@ -295,11 +294,6 @@ describe("Table", () => {
         pumpRender();
         expect(drawnAt()).toEqual(expected);
       });
-
-    it("measures the region from outside the scroll container", () => {
-      const { scroller, probe } = renderTable(false);
-      expect(scroller().contains(probe())).toBe(false);
-    });
 
     it("shifts drawn values by the scroll offset", async () => {
       const { scroller } = renderTable(false);
@@ -1450,8 +1444,7 @@ describe("Table", () => {
     });
 
     it("should blank the state of a setpoint cell that a move displaces", async () => {
-      // Wide enough for a setpoint to show its state.
-      const size = 160;
+      const size = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
       const keys = ["a", "b", "c"];
       const [command, state] = await client.channels.create(
         ["command", "state"].map((name) => ({

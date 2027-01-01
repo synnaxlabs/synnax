@@ -26,9 +26,8 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-// Copy is a request that reads records to make what it writes, as a copy or a replace
-// does.
-type Copy interface {
+// Reads is a request that reads records.
+type Reads interface {
 	// Sources returns the records that the request reads.
 	Sources() []resource.ID
 }
@@ -71,7 +70,7 @@ type Rehearsal interface {
 //     needs none for a record that stays on it;
 //   - retrieve on each record that a request implementing Named names, before apply
 //     runs;
-//   - retrieve on each source of a request that implements Copy;
+//   - retrieve on each source of a request that implements Reads;
 //   - retrieve on each record that a response implementing Returns holds and the
 //     transaction did not change.
 //
@@ -108,8 +107,8 @@ func write[RQ, RS freighter.Payload](
 			res, zero RS
 			sources   []resource.ID
 		)
-		if c, ok := any(req).(Copy); ok {
-			sources = c.Sources()
+		if r, ok := any(req).(Reads); ok {
+			sources = r.Sources()
 		}
 		if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			if n, ok := any(req).(Named); ok {

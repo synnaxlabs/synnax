@@ -297,6 +297,13 @@ func WhereToPB(r task.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -377,6 +384,13 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return task.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
@@ -636,6 +650,7 @@ func TaskToPB(
 		return nil, err
 	}
 	pb := &Task{
+		Handle:     r.Handle,
 		Name:       r.Name,
 		Type:       r.Type,
 		ConfigHash: r.ConfigHash,
@@ -677,6 +692,7 @@ func TaskFromPB(
 	if err != nil {
 		return task.Task{}, err
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	r.Type = pb.Type
 	r.ConfigHash = pb.ConfigHash

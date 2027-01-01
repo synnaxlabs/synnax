@@ -107,6 +107,8 @@ should_ignore_file() {
     local relative_path="${file#$GIT_ROOT/}"
     local pattern
     for pattern in ${IGNORE_PATTERNS[@]+"${IGNORE_PATTERNS[@]}"}; do
+        # Each pattern is a glob, so it has no quotes.
+        # shellcheck disable=SC2254
         case "$relative_path" in
             $pattern) return 0 ;;
         esac

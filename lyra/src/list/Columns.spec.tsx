@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -57,8 +58,12 @@ describe("List.Columns", () => {
 
     it("should line up the heading of a field column with the field's text", () => {
       const spans = headings().querySelectorAll(".lyra-list__cells > span");
-      expect(spans[0].classList.contains("lyra-list__heading--field")).toBe(true);
-      expect(spans[2].classList.contains("lyra-list__heading--field")).toBe(false);
+      expect(mustAt(spans, 0).classList.contains("lyra-list__heading--field")).toBe(
+        true,
+      );
+      expect(mustAt(spans, 2).classList.contains("lyra-list__heading--field")).toBe(
+        false,
+      );
     });
 
     it("should leave room for the checkbox of checkable items", () => {
