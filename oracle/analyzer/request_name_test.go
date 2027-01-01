@@ -15,7 +15,7 @@ import (
 	. "github.com/synnaxlabs/oracle/testutil"
 )
 
-var _ = Describe("Request option breaker", func() {
+var _ = Describe("Request option names", func() {
 	analyze := func(options string) (bool, string) {
 		loader := NewMockFileLoader()
 		AddFilterSchema(loader)

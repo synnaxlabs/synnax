@@ -177,7 +177,7 @@ func planB2Delete(
 		Exec(ctx, tx)
 }
 
-var _ = Describe("Planned delete breaker 2", func() {
+var _ = Describe("Planned delete with changed holders", func() {
 	var (
 		db       *gorp.DB
 		channels *gorp.Table[uint32, *b2Channel]

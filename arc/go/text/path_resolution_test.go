@@ -25,7 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Bare channel paths (breaker)", func() {
+var _ = Describe("Resolution of bare channel paths", func() {
 	channel := func(name string, t types.Type, id int) symbol.Symbol {
 		return symbol.Symbol{Name: name, Kind: symbol.KindChannel, Type: t, ID: id}
 	}
@@ -45,7 +45,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)
 	}
 
-	It("B1 reports a missing three-segment path under an imported module as E4011",
+	It("Should report a missing three-segment path under an imported module as E4011",
 		func(ctx SpecContext) {
 			_, diagnostics := analyze(
 				ctx,
@@ -59,7 +59,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 				ToNot(ContainSubstring(`module "math" is not imported`))
 		})
 
-	It("B2 reports a missing bare path at an authority entry as E4011", func(
+	It("Should report a missing bare path at an authority entry as E4011", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(
@@ -72,7 +72,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)), diagnostics.String())
 	})
 
-	It("B3 rejects an authority entry that names a module constant", func(
+	It("Should reject an authority entry that names a module constant", func(
 		ctx SpecContext,
 	) {
 		inter, diagnostics := analyze(
@@ -83,7 +83,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		Expect(diagnostics.Ok()).To(BeFalse(), "authorities: %v", inter.Authorities)
 	})
 
-	It("B5 compiles a path that names a member of a module it does not import", func(
+	It("Should compile a path that names a member of a module it does not import", func(
 		ctx SpecContext,
 	) {
 		source := "func f() {\n    stand.valve_cmd = math.inf\n}\nstand.trig -> f()"
@@ -101,7 +101,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		MustSucceed(compiler.Compile(ctx, inter))
 	})
 
-	It("B4 names a missing path with the text that D-286 approved", func(
+	It("Should name a missing path in its message", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(ctx, "stand.pt_02 -> stand.valve_cmd")
@@ -111,7 +111,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)), diagnostics.String())
 	})
 
-	It("C1 refuses a bare path whose last segment is the keyword for", func(
+	It("Should refuse a bare path whose last segment is the keyword for", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(ctx, "stand.for -> stand.valve_cmd")
@@ -124,7 +124,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		))
 	})
 
-	It("C2 compiles a bare path in a format string placeholder", func(
+	It("Should compile a bare path in a format string placeholder", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(
@@ -135,21 +135,24 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
 	})
 
-	It("C6 compiles a bare path with a dashed segment when dashed names are on", func(
-		ctx SpecContext,
-	) {
-		cfg := parser.Config{AllowDashedNames: true}
-		source := "func f() {\n    y := stand.pt-01\n}\nstand.trig -> f()\n"
-		root := NewRoot(nil, append(
-			[]symbol.Symbol{channel("stand.pt-01", types.Chan(types.F64()), 70)},
-			channels...,
-		)...)
-		parsed := MustSucceed(text.Parse(text.Text{Raw: source}, cfg))
-		_, diagnostics := text.Analyze(ctx, parsed, root, cfg)
-		Expect(diagnostics).To(HaveNoDiagnostics())
-	})
+	It(
+		"Should compile a bare path with a dashed segment when dashed names are on",
+		func(
+			ctx SpecContext,
+		) {
+			cfg := parser.Config{AllowDashedNames: true}
+			source := "func f() {\n    y := stand.pt-01\n}\nstand.trig -> f()\n"
+			root := NewRoot(nil, append(
+				[]symbol.Symbol{channel("stand.pt-01", types.Chan(types.F64()), 70)},
+				channels...,
+			)...)
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}, cfg))
+			_, diagnostics := text.Analyze(ctx, parsed, root, cfg)
+			Expect(diagnostics).To(HaveNoDiagnostics())
+		},
+	)
 
-	It("B6 rejects an assignment to a module constant through a bare path", func(
+	It("Should reject an assignment to a module constant through a bare path", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(
@@ -159,7 +162,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		Expect(diagnostics.Ok()).To(BeFalse())
 	})
 
-	It("P1 rejects a bare authority entry that names a function", func(
+	It("Should reject a bare authority entry that names a function", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(

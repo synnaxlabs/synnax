@@ -80,7 +80,7 @@ func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *b3Guard] {
 	}))
 }
 
-var _ = Describe("Planned delete breaker 3", func() {
+var _ = Describe("Planned delete with a stale plan", func() {
 	var (
 		db          *gorp.DB
 		channels    *gorp.Table[uint32, *b2Channel]
@@ -207,7 +207,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		}
 	}
 
-	Describe("Findings", func() {
+	Describe("Agreement with a fresh walk", func() {
 		It("Should refuse the delete of a channel with a plan made for another "+
 			"channel", func(ctx SpecContext) {
 			Expect(tasks.NewCreate().
@@ -314,7 +314,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 		})
 	})
 
-	Describe("Cases that hold", func() {
+	Describe("Changes after the plan", func() {
 		It("Should refuse with a Restrict holder that WrapWriter writes after the plan",
 			func(ctx SpecContext) {
 				Expect(planThenDelete(ctx, func(tx gorp.Tx) error {

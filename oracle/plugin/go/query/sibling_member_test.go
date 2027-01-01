@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("@group namespaced breaker 2", func() {
+var _ = Describe("@group namespaced members", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
