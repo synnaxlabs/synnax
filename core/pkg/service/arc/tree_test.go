@@ -263,11 +263,13 @@ var _ = Describe("Files of a tree", func() {
 						channel.UnitUse{Channel: b, Unit: ignored},
 					))
 				By("Changing an Arc that reads one of them in the unit of now")
-				id := MustSucceed(write(ctx, strings.Replace(
+				purge := func(content string) string {
+					return strings.Replace(content, "interlock", "purge", 1)
+				}
+				id := MustSucceed(write(ctx, purge(
 					file("arc-automation", "tree_a -> tree_a\n", ""),
-					"interlock", "purge", 1,
 				), inProject()))
-				Expect(write(ctx, old, update(id))).To(Equal(id))
+				Expect(write(ctx, purge(old), update(id))).To(Equal(id))
 				Expect(retrieve(ctx, id).Units).
 					To(ConsistOf(channel.UnitUse{Channel: b, Unit: ignored}))
 			})

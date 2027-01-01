@@ -166,8 +166,8 @@ type RetiredIndexes struct {
 // From any other file, it makes a new global Arc in the root folder, with no task.
 //
 // An Arc reads a channel that the file names no unit for in the unit that the channel
-// has now. An Arc of a file older than versions.PathVersion ignores the unit, since its
-// numbers are from before it. The Arc opts.Record keeps the unit that it has.
+// has now. The Arc of a file older than versions.PathVersion ignores that unit, since
+// its numbers are from before it. The Arc opts.Record keeps the unit that it has.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
@@ -181,21 +181,27 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		if opts.Tree && !fields.old {
+		old := env.Version < versions.PathVersion
+		if opts.Tree && !old {
 			return s.writeTree(ctx, tx, a, fields, opts)
 		}
 		var reads, writes []channel.Key
-		if fields.old {
+		if old {
 			var err error
 			if reads, writes, err = s.convertOld(ctx, tx, &a, opts); err != nil {
 				return resource.ID{}, err
 			}
+			b := a.Base()
+			if b.Units, err = s.unitsOfOldFile(ctx, tx, a); err != nil {
+				return resource.ID{}, err
+			}
+			a.SetBase(b)
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		key, err := s.writeAlone(ctx, tx, a, fields, opts)
+		key, err := s.writeAlone(ctx, tx, a, fields.units, opts)
 		if err != nil {
 			return resource.ID{}, err
 		}
@@ -208,13 +214,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// writeAlone writes a, the Arc of a file with fields that is not a file of a tree at a
-// version of trees, and returns its key.
+// writeAlone writes a, the Arc of a file that is not a file of a tree at a version of
+// trees, and returns its key. units are the units of the file.
 func (s *Service) writeAlone(
 	ctx context.Context,
 	tx gorp.Tx,
 	a Arc,
-	fields treeFields,
+	units []channelversions.FileUnit,
 	opts imex.ImportOptions,
 ) (Key, error) {
 	if opts.Tree {
@@ -226,7 +232,7 @@ func (s *Service) writeAlone(
 	}
 	b := a.Base()
 	var err error
-	if b.Units, err = s.unitsOfFile(ctx, tx, a, fields, nil); err != nil {
+	if b.Units, err = s.unitsOfFile(ctx, tx, a, units, nil); err != nil {
 		return Key{}, err
 	}
 	a.SetBase(b)
@@ -271,7 +277,7 @@ func (s *Service) decodeFile(
 		return Arc{}, treeFields{}, err
 	}
 	if env.Version < versions.PathVersion {
-		return a, treeFields{old: true}, nil
+		return a, treeFields{}, nil
 	}
 	if fields, err = env.Decode[treeFields](); err != nil {
 		return Arc{}, treeFields{}, err

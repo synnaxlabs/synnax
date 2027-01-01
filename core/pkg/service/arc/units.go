@@ -530,14 +530,10 @@ func (s *Service) movedUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	before, after []channel.UnitUse,
-) ([]channel.ProgramChange, error) {
+) (changes []channel.ProgramChange, err error) {
 	channels, err := s.retrieveChannels(ctx, snap, lo.Map(
 		before, func(u channel.UnitUse, _ int) channel.Key { return u.Channel },
 	))
-	if err != nil {
-		return nil, err
-	}
-	var changes []channel.ProgramChange
 	for _, c := range channels {
 		// An ignored unit has no text in UnitOf, but its key names the first unit.
 		was, _ := channel.UnitOf(c, before)
@@ -548,7 +544,7 @@ func (s *Service) movedUnits(
 			)})
 		}
 	}
-	return changes, nil
+	return changes, err
 }
 
 // compareUnits returns what changes in a as if next were its base, with the units of
