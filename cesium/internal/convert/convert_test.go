@@ -1956,6 +1956,31 @@ var _ = Describe("Read", func() {
 			)).To(HaveLen(1))
 		})
 
+		It("Should keep each data sample at its own stamp, where an index record "+
+			"whose start a power cut left as zeros lost its first and last stamps",
+			func() {
+				root.channel(idx(1))
+				// The stamps at 367 and 377 are lost.
+				root.file(1, 1, stamps(0, 369, 371, 373, 375, 0))
+				// A sector of zeros holds the first 59 records and the first 2 bytes of
+				// the last one of each key, whose start was 367.
+				root.pointers(1, append(make([]old, 59), old{0, 378, 1, 0, 48})...)
+				root.channel(data(telem.Int64T))
+				root.file(
+					2,
+					1,
+					telem.NewSeriesV[int64](367, 369, 371, 373, 375, 377).Data,
+				)
+				root.pointers(2, append(make([]old, 59), old{0, 378, 1, 0, 48})...)
+				s, _ := read()
+				Expect(s.Channels).To(HaveLen(2))
+				Expect(pointersOf(s.Channels[1], 0)).To(ConsistOf(SatisfyAll(
+					HaveField("Alignment", telem.NewAlignment(1, 0)),
+					HaveField("Offset", uint32(0)),
+					HaveField("Samples", uint32(6)),
+				)))
+			})
+
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))
 			root.file(1, 1, stamps(1, 2))
