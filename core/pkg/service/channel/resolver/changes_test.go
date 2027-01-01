@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -22,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Relabeled", func() {
+var _ = Describe("WithChanges", func() {
 	var pressure, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
@@ -45,9 +46,14 @@ var _ = Describe("Relabeled", func() {
 	}
 	relabeled := func(units ...channel.UnitUse) symbol.Resolver {
 		GinkgoHelper()
-		return resolver.Relabeled(
+		return resolver.WithChanges(
 			resolver.New(svc, db, nil, units...),
-			MustSucceed(channel.LabelUnit(pressure, 0, "bar")),
+			channel.Changes{
+				{
+					Prev: pressure,
+					Next: MustSucceed(channel.LabelUnit(pressure, 0, "bar")),
+				},
+			},
 			units...,
 		)
 	}
@@ -59,6 +65,29 @@ var _ = Describe("Relabeled", func() {
 		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Name)))).To(Equal("bar"))
 		Expect(unitOf(MustSucceed(r.ResolveKey(ctx, uint32(pressure.Key()))))).
 			To(Equal("bar"))
+	})
+
+	It("Should give each of several channels its new type", func(ctx SpecContext) {
+		retyped := other
+		retyped.DataType = telem.Int16T
+		r := resolver.WithChanges(
+			resolver.New(svc, db, nil),
+			channel.Changes{
+				{
+					Prev: pressure,
+					Next: MustSucceed(channel.LabelUnit(pressure, 0, "bar")),
+				},
+				{Prev: other, Next: retyped},
+			},
+		)
+		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Name)))).To(Equal("bar"))
+		Expect(MustSucceed(r.Resolve(ctx, other.Name)).Type.Unwrap().Kind).
+			To(Equal(types.KindI16))
+	})
+
+	It("Should return the resolver for no changes", func() {
+		r := resolver.New(svc, db, nil)
+		Expect(resolver.WithChanges(r, nil)).To(BeIdenticalTo(r))
 	})
 
 	It("Should leave the unit of another channel", func(ctx SpecContext) {

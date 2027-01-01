@@ -40,6 +40,7 @@ public:
     /// Store certificate file, in any directory. Calls the Core only when the
     /// identities or the rack name changed since the last sync that succeeded.
     /// @param rack_name the name of the rack, which starts the name of each record.
+    /// Empty when the Driver does not know it yet.
     [[nodiscard]] x::errors::Error sync(const std::string &rack_name);
 
 private:
