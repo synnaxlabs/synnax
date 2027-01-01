@@ -25,7 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func() {
+var _ = Describe("Bare paths in the calculation graph", Ordered, func() {
 	var (
 		pdb     *gorp.DB
 		psvc    *channel.Service
@@ -77,7 +77,8 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		return len(statuses) > 0
 	}
 
-	DescribeTable("G1 heals a calculation when the channel at its path is made again",
+	DescribeTable(
+		"Should heal a calculation when the channel at its path is made again",
 		func(ctx SpecContext, dep, ref string, inStand bool) {
 			p.openGraph(ctx)
 			first := create(ctx, dep, inStand)

@@ -29,12 +29,12 @@ import (
 )
 
 type (
-	breaker3Int   int64
-	breaker3Uint  uint32
-	breaker3Float float64
+	namedInt   int64
+	namedUint  uint32
+	namedFloat float64
 )
 
-var _ = Describe("Channel reference breaker 3", Ordered, func() {
+var _ = Describe("Channel reference of a node input", Ordered, func() {
 	var (
 		k    channel.Key
 		made int
@@ -182,11 +182,11 @@ var _ = Describe("Channel reference breaker 3", Ordered, func() {
 		Entry("float64 MaxFloat64", of(math.MaxFloat64)),
 		Entry("float64 1 << 53", of(float64(1<<53))),
 		Entry("float64 1<<53 + 2", of(float64(1<<53+2))),
-		Entry("named int 42", of(breaker3Int(42))),
-		Entry("named int -42", of(breaker3Int(-42))),
-		Entry("named uint 42", of(breaker3Uint(42))),
-		Entry("named float 42", of(breaker3Float(42))),
-		Entry("named float 42.5", of(breaker3Float(42.5))),
+		Entry("named int 42", of(namedInt(42))),
+		Entry("named int -42", of(namedInt(-42))),
+		Entry("named uint 42", of(namedUint(42))),
+		Entry("named float 42", of(namedFloat(42))),
+		Entry("named float 42.5", of(namedFloat(42.5))),
 		Entry("true", of(true)),
 		Entry("false", of(false)),
 		Entry("nil", of(nil)),

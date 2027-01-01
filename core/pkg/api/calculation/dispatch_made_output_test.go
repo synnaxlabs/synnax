@@ -43,7 +43,7 @@ func readFramer(ctx SpecContext, u user.User, channels ...channel.Channel) {
 	)
 }
 
-var _ = Describe("Calculation breaker d3", func() {
+var _ = Describe("Dispatch and made outputs of a calculation", func() {
 	// A client settles its own echo against the actions it sent and the actions the
 	// dispatch response says the Core added, as the channel, schematic, and task
 	// dispatches return them.

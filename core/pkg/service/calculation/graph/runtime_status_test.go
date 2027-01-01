@@ -53,7 +53,7 @@ func waitForBatch(g *graph.Graph, name string) <-chan struct{} {
 	return done
 }
 
-var _ = Describe("Runtime status breaker a4", func() {
+var _ = Describe("Runtime status", func() {
 	report := func(name string) *calculation.Status {
 		return &calculation.Status{
 			Name:    name,

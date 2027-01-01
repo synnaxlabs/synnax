@@ -26,7 +26,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation breaker", func() {
+var _ = Describe("Calculation read access", func() {
 	It(
 		"Should deny a read of a calculation whose record, edited through the "+
 			"calculation API, reads a channel the subject cannot read",

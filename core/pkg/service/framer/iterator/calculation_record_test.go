@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Iterator breaker", func() {
+var _ = Describe("Calculation record", func() {
 	It("Should compute a calculation that only its record holds", func(
 		ctx SpecContext,
 	) {

@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Writer breaker", func() {
+var _ = Describe("Operation resets", func() {
 	var (
 		node     disttestutil.Node
 		channels *channel.Service

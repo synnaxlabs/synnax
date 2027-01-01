@@ -32,7 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Compile keys lifecycle", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	deleteLater := func(key arc.Key) {
 		DeferCleanup(func(ctx SpecContext) {

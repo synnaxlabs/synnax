@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Graph breaker", func() {
+var _ = Describe("Operation resets", func() {
 	// save creates the channels and saves the calculations in order through the
 	// calculation writer. It returns the error of the first save that fails, since the
 	// save refuses what the graph cannot run.

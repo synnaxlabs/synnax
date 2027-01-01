@@ -26,7 +26,7 @@ import (
 // deployMarker marks the context of the compile that hands a Driver its program.
 type deployMarker struct{}
 
-var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Compile keys of a running Arc", Ordered, ContinueOnFailure, func() {
 	var in, out, other channel.Channel
 	createArc := func(ctx SpecContext, b arc.Base) arc.Arc {
 		GinkgoHelper()

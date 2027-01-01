@@ -35,7 +35,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation batch breaker", func() {
+var _ = Describe("Calculation batch", func() {
 	virtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{

@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation records upgrade breaker", func() {
+var _ = Describe("Calculation operations upgrade", func() {
 	It("Should open a v0.62 store whose calculation resets on a key never issued", func(
 		ctx SpecContext,
 	) {

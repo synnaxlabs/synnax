@@ -32,7 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Rack fetch", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
