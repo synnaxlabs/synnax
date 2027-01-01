@@ -229,9 +229,11 @@ var _ = Describe("Files of a tree", func() {
 					id := MustSucceed(write(ctx, content(unit), inProject()))
 					Expect(retrieve(ctx, id).Units).To(ConsistOf(units))
 					By("Changing an Arc that has other units")
-					other := strings.Replace(content("kPa"), "interlock", "purge", 1)
-					id = MustSucceed(write(ctx, other, inProject()))
-					Expect(write(ctx, content(unit), update(id))).To(Equal(id))
+					purge := func(unit string) string {
+						return strings.Replace(content(unit), "interlock", "purge", 1)
+					}
+					id = MustSucceed(write(ctx, purge("kPa"), inProject()))
+					Expect(write(ctx, purge(unit), update(id))).To(Equal(id))
 					Expect(retrieve(ctx, id).Units).To(ConsistOf(units))
 				},
 				Entry("when the channel has it now", "bar"),
@@ -267,18 +269,15 @@ var _ = Describe("Files of a tree", func() {
 				Expect(retrieve(ctx, id).Units).To(Equal(entry.Base().Units))
 			})
 
-			It(
-				"Should keep the unit that the Arc follows when no compile read it",
-				func(
-					ctx SpecContext,
-				) {
-					id := MustSucceed(write(ctx, content("bar"), inProject()))
-					Expect(write(
-						ctx, file("arc-automation", raw+"// End\n", ""), update(id),
-					)).To(Equal(id))
-					Expect(retrieve(ctx, id).Units).To(BeEmpty())
-				},
-			)
+			It("Should keep the units of an Arc that no compile read", func(
+				ctx SpecContext,
+			) {
+				id := MustSucceed(write(ctx, content("bar"), inProject()))
+				Expect(write(
+					ctx, file("arc-automation", raw+"// End\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
+			})
 		})
 
 		It("Should give the Arc the name of the file", func(ctx SpecContext) {
