@@ -229,6 +229,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 	r.disconnects = []observe.Disconnect{
 		cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
 		cfg.DB.Observe().OnChange(r.onCommit),
+		cfg.Link.Connected().OnChange(r.onConnected),
 	}
 	return r, nil
 }
@@ -246,6 +247,15 @@ func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
 		w.changed.Store(true)
 	}
 	r.look()
+}
+
+// onConnected makes the worker of the link with key, which came up, try again now.
+func (r *Runtime) onConnected(_ context.Context, key link.Key) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if w, ok := r.workers[key]; ok {
+		w.waker.wake()
+	}
 }
 
 // changesCopies reports whether c changed a record that decides what is copied, or
@@ -542,7 +552,7 @@ func (r *Runtime) wakeWorker(key link.Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if w, ok := r.workers[key]; ok {
-		w.wake()
+		w.waker.wake()
 	}
 	r.look()
 }

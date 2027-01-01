@@ -266,6 +266,7 @@ func (p *progress) work(ctx context.Context, t Target) error {
 	}
 	claimed := false
 	for {
+		woken := t.Woken()
 		if !claimed {
 			err = p.claim(ctx, t)
 			claimed = err == nil
@@ -285,7 +286,7 @@ func (p *progress) work(ctx context.Context, t Target) error {
 		}
 		p.report(err)
 		if err != nil {
-			if !brk.Wait(ctx) {
+			if !brk.WaitOr(ctx, woken) {
 				return nil
 			}
 			continue

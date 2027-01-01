@@ -50,6 +50,9 @@ type bench struct {
 	proxy       *testutil.Proxy
 	// changed gets a value when the Core behind the link is not the target any more.
 	changed chan struct{}
+	// retry is the wait after a failure, which also wake ends.
+	retry time.Duration
+	wake  chan struct{}
 }
 
 func (b *bench) config() ranges.Config {
@@ -61,7 +64,7 @@ func (b *bench) config() ranges.Config {
 		Label:      b.here.Label,
 		Color:      b.here.Color,
 		ClusterKey: b.here.ClusterKey,
-		Retry:      breaker.Config{BaseInterval: 10 * time.Millisecond, Scale: 1},
+		Retry:      breaker.Config{BaseInterval: b.retry, Scale: 1},
 	}
 }
 
@@ -111,6 +114,7 @@ func (b *bench) startTo(
 	// The ctx of a spec ends before its cleanups, and a copy outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
 		Core: core, Identity: id, Link: b.link, From: from,
+		Woken:    func() <-chan struct{} { return b.wake },
 		OnChange: func() { b.changed <- struct{}{} },
 	})
 	stop = sync.OnceFunc(func() {
@@ -272,6 +276,7 @@ var _ = Describe("Ranges", func() {
 		b = &bench{
 			here: testutil.Serve(ctx, "Engine"), there: testutil.Serve(ctx, "Lab"),
 			changed: make(chan struct{}, 1),
+			retry:   10 * time.Millisecond, wake: make(chan struct{}),
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		// One registry at a time can hold the progress of a Core.
@@ -613,6 +618,24 @@ var _ = Describe("Ranges", func() {
 			Expect(MustSucceed(find(ctx, b.there, r.Key)).Name).To(Equal("Edit 199"))
 			Expect(MustSucceed(find(ctx, b.there, made.Key)).Name).
 				To(Equal("Name 199"))
+		})
+		It("Should try again at once after a cut when it is woken", func(
+			ctx SpecContext,
+		) {
+			b.retry = time.Hour
+			b.open(ctx)
+			b.start(ctx, 0)
+			b.settled(ctx)
+			b.proxy.Cut()
+			made := createRange(ctx, b.here, ranger.Range{Name: "During the cut"})
+			wake := sync.OnceFunc(func() { close(b.wake) })
+			DeferCleanup(b.here.Link.Connected().OnChange(
+				func(context.Context, link.Key) { wake() },
+			))
+			b.proxy.Restore()
+			b.settled(ctx)
+			Expect(MustSucceed(find(ctx, b.there, made.Key)).Name).
+				To(Equal("During the cut"))
 		})
 		It("Should keep what changes while the copy is stopped", func(ctx SpecContext) {
 			r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})

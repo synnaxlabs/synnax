@@ -141,6 +141,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Retry breaker.Config
+	// Woken returns a channel that closes once a new attempt can help, as when the link
+	// came up. That ends the wait after a failed attempt, and the next one is short
+	// again.
+	//
+	// [OPTIONAL] - Defaults to a channel that never closes.
+	Woken func() <-chan struct{}
 	// MaxLag is how long a live sample may wait for the line. Above it, only the newest
 	// ones go on, and the others become late spans.
 	//
@@ -172,6 +178,7 @@ var (
 		CommitInterval: 5 * telem.Second,
 		ScanInterval:   5 * telem.Second,
 		QuietTime:      telem.Minute,
+		Woken:          func() <-chan struct{} { return nil },
 		Retry: breaker.Config{
 			BaseInterval: 500 * time.Millisecond,
 			MaxInterval:  10 * time.Second,
@@ -196,6 +203,7 @@ func (c Config) Override(other Config) Config {
 	c.Positions = override.Nil(c.Positions, other.Positions)
 	c.Start = override.Numeric(c.Start, other.Start)
 	c.Name = override.String(c.Name, other.Name)
+	c.Woken = override.Nil(c.Woken, other.Woken)
 	c.MaxLag = override.Numeric(c.MaxLag, other.MaxLag)
 	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
 	c.ScanInterval = override.Numeric(c.ScanInterval, other.ScanInterval)
@@ -335,6 +343,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		return err
 	}
 	for {
+		woken := e.cfg.Woken()
 		err := e.attempt(ctx)
 		if errors.Is(err, ErrRefused) {
 			return err
@@ -350,7 +359,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				clear(e.blocked)
 			})
 		}
-		if !brk.Wait(ctx) {
+		if !brk.WaitOr(ctx, woken) {
 			return nil
 		}
 	}

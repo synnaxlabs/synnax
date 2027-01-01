@@ -73,6 +73,7 @@ func (w *worker) readBack(
 	brk *breaker.Breaker,
 ) {
 	for {
+		woken := w.waker.woken()
 		refused, reduced, err := w.tryReadBack(ctx, there, to, tr)
 		if err == nil {
 			to.progress.endBack(ctx, w.backResult(ctx, refused, reduced))
@@ -85,7 +86,7 @@ func (w *worker) readBack(
 			)}
 		}
 		to.progress.sayBack(ctx, back)
-		if !brk.Wait(ctx) {
+		if !brk.WaitOr(ctx, woken) {
 			return
 		}
 	}

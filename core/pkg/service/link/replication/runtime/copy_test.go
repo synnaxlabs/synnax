@@ -191,6 +191,15 @@ func (s *sender) stopCopies(ctx context.Context, to replication.Destination) {
 	s.awaitPolicies(ctx)
 }
 
+// awaitNoLink waits until the status of the copy over the link with key says that the
+// link is not connected.
+func (s *sender) awaitNoLink(ctx context.Context, key link.Key) {
+	GinkgoHelper()
+	Eventually(s.statusOf).WithArguments(ctx, key).
+		WithTimeout(20 * time.Second).
+		Should(HaveField("Message", "The link is not connected"))
+}
+
 // reopen closes the runtime of s and opens a new one, as a restart of the Core does.
 func (s *sender) reopen(ctx context.Context) {
 	GinkgoHelper()
@@ -624,6 +633,39 @@ var _ = Describe("Copy", func() {
 		)))
 		here.restore(through)
 		here.arrive(ctx, other, keys, 1, 2)
+	})
+
+	It("Should go on as soon as its link is up", func(ctx SpecContext) {
+		through := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, wholeCore(through))
+		here.arrive(ctx, other, keys, 1)
+		here.cut(through)
+		// From here on, only the link can end a wait in time.
+		here.isSlow = true
+		here.reopen(ctx)
+		here.store(ctx, keys, 9)
+		here.awaitNoLink(ctx, through)
+		here.restore(through)
+		here.arrive(ctx, other, keys, 1, 9)
+	})
+
+	It("Should go on as soon as its link is up again after a cut", func(
+		ctx SpecContext,
+	) {
+		here.isSlow = true
+		here.reopen(ctx)
+		through := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, wholeCore(through))
+		here.arrive(ctx, other, keys, 1)
+		here.cut(through)
+		here.store(ctx, keys, 9)
+		here.awaitNoLink(ctx, through)
+		here.restore(through)
+		here.arrive(ctx, other, keys, 1, 9)
 	})
 
 	It("Should hold back a lost channel until a rebuilt Core takes it again", func(
