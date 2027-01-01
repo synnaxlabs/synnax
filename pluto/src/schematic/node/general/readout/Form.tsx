@@ -9,7 +9,6 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -50,38 +49,12 @@ const TelemForm = (): ReactElement => {
 
 const TextFields = (): ReactElement => {
   const t = Theming.use();
-  const fill = Color.useResolve()(
-    Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
-  );
+  const fillColor = Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined;
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Text.FormFields path={path} fallback={theme.textOn(t, t.colors.gray.l11, fill)} />
   );
 };
-
-// The width is automatic until a person types one or drags the side of the readout.
-const WidthField = (): ReactElement => (
-  <Base.Field path={path.inlineSize} label="Width" padHelpText={false}>
-    {({ value, onChange }) => {
-      const auto = value == null;
-      const clear = (): void => onChange(undefined);
-      return (
-        <Input.Numeric
-          {...Form.VALUE_WIDTH_INPUT_PROPS}
-          value={value}
-          onChange={onChange}
-          onClear={clear}
-          // A drag with no width to start from would start at zero.
-          showDragHandle={!auto}
-          endContent={
-            auto ? <Input.AutoBadge /> : Form.VALUE_WIDTH_INPUT_PROPS.endContent
-          }
-        >
-          {!auto && <Input.AutoButton onClick={clear} />}
-        </Input.Numeric>
-      );
-    }}
-  </Base.Field>
-);
 
 export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
@@ -101,7 +74,11 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
               fallback={colorFallbacks.strokeColor}
             />
             <Form.FillField />
-            <WidthField />
+            <Form.AutoWidthField
+              path={path.inlineSize}
+              label="Width"
+              inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
+            />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>

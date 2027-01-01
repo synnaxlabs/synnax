@@ -253,6 +253,22 @@ math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on
 units uses the values before they wrap, and its arithmetic result wraps: `a > s`
 compares 180 with `s`.
 
+A series converts as a number does, element by element, in a write and in a calculation.
+The result is a new series:
+
+```arc
+delays := [1s, 2s] // series i64 s
+limits series i64 ms := delays // [1000, 2000]
+limits += delays // [2000, 4000]
+late := delays > 1500ms // [false, true]
+```
+
+An integer that converts by a factor that is not whole, or to a larger unit, truncates
+toward zero with warning `W2002`. An element that does not fit its type wraps, with each
+factor, in a write and before an operator uses it. A 64-bit element that converts by a
+factor that is not whole stops at the bounds of the type instead. A series of time spans
+does not take a rate or a series of rates (`E2008`).
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.

@@ -84,21 +84,6 @@ var _ = Describe("Units", func() {
 		return out
 	}
 
-	// span returns the range of samples of unit at each second from start to end.
-	span := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
-		return cesium.UnitRange{
-			Unit:      unit,
-			TimeRange: telem.TimeRange{Start: start * s, End: (end-1)*s + 1},
-		}
-	}
-	// goOn returns a span that starts at the end of the one before it, a second before
-	// its first sample.
-	goOn := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
-		u := span(unit, start, end)
-		u.TimeRange.Start = (start-1)*s + 1
-		return u
-	}
-
 	Describe("On a small DB", func() {
 		var (
 			fs        xfs.FS
@@ -249,20 +234,12 @@ var _ = Describe("Units", func() {
 				write(ctx, psi, 50, telem.NewSeriesV(9.0))
 			})
 
-			DescribeTable("Should give the stretches of a time range in time order",
-				func(ctx SpecContext, tr telem.TimeRange, want ...cesium.UnitRange) {
+			DescribeTable("Should give each unit of a time range once, in time order",
+				func(ctx SpecContext, tr telem.TimeRange, want ...uint16) {
 					Expect(db.Units(ctx, data, tr)).To(HaveExactElements(want))
 				},
-				Entry("over every sample", telem.TimeRangeMax,
-					span(psi, 10, 22),
-					span(bar, 30, 32),
-					span(0, 40, 41),
-					span(psi, 50, 51),
-				),
-				Entry("cut at both ends", (11*s).Range(31*s),
-					span(psi, 11, 22),
-					cesium.UnitRange{Unit: bar, TimeRange: (30 * s).Range(31 * s)},
-				),
+				Entry("over every sample", telem.TimeRangeMax, psi, bar, uint16(0)),
+				Entry("cut at both ends", (21*s).Range(31*s), psi, bar),
 				Entry("with no sample", (32*s).Range(40*s)),
 				Entry("of no length", (30*s).Range(30*s)),
 			)
@@ -272,11 +249,7 @@ var _ = Describe("Units", func() {
 			) {
 				write(ctx, bar, 15, telem.NewSeriesV(3.5))
 				Expect(db.Units(ctx, data, (0 * s).Range(25*s))).
-					To(Equal([]cesium.UnitRange{
-						span(psi, 10, 13),
-						span(bar, 15, 16),
-						span(psi, 20, 22),
-					}))
+					To(Equal([]uint16{psi, bar}))
 			})
 
 			It("Should give nothing for a channel with no samples", func(
@@ -386,7 +359,7 @@ var _ = Describe("Units", func() {
 				expectUnits := func() {
 					GinkgoHelper()
 					Expect(r.db.Units(ctx, data, (10 * s).Range(13*s))).
-						To(Equal([]cesium.UnitRange{span(psi, 10, 13)}))
+						To(Equal([]uint16{psi}))
 					Expect(r.db.Units(ctx, data, (12*s + 1).Range(13*s))).To(BeEmpty())
 				}
 				expectUnits()
@@ -407,11 +380,8 @@ var _ = Describe("Units", func() {
 				MatchError(ContainSubstring("channel 2 in parts")),
 			))
 			r.hook.set(0, nil, nil)
-			Expect(
-				r.db.Units(ctx, data, telem.TimeRangeMax),
-			).To(Equal([]cesium.UnitRange{
-				span(psi, 10, 13), goOn(bar, 13, 16), goOn(0, 16, 19),
-			}))
+			Expect(r.db.Units(ctx, data, telem.TimeRangeMax)).
+				To(Equal([]uint16{psi, bar, 0}))
 		})
 	})
 

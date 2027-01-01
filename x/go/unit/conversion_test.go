@@ -95,6 +95,22 @@ var _ = Describe("Conversion", func() {
 		Entry("frequency and rotational speed", "Hz", "rpm"),
 	)
 
+	DescribeTable("Converts",
+		func(from, to string, want bool) {
+			Expect(unit.Converts(from, to)).To(Equal(want))
+			Expect(unit.Converts(to, from)).To(Equal(want))
+		},
+		Entry("two units of one quantity", "psi", "bar", true),
+		Entry("two spellings of one unit", "um", " µm ", true),
+		Entry("units of two quantities", "psi", "V", false),
+		Entry("units that differ in their zero", "psi", "psig", false),
+		Entry("one text that names no unit", "widgets", " widgets", true),
+		Entry("two texts that name no unit", "widgets", "gadgets", false),
+		Entry("a unit and a text that names none", "psi", "widgets", false),
+		Entry("no text", "", "", true),
+		Entry("a unit and no text", "psi", "", false),
+	)
+
 	It("Should change no value between two units of one size", func() {
 		value := 0.1 + 0.2
 		for _, u := range unit.Units() {

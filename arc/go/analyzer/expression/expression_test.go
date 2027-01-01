@@ -1899,7 +1899,7 @@ var _ = Describe("Expressions", func() {
 			`))
 			aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(nil))
 			analyzer.AnalyzeProgram(aCtx)
-			Expect(*aCtx.Diagnostics).To(BeEmpty(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("rejected boolean conversions",

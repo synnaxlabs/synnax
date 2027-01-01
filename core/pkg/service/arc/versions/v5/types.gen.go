@@ -14,6 +14,7 @@ package v5
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -21,10 +22,15 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern1 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for an Arc module.
 type Key = v4.Key
@@ -65,11 +71,15 @@ type Base struct {
 	// Key is the unique identifier for this module.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the module.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
 	Source Source `json:"source" msgpack:"source"`
 	// Folder is the key of the folder that holds the Arc.
 	Folder *uuid.UUID `json:"folder,omitzero" msgpack:"folder,omitempty"`
+	// Handle names the Arc in files, links, and scripts. The handle of a module is the
+	// last segment of its import path. It is unique in its folder. In a create, an
+	// empty handle asks the Core to make one from the name.
+	Handle string `json:"handle" msgpack:"handle"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -96,6 +106,11 @@ func (b *Base) SetDefaults() {
 func (b Base) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
+	v.MaxLength("handle", b.Handle, 128)
+	v.Ternary("handle", !validatePattern1.MatchString(string(b.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }

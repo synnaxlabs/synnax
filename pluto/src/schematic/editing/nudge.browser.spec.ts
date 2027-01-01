@@ -105,10 +105,10 @@ describe("Schematic editing", () => {
       await waitFor(async () => {
         const stored = (await s.stored()).edges[0].config.bends;
         expect(stored).toHaveLength(bends.length);
-        stored.forEach((b, i) => {
+        for (const [i, b] of stored.entries()) {
           expect(b.x).toBeCloseTo(bends[i].x, 1);
           expect(b.y).toBeCloseTo(bends[i].y, 1);
-        });
+        }
       });
 
     /** ends returns where the line leaves a and reaches b, in the diagram. */

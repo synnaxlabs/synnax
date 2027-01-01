@@ -387,7 +387,10 @@ func (p *printer) emitToken(
 	case parser.ArcLexerCOLON:
 		p.handleColon()
 	default:
-		p.handleDefault(tok, idx, tokens)
+		p.handleDefault(tok)
+	}
+	if p.needsNewlineAfter(tokType, idx, tokens) {
+		p.pendingBreak = true
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
@@ -1235,7 +1238,7 @@ func (p *printer) handleColon() {
 	p.needsSpace = true
 }
 
-func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) {
+func (p *printer) handleDefault(tok antlr.Token) {
 	tokType := tok.GetTokenType()
 	tokText := tok.GetText()
 
@@ -1282,10 +1285,6 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 	p.linePos += len(tokText)
 	p.atLineStart = false
 	p.needsSpace = false
-
-	if p.needsNewlineAfter(tokType, idx, tokens) {
-		p.writeNewline()
-	}
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
@@ -1331,9 +1330,12 @@ func (p *printer) needsNewlineAfter(tokType, idx int, tokens []antlr.Token) bool
 	nextTok := tokens[idx+1]
 	nextType := nextTok.GetTokenType()
 
+	// The line breaks of the source come before a token on a later line.
 	return tokType == parser.ArcLexerRBRACE &&
+		nextTok.GetLine() == lastLine(tokens[idx]) &&
 		(nextType == parser.ArcLexerFUNC || nextType == parser.ArcLexerSEQUENCE ||
 			nextType == parser.ArcLexerSTAGE || nextType == parser.ArcLexerAUTHORITY ||
+			nextType == parser.ArcLexerEXPORT || nextType == parser.ArcLexerSTRUCT ||
 			nextType == antlr.TokenEOF)
 }
 
@@ -1388,7 +1390,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 		return true
 	}
 
-	if prevType == parser.ArcLexerRBRACE && tokType == parser.ArcLexerELSE {
+	if prevType == parser.ArcLexerRBRACE && p.isWordToken(tokType) {
 		return true
 	}
 

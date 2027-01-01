@@ -60,6 +60,22 @@ class InvalidToken(AuthError):
     TYPE = AuthError.TYPE + ".invalid_token"
 
 
+class SessionRevoked(InvalidToken):
+    """Raised when a person ended the session. A client with a username and password
+    does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".session_revoked"
+
+
+class PasswordChanged(InvalidToken):
+    """Raised when the session ended because the password that opened it changed. A
+    client with a username and password does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".password_changed"
+
+
 class ExpiredToken(AuthError):
     """Raised when a token has expired."""
 
@@ -222,9 +238,16 @@ class GlobalLinkError(CrossedLinkError):
     TYPE = CrossedLinkError.TYPE + ".global"
 
 
-def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+def _too_large(
+    subject: Literal["change", "file", "unit"], e: freighter.RequestTooLarge
+) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "unit":
+        return (
+            f"the files of the unit have {e.size:,} bytes when compressed, and one "
+            f"request takes at most {e.limit:,}"
+        )
     if subject == "change":
         return "the change is larger than the Core takes in one request"
     return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
@@ -256,6 +279,10 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
     if encoded.type.startswith(AuthError.TYPE):
         if encoded.type.startswith(_InvalidCredentials.TYPE):
             return _InvalidCredentials(encoded.data)
+        if encoded.type.startswith(SessionRevoked.TYPE):
+            return SessionRevoked(encoded.data)
+        if encoded.type.startswith(PasswordChanged.TYPE):
+            return PasswordChanged(encoded.data)
         if encoded.type.startswith(InvalidToken.TYPE):
             return InvalidToken(encoded.data)
         if encoded.type.startswith(ExpiredToken.TYPE):

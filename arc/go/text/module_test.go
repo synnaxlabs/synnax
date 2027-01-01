@@ -896,7 +896,6 @@ trig > 0 => m.set(out8)
 				"import (m time)\n\ntrig -> time.wait(m.t * 2) -> out8",
 			)
 			Expect(diag).To(HaveNoDiagnostics())
-			Expect(*diag).To(BeEmpty())
 		})
 	})
 

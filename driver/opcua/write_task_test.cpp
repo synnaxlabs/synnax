@@ -454,8 +454,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -466,8 +466,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     );
 
     wt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);

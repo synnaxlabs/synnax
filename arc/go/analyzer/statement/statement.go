@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -590,10 +591,7 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
 	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
 	)
@@ -1483,6 +1481,15 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
+// channelWriteID returns the ID of the channel that a write to sym reaches. A variable
+// that holds an input channel has the ID of that input.
+func channelWriteID(sym *symbol.Symbol) uint32 {
+	if sym.SourceID != nil {
+		return uint32(*sym.SourceID)
+	}
+	return uint32(sym.ID)
+}
+
 func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
@@ -1498,16 +1505,8 @@ func analyzeChannelAssignment(
 		panic(fnErr)
 	}
 	if fn != nil {
-		// Use SourceID if available (for variables assigned from input params),
-		// otherwise use the symbol's own ID
-		writeID := uint32(channelSym.ID)
-		if channelSym.SourceID != nil {
-			writeID = uint32(*channelSym.SourceID)
-		}
-		fn.Channels.Write[writeID] = channelSym.Name
+		fn.Channels.Write[channelWriteID(channelSym)] = channelSym.Name
 	}
-
-	// Track this as a channel write in the function
 
 	// Analyze and type-check the expression
 	expr := ctx.AST.Expression()
@@ -1539,9 +1538,8 @@ func analyzeChannelAssignment(
 		if converts {
 			expected.Unit = exprType.Unit
 		}
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
 	checkValueType(
 		ctx, expected, exprType, expr, "channel write type compatibility",
@@ -1902,36 +1900,20 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
-		if !expression.CheckOperandUnits(ctx, target, source) {
-			return false
-		}
+	if divides := op.SLASH_ASSIGN() != nil; divides || op.STAR_ASSIGN() != nil {
+		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
+		operator := lo.Ternary(divides, parser.ArcLexerSLASH, parser.ArcLexerSTAR)
+		to := target.Unwrap().Unit
+		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
+		source = types.WithUnit(source, unit)
+		if types.WriteConverts(unit, to) {
+			// The result of op converts, and not expr.
+			expr = nil
+		}
 	}
-	_, ok := checkUnits(
-		ctx,
-		varScope.Name,
-		declaration,
-		expr,
-		compoundSource(op, source, target),
-		target,
-	)
+	_, ok := checkUnits(ctx, varScope.Name, declaration, expr, source, target)
 	return ok
-}
-
-// compoundSource returns value in the unit of the result that op writes to target.
-func compoundSource(
-	op parser.ICompoundOpContext,
-	value, target types.Type,
-) types.Type {
-	left, right := target.Unwrap().Unit, value.Unwrap().Unit
-	switch {
-	case op.STAR_ASSIGN() != nil:
-		return types.WithUnit(value, types.ProductUnit(left, right))
-	case op.SLASH_ASSIGN() != nil:
-		return types.WithUnit(value, types.QuotientUnit(left, right))
-	}
-	return value
 }
 
 // checkUnits applies the unit rules to a write of expr to the variable name.
@@ -2061,10 +2043,7 @@ func analyzeValueAssignment(
 	if !ok {
 		return
 	}
-	if varType.Unit != nil && exprType.Unit != nil {
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(

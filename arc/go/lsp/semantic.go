@@ -159,7 +159,7 @@ func extractSemanticTokens(
 }
 
 // classifyTokenIn returns the semantic type of token i of allTokens, or nil when it has
-// none. It passes the types of the tokens around i to classifyToken, which needs them
+// none. It passes the types of the tokens around i to classifyTokenAt, which needs them
 // for a qualified name such as control.set_authority.
 func classifyTokenIn(
 	ctx context.Context,

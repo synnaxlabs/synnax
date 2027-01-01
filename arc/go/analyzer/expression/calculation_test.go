@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -89,7 +90,7 @@ var _ = Describe("CheckUnits", func() {
 			})
 			Expect(ok).To(BeTrue())
 			Expect(got).To(Equal(converts))
-			Expect(*diag).To(BeEmpty())
+			Expect(diag).To(HaveNoDiagnostics())
 		},
 		Entry("a variable", "x", i64(unitNS), true),
 		Entry("a variable with a period that is not whole", "x", i64(unitMin), true),
@@ -138,16 +139,42 @@ var _ = Describe("CheckUnits", func() {
 			"missing unit: 'd' has no unit and cannot take a value in s"),
 		Entry("another dimension", i64(unitS), i64(unitPa),
 			"incompatible dimensions: cannot write s to 'd' (Pa)"),
-		Entry("a series in another unit",
-			types.Series(i64(unitS)), types.Series(i64(unitMS)),
-			"type mismatch: 'd' is a series in ms and cannot take a series in s"),
+		Entry("a series in another dimension",
+			types.Series(i64(unitS)), types.Series(i64(unitPa)),
+			"incompatible dimensions: cannot write s to 'd' (Pa)"),
 		Entry("a time span for a rate", i64(unitS), i64(unitHz),
 			"incompatible dimensions: cannot write s to 'd' (hz)"),
 		Entry("a rate for a pressure", i64(unitHz), i64(unitPa),
 			"incompatible dimensions: cannot write hz to 'd' (Pa)"),
 		Entry("a series of rates for a series of time spans",
 			types.Series(i64(unitHz)), types.Series(i64(unitNS)),
-			"type mismatch: 'd' is a series in ns and cannot take a series in hz"),
+			"incompatible dimensions: cannot write hz to 'd' (ns)"),
+		Entry("a rate for each element of a series of time spans",
+			i64(unitHz), types.Series(i64(unitNS)),
+			"incompatible dimensions: cannot write hz to 'd' (ns)"),
+	)
+
+	DescribeTable(
+		"series in another unit of one dimension",
+		func(bCtx SpecContext, source string, to *types.Unit, converts bool, warnings int) {
+			diag, got, ok := check(bCtx, source, expression.Write{
+				Source: types.Series(i64(unitS)),
+				Target: types.Series(i64(to)),
+			})
+			Expect(ok).To(BeTrue())
+			Expect(got).To(Equal(converts))
+			Expect(diag.Errors()).To(BeEmpty())
+			Expect(testutil.Warnings(diag)).To(HaveLen(warnings), diag.String())
+		},
+		Entry("a smaller unit", "x", unitMS, true, 0),
+		Entry("a larger unit, which truncates", "x", unitMin, true, 1),
+		Entry(
+			"a literal, which the compiler writes in the unit",
+			"[1s]",
+			unitMS,
+			false,
+			0,
+		),
 	)
 
 	It("Should reject a rate for a target of its own dimension only", func(
@@ -176,7 +203,7 @@ var _ = Describe("CheckUnits", func() {
 		})
 		Expect(ok).To(BeTrue())
 		Expect(converts).To(BeTrue())
-		Expect(*diag).To(BeEmpty())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should leave the truncation warning to the lowering", func(bCtx SpecContext) {
@@ -187,7 +214,7 @@ var _ = Describe("CheckUnits", func() {
 		})
 		Expect(ok).To(BeTrue())
 		Expect(converts).To(BeTrue())
-		Expect(*diag).To(BeEmpty())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 })
 
@@ -307,17 +334,17 @@ var _ = Describe("CheckOperandUnits", func() {
 	check := func(
 		bCtx SpecContext,
 		left, right types.Type,
-	) (*diagnostics.Diagnostics, bool) {
+	) *diagnostics.Diagnostics {
 		GinkgoHelper()
 		expr := MustSucceed(parser.ParseExpression("x"))
 		ctx := acontext.NewRoot(bCtx, expr, nil)
-		ok := expression.CheckOperandUnits(ctx, left, right)
-		return ctx.Diagnostics, ok
+		expression.CheckOperandUnits(ctx, left, right)
+		return ctx.Diagnostics
 	}
 
 	DescribeTable("operands that convert",
 		func(bCtx SpecContext, left, right types.Type, warnings ...string) {
-			diag := MustBeOK(check(bCtx, left, right))
+			diag := check(bCtx, left, right)
 			Expect(diag.Errors()).To(BeEmpty())
 			found := testutil.Warnings(diag)
 			Expect(found).To(HaveLen(len(warnings)), diag.String())
@@ -343,27 +370,11 @@ var _ = Describe("CheckOperandUnits", func() {
 			"from psi to Pa"),
 		Entry("a float series by a factor that is not whole",
 			types.Series(in(types.F64(), unitPsi)), in(types.F64(), unitPa)),
-	)
-
-	DescribeTable("integer series that do not convert",
-		func(bCtx SpecContext, left, right types.Type, message string) {
-			diag, ok := check(bCtx, left, right)
-			Expect(ok).To(BeFalse())
-			Expect(diag.Errors()).To(HaveLen(1), diag.String())
-			Expect(diag.Errors()[0].Message).To(Equal("invalid operand: " + message))
-		},
-		Entry("a series on the left",
+		Entry("an integer series by a factor that is not whole",
 			types.Series(in(types.I64(), unitPsi)), in(types.I64(), unitPa),
-			"a series of i64 in psi does not convert to Pa, use a float series or the "+
-				"same unit"),
-		Entry("a series on the right",
-			in(types.I64(), unitPa), types.Series(in(types.I64(), unitPsi)),
-			"a series of i64 in psi does not convert to Pa, use a float series or the "+
-				"same unit"),
+			"from psi to Pa"),
 		Entry("a 32-bit series by a whole factor that does not fit",
-			types.Series(in(types.I32(), unitMin)), in(types.I32(), unitNS),
-			"a series of i32 in min does not convert to ns, use a float series or the "+
-				"same unit"),
+			types.Series(in(types.I32(), unitMin)), in(types.I32(), unitNS)),
 	)
 })
 
@@ -388,11 +399,13 @@ var _ = Describe("TakeUnit", func() {
 				}),
 			}))
 			expression.TakeUnit(acontext.NewRoot(bCtx, expr, root), expr, unit)
-			Expect(node.Type.Inputs[0].Type.Unit).To(BeIdenticalTo(input))
-			Expect(node.Type.Outputs[0].Type.Unit).To(BeIdenticalTo(output))
+			Expect(node.Type.Inputs[0].Type.Unwrap().Unit).To(BeIdenticalTo(input))
+			Expect(node.Type.Outputs[0].Type.Unwrap().Unit).To(BeIdenticalTo(output))
 		},
 		Entry("an output takes the unit",
 			symbol.KindFunction, seconds, unitMS, unitS, unitMS),
+		Entry("a series takes the unit on its element",
+			symbol.KindFunction, types.Series(seconds), unitMS, unitS, unitMS),
 		Entry("a constant takes the unit on its input",
 			symbol.KindConstant, seconds, unitMS, unitMS, unitMS),
 		Entry(

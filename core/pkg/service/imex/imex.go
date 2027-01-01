@@ -72,17 +72,21 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrUnsupportedVersion reports that given exceeds the highest version this Core
-// supports for typ. The error is path-scoped to the "version" field.
+// NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
+// whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"this Core supports %q up to version %d, and the file has version %d",
-			typ, supported, given,
-		),
-		"version",
+	err := errors.Wrapf(
+		validate.ErrValidation,
+		"this Core supports %q up to version %d, and the file has version %d",
+		typ, supported, given,
 	)
+	if given < supported {
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"no export wrote %q at version %d, which the file has", typ, given,
+		)
+	}
+	return validate.PathedError(err, "version")
 }
 
 // Ladder lifts a body stamped at any version a type has exported to the type's current
@@ -92,6 +96,8 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
+	// Definition is the name of the generated schema of the type (Format.Definition).
+	Definition string
 	// Omit holds the path of each field that stays in the Core, in the form that Encode
 	// takes.
 	Omit []string
@@ -185,6 +191,11 @@ func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
 	c := *e
 	c.encoded = encoded
 	return c, nil
+}
+
+// Add appends the top-level field name with value to the body that Encode built.
+func (e *Envelope) Add(name string, value any) {
+	e.members = append(e.members, member{name: name, value: value})
 }
 
 // WithDecodeOptions returns e with opts added to each decode of its body. An import
@@ -316,7 +327,7 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first. An import makes a new key, and a new handle, as the
+	// The headers come first. An import makes a new key and a new handle, because the
 	// record that the file came from can still hold its own.
 	members := make([]member, 3, len(fields)+3)
 	var left []member
@@ -480,6 +491,9 @@ func copyToken(enc *jsontext.Encoder, dec *jsontext.Decoder) error {
 // map.
 const anyStep = "*"
 
+// anySteps is the step of a path that matches any number of steps, or none.
+const anySteps = "**"
+
 // below returns the rest of each path that starts with step. omitted reports whether a
 // path ends there.
 func below(paths []string, step string) (rest []string, omitted bool) {
@@ -575,11 +589,17 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Folder is the Arc folder that holds a new Arc of a file of a tree, or zero
+	// for the root folder. The importers of other types ignore it.
+	Folder resource.ID
 	// Tree reports that the envelope is a file of a tree. Each of its links holds the
 	// key of a stored record, and a record of a type that both a project and the Core
 	// can hold is in the project Parent, or global when Parent is zero. Without it, a
 	// shared item is always global.
 	Tree bool
+	// Rack is the rack of a new record that needs one and whose file names none, such
+	// as a secret in a file on a rack. It is zero for none.
+	Rack resource.ID
 	// Record is the record to update, of the type of the Importer. Nil makes a new
 	// record.
 	Record *resource.ID
@@ -601,6 +621,22 @@ type ImportOptions struct {
 	Move gorp.MoveFunc
 }
 
+// CheckTree returns a validation error unless the envelope is a file of a tree. The
+// importers of access records, credentials, and devices call it, because their files
+// name records that a key does not name on another Core. So do those of channels and
+// calculations, which are entries of the one file of a folder.
+func (o ImportOptions) CheckTree(t resource.Type) error {
+	if o.Tree {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"a %s file cannot be imported by itself, only with the whole folder of an "+
+			"export",
+		t,
+	), "type")
+}
+
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the
 // resource type uses them, and returns the ID of the resource. It creates one, or with
 // opts.Record replaces that record, and it returns query.ErrNotFound when the record
@@ -615,6 +651,11 @@ type Importer interface {
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
 	Decode(ctx context.Context, env Envelope) (Write, error)
+	// Lift returns env, a file of any version that a tree has held, with the body that
+	// an export of its record has today. The returned envelope is in the form that
+	// Encode leaves it in, and it holds each link as the decode options of env read it.
+	// Lift reads no stored data, so no format after the first tree can need some.
+	Lift(ctx context.Context, env Envelope) (Envelope, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to

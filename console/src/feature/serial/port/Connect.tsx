@@ -98,6 +98,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "Serial",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, serial.SCAN_TYPE, values),
 });
 
 /** The connect form of a typed serial port. Closes with the key of the port. */

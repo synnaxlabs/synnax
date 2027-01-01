@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,6 +89,91 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
+  describe("asked", () => {
+    const checkOf = (component: stringValue.StringValue): box.Box | null | undefined =>
+      component.layout(LAYOUT_CTX)?.check;
+
+    it("should draw a check after a text that is what was asked", () => {
+      const { component, recorder } = setup({ value: "ARM", state: { asked: "ARM" } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.left(check)).toBe(box.left(BOX) + 3 * GLYPH_WIDTH + 5);
+      expect(calls(recorder, "stroke")).toHaveLength(1);
+    });
+
+    it("should draw no check for another text, no request, or a stale text", () => {
+      const s = setup({ value: "ARM", state: { asked: "SAFE" } });
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: undefined }));
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: "ARM", stale: true }));
+      expect(checkOf(s.component)).toBeNull();
+    });
+
+    it("should give a check room inside its box after a long text", () => {
+      const long = "A".repeat(60);
+      const { component } = setup({ value: long, state: { asked: long } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.right(check)).toBeCloseTo(box.right(BOX));
+    });
+  });
+
+  describe("sent", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const send = (s: ReturnType<typeof setup>, value: string): void =>
+      s.setState((prev) => ({ ...prev, sent: { value, sends: 1, waits: true } }));
+    const NOTHING = { value: null, sends: 0, waits: false };
+
+    it("should report the wait for its text until the text arrives", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(199);
+      expect(s.component.state.wait).toBe("idle");
+      vi.advanceTimersByTime(1);
+      expect(s.component.state.wait).toBe("waiting");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should report a text that did not change after 5 seconds", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should not take a first text as a move of the device", () => {
+      const s = setup({ state: { sent: NOTHING } });
+      send(s, "ARM");
+      s.source.setValue("SAFE");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+    });
+
+    it("should leave no timer after it is deleted", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      s.h.deleteChild("s");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should report no wait with no sent text", () => {
+      const s = setup({ value: "SAFE" });
+      vi.advanceTimersByTime(10_000);
+      expect(s.component.state.wait).toBe("idle");
+    });
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {

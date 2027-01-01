@@ -25,6 +25,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/auth",
         "//client/cpp/can/bus",
         "//client/cpp/errors",
         "//client/cpp/rack",
@@ -59,6 +60,7 @@ cc_test(
     deps = [
         "//client/cpp/can/bus",
         "//client/cpp/errors",
+        "//client/cpp/labjack/device",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
         "//client/cpp/testutil",
@@ -85,6 +87,7 @@ cc_test(
     name = "status_cache_test",
     srcs = ["status_cache_test.cpp"],
     deps = [
+        "//client/cpp/auth",
         "//client/cpp/rack",
         "//client/cpp/status",
         "//core/pkg/transport/grpc:api_grpc",

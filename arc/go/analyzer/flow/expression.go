@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,12 +80,14 @@ func analyzeComputedExpression(ctx acontext.Context[parser.IExpressionContext]) 
 		panic(err)
 	}
 	// Inferring in the body's scope gives the output and the body one type variable.
+	// The analysis first binds the result of a generic function to the unit of its
+	// argument.
 	body := ctx.WithScope(blockScope)
+	expression.Analyze(body)
 	fnScope.Type.Outputs = types.Params{{
 		Name: ir.DefaultOutputParam,
 		Type: atypes.InferFromExpression(body).UnwrapChan(),
 	}}
-	expression.Analyze(body)
 }
 
 // AnalyzeComputedArgs registers a synthetic function for each instance argument

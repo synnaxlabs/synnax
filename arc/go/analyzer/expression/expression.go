@@ -243,10 +243,10 @@ func checkOperand[T, N antlr.ParserRuleContext](
 	// time. analyzePower checks the units of '^'.
 	if firstType.Unit != nil || nextType.Unit != nil {
 		sum := basetypes.WithUnit(firstType, unit)
-		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) ||
-			!CheckOperandUnits(ctx, first, next) {
+		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) {
 			return firstType, false
 		}
+		CheckOperandUnits(ctx, first, next)
 	}
 	if firstType.Kind != basetypes.KindVariable &&
 		nextType.Kind != basetypes.KindVariable {
@@ -490,18 +490,14 @@ func checkMixedModulo(
 		}
 		i++
 		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		switch op.GetSymbol().GetTokenType() {
-		case parser.ArcLexerPERCENT:
+		operator := op.GetSymbol().GetTokenType()
+		if operator == parser.ArcLexerPERCENT {
 			if !units.ValidateBinaryOp(ctx, "%", left, right) {
 				return
 			}
 			reportOperands(ctx, unaries[0], unaries[i], left, right)
-			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
-		case parser.ArcLexerSLASH:
-			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
-		default:
-			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
 		}
+		left.Unit = types.OperatorUnit(ctx.Config, operator, left.Unit, right.Unit)
 	}
 }
 

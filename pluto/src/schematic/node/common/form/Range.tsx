@@ -14,7 +14,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { bounds, type deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
 
 import { CSS } from "@/css";
 
@@ -49,6 +49,7 @@ export const RangeInput = ({
   onChange,
   unordered = false,
 }: RangeInputProps): ReactElement => {
+  const errorID = useId();
   const [held, setHeld] = useState<Held>();
   const stale = held != null && !bounds.equals(held.stored, value);
   if (stale) setHeld(undefined);
@@ -61,29 +62,36 @@ export const RangeInput = ({
     setHeld(undefined);
     onChange(next);
   };
-  const status = holding ? "error" : undefined;
+  const statusProps: Pick<
+    Input.NumericProps,
+    "status" | "aria-invalid" | "aria-describedby"
+  > = holding
+    ? { status: "error", "aria-invalid": true, "aria-describedby": errorID }
+    : {};
   return (
-    <Flex.Box x align="center" gap="small" wrap className={CSS.B("range-input")}>
-      <Input.Numeric
-        aria-label={`${label} start`}
-        value={shown.lower}
-        onChange={handleChange("lower")}
-        status={status}
-        // A hidden tooltip keeps the element tree, so the input keeps focus on a hold.
-        tooltip={INVALID}
-        hideTooltip={!holding}
-      />
-      <Text.Text level="small" color={9} className={CSS.BE("range-input", "to")}>
-        to
-      </Text.Text>
-      <Input.Numeric
-        aria-label={`${label} end`}
-        value={shown.upper}
-        onChange={handleChange("upper")}
-        status={status}
-        tooltip={INVALID}
-        hideTooltip={!holding}
-      />
+    <Flex.Box y gap="tiny">
+      <Flex.Box x align="center" gap="small" wrap className={CSS.B("range-input")}>
+        <Input.Numeric
+          aria-label={`${label} start`}
+          value={shown.lower}
+          onChange={handleChange("lower")}
+          {...statusProps}
+        />
+        <Text.Text level="small" color={9} className={CSS.BE("range-input", "to")}>
+          to
+        </Text.Text>
+        <Input.Numeric
+          aria-label={`${label} end`}
+          value={shown.upper}
+          onChange={handleChange("upper")}
+          {...statusProps}
+        />
+      </Flex.Box>
+      {holding && (
+        <Input.HelpText id={errorID} variant="error" overflow="wrap">
+          {INVALID}
+        </Input.HelpText>
+      )}
     </Flex.Box>
   );
 };

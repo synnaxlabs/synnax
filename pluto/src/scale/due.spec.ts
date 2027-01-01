@@ -10,7 +10,7 @@
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Scale } from "@/scale";
 
@@ -28,6 +28,10 @@ describe("Scale.useDue", () => {
   });
 
   it("should not be overdue on the date", () => {
+    vi.useFakeTimers({ now: new Date(2026, 6, 15, 12) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const due = Telem.Text.toUTCDay(TimeStamp.now());
     const { result } = renderHook(() => Scale.useDue({ due }));
     expect(result.current?.overdue).toBe(false);

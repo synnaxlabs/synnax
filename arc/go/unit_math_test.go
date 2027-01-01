@@ -128,10 +128,55 @@ var _ = Describe("Units of a calculation", func() {
 			sum(f_n) -> out`, "N·s", 150.0),
 		Entry("a cast to a composed unit", "f64 kg/m/s^2(p_psi) -> out", "kPa",
 			50*6.894757293168362),
+		Entry("a series times a channel", `
+			func f(i f64 A) f64 mW { return ([1.0V, 3.0V] * i)[1] }
+			f(i_a) -> out`, "W", 150.0),
+		Entry("a channel times a series in a unit that converts", `
+			func f(d f64 m) f64 m2 { return (d * [1.0m, 3.0km])[1] }
+			f(l_m) -> out`, "m²", 150000.0),
+		Entry("a series divided by a series", `
+			func f(d f64 km) f64 mph { return ([d] / [2.0h])[0] }
+			f(d_km) -> out`, "km/h", 25.0),
+		Entry("the result of a generic function in a product",
+			"import math\nmath.abs(v_v) * i_a -> out", "mW", 2.5e6),
+		Entry("the result of a generic function for a literal in a product",
+			"import math\nmath.abs(-2.5V) * i_a -> out", "W", 125.0),
+		Entry("the result of a generic function in a power",
+			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",
 			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
+	)
+
+	DescribeTable("Should convert the result of a compound calculation",
+		func(
+			ctx SpecContext,
+			declaration, target, op, value, result string,
+			expected float64,
+		) {
+			for _, line := range []string{
+				target + " " + op + "= " + value,
+				target + " = " + target + " " + op + " " + value,
+			} {
+				source := "func f(p f64 psi) f64 {\n" + declaration + "\n" + line +
+					"\nreturn f64(" + result + ")\n}\nf(p_psi) -> out"
+				Expect(write(ctx, source, "")).To(Equal(expected), line)
+			}
+		},
+		Entry("a percent of a value", "x := p", "x", "*", "50pct", "x", 25.0),
+		Entry("a value over a percent", "x := p", "x", "/", "50pct", "x", 100.0),
+		Entry("a percent of an integer", "x := 5psi", "x", "*", "50pct", "x", 2.0),
+		Entry("a percent of a narrow integer",
+			"x i8 psi := 2psi", "x", "*", "50pct", "x", 1.0),
+		Entry("a percent of a percent", "x := 50pct", "x", "*", "50pct", "x", 25.0),
+		Entry("a percent of a stateful variable",
+			"x f64 psi $= 50psi", "x", "*", "50pct", "x", 25.0),
+		Entry("a percent of a series", "x := [p]", "x", "*", "50.0pct", "x[0]", 25.0),
+		Entry("a percent of an element",
+			"x := [p]", "x[0]", "*", "50pct", "x[0]", 25.0),
+		Entry("a ratio of two units", "x := p", "x", "*", "50cm / 1m", "x", 25.0),
+		Entry("a value with no unit", "x := p", "x", "*", "2", "x", 100.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",

@@ -93,7 +93,7 @@ class OldSampleFactory implements telem.Factory {
   }
 
   send(): void {
-    this.sources.forEach((s) => s.setValue(s.value().data + 1));
+    for (const s of this.sources) s.setValue(s.value().data + 1);
   }
 }
 

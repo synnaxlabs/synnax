@@ -840,6 +840,7 @@ var _ = Describe("Projects", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			doc := uri.URI("arc://text/" +
 				strings.ReplaceAll(a.ResourceID().String(), ":", "%3A") + "/" +
 				rand.Text())

@@ -92,7 +92,7 @@ export class Client extends statused.GroupedClient<
   /**
    * Renames the chassis.
    * @throws {NotFoundError} if the chassis does not exist.
-   * @throws {PathError} if the name is empty.
+   * @throws {PathError} if the name is empty or has whitespace at an end.
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));

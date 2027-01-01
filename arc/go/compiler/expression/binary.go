@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,12 @@ func firstOperandHint[N, T antlr.ParserRuleContext](
 	operands []T,
 ) types.Type {
 	if !literalOnly(ctx, operands[0]) {
+		if first, ok := ctx.TypeMap[operands[0]]; ok &&
+			ctx.Hint.Kind == types.KindSeries && first.Kind == types.KindSeries {
+			// The result converts to the unit of the hint. A series literal must not
+			// take that unit first, because each number after it would take it too.
+			return types.WithUnit(ctx.Hint, first.Elem.Unit)
+		}
 		return ctx.Hint
 	}
 	resolved, ok := ctx.TypeMap[ctx.AST]
@@ -301,8 +307,8 @@ func (c *arithmeticChain) setUnit(unit *types.Unit) {
 	}
 }
 
-// resultUnit returns the unit of left op right, which meet in the unit common.
-func resultUnit(op string, left, right, common *types.Unit) *types.Unit {
+// ResultUnit returns the unit of left op right, which meet in the unit common.
+func ResultUnit(op string, left, right, common *types.Unit) *types.Unit {
 	switch op {
 	case "*":
 		return types.ProductUnit(left, right)
@@ -366,7 +372,7 @@ func compileArithmetic[N, O antlr.ParserRuleContext](
 		if err != nil {
 			return types.Type{}, err
 		}
-		chain.setUnit(resultUnit(
+		chain.setUnit(ResultUnit(
 			operators[i], left.Unwrap().Unit, right.Type.Unwrap().Unit, right.Unit,
 		))
 		if err = emitArithmetic(
