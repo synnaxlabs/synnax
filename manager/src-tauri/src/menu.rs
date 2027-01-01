@@ -102,6 +102,25 @@ pub enum Entry {
     },
 }
 
+impl Entry {
+    /// Returns the words of the entry, in the order that a person reads them.
+    fn label(&self) -> String {
+        let join = |text: &str, end: Option<&str>| match end {
+            Some(end) => format!("{text}, {end}"),
+            None => text.into(),
+        };
+        match self {
+            Self::State { name, title, .. } => join(name, Some(title)),
+            Self::Note { text, end, .. } | Self::Recording { text, end } => {
+                join(text, end.as_deref())
+            }
+            Self::Progress { label, .. } | Self::Action { label, .. } => label.clone(),
+            Self::Title { text } => text.clone(),
+            Self::Separator => String::new(),
+        }
+    }
+}
+
 struct State {
     app: AppHandle,
     icon: Retained<NSStatusItem>,
@@ -178,48 +197,29 @@ impl Native {
     }
 
     fn draw(&self, entry: &Entry, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-        match entry {
-            Entry::Separator => NSMenuItem::separatorItem(mtm),
+        let view = match entry {
+            Entry::Separator => return NSMenuItem::separatorItem(mtm),
             Entry::Action {
                 key,
                 label,
                 note,
                 disabled,
-            } => self.draw_action(key, label, note.as_deref(), !disabled, mtm),
+            } => return self.draw_action(key, label, note.as_deref(), !disabled, mtm),
             Entry::State {
                 name,
                 title,
                 variant,
-            } => inform(&draw_state(name, title, *variant, mtm), mtm),
-            Entry::Note { text, failed, end } => {
-                inform(&draw_note(text, *failed, end.as_deref(), mtm), mtm)
-            }
-            Entry::Progress { value, label } => inform(&draw_progress(*value, label, mtm), mtm),
-            Entry::Title { text } => {
-                let text = draw_text(
-                    text,
-                    SMALL_SIZE,
-                    bold(),
-                    &NSColor::tertiaryLabelColor(),
-                    mtm,
-                );
-                inform(&draw_line(&text, &[], 4.0, 2.0, mtm), mtm)
-            }
-            Entry::Recording { text, end } => {
-                let text = draw_text(text, TEXT_SIZE, regular(), &NSColor::labelColor(), mtm);
-                let end = end.as_deref().map(|end| {
-                    draw_text(
-                        end,
-                        TEXT_SIZE,
-                        regular(),
-                        &NSColor::secondaryLabelColor(),
-                        mtm,
-                    )
-                });
-                let end: Vec<&NSView> = end.iter().map(|end| &***end as &NSView).collect();
-                inform(&draw_line(&text, &end, 3.0, 3.0, mtm), mtm)
-            }
-        }
+            } => draw_state(name, title, *variant, mtm),
+            Entry::Note { text, failed, end } => draw_note(text, *failed, end.as_deref(), mtm),
+            Entry::Progress { value, label } => draw_progress(*value, label, mtm),
+            Entry::Title { text } => draw_title(text, mtm),
+            Entry::Recording { text, end } => draw_recording(text, end.as_deref(), mtm),
+        };
+        // No one can pick it. The system does not draw its label, but VoiceOver reads it.
+        let item = new_item(&entry.label(), mtm);
+        item.setEnabled(false);
+        item.setView(Some(&view));
+        item
     }
 
     fn draw_action(
@@ -272,14 +272,6 @@ fn new_item(label: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             &no_key,
         )
     }
-}
-
-/// Returns an item that no one can pick.
-fn inform(view: &NSView, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    let item = new_item("", mtm);
-    item.setEnabled(false);
-    item.setView(Some(view));
-    item
 }
 
 /// Draws text on one line. Its digits have one width, so a time that runs moves nothing.
@@ -370,6 +362,20 @@ fn draw_state(
     }
     end.push(&title);
     draw_line(&name, &end, 5.0, 2.0, mtm)
+}
+
+fn draw_title(text: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    let color = NSColor::tertiaryLabelColor();
+    let text = draw_text(text, SMALL_SIZE, bold(), &color, mtm);
+    draw_line(&text, &[], 4.0, 2.0, mtm)
+}
+
+fn draw_recording(text: &str, end: Option<&str>, mtm: MainThreadMarker) -> Retained<NSView> {
+    let text = draw_text(text, TEXT_SIZE, regular(), &NSColor::labelColor(), mtm);
+    let color = NSColor::secondaryLabelColor();
+    let end = end.map(|end| draw_text(end, TEXT_SIZE, regular(), &color, mtm));
+    let end: Vec<&NSView> = end.iter().map(|end| &***end as &NSView).collect();
+    draw_line(&text, &end, 3.0, 3.0, mtm)
 }
 
 fn draw_note(
@@ -525,6 +531,8 @@ mod tests {
                 variant: Variant::Success,
             }
         );
+        assert_eq!(entries[0].label(), "Synnax Core, Running");
+        assert_eq!(entries[1].label(), "Version 0.63.0");
         assert_eq!(
             entries[3],
             Entry::Action {
