@@ -2064,9 +2064,9 @@ TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should skip a value with decimals that an integer channel cannot hold,
-/// with no warning, and write the other fields.
-TEST(HTTPReadTask, SkipsDecimalsOfIntegerChannelWithNoWarning) {
+/// @brief it should skip a value with decimals of an integer field with no warning, and
+/// write the other fields.
+TEST(HTTPReadTask, SkipsDecimalsOfIntegerFieldWithNoWarning) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"count": 1.5, "value": 2.5})")},
@@ -2078,7 +2078,7 @@ TEST(HTTPReadTask, SkipsDecimalsOfIntegerChannelWithNoWarning) {
         synnax::icd::JSONPayload{
             .fields =
                 {
-                    field<synnax::icd::FloatJSONField>("/count"),
+                    field<synnax::icd::IntegerJSONField>("/count"),
                     field<synnax::icd::FloatJSONField>("/value"),
                 },
         },
