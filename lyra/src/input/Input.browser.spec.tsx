@@ -60,7 +60,7 @@ describe("Input", () => {
     const setup = async () => {
       const { getByRole, getByText } = await renderThemed(
         <>
-          <Input.Text value="80" onChange={() => {}} selectOnFocus />
+          <Input.Text value="80" onChange={() => {}} endContent="psi" selectOnFocus />
           <button>Elsewhere</button>
         </>,
       );
@@ -78,6 +78,27 @@ describe("Input", () => {
         await userEvent.click(elsewhere);
         act(() => input.blur());
       }
+    });
+
+    it("should select the whole value at each click on its units", async () => {
+      const { input, elsewhere } = await setup();
+      const units = page.getByText("psi");
+      for (let i = 0; i < 3; i++) {
+        await userEvent.click(units, { force: true });
+        expect(document.activeElement).toBe(input);
+        expect(selected(input)).toBe("80");
+        await userEvent.click(elsewhere);
+        act(() => input.blur());
+      }
+    });
+
+    it("should keep the caret at a click on the units of the focused input", async () => {
+      const { input } = await setup();
+      await userEvent.click(input);
+      await userEvent.click(input);
+      await userEvent.click(page.getByText("psi"), { force: true });
+      expect(document.activeElement).toBe(input);
+      expect(selected(input)).toBe("");
     });
 
     it("should select the whole value at a click after an Esc", async () => {

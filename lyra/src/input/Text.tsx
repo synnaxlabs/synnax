@@ -171,6 +171,14 @@ export const Text = ({
     cachedFocusRef.current = e.target.value;
   };
 
+  // Selects the text at the press that focuses the input, and at no later one.
+  const selectOnPress = (): boolean => {
+    if (!selectOnFocus || focusedRef.current) return false;
+    focusedRef.current = true;
+    internalRef.current?.select();
+    return true;
+  };
+
   // Start and end content ignore the pointer, and a textarea leaves slack around
   // itself, so a press on the frame focuses the input. Preventing the default keeps
   // the press from first moving focus to the body. A button in a slot, or in a dialog
@@ -182,17 +190,15 @@ export const Text = ({
     if (e.target.closest(`.${CSS.B("btn")}`) !== e.currentTarget) return;
     e.preventDefault();
     internalRef.current?.focus();
+    // The mouse up lands on the frame, so the input never gets one.
+    selectOnPress();
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLInputElement>): void => {
     // This looks hacky, but it's the only way to consistently select the text
-    // after the focus event.
-    if (!selectOnFocus || focusedRef.current) return;
-    focusedRef.current = true;
-    // Chromium keeps the selection of a blurred input. By default, the release of a
-    // press on selected text clears it.
-    e.preventDefault();
-    internalRef.current?.select();
+    // after the focus event. Chromium keeps the selection of a blurred input. By
+    // default, the release of a press on selected text clears it.
+    if (selectOnPress()) e.preventDefault();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
