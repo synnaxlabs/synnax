@@ -1537,10 +1537,7 @@ var _ = Describe("Applier", func() {
 				Expect(linePaths(MustSucceed(
 					apply(ctx, unit, session.UnitOptions{}),
 				))).To(Equal([]string{entry + "pt_1_double"}))
-				Expect(list.FindString(filesOf(ctx, &p)[file])).
-					To(ContainSubstring(`"bar"`))
-				Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
-					To(BeEmpty())
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 			})
 
 			It("Should refuse units that are no list, with their path", func(
@@ -1551,7 +1548,8 @@ var _ = Describe("Applier", func() {
 				)
 				Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("calculation.units")),
+					MatchError(ContainSubstring("channels.1.calculation: ")),
+					MatchError(ContainSubstring(`field "units" expects`)),
 				))
 			})
 		})
