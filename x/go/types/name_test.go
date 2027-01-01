@@ -10,8 +10,6 @@
 package types_test
 
 import (
-	"reflect"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/types"
@@ -38,8 +36,6 @@ type (
 	bus   struct{}
 	catch struct{}
 )
-
-type namedType struct{}
 
 var _ = Describe("Name", func() {
 	Context("Name", func() {
@@ -107,17 +103,6 @@ var _ = Describe("Name", func() {
 		It("Should work with built-in types", func() {
 			Expect(types.PluralName[string]()).To(Equal("strings"))
 			Expect(types.PluralName[int]()).To(Equal("ints"))
-		})
-	})
-
-	Context("PackageName", func() {
-		It("Should extract package name from custom types", func() {
-			Expect(
-				types.PackageName(reflect.TypeFor[namedType]()),
-			).To(Equal("types_test"))
-			Expect(
-				types.PackageName(reflect.TypeFor[customNamed]()),
-			).To(Equal("types_test"))
 		})
 	})
 })

@@ -11,7 +11,6 @@ package types
 
 import (
 	"reflect"
-	"strings"
 
 	"github.com/synnaxlabs/x/pluralize"
 )
@@ -62,13 +61,4 @@ func elemName(typ reflect.Type) string {
 // PluralName returns the plural form of the type name for T.
 func PluralName[T any]() string {
 	return pluralize.String(Name[T]())
-}
-
-// PackageName extracts the package name from a reflect.Type. It returns the last
-// component of the package path, which is typically the package name. For example,
-// given a type from "github.com/user/project/pkg", it returns "pkg". If the type has no
-// package path, it returns an empty string.
-func PackageName(t reflect.Type) string {
-	pkgPath := t.PkgPath()
-	return pkgPath[strings.LastIndexByte(pkgPath, '/')+1:]
 }
