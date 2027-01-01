@@ -94,6 +94,7 @@ var _ = Describe("Folder dispatch", func() {
 		Expect(retrieve(ctx)).To(Equal(folder.Folder{
 			Key:    lib.Key,
 			Name:   "core",
+			Handle: "lib",
 			Parent: &b.Key,
 		}))
 	})
@@ -114,11 +115,20 @@ var _ = Describe("Folder dispatch", func() {
 		Entry("that clears the parent", func(context.Context) folder.Action {
 			return set("parent", nil)
 		}, "parent: required"),
-		Entry("to a name that is not an identifier", func(
+		Entry("to a handle that is not an identifier", func(
 			context.Context,
 		) folder.Action {
-			return set("name", "my lib")
-		}, "must contain only letters, digits, and underscores"),
+			return set("handle", "my lib")
+		}, "handle: Handle must hold only letters, digits, and underscores"),
+		Entry("that clears the handle", func(context.Context) folder.Action {
+			return set("handle", "")
+		}, "handle: a handle can change, but it cannot be empty"),
+		Entry("to a handle used in the parent in other letters", func(
+			ctx context.Context,
+		) folder.Action {
+			createFolder(ctx, "taken", a.Key)
+			return set("handle", "Taken")
+		}, `handle "taken" is already used in this folder`),
 		Entry("to a name used in the parent", func(
 			ctx context.Context,
 		) folder.Action {
