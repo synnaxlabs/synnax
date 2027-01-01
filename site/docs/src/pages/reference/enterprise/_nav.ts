@@ -110,6 +110,14 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
           href: "/reference/enterprise/linked-cores/connect",
           name: "Link a Core",
         },
+        {
+          href: "/reference/enterprise/linked-cores/copy-data",
+          name: "Copy data to another Core",
+        },
+        {
+          href: "/reference/enterprise/linked-cores/rebuild",
+          name: "Bring back a lost Core",
+        },
       ],
     },
     {

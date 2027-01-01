@@ -1,0 +1,409 @@
+---
+title: "Copy data to another Core"
+description:
+  "Copy the data of each machine to one Core while it is recorded: what to copy, in what
+  detail, and what happens there when you move, rename, or delete something."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Problem } from "@/components/problem";
+export const components = mdxOverrides;
+
+Engine, Valves, and Pumps each have a Core next to the machine. To see and analyze all
+of their data in one place, each of them copies to a fourth Core, Central.
+
+You say what to copy with a replication policy. New samples then show live on Central,
+and older ones follow. After a lost connection, the copy goes on where it stopped.
+
+<Divider.Divider x />
+
+## Copy a project
+
+[Link](/reference/enterprise/linked-cores/connect) Engine to Central first. You need the
+role Engineer or Owner on Engine, and the user of the link needs one of them on Central.
+
+The policy is stored on the Core that has the data. This example connects to Engine and
+copies one project, without its vibration channel:
+
+<Client.Tabs unavailable={{ console: "See the next section." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+central = client.links.retrieve(name="Central")
+policy = client.replication.rules.create(
+    to=central,
+    target=client.projects.retrieve(name="Engine tests"),
+    except_=[client.channels.retrieve("vibration")],
+)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { channel, project, Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const central = await client.links.retrieve({ name: "Central" });
+const tests = await client.projects.retrieve({ name: "Engine tests" });
+const vibration = await client.channels.retrieve("vibration");
+const policy = await client.replication.rules.create({
+  link: central.key,
+  target: project.resourceID(tests.key),
+  except: [channel.resourceID(vibration.key)],
+});
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+Do the same on Valves and Pumps. From a script that connects to Central, use the client
+that `client.links.open("Valves")` returns.
+
+<Divider.Divider x />
+
+## Copy from the Console
+
+{/* TODO: the Console steps to make, edit, and delete a policy, once the form is decided. */}
+
+<Divider.Divider x />
+
+## Choose what to copy
+
+The target of a policy is a project, a channel folder, one channel, or the whole Core
+(`None` in Python, `null` in TypeScript). When several policies cover a channel, the
+nearest one decides alone: its own, then that of its folder, its project, and the Core.
+
+A new channel inside the target is copied too. These channels are not copied:
+
+- **Calculated and virtual channels** -> they have no stored samples. To have a
+  calculation on Central, make it there.
+- **Metrics of the Core** -> they describe the computer of Engine.
+- **Copies from another Core** -> copy them from the Core that made them.
+
+To see what a policy would do before you save it, ask for a preview. It also gives the
+size of the samples to copy:
+
+<Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
+
+<Fragment slot="python">
+
+```python
+preview = client.replication.preview(to=central, target=None)
+for change in preview.changes:
+    print(len(change.channels), change.samples)
+print(preview.size)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+const preview = await client.replication.preview({
+  link: central.key,
+  target: null,
+});
+for (const change of preview.changes)
+  console.log(change.channels.length, change.samples);
+console.log(preview.size.toString());
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+To copy only what is newer than a date, set `from` for the link. It holds for all
+policies of the link:
+
+<Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
+
+<Fragment slot="python">
+
+```python
+from datetime import datetime, timezone
+
+[destination] = client.replication.retrieve_destinations(central.key)
+start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+destination.from_ = sy.Timestamp(start)
+client.replication.set_destination(destination)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { TimeStamp } from "@synnaxlabs/client";
+
+const [destination] = await client.replication.retrieveDestinations({
+  links: [central.key],
+});
+await client.replication.setDestination({
+  ...destination,
+  from: new TimeStamp("2027-01-01"),
+});
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Copy fewer samples
+
+On a slow line, or to save disk space on Central, copy one value for each group of
+samples. This policy copies the average of each 10 samples of one channel:
+
+<Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
+
+<Fragment slot="python">
+
+```python
+from synnax import replication
+
+client.replication.rules.create(
+    to=central,
+    target=client.channels.retrieve("chamber_pressure"),
+    samples=replication.ReducedSamples(every=10, aggregation="average"),
+)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+const pressure = await client.channels.retrieve("chamber_pressure");
+await client.replication.rules.create({
+  link: central.key,
+  target: channel.resourceID(pressure.key),
+  samples: { type: "reduced", every: 10, aggregation: "average" },
+});
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+- **`decimate`** -> the first sample of each group.
+- **`average`** -> the average, at the time of the first sample. It is rounded down for
+  a channel of whole numbers, and it is NaN when one sample is NaN.
+- **`min_max`** -> the smallest and the largest sample. `every` must be an even number
+  above 2.
+
+Averages and extremes show some seconds late, and the last one comes about a minute
+after the channel stops. A channel with no average, such as one of text, gives the first
+sample of each group.
+
+A new setting holds from the group that is open now. What Central has already stays as
+it is.
+
+<Divider.Divider x />
+
+## Where the copies go
+
+{/* OPEN WITH THE USER: where copied channels land. This section says what the Core does today. */}
+
+A copy goes to the project with the same name on Central, in the same folders. Synnax
+makes the project and the folders that are missing.
+
+- **Names** -> a new name, description, or data type on Engine also reaches the copy.
+  Rename a channel on the Core that made it.
+- **Places** -> a copy keeps the place that it got first. When you move a channel or
+  rename a folder on Engine, nothing moves on Central. On Central, you can move a copy
+  where you want it.
+- **A path in use** -> Engine, Valves, and Pumps can have a project of the same name.
+  When two channels then have the same path, only the first one is copied, and a status
+  names the other. Use a project of its own for each machine, or pick one with
+  `projects`, in the same call that sets `from`.
+
+<Divider.Divider x />
+
+## Ranges
+
+With a policy, a Core also copies every range that was made on it and that ends after
+`from`, with its metadata and labels. You find a test on Central by the name that it has
+on Engine. A range that ended before `from` stays on Engine, also when you extend it
+later.
+
+Edit a range on the Core that made it, and the change reaches the copy. When you delete
+it, the copy stays.
+
+<Divider.Divider x />
+
+## Deletes
+
+- **You delete samples on Engine** -> they are deleted on Central too, when a policy
+  covers the channel. To keep them there, set `keep_deleted` (`keepDeleted`) in the call
+  that sets `from`.
+- **A retention rule deletes samples on Engine** -> Central keeps them. The rule waits
+  for samples that are not copied yet, except when the disk is full.
+- **You delete a channel on Engine** -> Central keeps the copy.
+- **You delete samples or ranges on Central** -> they stay deleted there, and Engine
+  loses nothing.
+- **You delete a copied channel on Central** -> Central refuses while the copy writes to
+  it. Leave the channel out of the policy first.
+
+A delete on Engine that no policy covers never reaches Central, also when you add a
+policy later. In the first second after you change a policy, a delete can also stay on
+Engine only. Delete the samples on Central too.
+
+To bring back what was deleted on Central, copy everything again. Central gets all that
+the policies cover and that it does not hold. Deletes that you made on Engine still
+reach it:
+
+<Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
+
+<Fragment slot="python">
+
+```python
+client.replication.copy_again(central.key)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+await client.replication.copyAgain(central.key);
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+If a policy now copies averages, this call also puts averages in place of the full
+samples that Central got before.
+
+To stop the copy, delete the policy. Central keeps what it has, and can get samples for
+about one more second:
+
+<Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
+
+<Fragment slot="python">
+
+```python
+client.replication.rules.delete(policy.key)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+await client.replication.rules.delete(policy.key);
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+Each link with a policy has one status, with the name of the link. It says **Every
+sample is copied** when Central has everything.
+
+{/* OPEN WITH THE USER: do copies count toward the license there? Then add "N channels not copied". */}
+
+{/* OPEN WITH THE USER: a copy of one time only. Nothing on this page offers it. */}
+
+<Problem.List>
+
+<Problem.Item message="<n> paths are not free on <name>">
+<Problem.Cause>
+
+Something else has the path of a copy there, such as a channel of another machine or a
+folder. The status names it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Rename or move it there, or pick another project for the copies. The copy then begins by
+itself, with the older samples.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="<n> channels were deleted on <name>">
+<Problem.Cause>
+
+Someone deleted the copies there, so this Core does not make them again.
+
+</Problem.Cause>
+<Problem.Fix>
+
+To get them back, copy everything again. To end the status, leave the channels out of
+the policy.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="The connection to <name> is too slow">
+<Problem.Cause>
+
+Live samples are more than 2 seconds late. Some of them wait, and go later.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Copy fewer channels, or fewer samples of some of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="The disk of <name> is full">
+<Problem.Cause>
+
+The other Core stores no more samples. They wait on this Core, and are lost there when
+this Core deletes them first.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Free space on the other Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Another writer controls copies on <name>">
+<Problem.Cause>
+
+A task or a script on the other Core writes to a copy. New samples do not show live
+there, but they are stored.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop that task or script.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Some ranges are not copied">
+<Problem.Cause>
+
+The other Core refused them, or a range has more than 4 MiB of metadata.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the reason in the status, then change the range to send it again.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>

@@ -1,0 +1,254 @@
+---
+title: "Bring back a lost Core"
+description:
+  "Keep backups of a Core on a linked one, rebuild the Core on a new computer, and read
+  its samples back from their copies."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Problem } from "@/components/problem";
+export const components = mdxOverrides;
+
+The computer of Engine is gone. Central has a backup of Engine and a copy of its
+samples, so you can bring back the same Core on a new computer, with its channels,
+users, tasks, and data.
+
+Three things must exist before the loss:
+
+- **A backup on Central** -> the records of Engine: channels, ranges, projects, users,
+  and tasks, but no samples. The next section sets it up.
+- **A copy of the samples on Central** -> a
+  [replication policy](/reference/enterprise/linked-cores/copy-data) makes it.
+- **The `secrets.key` file of Engine** -> the backup does not hold it, and is of no use
+  without it. Save it from the data folder of Engine in a safe place.
+
+<Divider.Divider x />
+
+## Keep backups on a linked Core
+
+A backup task on Central downloads a backup of Engine each day and keeps the newest 7.
+Central needs its own link to Engine, and the user of that link must be an Owner on
+Engine. **Link a Core** gives that user another role, so change it on Engine in
+**Settings** > **Users**.
+
+Connect to Central, then make the task and start it:
+
+<Client.Tabs unavailable={{ console: "Use Python or TypeScript." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+engine = client.links.retrieve(name="Engine")
+task = sy.link.backup.Task(
+    name="Back up Engine",
+    link=engine.key,
+    interval=24 * sy.TimeSpan.HOUR,
+    keep=7,
+    auto_start=True,
+)
+client.tasks.configure(task)
+task.start()
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { link, Synnax, TimeSpan } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const engine = await client.links.retrieve({ name: "Engine" });
+const task = await client.tasks.configure({
+  name: "Back up Engine",
+  type: link.backup.TASK_TYPE,
+  config: link.backup.taskConfigZ.parse({
+    link: engine.key,
+    interval: TimeSpan.hours(24),
+    keep: 7,
+    autoStart: true,
+  }),
+});
+await task.start();
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+The first backup starts at once, and the status of the task says when the newest one was
+made. With auto start on, the task also starts each time Central starts. A link has one
+backup task at most. The backups stay on Central when you delete the task or the link.
+
+<Note.Note variant="warning">
+  A backup holds the license key, the password hashes, and the encrypted secrets of
+  Engine. Keep Central as safe as Engine.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Rebuild the Core
+
+1. Make sure that the old Core is off, and never start it again. Two Cores with one
+   identity damage each other's data, and the link connects only to one of them.
+2. Connect to Central and download the newest backup:
+
+   <Client.Tabs unavailable={{ console: "Use Python or TypeScript." }}>
+
+   <Fragment slot="python">
+
+   ```python
+   engine = client.links.retrieve(name="Engine")
+   backups = [b for b in client.links.backups.retrieve() if b.link == engine.key]
+   client.links.backups.download(backups[-1], "engine.tar")
+   ```
+
+   </Fragment>
+
+   <Fragment slot="typescript">
+
+   ```typescript
+   import { createWriteStream } from "node:fs";
+   import { Writable } from "node:stream";
+
+   const engine = await client.links.retrieve({ name: "Engine" });
+   const backups = await client.links.backups.retrieve();
+   const newest = backups.filter((b) => b.link === engine.key).at(-1);
+   if (newest == null) throw new Error("Central has no backup of Engine");
+   const stream = await client.links.backups.download(newest);
+   await stream.pipeTo(Writable.toWeb(createWriteStream("engine.tar")));
+   ```
+
+   </Fragment>
+
+   </Client.Tabs>
+
+3. Install Synnax on the new computer, with the version of the old Core or a newer one
+   of the same minor release. Put `engine.tar` and the saved `secrets.key` there.
+4. [Restore](/reference/enterprise/cli-reference#restore) the backup into an empty data
+   folder:
+
+   ```bash
+   synnax restore engine.tar --secrets-key-file secrets.key
+   ```
+
+5. Start the Core with its old configuration file and TLS certificate, and with a
+   [license](/reference/enterprise/license#move-a-core-to-a-different-computer) for the
+   new computer. The backup holds none of them. People log in with their old passwords.
+6. If the address of Engine changed, edit the connection of the link on Central.
+7. Start each task, and turn its auto start on again. The restore turned it off, and a
+   status names the tasks.
+
+<Divider.Divider x />
+
+## Read the samples back
+
+When the link says **Connected**, connect to Engine and read its samples back:
+
+<Client.Tabs unavailable={{ console: "Use Python or TypeScript." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+central = client.links.retrieve(name="Central")
+client.replication.read_back(central.key)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const central = await client.links.retrieve({ name: "Central" });
+await client.replication.readBack(central.key);
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+The newest samples come first. Engine can record new ones meanwhile, and the read-back
+goes on after a restart or a lost connection. To bring back only some of the samples,
+give a time range as the second argument. To end it, call `stop_read_back`
+(`stopReadBack`).
+
+The status with the name of the link says **Reading samples back**, then **Read samples
+back**.
+
+These do not come back:
+
+- **Samples that were not copied** -> what Engine recorded after the connection was
+  lost, and channels that no policy covered.
+- **Averages and extremes** -> they are not the samples of Engine, so they stay on
+  Central.
+- **What is newer than the backup** -> a channel or a range made after it is only on
+  Central. You can still read it there.
+
+With a policy that copies the first sample of each group, only these samples come back.
+A retention rule on Engine deletes old samples again, so change the rule first if you
+want to keep them. During a read-back, a delete of samples on Engine can fail for up to
+2 minutes. Try it again.
+
+<Divider.Divider x />
+
+## When Central is lost
+
+Engine still has its own data, so Central needs no read-back. Rebuild it from a
+[backup of its own](/reference/enterprise/production-checklist#save-the-metadata-of-a-running-core).
+Each Core that copies to it then sees that the samples are gone, and copies them again
+by itself.
+
+What Engine deleted in the meantime does not come back, such as by a retention rule.
+Something that a person had deleted on Central can come back. Delete it there again.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message="Not allowed to back up <name>">
+<Problem.Cause>
+
+The user of the link may not save a backup on the other Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give that user the role Owner on the other Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Some samples are not back">
+<Problem.Cause>
+
+The status names the channels and why: the copies hold or held averages or extremes, or
+this Core could not read or store them.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read averages and extremes on the other Core. For the other reasons, repair what the
+status names. This Core tries again by itself.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
