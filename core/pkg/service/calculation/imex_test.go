@@ -480,7 +480,7 @@ var _ = Describe("ImEx", func() {
 						Expect(u.Channel).To(Equal(gauge.Key()))
 						found = append(found, u.Unit)
 					}
-					Expect(found).To(Equal(expected))
+					Expect(found).To(HaveExactElements(expected))
 					Expect(exported(ctx)).To(MatchJSON(text))
 				},
 				Entry("that the channel has now", "bar"),
@@ -533,9 +533,7 @@ var _ = Describe("ImEx", func() {
 					return channels.NewWriter(tx).
 						AddUnits(ctx, map[channel.Key]string{out: "psi"})
 				})).To(Succeed())
-				Expect(MustSucceed(versions.DecodeUnits(MustSucceed(
-					svc.Export(ctx, node.DB, id),
-				)))).To(BeEmpty())
+				Expect(versions.DecodeUnits(read(string(exported(ctx))))).To(BeEmpty())
 			})
 		})
 

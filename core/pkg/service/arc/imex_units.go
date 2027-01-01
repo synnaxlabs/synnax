@@ -33,19 +33,33 @@ func (s *Service) exportUnits(
 }
 
 // unitsOfFile returns the units of a, the Arc of a file that names file. prev is the
-// stored Arc that the file changes, or the zero Base for a new one. A channel that gets
-// no unit from the file had none there, or the file is from before files named units,
-// so the numbers are in the first unit of the channel.
+// stored Arc that the file changes, or nil for a new one. A channel that only a names
+// and that gets no unit from the file had none there, or the file is from before files
+// named units, so the numbers are in the first unit of the channel.
 func (s *Service) unitsOfFile(
 	ctx context.Context,
 	tx gorp.Tx,
 	a Arc,
 	file []channelversions.FileUnit,
-	prev Base,
+	prev *Arc,
 ) ([]channel.UnitUse, error) {
-	uses, settled, err := s.cfg.Channel.NewWriter(tx).UsesOfFile(
-		ctx, file, prev.Units, heldChannels{params: s.params}.all(prev),
+	var (
+		stored []channel.UnitUse
+		held   []channel.Key
 	)
+	if prev != nil {
+		b := prev.Base()
+		// The Core lists the channels of an Arc at its first compile, which can be
+		// later.
+		named, err := s.sourceChannels(ctx, tx, *prev)
+		if err != nil {
+			return nil, err
+		}
+		stored = b.Units
+		held = append(heldChannels{params: s.params}.all(b), named...)
+	}
+	uses, settled, err := s.cfg.Channel.NewWriter(tx).
+		UsesOfFile(ctx, file, stored, held)
 	if err != nil {
 		return nil, err
 	}

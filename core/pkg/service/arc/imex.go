@@ -188,7 +188,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		uses, err := s.unitsOfFile(ctx, tx, a, units, Base{})
+		uses, err := s.unitsOfFile(ctx, tx, a, units, nil)
 		if err != nil {
 			return resource.ID{}, err
 		}
