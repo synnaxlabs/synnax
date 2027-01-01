@@ -155,8 +155,11 @@ class UnitLine(BaseModel):
         racks: Are the racks that a person can pick for a new record that needs one,
             when more than one fits.
         choice: Is what the apply does: the pick, or else the default. Absent when a
-            person must pick, and then the apply fails: one of racks, or the delete of a
-            channel with recorded data.
+            person must pick, and then the apply fails: one of racks, the delete of a
+            channel with recorded data, or a line with shortened above zero.
+        shortened: Is how many channels with recorded data the Core keeps for less time
+            because of the line, such as a shorter retention rule. Above zero, a person
+            must pick.
         running: Reports whether the record is a task that runs now, or an Arc whose
             task does. The apply does not deploy a changed task, so it goes on with its
             old config. The apply stops a task before it deletes it.
@@ -179,6 +182,7 @@ class UnitLine(BaseModel):
         default_factory=list
     )
     choice: UnitChoice | None = None
+    shortened: int = Field(ge=0, le=4294967295)
     running: bool
 
 

@@ -48,7 +48,8 @@ unchanged since their last successful production are skipped.
   --keep-frames     keep captured frames after a successful render (default:
                     pruned, since each theme's frames run to gigabytes)
   --list            print matching entries and exit
-  --url <url>       Console URL (default http://localhost:5173)
+  --url <url>       Console URL, such as a dev server (default: the Console that the
+                    capture's Core serves)
   --desktop-url <url>  Console URL of a Desktop build (VITE_DESKTOP=true), for
                     scripts that export desktop (default http://localhost:5175)
   --core-bin <path> synnax binary for the ephemeral cores
@@ -68,7 +69,7 @@ const paths = (entry: Entry) => ({
 const PRODUCE = path.join(import.meta.dirname, "produce.ts");
 
 interface Options {
-  url: string;
+  url?: string;
   desktopUrl?: string;
   draft: boolean;
   keepFrames: boolean;
@@ -111,9 +112,8 @@ const capture = async ({
     theme,
     "--port",
     String(port),
-    "--url",
-    url,
   ];
+  if (url != null) args.push("--url", url);
   if (desktopUrl != null) args.push("--desktop-url", desktopUrl);
   if (coreBin != null) args.push("--core-bin", coreBin);
   if (entry.hideCaret) args.push("--hide-caret");
@@ -220,7 +220,7 @@ const main = async (): Promise<void> => {
       "keep-frames": { type: "boolean", default: false },
       list: { type: "boolean", default: false },
       exact: { type: "boolean", default: false },
-      url: { type: "string", default: "http://localhost:5173" },
+      url: { type: "string" },
       "desktop-url": { type: "string" },
       "core-bin": { type: "string" },
       port: { type: "string" },

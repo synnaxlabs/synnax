@@ -148,9 +148,6 @@ func (l *lifter) lift(
 	text string,
 	beside *string,
 ) (liftedFile, error) {
-	if env.Name == "" {
-		return liftedFile{}, validate.PathedError(validate.ErrRequired, "name")
-	}
 	// The name of such a file can come from its path, so its texts do not identify it.
 	if beforeTrees(env) {
 		return liftedFile{env: env, text: text, beside: beside}, nil
