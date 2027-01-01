@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
@@ -165,6 +166,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief type selects by type.
@@ -302,6 +305,9 @@ struct Order {
 struct Task {
     /// @brief key is the unique identifier for this task.
     Key key;
+    /// @brief handle names the task in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack this task deploys to. Absent for a draft that
     /// has not been assigned a rack; required to start.
     std::optional<::synnax::rack::Key> rack;

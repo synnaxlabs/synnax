@@ -147,6 +147,7 @@ inline runtime::node::Context make_context(
     return runtime::node::Context{
         .cycle = {.elapsed = elapsed, .reason = reason},
         .mark_changed = [](size_t) {},
+        .mark_done = [] {},
         .mark_self_changed = [] {},
         .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
         .report_error = [](const x::errors::Error &) {},

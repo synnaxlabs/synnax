@@ -63,6 +63,14 @@ class TestCheckCopyrights:
         assert result.returncode == 1
         assert "incorrect copyright year" in result.stdout
 
+    @pytest.mark.parametrize(("age", "code"), [(0, 0), (1, 0), (2, 1), (-1, 1)])
+    def test_should_accept_only_this_year_and_last_year_in_a_hand_written_file(
+        self, repo: CopyrightRepo, age: int, code: int
+    ) -> None:
+        repo.write("src/a.go", repo.year - age)
+        result = check(repo)
+        assert result.returncode == code, result.stdout
+
     def test_should_reject_a_future_year_in_an_oracle_output(
         self, repo: CopyrightRepo
     ) -> None:
@@ -70,10 +78,3 @@ class TestCheckCopyrights:
         result = check(repo)
         assert result.returncode == 1
         assert "incorrect copyright year" in result.stdout
-
-    def test_should_accept_the_current_year_in_a_hand_written_file(
-        self, repo: CopyrightRepo
-    ) -> None:
-        repo.write("src/a.go", repo.year)
-        result = check(repo)
-        assert result.returncode == 0, result.stdout

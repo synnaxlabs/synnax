@@ -56,7 +56,7 @@ interface Mounted {
 const mounted: Mounted[] = [];
 
 afterEach(() => {
-  mounted.forEach((m) => m.unmount());
+  for (const m of mounted) m.unmount();
   mounted.length = 0;
 });
 
@@ -82,9 +82,8 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     region: REGION,
     visible: true,
   });
-  children.forEach(({ key, type, state }) =>
-    stack.driver.update([...diagramPath, key], type, state),
-  );
+  for (const { key, type, state } of children)
+    stack.driver.update([...diagramPath, key], type, state);
   const m: Mounted = {
     surface,
     find: (key) => stack.driver.find([...diagramPath, key]),
@@ -226,8 +225,8 @@ const ALONE: Alone[] = [
 
 describe("Diagram damage", () => {
   describe("an element alone", () => {
-    [1, 2].forEach((dpr) =>
-      ALONE.forEach(({ name, child: createChild }) => {
+    for (const dpr of [1, 2])
+      for (const { name, child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -260,8 +259,6 @@ describe("Diagram damage", () => {
             Math.ceil(box.bottom(layout.box) * dpr),
           );
         });
-      }),
-    );
   });
 
   // The neighbor overlaps the box of the changed value, so the damage of the change
@@ -276,7 +273,7 @@ describe("Diagram damage", () => {
     { dpr: 1.5, zoom: 1.25, pan: xy.construct(7.3, 2.6) },
   ];
 
-  VIEWS.forEach(({ dpr, zoom, pan }) => {
+  for (const { dpr, zoom, pan } of VIEWS)
     it(`should leave what a full draw leaves when a value shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
       const children = (changed: telemTest.TestSource<number>): Child[] => [
         valueChild("changed", changed, CHANGED),
@@ -296,5 +293,4 @@ describe("Diagram damage", () => {
       expect(inked(expected)).toBeGreaterThan(50);
       expect(maxChannelDiff(actual, expected)).toBeLessThanOrEqual(8);
     });
-  });
 });

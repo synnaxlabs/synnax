@@ -32,12 +32,6 @@ describe("TimeRange", () => {
     );
     expect(c.getByText("Started Jan 1, 1970 10:00:00")).toBeTruthy();
   });
-  it("should show Today for current date", () => {
-    const now = TimeStamp.now();
-    const range = new TimeRange(now, now.add(TimeSpan.hours(4)));
-    const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
-    expect(c.container.textContent).toContain("Today");
-  });
   describe("at local noon", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -45,6 +39,12 @@ describe("TimeRange", () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+    });
+    it("should show Today for current date", () => {
+      const now = TimeStamp.now();
+      const range = new TimeRange(now, now.add(TimeSpan.hours(4)));
+      const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
+      expect(c.container.textContent).toContain("Today");
     });
     it("should lowercase today after Started", () => {
       const earlier = TimeStamp.now().sub(TimeSpan.minutes(5));
@@ -115,13 +115,12 @@ describe("TimeRange", () => {
         "Starts Jan 12, 2027 09:00:00",
       ],
     ];
-    TESTS.forEach(([title, start, end, expected]) =>
+    for (const [title, start, end, expected] of TESTS)
       it(`should ${title}`, () => {
         const range = new TimeRange(start, end);
         const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
         expect(c.container.textContent).toBe(expected);
-      }),
-    );
+      });
   });
   it("should show the year once the year turns", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59, 30) });

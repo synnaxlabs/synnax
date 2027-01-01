@@ -99,10 +99,9 @@ export const createLocalStore = <V>(values: V): Store<V> => {
     },
     move: (path, key, after) => {
       const entries = list(path);
-      const i = entries.findIndex((e) => e.key === key);
-      if (i < 0 || after === key) return;
-      const next = [...entries];
-      const [entry] = next.splice(i, 1);
+      const entry = entries.find((e) => e.key === key);
+      if (entry == null || after === key) return;
+      const next = entries.filter((e) => e !== entry);
       next.splice(position(next, after), 0, entry);
       set(path, next);
     },

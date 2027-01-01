@@ -18,6 +18,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   serial: z.string(),
   resourceName: z.string(),
   model: z.string(),

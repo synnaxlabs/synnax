@@ -33,6 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
 	named      group.NamedTable[Key, *Schematic]
+	handled    group.HandledTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -64,19 +65,26 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 		s.Key = uuid.New()
 	}
 	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, s)
 	})
 }
 
-// replace gives s the key of the stored schematic id and writes s in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives s the key and the handle of the stored schematic id and writes s in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Schematic](s.Key)).
-		Change(func(gorp.Context, *Schematic) *Schematic { return s }).
+		Change(func(_ gorp.Context, stored *Schematic) *Schematic {
+			s.Handle = stored.Handle
+			return s
+		}).
 		Exec))
 }
 
@@ -186,6 +194,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			only, err := rebound(acts)

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -57,22 +58,29 @@ func (p MovePayload) Handle(state LinePlot) (LinePlot, error) {
 
 // document is the part of a line plot that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Group   *group.Key   `json:"group,omitzero"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Group   *group.Key    `json:"group,omitzero"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the line plot's document. An action outside
 // the document is rejected.
 func edit(state LinePlot, a patch.Action) (LinePlot, error) {
 	d, err := patch.Edit(
-		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		document{
+			Handle:  state.Handle,
+			Name:    state.Name,
+			Group:   state.Group,
+			Project: state.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return LinePlot{}, err
 	}
-	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
+	state.Handle, state.Name = d.Handle, d.Name
+	state.Group, state.Project = d.Group, d.Project
 	return state, nil
 }
 

@@ -75,6 +75,28 @@ describe("Channel.useDeleted", () => {
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
+
+  it("should not render again when the name of the channel changes", async () => {
+    const ch = await createChannel();
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    let renders = 0;
+    renderHook(
+      () => {
+        renders++;
+        return Channel.useDeleted(ch.key);
+      },
+      { wrapper },
+    );
+    const { result: name } = renderHook(() => Channel.useResultName({ key: ch.key }), {
+      wrapper,
+    });
+    await waitFor(() => expect(name.current.data).toEqual(ch.name));
+    const count = renders;
+    const renamed = `deleted_${id.create()}`;
+    await client.channels.rename(ch.key, renamed);
+    await waitFor(() => expect(name.current.data).toEqual(renamed));
+    expect(renders).toEqual(count);
+  });
 });
 
 describe("Channel.useDeletedKeys", () => {
