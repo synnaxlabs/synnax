@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -332,7 +332,7 @@ describe("Frame.time", () => {
     const joined = async (...steps: Frame[]): Promise<Frame> => {
       const adapter = await ReadAdapter.open(retrieveChannels, [1, 3]);
       const out = new Frame();
-      steps.forEach((step) => out.push(adapter.adapt(step)));
+      for (const step of steps) out.push(await adapter.adapt(step));
       return out;
     };
 
@@ -398,7 +398,7 @@ describe("Frame.time", () => {
         if (times != null) joined.push(clock, time);
         return data;
       });
-      const frame = adapter.adapt(joined);
+      const frame = await adapter.adapt(joined);
       lookups.forEach(({ frame: i, start, end, times }) => {
         const cut = reads[i].slice(start, end);
         if (times === "missing")

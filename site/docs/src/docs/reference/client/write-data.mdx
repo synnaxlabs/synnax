@@ -699,8 +699,9 @@ await writer.write({
 
 <Field.Item name="unit" id="python-unit" type="str | dict">
   The unit of the samples, such as `psi`, or one for each channel. With no unit, the
-  samples are in the unit of their channel. A read converts the samples to the unit of
-  the channel, which stays as it is.
+  samples are in the unit of their channel, and a write of a series that you read in
+  another unit fails. A read converts the samples to the unit of the channel, which
+  stays as it is.
 </Field.Item>
 
 <Field.Item name="project" id="python-project" type="str | Project">
@@ -809,8 +810,9 @@ await writer.write({
 
 <Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
   The unit of the samples, such as `psi`, or one for each channel. With no unit, the
-  samples are in the unit of their channel. A read converts the samples to the unit of
-  the channel, which stays as it is.
+  samples are in the unit of their channel, and a write of a series that you read in
+  another unit fails. A read converts the samples to the unit of the channel, which
+  stays as it is.
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">

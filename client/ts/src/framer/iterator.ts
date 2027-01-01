@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -269,9 +269,8 @@ export class Iterator {
       const { keys } = res.frame;
       const series = res.frame.series.map(seriesFromPayload);
       scopeAlignments(series);
-      const frame = new Frame(keys, series);
-      await this.adapter.learnUnits(frame);
-      this.value.push(this.adapter.adapt(frame));
+      const frame = await this.adapter.adapt(new Frame(keys, series));
+      this.value.push(frame);
     }
   }
 }

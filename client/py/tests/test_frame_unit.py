@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -224,6 +224,23 @@ class TestReadUnits:
         assert _units(adapter, ch, 3) == [("", None)]
         assert _units(adapter, ch, 3) == [("", None)]
         assert len(client.requests) == 1
+
+    def test_learn_many(self) -> None:
+        """Should look up the new units of every channel of a frame in one request."""
+        channels = [_channel(n) for n in range(3)]
+        client = ChannelUnaryClient(channels)
+        adapter = _open(channels, client=client)
+        # The third channel was deleted since.
+        client.replace([_channel(n, {0: "", 1: "psi"}) for n in range(2)])
+        client.requests.clear()
+        fr = adapter.adapt(
+            sy.Frame(
+                [ch.key for ch in channels],
+                [sy.Series([1.0], unit_key=1) for _ in channels],
+            )
+        )
+        assert [s.unit for s in fr.series] == ["psi", "psi", ""]
+        assert client.requests == [[ch.key for ch in channels]]
 
 
 class TestUnitsOfWrite:

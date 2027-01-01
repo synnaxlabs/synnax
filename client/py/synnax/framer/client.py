@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -202,8 +202,8 @@ class Client:
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
-        unit. A channel that it does not name takes samples in its own unit. The unit of
-        a channel stays as it is.
+        unit. A channel that it does not name takes samples in its own unit, and a write
+        of a series in another unit fails. The unit of a channel stays as it is.
         :param err_on_extra_chans: When True, the default, a write that holds a channel
         that the writer is not open on raises a ValidationError. When False, a write of
         a Frame or a DataFrame leaves out a channel name that the writer is not open on.
@@ -491,8 +491,8 @@ class Client:
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
-        unit. A channel that it does not name takes samples in its own unit. The unit of
-        a channel stays as it is.
+        unit. A channel that it does not name takes samples in its own unit, and a write
+        of a series in another unit fails. The unit of a channel stays as it is.
         :raises ValidationError: If time is given for a write of more than one channel,
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -275,12 +276,23 @@ def _is_frame(data: object) -> bool:
     return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
 
 
+def _one_unit(units: Iterable[str]) -> str:
+    """Returns the one unit in units, where empty text is no unit."""
+    found = list(dict.fromkeys(u for u in units if u != "")) or [""]
+    if len(found) > 1:
+        raise ValidationError(
+            "one channel of a write cannot hold samples in several units: "
+            + ", ".join(found)
+        )
+    return found[0]
+
+
 def _joined(data: MultiSeries, data_type: DataType) -> Series:
     """Returns the samples of data in one series. A read gives several series for a
     channel with gaps, and none for one with no samples.
 
     :param data_type: The data type of the result when data holds no series.
-    :raises ValidationError: If the series of data differ in their data types.
+    :raises ValidationError: If the series of data differ in data type or in unit.
     """
     data_types = list(dict.fromkeys(s.data_type for s in data.series)) or [data_type]
     if len(data_types) > 1:
@@ -288,7 +300,9 @@ def _joined(data: MultiSeries, data_type: DataType) -> Series:
             "one channel of a write cannot hold series of several data types: "
             + ", ".join(map(str, data_types))
         )
-    return Series(b"".join(s.data for s in data.series), data_type=data_types[0])
+    unit = _one_unit(s.unit for s in data.series)
+    samples = b"".join(s.data for s in data.series)
+    return Series(samples, data_type=data_types[0], unit=unit)
 
 
 class WriteFrameAdapter:
@@ -555,6 +569,7 @@ class WriteFrameAdapter:
             frame.append(TIME, Series(stamps))
             frame = self._expand_time(frame)
 
+        units: dict[channel.Key, str] = {}
         for i, (col, series) in enumerate(
             zip(frame.channels, frame.series, strict=True)
         ):
@@ -562,6 +577,8 @@ class WriteFrameAdapter:
             # A clock holds converted time.
             if ch is None:
                 continue
+            if series.unit != "":
+                units[ch.key] = _one_unit([units.get(ch.key, ""), series.unit])
             if series.data_type != ch.data_type:
                 if self._strict_data_types:
                     raise PathError(
@@ -586,7 +603,23 @@ class WriteFrameAdapter:
                         stacklevel=3,
                     )
                 frame.series[i] = series.astype(ch.data_type)
+        self._check_units(units)
         return frame
+
+    def _check_units(self, units: dict[channel.Key, str]) -> None:
+        """Checks the unit of the samples of each key.
+
+        :raises ValidationError: If the writer takes the samples in another unit.
+        """
+        for key, unit in units.items():
+            ch = self._channels[key]
+            if key in self.units or ch.unit in ("", unit):
+                continue
+            fix = unit if len(self._keys) == 1 else {ch.name: unit}
+            raise ValidationError(
+                f"the samples are in {unit} and channel {ch.name} is in {ch.unit}: "
+                f"pass unit={json.dumps(fix, ensure_ascii=False)}"
+            )
 
     def _open_clocks(self, channels: Sequence[channel.Key | str]) -> list[channel.Key]:
         """Returns each clock of channels, once."""

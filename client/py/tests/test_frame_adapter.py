@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -28,6 +28,7 @@ from synnax.framer.adapter import (
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload
+from synnax.framer.unit import UnitParams
 from synnax.framer.writer import _authority_request
 from tests.framer import ChannelUnaryClient, framer_client
 from x.strings import random_name
@@ -40,9 +41,14 @@ def _stored(key: int, name: str = "") -> Payload:
 
 
 def _virtual(
-    key: int, name: str = "", data_type: sy.DataType = sy.DataType.FLOAT64
+    key: int,
+    name: str = "",
+    data_type: sy.DataType = sy.DataType.FLOAT64,
+    unit: str = "",
 ) -> Payload:
-    return Payload(key=key, name=name or f"v{key}", data_type=data_type, virtual=True)
+    return Payload(
+        key=key, name=name or f"v{key}", data_type=data_type, virtual=True, unit=unit
+    )
 
 
 def _frame(data: dict[int | str, list[Any]]) -> sy.Frame:
@@ -59,6 +65,7 @@ def _writer(
     strict: bool = False,
     time_of: int | None = None,
     err_on_extra_chans: bool = True,
+    unit: UnitParams | None = None,
 ) -> WriteFrameAdapter:
     """Returns the adapter of a writer open on lookups, on a Core that holds
     channels.
@@ -68,7 +75,7 @@ def _writer(
         strict_data_types=strict,
         err_on_extra_chans=err_on_extra_chans,
     )
-    adapter.update(list(lookups), time_groups=groups, time_of=time_of)
+    adapter.update(list(lookups), time_groups=groups, time_of=time_of, unit=unit)
     adapter.set_clocks(list(clocks))
     return adapter
 
@@ -699,6 +706,77 @@ class TestWriteTime:
         written: Any = {"time": [5], 3: [1.0]}
         assert other.is_cached(written, is_write=True)
         assert not other.is_cached({"time": 5})
+
+
+def _series_in(unit: str, target_unit: str | None = None) -> sy.Series:
+    return sy.Series([2.5], unit=unit, target_unit=target_unit)
+
+
+_P1 = _virtual(1, "p1", unit="psi")
+_BARE = _virtual(2, "bare")
+_V1 = _virtual(3, "v1", unit="V")
+_KPA = _series_in("kPa")
+
+
+class TestUnitOfWrite:
+    @pytest.mark.parametrize(
+        ("data", "series"),
+        [
+            ("p1", _KPA),
+            (["p1"], [_KPA]),
+            ({"p1": _KPA}, None),
+            ({"p1": sy.MultiSeries([_KPA, _KPA])}, None),
+            (sy.Frame([1], [_KPA]), None),
+            (sy.Frame(["p1"], [_KPA]), None),
+        ],
+    )
+    def test_another_unit(self, data: Any, series: Any) -> None:
+        """Should refuse samples in another unit than their channel, and take them when
+        the writer names the unit."""
+        with pytest.raises(
+            sy.ValidationError,
+            match=r"^the samples are in kPa and channel p1 is in psi: "
+            r'pass unit="kPa"$',
+        ):
+            _writer([1], [_P1]).adapt(data, series)
+        frame = _writer([1], [_P1], unit="kPa").adapt(data, series)
+        assert next(iter(frame.series[0])) == 2.5
+
+    def test_another_unit_beside_other_channels(self) -> None:
+        """Should name the channel to give a unit when the writer holds several."""
+        data: Any = {"p1": _KPA, "v1": _series_in("V")}
+        with pytest.raises(sy.ValidationError, match=r'pass unit=\{"p1": "kPa"\}$'):
+            _writer(["p1", "v1"], [_P1, _V1]).adapt(data)
+
+    @pytest.mark.parametrize(("ch", "unit"), [(_P1, None), (_BARE, None), (_P1, "V")])
+    def test_two_units(self, ch: Payload, unit: str | None) -> None:
+        """Should refuse samples of one channel in two units, also when the channel has no
+        unit or the writer names one."""
+        adapter = _writer([ch.key], [ch], unit=unit)
+        mixed = [_series_in("V"), _series_in("psi")]
+        written: list[Any] = [
+            {ch.key: sy.MultiSeries(mixed)},
+            sy.Frame([ch.key, ch.key], mixed),
+        ]
+        for data in written:
+            with pytest.raises(sy.ValidationError, match="in several units: V, psi$"):
+                adapter.adapt(data)
+
+    @pytest.mark.parametrize(
+        ("ch", "data"),
+        [
+            (_P1, _series_in("psi")),
+            (_P1, [2.5]),
+            (_BARE, _KPA),
+            # A read asked for psi, and the samples did not convert.
+            (_V1, sy.MultiSeries([_series_in("V", "psi"), _series_in("V", "psi")])),
+        ],
+    )
+    def test_write(self, ch: Payload, data: Any) -> None:
+        """Should write samples in the unit of their channel, and samples when they or
+        their channel have no unit."""
+        frame = _writer([ch.key], [ch]).adapt(ch.key, data)
+        assert next(iter(frame.series[0])) == 2.5
 
 
 class TestChannelsOfWrite:

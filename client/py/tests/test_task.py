@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -1665,6 +1665,35 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
+
+    @pytest.mark.labjack
+    @pytest.mark.parametrize(
+        ("correct_units", "units"), [(False, ["V", "psi"]), (True, ["V"])]
+    )
+    def test_configure_corrects_units(
+        self, client: sy.Synnax, correct_units: bool, units: list[str]
+    ) -> None:
+        """Should keep the unit of the stored samples of a channel that the task gives
+        another unit, or correct it when asked."""
+        pressure = client.channels.create(
+            name=random_name(), data_type="float64", virtual=True, unit="psi"
+        )
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            config=sy.labjack.ReadConfig(
+                device=_labjack(client, client.racks.create(name=str(uuid4()))),
+                channels=[
+                    sy.labjack.AnalogReadChannel(
+                        key="a", port="AIN0", channel=pressure.key
+                    )
+                ],
+            ),
+        )
+        client.tasks.configure(tsk, correct_units=correct_units)
+        moved = client.channels.retrieve(pressure.key)
+        assert moved.unit == "V"
+        assert sorted((moved.units or {}).values()) == units
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""
