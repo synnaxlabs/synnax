@@ -66,6 +66,11 @@ const feedback = (node: Root | Element): Element[] =>
   elements(node).filter(({ properties }) => properties.dataIsland === "feedback");
 
 describe("Reference", () => {
+  it("should name the list of headings", async () => {
+    const { properties } = only(await render(), "on-this-page");
+    expect(properties.ariaLabel).toBe("On this page");
+  });
+
   it("should show a breadcrumb", async () => {
     expect(await breadcrumbs(false)).not.toEqual([]);
   });
