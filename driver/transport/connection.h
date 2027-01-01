@@ -124,6 +124,9 @@ public:
     /// @brief makes each later open use open. An open transport stays open.
     void set_opener(Opener open);
 
+    /// @returns true while the transport is open. It takes no turn.
+    [[nodiscard]] bool is_open();
+
 private:
     /// @brief cfg never changes, except for cfg.open, which requires mu.
     Config cfg;
@@ -195,5 +198,9 @@ public:
         const x::json::json &settings,
         Connection::Config cfg
     );
+
+    /// @returns the settings of the open transport of the device with key, or nothing
+    /// when no task has one open. It takes no turn on the connection.
+    std::optional<x::json::json> open_settings(const std::string &key);
 };
 }

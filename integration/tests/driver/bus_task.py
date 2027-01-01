@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -26,6 +26,40 @@ SETPOINTS: list[list[float]] = [[12.5], [37.25]]
 SETPOINT_LINES = ["SET,12.5", "SET,37.25"]
 """The lines that the Driver sends for SETPOINTS: the prefix "SET" and the shortest
 decimal text of each value."""
+
+
+def create_read_entry(
+    icd: sy.icd.Key,
+    message: sy.icd.MessageKey,
+    bindings: dict[sy.icd.FieldKey, sy.channel.Key],
+) -> sy.bus.ReadEntry:
+    """Returns an entry that reads message of icd, with each field of bindings bound to
+    its channel."""
+    return sy.bus.ReadEntry(
+        icd=icd,
+        messages=[
+            sy.icd.ReadMessage(
+                message=message,
+                bindings=[
+                    sy.icd.ReadBinding(field=field, channel=channel)
+                    for field, channel in bindings.items()
+                ],
+            )
+        ],
+    )
+
+
+def create_write_target(
+    icd: sy.icd.Key,
+    message: sy.icd.MessageKey,
+    field: sy.icd.FieldKey,
+    channel: sy.channel.Key,
+) -> sy.bus.WriteTarget:
+    """Returns a target that sends message of icd with field bound to channel."""
+    binding = sy.icd.ChannelWriteBinding(field=field, channel=channel)
+    return sy.bus.WriteTarget(
+        icd=icd, message=sy.icd.WriteMessage(message=message, bindings=[binding])
+    )
 
 
 def wait_for_lines(
@@ -101,20 +135,12 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
         self.track_test_icds([ic])
         message = ic.messages[0]
         fields = {f.name: f.key for f in message.payload.fields}
-        bindings = [
-            sy.icd.ReadBinding(field=fields[name], channel=ch)
-            for name, ch in zip(READING, self._channels, strict=True)
-        ]
+        bindings = {
+            fields[name]: ch for name, ch in zip(READING, self._channels, strict=True)
+        }
         return self.task(
             name=self.task_name,
-            entries=[
-                sy.bus.ReadEntry(
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(message=message.key, bindings=bindings)
-                    ],
-                )
-            ],
+            entries=[create_read_entry(ic.key, message.key, bindings)],
         )
 
     def _channel_keys(self, task: ReadTaskT) -> list[int]:
@@ -176,17 +202,7 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
         field = message.payload.fields[0]
         return self.task(
             name=self.task_name,
-            targets=[
-                sy.bus.WriteTarget(
-                    icd=ic.key,
-                    message=sy.icd.WriteMessage(
-                        message=message.key,
-                        bindings=[
-                            sy.icd.ChannelWriteBinding(field=field.key, channel=cmd)
-                        ],
-                    ),
-                )
-            ],
+            targets=[create_write_target(ic.key, message.key, field.key, cmd)],
         )
 
     def _channel_keys(self, task: TaskT) -> list[int]:

@@ -10,6 +10,7 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
@@ -124,15 +125,14 @@ Broker struct {
         @ref kind      place
         @ref on_delete restrict
     }
-    name       string         {
-        @doc value         "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value     "is a human-readable name for the broker."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     address    net.Address    {
         @doc value """

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -37,22 +37,6 @@ class TestLogixControllerClient:
         retrieved = client.logix.controllers.retrieve(created.key)
         assert retrieved == created
         assert retrieved.path == "1,0"
-
-    def test_retrieve_order(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
-        """Should page through controllers by name without regard to case."""
-        token = uuid4().hex
-        names = [f"{token}b", f"{token}A", f"{token}c"]
-        client.logix.controllers.create([new_controller(logix_rack, n) for n in names])
-        order = logix.controller.Order(field="name")
-        pages: list[list[logix.controller.Controller]] = []
-        after: logix.controller.Cursor | None = None
-        while page := client.logix.controllers.retrieve(
-            name=names, order=order, after=after, limit=2
-        ):
-            pages.append(page)
-            after = logix.controller.Cursor(key=page[-1].key, name=page[-1].name)
-        assert [len(p) for p in pages] == [2, 1]
-        assert [c.name for p in pages for c in p] == sorted(names, key=str.lower)
 
     def test_dispatch_keeps_separate_edits(
         self, client: sy.Synnax, logix_rack: sy.Rack

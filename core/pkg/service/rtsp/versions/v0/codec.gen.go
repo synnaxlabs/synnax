@@ -31,6 +31,7 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(rc.Path)
 	w.Uint32(uint32(rc.Channel))
+	w.String(rc.ChannelName)
 	return nil
 }
 
@@ -68,6 +69,9 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		rc.Channel = channel.Key(rawV)
+	}
+	if rc.ChannelName, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

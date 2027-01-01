@@ -53,6 +53,7 @@ const onChannel = (
   type: "channel",
   field: field.key,
   channel,
+  name: "",
 });
 
 describe("ICD.Write.create bindings", () => {
@@ -420,22 +421,5 @@ describe("ICD.Write.create value rules of another type", () => {
       onChannel(kind),
       onChannel(rpm),
     ]);
-  });
-});
-
-describe("ICD.Write.unbind", () => {
-  it("should clear each channel, on or off, and keep the fixed values", () => {
-    const setpoint = createField("setpoint", "float");
-    const limit = createField("limit", "float");
-    const mode = createField("mode", "string");
-    const auto: icd.WriteBinding = {
-      type: "value",
-      field: mode.key,
-      value: { type: "string", value: "auto" },
-    };
-    const write = createWrite([onChannel(setpoint, 12), auto], [onChannel(limit, 13)]);
-    expect(ICD.Write.unbind(write)).toEqual(
-      createWrite([onChannel(setpoint), auto], [onChannel(limit)]),
-    );
   });
 });

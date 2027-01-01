@@ -620,6 +620,13 @@ ICD struct extends v0.ICD {
 }
 
 ReadBinding struct extends v0.ReadBinding {
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
+    }
     data_type telem.DataType?    {
         @doc value """
             is the data type of the channel that a client creates for the field. Absent
@@ -756,6 +763,13 @@ WriteBinding union on type extends WriteBaseBinding {
                 is the data type of the command channel that a client creates for the
                 field. Absent takes float64 for a scaled field and the default of the
                 field's kind for any other. The Core ignores it once the channel exists.
+            """
+        }
+        name      string = "" {
+            @doc value """
+                is the path of the command channel that a deploy creates for the field,
+                such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+                path that ends in a dot, gives the channel its default name.
             """
         }
 

@@ -91,7 +91,7 @@ export const EDIT_COMMANDS = [
     Shortcut.SUBMIT_COMMAND,
     "Submit",
     <Icon.Check />,
-    "Open a dialog with a form",
+    "Open a dialog with a form, or edit a calculation",
   ),
   createEditCommand(
     Shortcut.CANCEL_COMMAND,

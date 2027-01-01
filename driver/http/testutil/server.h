@@ -170,17 +170,23 @@ struct HangupConfig {
     /// @brief the responses to the first requests. The connection stays open after each
     /// one that is not empty, so stop the client before the server.
     std::vector<RawResponse> answers;
+    /// @brief the raw bytes sent for each later request before the hangup, such as a
+    /// part of a response. Empty sends nothing.
+    std::string cut_answer;
     /// @brief path to the TLS certificate. Empty serves plain HTTP.
     std::string cert_path;
     /// @brief path to the TLS private key.
     std::string key_path;
+    /// @brief when true, each TLS connection ends with a TLS close. Otherwise it just
+    /// ends, as when a device loses power.
+    bool tls_close = false;
     /// @brief when true, each connection starts with a CONNECT request, as if the
     /// server were its own HTTP proxy. The server answers it and does not count it.
     bool tunnel = false;
 };
 
 /// @brief a server that reads each request and then ends the connection with no
-/// response, like a device that reboots.
+/// response or a part of one, like a device that reboots.
 class HangupServer {
 public:
     explicit HangupServer(Hangup hangup, HangupConfig config = {});
