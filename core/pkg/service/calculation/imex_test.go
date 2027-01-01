@@ -521,13 +521,11 @@ var _ = Describe("ImEx", func() {
 				))
 			})
 
-			It("Should read a channel in its first unit when a file names none", func(
+			It("Should read a channel in the unit of now when a file names none", func(
 				ctx SpecContext,
 			) {
 				MustSucceed(update(ctx, read(content("gauge * 2", ""))))
-				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
-					{Channel: gauge.Key(), Unit: 0},
-				}))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
 			})
 
 			It("Should give a new calculation the units of its file", func(
