@@ -387,7 +387,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class BaseField(BaseModel):
@@ -999,7 +999,7 @@ class ICD(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
     project: project_.Key | None = None

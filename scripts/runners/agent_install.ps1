@@ -46,7 +46,8 @@ if (-not (Test-Path (Join-Path $Dir 'uv.exe'))) {
 $staging = Join-Path $Dir 'install-staging'
 Remove-Item $staging -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
-foreach ($file in 'agent_boot.py', 'pyproject.toml', 'uv.lock', 'start-runner.ps1') {
+foreach ($file in 'agent_boot.py', 'launch.py', 'pyproject.toml', 'uv.lock',
+    'start-runner.ps1') {
     $out = Join-Path $staging $file
     Invoke-WebRequest "$Source/$file" -OutFile $out -UseBasicParsing
 }
@@ -103,7 +104,7 @@ if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) { Clear-Content $log
 
 Stop-ScheduledTask -TaskName $Task -ErrorAction Ignore
 # Does not match a CI job that runs a file such as test_agent.py.
-$agent = 'runner-telemetry\\agent\.py|[ "]agent(_boot)?\.py'
+$agent = 'runner-telemetry\\(agent\.py|uv\.exe sync)|[ "]agent(_boot)?\.py'
 Get-CimInstance Win32_Process |
     Where-Object { $_.Name -match 'python|uv|cmd' -and $_.CommandLine -match $agent } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }
@@ -112,8 +113,8 @@ Remove-Item $staging -Recurse -Force
 # agent_boot.py then downloads every agent file at the deployed commit.
 Remove-Item (Join-Path $Dir 'agent_commit.txt') -ErrorAction Ignore
 
-$argument = "/c set UV_CACHE_DIR=$Dir\uv-cache&& `"$Dir\uv.exe`" run --project . " +
-    "--frozen --no-dev agent_boot.py --host $CoreHost --secure >> agent.out.log 2>&1"
+$argument = "/c set UV_CACHE_DIR=$Dir\uv-cache&& `"$Dir\uv.exe`" run --no-project " +
+    "--isolated launch.py agent_boot.py --host $CoreHost --secure >> agent.out.log 2>&1"
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $Dir `
     -Argument $argument
 # A task does not restart a program that exits, so a second trigger repeats the start.

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 	"go.uber.org/zap"
@@ -126,7 +127,8 @@ func NewReadMigration(
 					tx,
 					channels,
 					create,
-					tasks[old.Key].Name,
+					// The task migrations, which correct the names, run later.
+					resource.CleanName(tasks[old.Key].Name, "Task", old.Key.String()),
 					old,
 					NoteLift(ins, old.Key),
 				); err != nil {

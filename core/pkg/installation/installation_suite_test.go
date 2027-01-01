@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		}
 		panic("the test process crashed")
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 // readSample returns a file that the specs of the management tool read too.
