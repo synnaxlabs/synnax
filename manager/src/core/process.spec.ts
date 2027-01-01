@@ -28,7 +28,9 @@ describe("processes", () => {
     });
 
     it("should say how far a move is", () => {
-      const snapshot = pretendSnapshot("running", { snapshot: { move: pretendMove() } });
+      const snapshot = pretendSnapshot("running", {
+        snapshot: { move: pretendMove() },
+      });
       const [process, ...others] = Core.listProcesses(snapshot);
       expect(others).toEqual([]);
       expect(process.key).toBe("move");

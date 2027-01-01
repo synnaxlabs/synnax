@@ -45,7 +45,9 @@ const describeState = (core: Core.Snapshot, now: TimeStamp): Native.MenuEntry[] 
   };
   if (state != null) {
     const uptime =
-      condition === "running" ? now.span(state.started).toString("semantic") : undefined;
+      condition === "running"
+        ? now.span(state.started).toString("semantic")
+        : undefined;
     note(`Version ${state.version}`, false, uptime);
   }
   if (reason.length > 0) note(reason, variant === "error");
@@ -94,7 +96,10 @@ const listGroups = (core: Core.Snapshot): Core.Action[][] => {
 };
 
 /** @returns what the menu of the icon holds on macOS, from top to bottom. */
-export const listEntries = (core: Core.Snapshot, now: TimeStamp): Native.MenuEntry[] => [
+export const listEntries = (
+  core: Core.Snapshot,
+  now: TimeStamp,
+): Native.MenuEntry[] => [
   ...describeState(core, now),
   ...listRecordings(core, now),
   ...listGroups(core).flatMap((group) => [

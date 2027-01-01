@@ -26,7 +26,10 @@ export const listProcesses = (snapshot: Snapshot): Process[] => {
   const { condition, update, move } = snapshot;
   const processes: Process[] = [];
   if (update?.phase === "failed")
-    processes.push({ key: "update", failure: installation.describeUpdateFailure(update) });
+    processes.push({
+      key: "update",
+      failure: installation.describeUpdateFailure(update),
+    });
   else if (condition === "updating" && update != null)
     processes.push({ key: "update", progress: installation.measureUpdate(update) });
   if (move?.phase === "failed")

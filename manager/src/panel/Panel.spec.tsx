@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,7 +65,12 @@ describe("Panel", () => {
     ["crashed", ["Start Core", "Open Core Manager", "Remove from system tray"]],
     [
       "failed",
-      ["Try again", "See how to fix it", "Open Core Manager", "Remove from system tray"],
+      [
+        "Try again",
+        "See how to fix it",
+        "Open Core Manager",
+        "Remove from system tray",
+      ],
     ],
     [
       "unknown",

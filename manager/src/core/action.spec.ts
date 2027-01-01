@@ -67,7 +67,9 @@ describe("actions", () => {
     });
 
     it("should allow a stop but no restart while the data moves", () => {
-      const snapshot = pretendSnapshot("running", { snapshot: { move: pretendMove() } });
+      const snapshot = pretendSnapshot("running", {
+        snapshot: { move: pretendMove() },
+      });
       expect(find(snapshot, "restart").disabled).toBe(true);
       expect(find(snapshot, "stop").disabled).toBe(false);
     });

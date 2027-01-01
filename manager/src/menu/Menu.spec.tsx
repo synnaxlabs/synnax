@@ -72,26 +72,26 @@ const readMenu = (snapshot: Core.Snapshot): string[] => {
 
 describe("Menu", () => {
   it("should show the state, what records, and the actions of a Core", () => {
-    expect(readMenu(pretendSnapshot("running", { state: { version: "0.63.2" } }))).toEqual(
-      [
-        "Synnax Core | Running",
-        "Version 0.63.2 | 1d 3h",
-        "---",
-        "Recording",
-        "Load cells | 1h 42min",
-        "Tank pressures | 1h 42min",
-        "Valve control | 12min",
-        "---",
-        "Open Console",
-        "Copy Address (test-cell-2:9090)",
-        "---",
-        "Restart Core",
-        "Stop Core (Interrupts 3 recordings)",
-        "---",
-        "Open Core Manager",
-        "Remove from Menu Bar",
-      ],
-    );
+    expect(
+      readMenu(pretendSnapshot("running", { state: { version: "0.63.2" } })),
+    ).toEqual([
+      "Synnax Core | Running",
+      "Version 0.63.2 | 1d 3h",
+      "---",
+      "Recording",
+      "Load cells | 1h 42min",
+      "Tank pressures | 1h 42min",
+      "Valve control | 12min",
+      "---",
+      "Open Console",
+      "Copy Address (test-cell-2:9090)",
+      "---",
+      "Restart Core",
+      "Stop Core (Interrupts 3 recordings)",
+      "---",
+      "Open Core Manager",
+      "Remove from Menu Bar",
+    ]);
   });
 
   it("should draw nothing in the page itself", () => {
