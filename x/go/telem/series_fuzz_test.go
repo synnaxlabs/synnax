@@ -23,12 +23,14 @@ var fuzzDataTypes = []telem.DataType{
 	telem.BooleanT, telem.StringT, telem.BytesT, telem.JSONT,
 }
 
-// maxFuzzSamples bounds the samples of one input, because At reads a variable-density
-// series from its start.
-const maxFuzzSamples = 1024
+// maxAtSamples bounds the samples of one input that At reads, because At reads a
+// variable-density series from its start.
+const maxAtSamples = 1024
 
-// FuzzSeries asserts that no data makes a read of a series panic, and that the samples
-// of a valid series hold all of its data.
+// FuzzSeries asserts that no data makes a read of the samples or a downsample of a
+// series
+// panic, and that a valid series prints, splits, and has samples that hold all of its
+// data.
 func FuzzSeries(f *testing.F) {
 	for i, dt := range fuzzDataTypes {
 		if dt.IsVariable() {
@@ -55,8 +57,8 @@ func FuzzSeries(f *testing.F) {
 			joined  []byte
 		)
 		for sample := range s.Samples() {
-			if at := s.At(len(samples)); !bytes.Equal(at, sample) {
-				t.Fatalf("sample %d is %x, but At gives %x", len(samples), sample, at)
+			if i := len(samples); i < maxAtSamples && !bytes.Equal(s.At(i), sample) {
+				t.Fatalf("sample %d is %x, but At gives %x", i, sample, s.At(i))
 			}
 			if _, err := telem.AppendSampleText(nil, s.DataType, sample); err != nil {
 				t.Fatal(err)
@@ -66,9 +68,6 @@ func FuzzSeries(f *testing.F) {
 				sample = telem.MarshalVariableSample(sample)
 			}
 			joined = append(joined, sample...)
-			if len(samples) == maxFuzzSamples {
-				return
-			}
 		}
 		if s.Len() != int64(len(samples)) {
 			t.Fatalf("length %d with %d samples", s.Len(), len(samples))

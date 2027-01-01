@@ -70,6 +70,10 @@ func FuzzReader(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 9, 1}, []byte{11})
 	f.Fuzz(func(t *testing.T, data, fields []byte) {
 		const limit = 1 << 20
+		if len(data) > limit {
+			// Only the stream mode limits the length of a string.
+			return
+		}
 		stream := orc.NewReader(
 			bytes.NewReader(data),
 			orc.Config{MaxStringLen: limit, MaxCollectionLen: limit},
