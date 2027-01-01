@@ -2003,8 +2003,11 @@ TEST(TestCommonWriteTask, ShowsForeignAndRefusedCommands) {
         1
     );
     EXPECT_EQ(log.count("device answered"), 1);
-    // The status can skip the first warning when the second comes soon after it.
-    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Skipped invalid command");
+    // The status shows the second warning once the window of the first one ends.
+    ASSERT_SOON_EQ(
+        [&] { return ctx->last_status().message; },
+        std::string("Skipped invalid command")
+    );
     EXPECT_EQ(ctx->last_status().description, foreign);
     ASSERT_TRUE(write_task.stop("stop", false));
     EXPECT_EQ(sink->writes, 1);
