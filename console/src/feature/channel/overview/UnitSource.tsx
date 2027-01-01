@@ -23,7 +23,7 @@ import { Task as PlatformTask } from "@/platform/task";
 
 interface LinkProps {
   name?: string;
-  icon?: Icon.ReactElement;
+  icon: Icon.ReactElement;
   /** Shows for a record that the user cannot open, or that still loads. */
   fallback: string;
   onClick: () => void;
@@ -57,7 +57,7 @@ const TaskLink = ({ taskKey }: { taskKey: task.Key }): ReactElement => {
   return (
     <Link
       name={data?.name}
-      icon={data == null ? undefined : getIcon(data.type)}
+      icon={getIcon(data?.type ?? "")}
       fallback="a task"
       onClick={() => open({ id: task.resourceID(taskKey) })}
     />
