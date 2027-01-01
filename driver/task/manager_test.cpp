@@ -126,9 +126,13 @@ public:
     }
 };
 
-/// @brief builds LabJack read tasks that report the unit of each of their slots.
+/// @brief builds LabJack read tasks and keeps the unit of each of their slots.
 class UnitTaskFactory final : public Factory {
 public:
+    std::mutex mu;
+    /// @brief the units of the slots of each task, by the key of the task.
+    std::unordered_map<synnax::task::Key, std::vector<std::string>> units;
+
     std::pair<std::unique_ptr<Task>, bool> configure_task(
         const std::shared_ptr<Context> &ctx,
         const synnax::task::Task &task,
@@ -136,17 +140,14 @@ public:
         x::breaker::Breaker &
     ) override {
         if (task.type != "labjack_read") return {nullptr, false};
-        auto units = x::json::json::array();
+        std::vector<std::string> found;
         if (task.channel_slots.has_value())
             for (const auto &slot: *task.channel_slots)
-                units.push_back(slot.unit);
-        synnax::task::Status status{
-            .variant = synnax::status::VARIANT_SUCCESS,
-            .message = "configured",
-            .details = {.data = x::json::json::object_t{{"units", units}}},
-            .owner = synnax::task::resource_id(task.key),
-        };
-        ctx->set_status(status);
+                found.push_back(slot.unit);
+        {
+            std::lock_guard lock(this->mu);
+            this->units[task.key] = std::move(found);
+        }
         return {std::make_unique<MockEchoTask>(ctx, task, true), true};
     }
 };
@@ -1105,16 +1106,15 @@ TEST_F(TaskManagerTest, DeployWithTheUnitsOfTheSlots) {
     };
     std::array<synnax::task::Task, 2> tasks;
     ASSERT_NO_FATAL_FAILURE(create(tasks[0]));
-    start_manager(std::make_unique<UnitTaskFactory>());
+    auto *f = start_manager_with<UnitTaskFactory>();
     ASSERT_NO_FATAL_FAILURE(create(tasks[1]));
     for (const auto &task: tasks) {
         send_start(client, task);
-        const auto s = WAIT_FOR_TASK_STATUS(
-            streamer,
-            task,
-            [](const synnax::task::Status &st) { return st.message == "configured"; }
-        );
-        EXPECT_EQ(s.details.data.value().at("units"), x::json::json::array({"V"}));
+        WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+            return s.details.running;
+        });
+        std::lock_guard lock(f->mu);
+        EXPECT_EQ(f->units[task.key], std::vector<std::string>{"V"});
     }
 }
 
