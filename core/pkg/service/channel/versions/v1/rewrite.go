@@ -906,7 +906,7 @@ type parsed struct {
 	diag *diagnostics.Diagnostics
 	// casts returns each cast. Call it after analyze.
 	casts func() []expression.Cast
-	// types returns the type of each node. Call it after casts.
+	// types returns the type of each node. Call it after analyze.
 	types func() map[antlr.ParserRuleContext]types.Type
 }
 
@@ -995,12 +995,14 @@ func (w Rewriter) parse(
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
 			aCtx := acontext.NewRoot(ctx, block, root).WithConfig(w.Config)
 			return parsed{
-				scope:   root,
-				shift:   1,
-				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
-				block:   block,
-				ast:     block,
-				diag:    aCtx.Diagnostics,
+				scope: root,
+				shift: 1,
+				analyze: func() {
+					typeReturns(aCtx, statement.AnalyzeFunctionBody(aCtx))
+				},
+				block: block,
+				ast:   block,
+				diag:  aCtx.Diagnostics,
 				casts: func() []expression.Cast {
 					return expression.Casts(aCtx)
 				},
@@ -1067,6 +1069,10 @@ func (w Rewriter) parseBody(
 		switch {
 		case own:
 			decl.AST = block
+			// A literal that the function returns takes the type of its output.
+			decl.Type = types.Function(types.FunctionProperties{
+				Inputs: src.Inputs, Outputs: src.Outputs,
+			})
 		case !f.Bodiless:
 			decl.AST = other
 		}
@@ -1094,6 +1100,24 @@ func (w Rewriter) parseBody(
 			return expression.Types(aCtx)
 		},
 	}, true, nil
+}
+
+// typeReturns gives the type t of a calculation to each literal that it returns, as its
+// compile does. With `return sensor` before it, `return 10 / 4s` is 2.5.
+func typeReturns(ctx acontext.Context[parser.IBlockContext], t types.Type) {
+	if !t.IsNumeric() {
+		return
+	}
+	t = types.WithUnit(t, nil)
+	for node, typ := range ctx.TypeMap {
+		_, returned := node.GetParent().(parser.IReturnStatementContext)
+		if !returned || typ.Kind != types.KindVariable {
+			continue
+		}
+		if err := ctx.Constraints.AddCompatible(typ, t, node, "return"); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		}
+	}
 }
 
 // unlessConflict returns err, or nil when err is the error of a declaration that reuses

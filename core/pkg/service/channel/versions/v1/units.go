@@ -14,9 +14,11 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
@@ -130,7 +132,20 @@ func (w unitWriter) chain(n parser.IMultiplicativeExpressionContext) []text.Edit
 // the unit off.
 func (w unitWriter) cast(t types.Type, node, last antlr.ParserRuleContext) []text.Edit {
 	number := types.Concrete(t.Unwrap())
-	if !number.IsNumeric() || node.GetStop() == last.GetStop() && inCast(node) {
+	if outer, all := castAround(node); outer != nil {
+		if all && node.GetStop() == last.GetStop() &&
+			outer.Type_().UnitSuffix() == nil {
+			return nil
+		}
+		// The compiler reads the literals of a cast in the type of the cast, so
+		// f64(1 / 2s) is 0.5.
+		to, err := atypes.InferFromTypeContext(outer.Type_())
+		if err == nil && to.Unwrap().IsNumeric() && onlyLiterals(outer.Expression()) &&
+			w.types[outer.Expression()].Unwrap().Kind != types.KindBool {
+			number = to.Unwrap()
+		}
+	}
+	if !number.IsNumeric() {
 		return nil
 	}
 	return []text.Edit{
@@ -138,17 +153,19 @@ func (w unitWriter) cast(t types.Type, node, last antlr.ParserRuleContext) []tex
 	}
 }
 
-// inCast reports whether node is all that a cast with no unit holds.
-func inCast(node antlr.Tree) bool {
+// castAround returns the innermost cast that holds node, or nil for none, and whether
+// node is all that it holds.
+func castAround(node antlr.Tree) (cast parser.ITypeCastContext, all bool) {
+	all = true
 	for p := node.GetParent(); p != nil; p = p.GetParent() {
 		if c, ok := p.(parser.ITypeCastContext); ok {
-			return c.Type_().UnitSuffix() == nil
+			return c, all
 		}
 		if _, ok := p.(parser.IPrimaryExpressionContext); !ok && p.GetChildCount() > 1 {
-			return false
+			all = false
 		}
 	}
-	return false
+	return nil, false
 }
 
 // divide returns the edits that divide each of two operands by 1 in its unit, where one
@@ -157,15 +174,13 @@ func (w unitWriter) divide(
 	left, right antlr.ParserRuleContext,
 	from, to *types.Unit,
 ) []text.Edit {
-	edits := w.wrap(right, "")
-	edits[1].Text = " / 1" + to.Name + ")"
-	if from == nil {
-		return edits
-	}
 	_, end := w.span(left)
-	return slices.Insert(edits, 0, text.Edit{
-		Start: end, End: end, Text: " / 1" + from.Name,
-	})
+	edits := slices.Insert(w.wrap(right, ""), 0, text.Edit{Start: end, End: end})
+	if from != nil {
+		edits[0].Text = " / 1" + from.Name
+	}
+	edits[2].Text = " / 1" + to.Name + ")"
+	return edits
 }
 
 // compound writes `a *= b` as `a = a * b`, which has a place for the cast. A cast of b
@@ -175,15 +190,17 @@ func (w unitWriter) compound(a parser.IAssignmentContext) []text.Edit {
 	if op != "*=" && op != "/=" {
 		return nil
 	}
-	start, end := w.span(a)
-	at, from := w.span(a.CompoundOp())
-	target := strings.TrimSpace(string(w.runes[start:at]))
-	value := strings.TrimSpace(string(w.runes[from:end]))
-	if parser.GetPrimaryExpression(a.Expression()) == nil {
-		value = "(" + value + ")"
+	start, _ := w.span(a)
+	end := start + utf8.RuneCountInString(a.IDENTIFIER().GetText())
+	if index := a.IndexOrSlice(); index != nil {
+		_, end = w.span(index)
 	}
-	return []text.Edit{{
-		Start: start, End: end,
-		Text: target + " = " + target + " " + op[:1] + " " + value,
-	}}
+	at, from := w.span(a.CompoundOp())
+	edits := slices.Insert(w.wrap(a.Expression(), ""), 0, text.Edit{
+		Start: at, End: from, Text: "= " + string(w.runes[start:end]) + " " + op[:1],
+	})
+	if parser.GetPrimaryExpression(a.Expression()) != nil {
+		edits[1].Text, edits[2].Text = "", ""
+	}
+	return edits
 }

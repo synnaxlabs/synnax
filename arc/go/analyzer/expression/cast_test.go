@@ -59,7 +59,7 @@ var _ = Describe("Types", func() {
 		}))
 	})
 
-	It("Should solve the types of the literals of a calculation", func(
+	It("Should give a literal the type that its calculation gives it", func(
 		bCtx SpecContext,
 	) {
 		ast := MustSucceed(parser.ParseBlock("{ return f32(1) * (10 / 4s) }"))

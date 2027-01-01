@@ -17,13 +17,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
+	symboltest "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/telem"
@@ -58,8 +61,9 @@ var _ = Describe("Units in Casts", func() {
 		GinkgoHelper()
 		return rewriteAs(ctx, v1.Source{Text: raw, Form: v1.FormProgram})
 	}
-	// call compiles raw and returns what its function f gives for 7.
-	call := func(ctx SpecContext, raw string) float64 {
+	// execute compiles raw and returns what its exported function name gives for args.
+	// The channel sensor holds 7.
+	execute := func(ctx SpecContext, raw, name string, args ...uint64) float64 {
 		GinkgoHelper()
 		upgraded := rewriteAs(ctx, v1.Source{Text: module, Form: v1.FormModule})
 		loader := text.NewLoader(text.LoaderConfig{
@@ -68,7 +72,10 @@ var _ = Describe("Units in Casts", func() {
 			},
 			Ambient: stl.NewSymbols,
 		})
-		root := symbol.NewRoot(nil, stl.NewSymbols(), symbol.WithModules(loader))
+		root := symbol.NewRoot(symboltest.StaticResolver{{
+			Name: "sensor", Kind: symbol.KindChannel, ID: 1,
+			Type: types.Chan(types.F32()),
+		}}, stl.NewSymbols(), symbol.WithModules(loader))
 		program := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, root))
 		r := wazero.NewRuntime(ctx)
 		defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
@@ -78,12 +85,20 @@ var _ = Describe("Units in Casts", func() {
 		MustSucceed(series.NewHost(ctx, r, seriesState, stringsState))
 		MustSucceed(stlmath.NewHost(ctx, r))
 		MustSucceed(stlerrors.NewHost(ctx, r, nil))
+		channelState := channels.NewProgramState(nil, nil)
+		channelState.Ingest(
+			telem.Frame[uint32]{}.Append(1, telem.NewSeriesV[float32](7)),
+		)
+		MustSucceed(channels.NewHost(ctx, r, channelState, stringsState))
 		guest := MustSucceed(r.Instantiate(ctx, program.WASM))
 		stringsHost.SetMemory(guest.Memory())
-		results := MustSucceed(
-			guest.ExportedFunction("f").Call(ctx, math.Float64bits(7)),
-		)
+		results := MustSucceed(guest.ExportedFunction(name).Call(ctx, args...))
 		return math.Float64frombits(results[0])
+	}
+	// call compiles raw and returns what its function f gives for 7.
+	call := func(ctx SpecContext, raw string) float64 {
+		GinkgoHelper()
+		return execute(ctx, raw, "f", math.Float64bits(7))
 	}
 	// body returns a program whose function f holds lines, with a value of each unit
 	// that they read. f gets 7.
@@ -97,8 +112,7 @@ var _ = Describe("Units in Casts", func() {
 	}
 
 	// Each number is the one that Core 0.62.2 gives for the first text. Its psi was off
-	// by
-	// 4 parts in 10 million.
+	// by 4 parts in 10 million.
 	DescribeTable("Should keep the number of each operator that gave no unit",
 		func(ctx SpecContext, lines, expected string, number float64) {
 			res := rewrite(ctx, body(lines))
@@ -108,6 +122,12 @@ var _ = Describe("Units in Casts", func() {
 		},
 		Entry("a product", "return v * i", "return f64(v * i)", 14.0),
 		Entry("a quotient", "return 3 / 2s", "return f64(3 / 2s)", 1.5),
+		Entry("a product that a plain variable takes later",
+			"total := 0.0\n    total = v * i\n    return total",
+			"total := 0.0\n    total = f64(v * i)\n    return total", 14.0),
+		Entry("a quotient that a plain variable takes later",
+			"total $= 0\n    total = 10 / 2s\n    return f64(total)",
+			"total $= 0\n    total = i64(10 / 2s)\n    return f64(total)", 5.0),
 		Entry("a power", "return d ^ 2", "return f64(d ^ 2)", 49.0),
 		Entry("a sum with a product",
 			"t := p + p * 2s\n    return f64(t)",
@@ -139,6 +159,11 @@ var _ = Describe("Units in Casts", func() {
 			"return f64(r * 2s + 5pct)", "return f64(f64(r * 2s) + 5pct)", 19.0),
 		Entry("a product in a cast to another unit",
 			"return f64(f64 m(v * i))", "return f64(f64 m(f64(v * i)))", 14.0),
+		Entry("a quotient of literals in a cast to a unit",
+			"return f64(f64 bar(4V / 3A))", "return f64(f64 bar(f64(4V / 3A)))", 4.0/3),
+		Entry("a quotient of literals beside another one in a cast",
+			"return f64(10kPa / 7min ^ 2)", "return f64(10kPa / f64(7min ^ 2))",
+			10.0/49),
 		Entry("a product after a remainder",
 			"n := 7psi % 4psi * 2s\n    return f64(n)",
 			"n := i64(7psi % 4psi * 2s)\n    return f64(n)", 6.0),
@@ -162,6 +187,12 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a compound product with a sum",
 			"p *= 2s + 1s\n    return f64(p)",
 			"p = f64(p * (2s + 1s))\n    return f64(p)", 21.0),
+		Entry(
+			"a compound product after a comment",
+			"p // a\n        *= 2s + // b\n        1s\n    return f64(p)",
+			"p // a\n        = f64(p * (2s + // b\n        1s))\n    return f64(p)",
+			21.0,
+		),
 		Entry("a compound quotient of an integer",
 			"n i32 m := 7\n    n /= 2s\n    return f64(n)",
 			"n i32 m := 7\n    n = i32(n / 2s)\n    return f64(n)", 3.0),
@@ -211,6 +242,41 @@ var _ = Describe("Units in Casts", func() {
 		)).To(Equal(17.5))
 	})
 
+	DescribeTable("Should keep the type of a calculation with more than one return",
+		func(ctx SpecContext, raw, expected, t string, number float64) {
+			res := rewriteAs(ctx, v1.Source{Text: raw, Form: v1.FormCalculation})
+			Expect(res).To(Equal(expected))
+			Expect(call(
+				ctx,
+				"func f(x f64) f64 { return f64(calc(f32(x))) }\n"+
+					"func calc(sensor f32) "+t+" { "+res+" }",
+			)).To(BeNumerically("~", number, 1e-6))
+		},
+		Entry("the type of a channel",
+			"if sensor > 9 { return sensor }\nreturn 10 / 4s",
+			"if sensor > 9 { return sensor }\nreturn f32(10 / 4s)", "f32", 2.5),
+		Entry(
+			"the type of a cast",
+			"if sensor > 9 { return i32(sensor) }\nreturn 1 - 10 / 4s",
+			"if sensor > 9 { return i32(sensor) }\nreturn 1 - i32(10 / 4s)",
+			"i32",
+			-1.0,
+		),
+		Entry("the type of a literal",
+			"if sensor > 9 { return 2.5 } else { return (3 / 2s) }",
+			"if sensor > 9 { return 2.5 } else { return (f64(3 / 2s)) }", "f64", 1.5),
+	)
+
+	It("Should cast a literal that a graph function returns", func(ctx SpecContext) {
+		res := rewriteAs(ctx, v1.Source{
+			Text: "{ return 10 / 4s }", Form: v1.FormBody, Function: "f",
+			Inputs:  types.Params{{Name: "x", Type: types.F64()}},
+			Outputs: types.Params{{Name: "output", Type: types.F64()}},
+		})
+		Expect(res).To(Equal("{ return f64(10 / 4s) }"))
+		Expect(call(ctx, "func f(x f64) f64 "+res)).To(Equal(2.5))
+	})
+
 	It("Should change each operator at most twice", func(ctx SpecContext) {
 		raw := "func f() {\n    a := 2V\n    a *= 3A\n    a *= 4A\n}"
 		Expect(rewrite(ctx, raw)).To(Equal(
@@ -221,6 +287,16 @@ var _ = Describe("Units in Casts", func() {
 	It("Should cast in a flow", func(ctx SpecContext) {
 		Expect(rewrite(ctx, "f64 m(sensor) * 2s -> sensor")).
 			To(Equal("f64(f64 m(sensor) * 2s) -> sensor"))
+	})
+
+	It("Should cast a flow into a plain variable", func(ctx SpecContext) {
+		src := func(value string) string {
+			return "sequence main() {\n    total $= 0.0\n    stage first {\n        " +
+				value + " -> total\n    }\n}"
+		}
+		res := rewrite(ctx, src("f64 V(sensor) * 2A"))
+		Expect(res).To(Equal(src("f64(f64 V(sensor) * 2A)")))
+		Expect(execute(ctx, res, "expression_1")).To(Equal(14.0))
 	})
 
 	It("Should cast in a module", func(ctx SpecContext) {
