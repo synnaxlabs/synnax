@@ -1604,10 +1604,11 @@ var _ = Describe("Applier", func() {
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					file+": channels.1.calculation.expression",
+					file+`: channels.1.calculation: no channel is at "feed.pt_1"`,
 				)),
 			))
 			edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -2092,7 +2093,7 @@ var _ = Describe("Applier", func() {
 			Entry("in a file with the same calculation", "feed.pt_1 * 2",
 				`.expression: reads the channel of "channels/feed/channels.json#pt_1"`),
 			Entry("in a file with a new expression", "feed.pt_1 * 3",
-				`: no channel is at "feed.pt_1"`),
+				`.units.0.channel: no channel is at "feed.pt_1"`),
 		)
 
 		It("Should refuse the token of a plan that counts other holders", func(

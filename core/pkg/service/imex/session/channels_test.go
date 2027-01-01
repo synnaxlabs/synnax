@@ -290,7 +290,7 @@ var _ = Describe("Tree of channels", func() {
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						pressure+": channels.0.calculation.expression",
+						pressure+": channels.0.calculation.units.0.channel: no channel is at",
 					)),
 					MatchError(ContainSubstring("Site.power.meter_01_kw")),
 				))
