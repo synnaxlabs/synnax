@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -257,6 +257,18 @@ describe("Cursor.useDrag", () => {
       cancel({ x: 50, y: 0 });
       expect(onEnd).toHaveBeenCalledTimes(1);
       expect(pointerCapture.releasePointerCapture).toHaveBeenCalledWith(1);
+    });
+
+    it("should end a cancelled drag at the last move", () => {
+      const onEnd = vi.fn();
+      const el = renderTarget({ onEnd });
+      down(el, { x: 10, y: 5 });
+      move({ x: 30, y: 25 });
+      cancel({ x: 0, y: 0 });
+      expect(onEnd).toHaveBeenCalledWith(
+        box.construct({ x: 10, y: 5 }, { x: 30, y: 25 }),
+        expect.anything(),
+      );
     });
 
     it("should not fire onEnd for a stationary click", () => {

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -28,7 +29,7 @@ describe("pdoEntryZ", () => {
   });
 
   it("should parse an entry with no PDO name", () => {
-    const { pdoName: _, ...entry } = EL1008_INPUTS[0];
+    const { pdoName: _, ...entry } = mustAt(EL1008_INPUTS, 0);
     expect(ethercat.pdoEntryZ.parse(entry)).toEqual(entry);
   });
 });
@@ -48,11 +49,13 @@ describe("formatAddress", () => {
 
 describe("formatEntry", () => {
   it("should follow the address with the PDO name", () => {
-    expect(ethercat.formatEntry(EL1008_INPUTS[2])).toBe("0x6020:01 (Channel 3)");
+    expect(ethercat.formatEntry(mustAt(EL1008_INPUTS, 2))).toBe(
+      "0x6020:01 (Channel 3)",
+    );
   });
 
   it("should format the address alone when the PDO name is unknown", () => {
-    const { pdoName: _, ...entry } = EL1008_INPUTS[2];
+    const { pdoName: _, ...entry } = mustAt(EL1008_INPUTS, 2);
     expect(ethercat.formatEntry(entry)).toBe("0x6020:01");
   });
 });

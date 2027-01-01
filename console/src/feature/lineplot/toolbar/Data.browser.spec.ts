@@ -34,6 +34,9 @@ import { Toolbar } from "@/feature/lineplot/toolbar";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import {
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
@@ -424,14 +427,12 @@ describe("lineplot/toolbar/Data", () => {
       const time = await screen.findByText(/^Dec 30, 2020 18:00:00/);
       const option = time.closest<HTMLElement>("[role=option]");
       assertDefined(option);
-      // The segment of the name fades out the part that does not fit.
-      const segment = within(option).getByText(range.name).parentElement;
-      assertDefined(segment);
-      const name = segment.getBoundingClientRect();
+      // The name fades out the part that does not fit.
+      const name = within(option).getByText(range.name);
       const box = time.getBoundingClientRect();
-      expect(name.width).toBeGreaterThan(0);
-      expect(name.width).toBeLessThan(segment.scrollWidth);
-      expect(name.right).toBeLessThan(box.left);
+      expect(name.clientWidth).toBeGreaterThan(0);
+      expect(name.clientWidth).toBeLessThan(name.scrollWidth);
+      expect(name.getBoundingClientRect().right).toBeLessThan(box.left);
       expect(box.right).toBeLessThan(option.getBoundingClientRect().right);
       const line = parseFloat(getComputedStyle(time).lineHeight);
       expect(box.height).toBeLessThan(line * 1.5);
@@ -653,6 +654,37 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.getByRole("listbox")).toBeDefined();
       fireEvent.click(item);
       expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    const expectRename = async (range: ranger.Range): Promise<void> => {
+      await openContextMenu(range.name);
+      fireEvent.click(await screen.findByText("Rename"));
+      const field = await awaitTextEditingElement();
+      expect(field.textContent).toEqual(range.name);
+      const name = uniqueName("renamed");
+      commitTextEdit(field, name);
+      await waitFor(async () =>
+        expect((await reader.ranges.retrieve(range.key)).name).toEqual(name),
+      );
+      await awaitTextEditingExit();
+      expect(await screen.findByText(name)).toBeDefined();
+    };
+
+    it("renames a chosen range in its tag", async () => {
+      const chosen = await createTestRange(client);
+      await renderData([{ variant: "key", key: chosen.key }]);
+      await screen.findByText(chosen.name);
+      await expectRename(chosen);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("renames a range in the list, and keeps the list open", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await expectRename(listed);
+      expect(screen.getByRole("listbox")).toBeDefined();
     });
 
     it("opens on the lit range of the list on Shift+F10", async () => {

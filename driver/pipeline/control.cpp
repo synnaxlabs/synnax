@@ -248,8 +248,7 @@ bool Control::run_once() {
         }
         this->sink->arrived(held.empty() ? ArrivalTimes{.at = cmd.at} : held.times());
         if (auto err = this->sink->write(cmd.frame)) {
-            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                breaker.wait(err.message())) {
+            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) && breaker.wait(err)) {
                 if (bounded && held.empty()) held.add(cmd);
                 continue;
             }
