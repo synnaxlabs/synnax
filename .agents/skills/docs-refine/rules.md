@@ -166,12 +166,12 @@ The user's page notes, made general. Apply them in passes over other sections.
 - Each Console task with its own h2 gets a video of its steps. Request it from the media
   session when it is missing.
 - A link to a client-only page says that it uses the Python or TypeScript client.
-- Use `Client.Tabs` only when the Console and the clients do the same job (create a
-  channel). When the jobs differ (find a channel to plot it, or retrieve it in a script)
-  or a task exists only in code, give the code part its own h2 with "in code" in the
-  name, and open it with one sentence on why a script does it. Model:
-  `channels/find.mdx`. Pages to check: ranges find, data, and aliases; hardware tasks;
-  control authority; Enterprise users.
+- Use `Client.Tabs` when the Console and the clients do the same job, such as create,
+  find, or export. The job is the same even when the reader then does different things
+  with the result (plots a channel, or reads its data in a script). Model:
+  `channels/find.mdx`. When a task exists only in code, give it its own h2 with "in
+  code" in the name, and open it with one sentence on why a script does it. Pages to
+  check: ranges data and aliases; hardware tasks; control authority; Enterprise users.
 - Arc is a client. When an Arc automation does the same job as the other tabs, give the
   block an Arc tab with one short example. Patterns that need several worked examples go
   on their own page in the section, linked from the tab. Model: `ranges/create.mdx` and
