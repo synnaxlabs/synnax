@@ -284,7 +284,7 @@ func (c *comparer) pathOf(f TreeFile, held []*unitRecord) string {
 	_, rest := split(f.Path)
 	parts := strings.Split(rest, "/")
 	for n := len(names); n > 0; n-- {
-		if dir, ok := c.theirs.folders[treeFolder(parts[0], names[:n])]; ok {
+		if dir, ok := c.theirs.folders[treeFolderKey(parts[0], names[:n])]; ok {
 			at = path.Join(append([]string{dir}, parts[n+1:]...)...)
 			break
 		}
@@ -337,15 +337,21 @@ type side struct {
 	records map[string][]*unitRecord
 	// places are the same records by the place that each one takes (fileRecord.place).
 	places map[string][]*unitRecord
-	// folders are the paths of the folders above the records, by treeFolder.
+	// folders are the paths of the folders above the records, by treeFolderKey.
 	folders map[string]string
 	// names are the names of the folders whose name is not the one of the directory.
 	names map[string]string
 }
 
-// treeFolder returns text that is equal for one folder of records in two trees: top is
+// treeFolderKey returns text that is equal for one folder of records in two trees: top
+// is
 // the folder of the type, and names are those of the folders below it.
-func treeFolder(top string, names []string) string { return top + "/" + quoted(names) }
+func treeFolderKey(
+	top string,
+	names []string,
+) string {
+	return top + "/" + quoted(names)
+}
 
 // nameOf returns the name of the folder at dir.
 func (s side) nameOf(dir string) string {
@@ -418,7 +424,7 @@ func (s side) add(r *fileReader, p string) error {
 	top, _, _ := strings.Cut(rest, "/")
 	names, dir := s.records[p][0].folders, path.Dir(p)
 	for n := len(names); n > 0; n, dir = n-1, path.Dir(dir) {
-		if key := treeFolder(top, names[:n]); s.folders[key] == "" {
+		if key := treeFolderKey(top, names[:n]); s.folders[key] == "" {
 			s.folders[key] = dir
 		}
 	}
