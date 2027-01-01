@@ -1590,7 +1590,7 @@ describe("Auth login", () => {
           expect.objectContaining({
             message: "Failed to redeem invite code",
             description: expect.stringMatching(
-              /^This invite code is not valid\. Ask your administrator for a new one\.: /,
+              /^This invite code is not valid\. Ask your administrator for a new one\. \S/,
             ),
           }),
         ),

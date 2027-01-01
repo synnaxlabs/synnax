@@ -10,6 +10,7 @@
 import * as z from "zod";
 
 import { singleton } from "@/singleton";
+import { strings } from "@/strings";
 
 const ERROR_DISCRIMINATOR = "sy_x_error";
 
@@ -195,6 +196,45 @@ export function* causes(err: unknown, maxDepth: number = Infinity): Generator<un
     current = cause;
   }
 }
+
+// The whole text of a failed fetch in Chromium, WebKit, and Firefox. Some versions add
+// the host in parentheses.
+const BROWSER_FETCH_TEXT =
+  /^(?:failed to fetch|load failed|networkerror when attempting to fetch resource\.?)(?: \([^()]*\))?$/i;
+
+/**
+ * Yields the {@link causes} beneath err that can tell a person something. It leaves out
+ * the text that a browser gives for each failed fetch, such as "Failed to fetch", when
+ * a typed error wraps it, since the typed error says what failed.
+ */
+export function* tellingCauses(
+  err: unknown,
+  maxDepth: number = Infinity,
+): Generator<unknown> {
+  let parent = err;
+  for (const cause of causes(err, maxDepth)) {
+    const opaque =
+      isTyped(parent) &&
+      cause instanceof Error &&
+      BROWSER_FETCH_TEXT.test(cause.message.trim());
+    if (!opaque) yield cause;
+    parent = cause;
+  }
+}
+
+/**
+ * Joins the messages of an error and its causes, outermost first, into one text. A
+ * colon comes before each cause, or a space when the message before it is a full
+ * sentence. Leaves out empty messages.
+ */
+export const joinMessages = (messages: string[]): string =>
+  messages
+    .filter((message) => message.length > 0)
+    .reduce((text, message) => {
+      if (text === "") return message;
+      if (/[.!?]$/.test(text)) return `${text} ${strings.startSentence(message)}`;
+      return `${text}: ${message}`;
+    }, "");
 
 /** Constant representing an unknown error type */
 export const UNKNOWN = "unknown";

@@ -32,7 +32,7 @@ import { Palette } from "@/platform/palette";
 // A result can be deleted while it is highlighted, and a read can fail.
 const Failed = ({ error }: Errors.FallbackProps): ReactElement => {
   // A read wraps the error of the Core, which says why the read failed.
-  const cause = Array.from(errors.causes(error)).at(-1);
+  const cause = Array.from(errors.tellingCauses(error)).at(-1);
   return (
     <Status.Summary
       variant="error"

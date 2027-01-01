@@ -19,6 +19,13 @@ describe("fromException", () => {
     );
   });
 
+  it("should put a cause after a full sentence as a new sentence", () => {
+    const err = new Error("The disk is full.", { cause: new Error("no space") });
+    expect(Status.fromException(err, "Failed to save").description).toBe(
+      "The disk is full. No space",
+    );
+  });
+
   it("should keep the case of a quoted value at the start of the error", () => {
     const err = new Error('"pump" is taken');
     expect(Status.fromException(err, "Failed to save").description).toBe(

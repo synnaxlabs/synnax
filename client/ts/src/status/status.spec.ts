@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Unreachable } from "@synnaxlabs/freighter";
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
@@ -1278,6 +1279,33 @@ describe("fromException", () => {
     expect(s.description).toBe(
       "Failed to reconcile projects cache: projects not found: query",
     );
+  });
+
+  describe("when the Core cannot be reached", () => {
+    const unreachable = (cause: Error): Unreachable =>
+      new Unreachable({
+        message: "Cannot reach Core at localhost:9090",
+        hint: "The server may be down, or it may use TLS.",
+        cause,
+      });
+    const TEXT =
+      "Cannot reach Core at localhost:9090. The server may be down, or it may use TLS.";
+
+    it.each([
+      "Failed to fetch",
+      "Load failed",
+      "NetworkError when attempting to fetch resource.",
+    ])("should leave out the browser text %j and keep the cause", (text) => {
+      const err = unreachable(new TypeError(text));
+      const s = status.fromException(err, HEADING);
+      expect(s.description).toBe(TEXT);
+      expect(s.details.error.cause).toHaveProperty("message", text);
+    });
+
+    it("should put a cause that says more in its own sentence", () => {
+      const s = status.fromException(unreachable(new Error("peer down")), HEADING);
+      expect(s.description).toBe(`${TEXT} Peer down`);
+    });
   });
 
   it("should keep the case of a quoted value at the start of the error", () => {
