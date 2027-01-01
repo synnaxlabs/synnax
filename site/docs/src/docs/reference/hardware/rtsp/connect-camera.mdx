@@ -63,6 +63,10 @@ Set these options on the web page of the camera before you connect it:
    starts with `rtsps://`, select **TLS**.
 7. Click **Connect**.
 
+Before it saves, the Console has the Core connect to the camera and log in once. If the
+test fails, the dialog shows the reason and keeps your entries. To save a camera that is
+off, click **Save anyway**.
+
   </Fragment>
   <Fragment slot="python">
 
@@ -103,8 +107,8 @@ const camera = await client.rtsp.cameras.create({
   </Fragment>
 </Client.Tabs>
 
-The Core checks that the camera answers and shows the result in the status of the
-camera. It does not test the login, because many cameras lock out a client after a few
+The Core checks that a saved camera answers and shows the result in the status of the
+camera. This check does not log in, because many cameras lock out a client after a few
 wrong logins. The read task shows a login that fails.
 
 <Divider.Divider x />
@@ -126,6 +130,23 @@ RTSP port open.
 ## Troubleshooting
 
 <Problem.List>
+
+<Problem.Item message={["Camera needs a login", "Camera refused the login"]}>
+<Problem.Cause>
+
+The camera answers, but it does not accept the login of the dialog.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Set **Authentication** to **Username**.
+2. Match the **Username** and the **Password** to a user of the camera. Use a user that
+   can view video.
+3. If the login is correct, wait a few minutes. Some cameras lock a user out after a few
+   wrong logins.
+
+</Problem.Fix>
+</Problem.Item>
 
 <Problem.Item message={"Failed to reach camera"}>
 <Problem.Cause>

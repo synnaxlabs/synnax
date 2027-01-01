@@ -100,9 +100,9 @@ func (s *Service) modulePaths(
 			if !ok {
 				continue
 			}
-			segments := []string{a.Base().Name}
+			segments := []string{a.Base().Handle}
 			for p := a.Base().Folder; p != nil && *p != s.root; p = byKey[*p].Parent {
-				segments = append(segments, byKey[*p].Name)
+				segments = append(segments, byKey[*p].Handle)
 			}
 			slices.Reverse(segments)
 			paths = append(paths, strings.Join(segments, "."))
@@ -180,7 +180,7 @@ func (s *Service) retrieveModule(
 
 // retrieveArc returns the Arc of either type that a program of the project reader sees
 // at an import path and that every filter matches. Directly below the root, two
-// projects can hold one name, and reader sees at most one entry of it.
+// projects can hold one handle, and reader sees at most one entry of it.
 func (s *Service) retrieveArc(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -191,12 +191,12 @@ func (s *Service) retrieveArc(
 	notFound := errors.Wrapf(symbol.ErrModuleNotFound, "unknown module %q", path)
 	segments := strings.Split(path, ".")
 	parent := s.root
-	for _, name := range segments[:len(segments)-1] {
+	for _, h := range segments[:len(segments)-1] {
 		var folders []folder.Folder
 		if err := s.folders.NewRetrieve().
 			Where(folder.And(
 				folder.MatchParents(parent),
-				folder.MatchNames(name),
+				folder.MatchHandles(h),
 			)).
 			Entries(&folders).
 			Exec(ctx, snap); err != nil {
@@ -213,7 +213,7 @@ func (s *Service) retrieveArc(
 	var arcs []Arc
 	q := s.NewRetrieve().Where(And(
 		MatchFolders(parent),
-		MatchNames(segments[len(segments)-1]),
+		MatchHandles(segments[len(segments)-1]),
 	))
 	for _, f := range filters {
 		q = q.Where(f)

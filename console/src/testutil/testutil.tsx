@@ -263,19 +263,19 @@ const composeConsole = (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
-              when a spec unmounts its editor before the first tokens arrive. */}
-          <Code.Provider>
-            <FileBrowser.Provider>
-              <Shortcut.Provider bindings={bindings} os={os}>
+          <Shortcut.Provider bindings={bindings} os={os}>
+            {/* No languages: a grammar starts Monaco's background tokenizer, which
+                throws when a spec unmounts its editor before the first tokens arrive. */}
+            <Code.Provider>
+              <FileBrowser.Provider>
                 <Provider store={store}>
                   <Session.Modals.Context>
                     <div style={WINDOW_STYLE}>{children}</div>
                   </Session.Modals.Context>
                 </Provider>
-              </Shortcut.Provider>
-            </FileBrowser.Provider>
-          </Code.Provider>
+              </FileBrowser.Provider>
+            </Code.Provider>
+          </Shortcut.Provider>
         </Theming.Provider>
       </Portal.Provider>
     </SynnaxWrapper>

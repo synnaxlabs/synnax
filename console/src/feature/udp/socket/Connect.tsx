@@ -14,8 +14,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
 import { type ClipboardEvent, type ReactElement, useState } from "react";
 
-import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
-import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
+import { formPath, INITIAL_VALUES, toSocket, useForm } from "@/feature/udp/socket/form";
+import { INTEGRATION_KEY, SCAN_TYPE } from "@/feature/udp/socket/types";
 import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 
@@ -85,6 +85,11 @@ const useConnectForm = Device.createUseConnectForm({
   integration: INTEGRATION_KEY,
   name: "UDP",
   initialValues: INITIAL_VALUES,
+  test: async (client, values) =>
+    await Device.testDevice(client, SCAN_TYPE, {
+      key: values.key,
+      ...toSocket(values),
+    }),
 });
 
 /** The connect form of a typed UDP socket. Closes with the key of the socket. */
