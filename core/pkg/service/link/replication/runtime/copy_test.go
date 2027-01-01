@@ -1935,6 +1935,74 @@ var _ = Describe("Copy", func() {
 		}),
 	)
 
+	It("Should show at once that a policy changed, and a problem even so", func(
+		ctx SpecContext,
+	) {
+		// The worker looks at the change only after an hour.
+		here.isSlow = true
+		here.reopen(ctx)
+		through := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, only(through, channel.ResourceID(keys[0])))
+		here.arrive(ctx, other, keys[:1], 1)
+		Eventually(here.statusOf).WithArguments(ctx, through).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Message", "Nothing waits to be copied"))
+		here.apply(ctx, wholeCore(through))
+		Eventually(here.statusOf).WithArguments(ctx, through).
+			WithTimeout(5 * time.Second).
+			Should(HaveField("Message", "Comparing with the other Core"))
+		here.cut(through)
+		here.store(ctx, keys, 9)
+		here.awaitWarning(ctx, through)
+	})
+
+	It("Should show soon that no late sample waits any more", func(ctx SpecContext) {
+		here.saveInterval = telem.Hour
+		here.reopen(ctx)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.store(ctx, keys, 5)
+		here.apply(ctx, everything())
+		here.arrive(ctx, other, keys, 1, 5)
+		says := func(message string) {
+			GinkgoHelper()
+			Eventually(here.statusOf).WithArguments(ctx, line).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", message))
+		}
+		says("Nothing waits to be copied")
+		asked, release := other.HoldAnswers("/api/v1/frame/write")
+		here.store(ctx, keys, 3)
+		Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+		says("Copying older samples")
+		release()
+		here.arrive(ctx, other, keys, 1, 3, 5)
+		says("Nothing waits to be copied")
+	})
+
+	It("Should keep showing a problem while this Core starts again", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, everything())
+		here.arrive(ctx, other, keys, 1)
+		second := here.linkTo(ctx, other, "Core B again")
+		here.apply(ctx, wholeCore(second))
+		refused := HaveField("Message", "Another link already copies to the same Core")
+		Eventually(here.statusOf).WithArguments(ctx, second).
+			WithTimeout(20 * time.Second).
+			Should(refused)
+		asked, _ := other.HoldAnswers("/api/v1/connectivity/check")
+		here.reopen(ctx)
+		Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+		Consistently(here.statusOf).WithArguments(ctx, second).
+			WithTimeout(2 * time.Second).
+			Should(refused)
+	})
+
 	It("Should show the time of the newest copied sample once there is one", func(
 		ctx SpecContext,
 	) {

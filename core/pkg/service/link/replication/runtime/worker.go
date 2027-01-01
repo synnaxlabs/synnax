@@ -111,9 +111,6 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
-	// moved is set while the worker has not looked at the last change that can make
-	// the policies cover other channels or samples.
-	moved atomic.Bool
 	// waker ends each wait after a failure once the link came up, and once a person
 	// asked for a read-back or stopped one.
 	waker waker
@@ -358,6 +355,8 @@ func (w *worker) reach(
 		if first && from != nil {
 			to, err = w.adopt(ctx, from)
 		} else {
+			// This start reads each change until now.
+			w.changed.Store(false)
 			to, err = w.prepare(ctx, there)
 		}
 		if err == nil || errors.As(err, new(failure)) {
@@ -388,8 +387,6 @@ func (w *worker) prepare(
 	if err = w.progress.readable(id.ClusterKey); err != nil {
 		return target{}, err
 	}
-	// The worker can come from a wait, in which it follows no change.
-	w.moved.Store(false)
 	p, err := w.cfg.newPlacement(ctx, w.link)
 	if err != nil {
 		return target{}, err
@@ -692,12 +689,10 @@ func (w *worker) retry(
 }
 
 // report saves the progress at each SaveInterval, when e has counted what the other
-// Core
-// lacks or an attempt of it ended, and when late samples begin or end to wait. It shows
-// the problems of e until ctx ends. It returns true when the copy must start again,
-// since the policies do not cover what to holds any more, with what the next start
-// needs
-// when it could find that.
+// Core lacks or an attempt of it ended, and when late samples begin or end to wait. It
+// shows the problems of e until ctx ends. It returns true when the copy must start
+// again, since the policies do not cover what to holds any more, with what the next
+// start needs when it could find that.
 func (w *worker) report(
 	ctx context.Context,
 	there *there,
@@ -721,7 +716,6 @@ func (w *worker) report(
 			if !w.changed.Swap(false) {
 				continue
 			}
-			w.moved.Store(false)
 			if to.failure = nil; !w.follow(ctx, there, &to) {
 				continue
 			}
@@ -746,16 +740,14 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
-			if w.moved.Load() {
-				w.reporter.compare(ctx)
-				continue
-			}
 			s, owes := e.State(), to.progress.owes()
 			if s.Counted != counted || owes != owed {
 				counted, owed = s.Counted, owes
 				to.progress.save(ctx)
 			}
-			w.reporter.show(ctx, to, s, w.ranges.State(to.id.ClusterKey))
+			w.reporter.show(
+				ctx, to, s, w.ranges.State(to.id.ClusterKey), w.changed.Load(),
+			)
 		}
 	}
 }

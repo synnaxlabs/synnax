@@ -255,11 +255,7 @@ func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	covers := r.cfg.changesCoverage(c)
 	for _, w := range r.workers {
-		if covers {
-			w.moved.Store(true)
-		}
 		w.changed.Store(true)
 	}
 	r.look()

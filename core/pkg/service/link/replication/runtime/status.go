@@ -70,8 +70,7 @@ func newReporter(cfg Config, key link.Key, progress *registry) *reporter {
 	return &reporter{cfg: cfg, link: key, progress: progress}
 }
 
-// set stores the status when it differs from the last one. The Core never reads it
-// back.
+// set stores the status when it differs from the last one.
 func (r *reporter) set(
 	ctx context.Context,
 	variant status.Variant,
@@ -131,19 +130,29 @@ func (r *reporter) end() {
 	}
 }
 
-// compare shows that the worker does not know yet what the other Core misses, as when a
-// copy starts. A problem that shows stays until the worker knows more.
+// comparing says that this Core does not know now what the other one misses.
+var comparing = problem{
+	"Comparing with the other Core",
+	"This Core does not know yet which samples are missing there.",
+}
+
+// compare shows comparing when a copy starts. A problem that shows stays until the
+// worker knows more, also one from before the Core started.
 func (r *reporter) compare(ctx context.Context) {
-	r.mu.Lock()
-	before := r.shown.variant
-	r.mu.Unlock()
-	if before == status.VariantWarning || before == status.VariantError {
+	var stored status.Status[Details]
+	if err := r.cfg.Status.NewRetrieve[Details]().
+		Where(status.MatchKeys[Details](statusKey(r.link))).
+		Entry(&stored).
+		Exec(ctx, r.cfg.DB); errors.Skip(err, query.ErrNotFound) != nil {
+		if ctx.Err() == nil {
+			r.cfg.L.Error("failed to read the status of a copy", zap.Error(err))
+		}
 		return
 	}
-	r.stop(ctx, status.VariantSuccess, problem{
-		"Comparing with the other Core",
-		"This Core does not know yet which samples are missing there.",
-	})
+	if v := stored.Variant; v == status.VariantWarning || v == status.VariantError {
+		return
+	}
+	r.stop(ctx, status.VariantSuccess, comparing)
 }
 
 // fail shows err, which ended the worker's last try.
@@ -186,12 +195,14 @@ func waiting(err error) problem {
 }
 
 // show stores what s, the state of the engine that copies to to, and those of its
-// ranges say.
+// ranges say. With hasChanges, the worker has not looked yet at a change of what it
+// copies, so it cannot say that nothing waits.
 func (r *reporter) show(
 	ctx context.Context,
 	to target,
 	s engine.State,
 	rs ranges.State,
+	hasChanges bool,
 ) {
 	details := to.progress.details()
 	details.Ranges = uint32(rs.Waiting)
@@ -210,6 +221,8 @@ func (r *reporter) show(
 	switch {
 	case !to.hasRules:
 		p.message = "Reading samples back"
+	case hasChanges:
+		p = comparing
 	case len(to.here) == 0:
 		p = problem{
 			"No channels to copy yet",
