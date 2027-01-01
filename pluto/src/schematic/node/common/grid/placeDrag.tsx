@@ -45,11 +45,11 @@ const MIN_DOT_DISTANCE = 5;
 // Places that share a middle, such as three alignments of a wide name, share a dot.
 const dotsOf = ({ spots, target }: HintsProps): xy.XY[] => {
   const dots: xy.XY[] = [];
-  spots.forEach((spot) => {
-    if (spot === target) return;
+  for (const spot of spots) {
+    if (spot === target) continue;
     const at = box.center(spot.box);
     if (dots.every((d) => xy.distance(d, at) > MIN_DOT_DISTANCE)) dots.push(at);
-  });
+  }
   return dots;
 };
 
@@ -153,10 +153,9 @@ const shift = <I extends Places.Placeable>(
   offset: xy.XY,
 ): Places.Sides<I> => {
   const next = { ...sides };
-  Object.values(sides).forEach((side) => {
+  for (const side of Object.values(sides))
     if (side.items.some(({ item }) => item.itemKey === itemKey))
       next[side.side] = Places.nudge(side, itemKey, offset);
-  });
   return next;
 };
 
@@ -241,13 +240,13 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       if (body == null || el == null) return;
       const { zoom, boxOf } = measure();
       const sizes = new Map<string, dimensions.Dimensions>();
-      items.forEach(({ itemKey: key }) => {
+      for (const { itemKey: key } of items) {
         const item = elementOf(key);
-        if (item == null) return;
+        if (item == null) continue;
         const size = box.dims(boxOf(item));
         // An item with nothing to show takes no place.
         if (size.width > 0 && size.height > 0) sizes.set(key, size);
-      });
+      }
       const outer = Diagram.selectNode(nodeKey);
       const { left = 0, top = 0, right = 0, bottom = 0 } = inset ?? {};
       const drawing = box.construct(

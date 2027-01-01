@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Tree } from "@/tree";
@@ -111,14 +112,14 @@ describe("tree/base", () => {
         destination: null,
         additions: { key: "newRoot" },
       });
-      expect(result[0].key).toBe("newRoot");
+      expect(mustAt(result, 0).key).toBe("newRoot");
       expect(result.length).toBe(3);
     });
 
     it("should add node to existing parent", () => {
       const tree = structuredClone(simpleTree);
       Tree.setNode({ tree, destination: "root2", additions: { key: "newChild" } });
-      expect(tree[1].children?.find((c) => c.key === "newChild")).toBeDefined();
+      expect(mustAt(tree, 1).children?.find((c) => c.key === "newChild")).toBeDefined();
     });
 
     it("should replace duplicate keys", () => {
@@ -128,8 +129,8 @@ describe("tree/base", () => {
         destination: "root1",
         additions: { key: "child1", children: [{ key: "new" }] },
       });
-      const child1 = tree[0].children?.find((c) => c.key === "child1");
-      expect(child1?.children?.[0].key).toBe("new");
+      const child1 = mustAt(tree, 0).children?.find((c) => c.key === "child1");
+      expect(child1?.children?.[0]?.key).toBe("new");
     });
 
     it("should throw when destination not found and throwOnMissing is true", () => {

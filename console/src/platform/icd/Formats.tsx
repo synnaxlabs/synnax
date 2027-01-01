@@ -59,7 +59,9 @@ const useCurrent = <T,>(formats: Formats, read: (formats: Formats) => T): T => {
     const update = () => setValue(read(formats));
     update();
     const destructors = [...formats.values()].map((form) => form.bind(update));
-    return () => destructors.forEach((destroy) => destroy());
+    return () => {
+      for (const destroy of destructors) destroy();
+    };
   }, [formats, read]);
   return value;
 };

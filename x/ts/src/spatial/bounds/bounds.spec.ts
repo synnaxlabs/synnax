@@ -31,13 +31,12 @@ describe("Bounds", () => {
       ["from bounds", { lower: 1, upper: 2 }],
       ["from invalid bounds", { upper: 1, lower: 2 }],
     ];
-    TESTS.forEach(([name, arg]) => {
+    for (const [name, arg] of TESTS)
       test(name, () => {
         const bound = bounds.construct(arg);
         expect(bound.lower).toEqual(1);
         expect(bound.upper).toEqual(2);
       });
-    });
 
     it("should accept two arguments", () => {
       const bound = bounds.construct(1, 2);

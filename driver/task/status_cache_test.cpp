@@ -26,6 +26,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/proto.gen.h"
@@ -283,6 +284,22 @@ TEST(StatusCacheTest, OutageLeavesTheLatestStatusOfEachTask) {
     cache->set(message_status(other, "answer", "start"));
     cache->set(message_status(other, "latest"));
     transport->release(freighter::UNREACHABLE);
+    ASSERT_EVENTUALLY_EQ(messages(*transport), "held, latest");
+}
+
+/// @brief it should keep the latest status of each task when the Core refuses the
+/// login.
+TEST(StatusCacheTest, RefusedLoginLeavesTheLatestStatusOfEachTask) {
+    const auto held = new_task("held");
+    const auto other = new_task("other");
+    const auto transport = holding(held);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
+    cache->set(message_status(held, "held"));
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    cache->set(message_status(other, "answer", "start"));
+    cache->set(message_status(other, "latest"));
+    transport->release(synnax::auth::ERR_SESSION_REVOKED);
     ASSERT_EVENTUALLY_EQ(messages(*transport), "held, latest");
 }
 

@@ -400,6 +400,20 @@ describe("Arc queries", () => {
       expect(created.source.mode).toEqual("text");
     });
 
+    it("should create an arc without the spaces at the ends of its name", async () => {
+      const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      const name = `form-arc-${id.create()}`;
+      act(() => result.current.form.set(path.name, ` ${name} `));
+      await act(async () => {
+        result.current.save();
+      });
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).name).toBe(name);
+    });
+
     it("should not create an arc when the name is empty", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
 

@@ -85,8 +85,8 @@ interface Flow {
 
 const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
   const flows = new Map<string, Flow>();
-  channels.forEach(({ key, stored }) => {
-    if (stored == null) return;
+  for (const { key, stored } of channels) {
+    if (stored == null) continue;
     const { start, end } = SavedData.viewOf(stored);
     const rule = ruleOf(tree, { type: "channel", key: key.toString() })?.rule;
     const draft = rule == null ? KEEP_ALL : draftOf(rule);
@@ -94,12 +94,12 @@ const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
     const flow = flows.get(id);
     if (flow == null) {
       flows.set(id, { draft, channels: [key], stored: { start, end } });
-      return;
+      continue;
     }
     flow.channels.push(key);
     flow.stored.start = Math.min(flow.stored.start, start);
     flow.stored.end = Math.max(flow.stored.end, end);
-  });
+  }
   // Flows that tie in a range stay in this order there, so most rules need one order.
   return [...flows.values()].sort((a, b) => LONGEST_FIRST(a.draft, b.draft));
 };
@@ -132,7 +132,7 @@ const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
     .unique(kept.flatMap(({ pieces }) => pieces.map(({ start }) => start)))
     .sort(compare.numbers);
   const orders = new Map<string, { flows: number[]; views: SavedData.View[] }>();
-  starts.forEach((start, i) => {
+  for (const [i, start] of starts.entries()) {
     const view = { start, end: starts[i + 1] ?? ALL_TIME.end };
     const sorted = kept
       .map(({ flow, keeps, pieces }) => ({
@@ -143,7 +143,7 @@ const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
       .map(({ flow }) => flow);
     const id = sorted.join();
     map.getOrInsert(orders, id, () => ({ flows: sorted, views: [] })).views.push(view);
-  });
+  }
   return [...orders.values()].map(({ flows, views }) => ({
     flows,
     except: SavedData.without([ALL_TIME], views),
@@ -235,11 +235,12 @@ const ask = (
   { times, answers }: Question,
   views: SavedData.View[],
   answer: (size: number) => void,
-): void =>
-  views.forEach((view) => {
+): void => {
+  for (const view of views) {
     times.push(SavedData.toTimeRange(view));
     answers.push(answer);
-  });
+  }
+};
 
 /**
  * Measures what each flow adds to those that keep their data longer. The Core keeps the
@@ -270,22 +271,21 @@ const loadSizes = async (
     }
     return question;
   };
-  orders.forEach(({ flows, except }) =>
-    flows.forEach((flow, i) => {
+  for (const { flows, except } of orders)
+    for (const [i, flow] of flows.entries()) {
       const longer = questionOf(flows.slice(0, i));
       const all = questionOf(flows.slice(0, i + 1));
-      steps[flow].forEach((times, step) => {
+      for (const [step, times] of steps[flow].entries()) {
         const views = SavedData.without(times, except);
         ask(all, views, (size) => (sizes[flow][step] += size));
         ask(longer, views, (size) => (sizes[flow][step] -= size));
-      });
-    }),
-  );
+      }
+    }
   await Promise.all(
     [...questions.values()].map(async ({ channels, times, answers }) => {
       if (times.length === 0) return;
       const { timeRanges } = await client.diskUsage(channels, times);
-      timeRanges.forEach((size, i) => answers[i](size.valueOf()));
+      for (const [i, size] of timeRanges.entries()) answers[i](size.valueOf());
     }),
   );
   return sizes;

@@ -260,9 +260,8 @@ export class Client extends query.Retriever<
             createResZ,
           ),
       );
-      res.racks.forEach(({ status: st }) => {
+      for (const { status: st } of res.racks)
         if (st != null) statuses.ingest(st, { since });
-      });
       return res;
     });
     this.store.set(res.racks.map(stripStatus));
@@ -350,9 +349,8 @@ export class Client extends query.Retriever<
             since,
             seq: answer.seq,
           });
-          answer.records.forEach(({ status: st }) => {
+          for (const { status: st } of answer.records)
             if (st != null) statuses.ingest(st, { since: statusSince });
-          });
           return answer;
         }),
     );

@@ -165,12 +165,12 @@ const useRecentKeys = (): string[] => {
   const session = Session.Schematic.useSelectRecentSymbols();
   const configs = Schematic.useAllConfigs();
   const placed: string[] = [];
-  Object.values(configs).forEach((config) => {
+  for (const config of Object.values(configs)) {
     if (!Schematic.Node.isConfig(config) || Schematic.Node.GroupBox.isConfig(config))
-      return;
+      continue;
     const key = Schematic.Node.symbolKey(config);
     placed.push(Schematic.Node.ALIASES.get(key) ?? key);
-  });
+  }
   placed.reverse();
   return [...new Set([...session, ...placed])].filter(isListed);
 };
