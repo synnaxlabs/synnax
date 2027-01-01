@@ -103,11 +103,14 @@ describe("TaskControls", () => {
     const a = await createAutomation();
     await client.arcs.updateTask(a.key, { rack: (await createArcRack()).key });
     const { container } = await renderControls(a.key);
-    container.classList.add("console-arc");
     const bar = getControlsFrame(container);
+    const pane = bar.parentElement;
+    if (pane == null) throw new Error("the controls have no pane");
+    pane.classList.add("console-arc");
     // 601 is the least width with the actions beside the status.
     [320, 600, 601, 621, 900].forEach((width) => {
-      container.style.width = `${width}px`;
+      pane.style.width = `${width}px`;
+      expect(pane.getBoundingClientRect().width).toBe(width);
       const { right } = getIconButton(container, "play").getBoundingClientRect();
       expect(right, `at ${width} px`).toBeLessThan(bar.getBoundingClientRect().right);
     });
