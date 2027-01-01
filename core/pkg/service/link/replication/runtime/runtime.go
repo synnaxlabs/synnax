@@ -227,29 +227,18 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 		return nil, errors.Combine(err, r.ranges.Close())
 	}
 	r.disconnects = []observe.Disconnect{
+		cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
 		cfg.DB.Observe().OnChange(r.onCommit),
 		cfg.Link.Connected().OnChange(r.onConnected),
 	}
-	// Commits come before deletes: onCommit then sees each commit that can follow a
-	// delete, and the snapshot reads each one that it missed.
-	if err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		r.progress.deliver(gorp.SeqOf(snap))
-		return nil
-	}); err != nil {
-		return nil, errors.Combine(err, r.Close())
-	}
-	r.disconnects = append(
-		r.disconnects, cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
-	)
 	return r, nil
 }
 
 // onCommit makes Run and the workers look again after a change of what they copy. It
 // runs in the commit, so it only looks at what changed.
-func (r *Runtime) onCommit(_ context.Context, c gorp.Commit) {
-	changesCopies := r.cfg.changesCopies(c)
-	r.progress.onCommit(c, changesCopies)
-	if !changesCopies {
+func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
+	r.progress.onCommit(ctx, c)
+	if !r.cfg.changesCopies(c) {
 		return
 	}
 	r.mu.Lock()
@@ -410,21 +399,20 @@ func (r *Runtime) updateWorkers(ctx context.Context) error {
 
 // cover tells each progress the policies of its link, also while the link is down: they
 // decide which deletes here cross.
-func (r *Runtime) cover(ctx context.Context) (err error) {
+func (r *Runtime) cover(ctx context.Context) error {
 	for _, p := range r.progress.all() {
 		// A placement takes a snapshot, in which nothing can wait for a progress.
-		from, readErr := r.cfg.newPlacement(ctx, p.linkKey())
-		if errors.Is(readErr, query.ErrNotFound) {
+		from, err := r.cfg.newPlacement(ctx, p.linkKey())
+		if errors.Is(err, query.ErrNotFound) {
 			// The progress has no link, or the link is gone since the last save.
 			continue
 		}
-		if readErr != nil {
-			err = errors.Combine(err, readErr)
-			continue
+		if err != nil {
+			return err
 		}
 		p.cover(from)
 	}
-	return err
+	return nil
 }
 
 // closeWorker closes the worker of the link with key, if any. r.workersMu must be held.

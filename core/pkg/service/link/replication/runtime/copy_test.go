@@ -12,6 +12,7 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	gruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -2440,6 +2441,8 @@ var _ = Describe("Copy", func() {
 			})
 			By("Giving the runtime the time to read that commit")
 			Consistently(committed).WithTimeout(3 * time.Second).ShouldNot(BeClosed())
+			b := make([]byte, 1<<24)
+			fmt.Println("STACKS", string(b[:gruntime.Stack(b, true)]), "ENDSTACKS")
 			close(release)
 			commits.Wait()
 			here.restore(line)
