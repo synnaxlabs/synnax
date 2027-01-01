@@ -228,16 +228,12 @@ await client.http.servers.create({
 });
 ```
 
-Some devices ask for a Digest login (RFC 7616), which proves the password without
-sending it. Give the username and the password secret:
+For a Digest login (RFC 7616), give the username and the password secret:
 
 ```python
 password = client.secrets.create(name="Power supply password", value="<password>")
 auth = http.auth.DigestAuth(username="admin", password=password.key)
 ```
-
-The device chooses the hash: MD5, SHA-256, or SHA-512/256, each also in its `-sess`
-form. Each request takes two round trips.
 
 <Divider.Divider x />
 
