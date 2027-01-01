@@ -16,6 +16,7 @@ import { page, userEvent } from "vitest/browser";
 import { Schematic } from "@/schematic";
 import {
   body,
+  boxDrag,
   center,
   copyAndPaste,
   drag,
@@ -454,6 +455,19 @@ describe("Schematic editing", () => {
       expect(getComputedStyle(outline).borderColor).toBe("rgba(0, 0, 0, 0)");
       expect(document.querySelector(".pluto-group-box__label")).toBeNull();
       expect(fillsOf(recorder)).toEqual([]);
+    });
+
+    it("should show only its frame after a box selects it", async () => {
+      await renderSchematic(row());
+      const outline = query(".pluto-group-box__frame").getBoundingClientRect();
+      await boxDrag(
+        { x: outline.right + 30, y: outline.bottom + 30 },
+        { x: outline.left - 30, y: outline.top - 60 },
+      );
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b", "c", "g"]));
+      query(".pluto-group-box__frame.lyra--selected");
+      const box = query(".react-flow__nodesselection-rect");
+      expect(getComputedStyle(box).display).toBe("none");
     });
 
     it("should fit its frame with no border of its own at no padding", async () => {

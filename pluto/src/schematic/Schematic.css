@@ -364,6 +364,12 @@
             pointer-events: none;
         }
 
+        /* The frame of a group shows that the group is selected, and a box around its
+           parts would cross its label. */
+        &.pluto-schematic--whole-group .react-flow__nodesselection-rect {
+            display: none;
+        }
+
         & .react-flow__node.draggable:hover,
         & .react-flow__node:not(.selectable):hover {
             .react-flow__handle::after {

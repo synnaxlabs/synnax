@@ -48,6 +48,7 @@ import {
   useSingleDispatch,
   useUndo,
   useUngroup,
+  useWholeGroup,
 } from "@/schematic/queries";
 import { Relayout } from "@/schematic/Relayout";
 import {
@@ -238,6 +239,7 @@ const Canvas = ({
   };
 
   const multi = editable && selection.several;
+  const wholeGroup = useWholeGroup({ keys: selection.keys }) != null;
   return (
     <FocusContext value={selection.focus ?? undefined}>
       <MultiContext value={multi}>
@@ -250,6 +252,7 @@ const Canvas = ({
               CSS.B("schematic"),
               CSS.BE("symbol", "container"),
               multi && CSS.BM("schematic", "multi"),
+              wholeGroup && CSS.BM("schematic", "whole-group"),
               className,
             )}
             style={style}
