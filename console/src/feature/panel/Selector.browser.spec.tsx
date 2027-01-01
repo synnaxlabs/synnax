@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, panel, project, user } from "@synnaxlabs/client";
+import { access, lineplot, panel, project, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -561,6 +561,47 @@ describe("Panel.Selector", () => {
       await waitFor(() =>
         expect(Session.Panel.selectSelected(store.getState())).toEqual(source.key),
       );
+    });
+  });
+
+  describe("mark", () => {
+    const isMarked = (name: string): boolean => {
+      const pill = screen
+        .getAllByRole("tab")
+        .find((tab) => tab.textContent?.includes(name));
+      if (pill == null) throw new Error(`no pill for ${name}`);
+      return pill.querySelector(".console-panel-selector__mark") != null;
+    };
+
+    it("should mark the pills of the other panels that hold the marked resource", async () => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      const plot = await client.linePlots.create({
+        project: proj.key,
+        name: uniqueName("plot"),
+      });
+      const id = lineplot.resourceID(plot.key);
+      const resourceTab = (): panel.Tab => ({
+        variant: "resource",
+        key: uuid.create(),
+        resource: id,
+      });
+      const selected = await createProjectPanel(proj.key, {
+        name: "selected",
+        tab: resourceTab(),
+      });
+      const holding = await createProjectPanel(proj.key, {
+        name: "holding",
+        tab: resourceTab(),
+      });
+      const empty = await createProjectPanel(proj.key, { name: "empty" });
+      const { store } = await renderStrip([selected, holding, empty], proj.key);
+      act(() => void store.dispatch(Session.Panel.select({ key: selected.key })));
+      act(() => void store.dispatch(Session.Panel.mark({ id })));
+      await waitFor(() => expect(isMarked(holding.name)).toBe(true));
+      expect(isMarked(selected.name)).toBe(false);
+      expect(isMarked(empty.name)).toBe(false);
+      act(() => void store.dispatch(Session.Panel.clearMarked({ id })));
+      expect(isMarked(holding.name)).toBe(false);
     });
   });
 

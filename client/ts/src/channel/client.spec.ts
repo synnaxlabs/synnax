@@ -17,6 +17,7 @@ import {
   TimeSpan,
   url,
 } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
@@ -442,7 +443,7 @@ describe("channel.Client", () => {
           undefined,
           event,
         );
-        reads[0].resolve(before);
+        mustAt(reads, 0).resolve(before);
         await vi.advanceTimersByTimeAsync(99);
         expect(delivered).toEqual([]);
         expect(watch.getCached()).toBeUndefined();
@@ -450,7 +451,7 @@ describe("channel.Client", () => {
         const joined = watch.retrieve().catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(1);
         expect(reads).toHaveLength(2);
-        reads[1].resolve(after);
+        mustAt(reads, 1).resolve(after);
         const answer = await result;
         expect(await joined).toBe(answer);
         if (after.length === 0) {
@@ -488,7 +489,7 @@ describe("channel.Client", () => {
     it("should keep a transport error when a link changes", async () => {
       const { reads, result } = await pendingSingle();
       const error = new NotFoundError("missing resource");
-      reads[0].reject(error);
+      mustAt(reads, 0).reject(error);
       expect(await result).toBe(error);
       await vi.advanceTimersByTimeAsync(500);
       expect(reads).toHaveLength(1);
@@ -496,7 +497,7 @@ describe("channel.Client", () => {
 
     it("should recheck a single read that overlaps the new stream after reset", async () => {
       const { watch, reads, result, cache, reconnect } = await pendingSingle();
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       await vi.advanceTimersByTimeAsync(50);
       await cache.reset();
       reconnect();
@@ -504,10 +505,10 @@ describe("channel.Client", () => {
       await vi.advanceTimersByTimeAsync(100);
       expect(cache.epoch).toBeGreaterThan(0);
       expect(reads).toHaveLength(2);
-      reads[1].resolve([]);
+      mustAt(reads, 1).resolve([]);
       await vi.advanceTimersByTimeAsync(100);
       expect(reads).toHaveLength(3);
-      reads[2].resolve([RENAMED]);
+      mustAt(reads, 2).resolve([RENAMED]);
       expect(await result).toBe(await next);
       expect(watch.getCached()).toMatchObject({ key: RENAMED.key });
     });
@@ -519,7 +520,7 @@ describe("channel.Client", () => {
         const { watch, reads, result, cache, stop, reconnect } = await pendingSingle(
           controller.signal,
         );
-        reads[0].resolve([]);
+        mustAt(reads, 0).resolve([]);
         await vi.advanceTimersByTimeAsync(50);
         await cache.reset();
         stop();
@@ -533,7 +534,7 @@ describe("channel.Client", () => {
         if (abort) controller.abort(reason);
         await vi.advanceTimersByTimeAsync(0);
         const outcome = await Promise.race([result, Promise.resolve("pending")]);
-        reads[1].resolve([RENAMED]);
+        mustAt(reads, 1).resolve([RENAMED]);
         const answer = await next;
         expect(outcome).toBe(abort ? reason : "pending");
         expect(await result).toBe(abort ? reason : answer);
@@ -547,7 +548,7 @@ describe("channel.Client", () => {
       "should stop a single read in the %s on reset and close",
       async (stage) => {
         const { cache, reads, result } = await pendingSingle();
-        if (stage === "delay") reads[0].resolve([]);
+        if (stage === "delay") mustAt(reads, 0).resolve([]);
         await vi.advanceTimersByTimeAsync(50);
         await cache.reset();
         await cache.close();
@@ -556,7 +557,7 @@ describe("channel.Client", () => {
         expect(await Promise.race([result, Promise.resolve("pending")])).toBeInstanceOf(
           DisconnectedError,
         );
-        if (stage === "transport") reads[0].resolve([RENAMED]);
+        if (stage === "transport") mustAt(reads, 0).resolve([RENAMED]);
         await vi.advanceTimersByTimeAsync(200);
         expect(reads).toHaveLength(1);
       },
@@ -575,13 +576,13 @@ describe("channel.Client", () => {
         const aborted = expect(next).rejects.toBe(reason);
         await vi.advanceTimersByTimeAsync(0);
         if (when === "after") {
-          reads[0].resolve([]);
+          mustAt(reads, 0).resolve([]);
           await vi.advanceTimersByTimeAsync(0);
         }
         controller.abort(reason);
         await aborted;
-        if (when === "before") reads[0].resolve([]);
-        reads[1].resolve([{ ...RENAMED, uses: [reader(G2)] }]);
+        if (when === "before") mustAt(reads, 0).resolve([]);
+        mustAt(reads, 1).resolve([{ ...RENAMED, uses: [reader(G2)] }]);
         await vi.advanceTimersByTimeAsync(100);
         expect(await first).toMatchObject({ key: RENAMED.key, uses: [reader(G2)] });
         expect(reads).toHaveLength(2);
@@ -608,12 +609,12 @@ describe("channel.Client", () => {
           .retrieve({ signal: controller.signal })
           .catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(0);
-        reads[0].resolve([]);
+        mustAt(reads, 0).resolve([]);
         await vi.advanceTimersByTimeAsync(0);
         controller.abort();
         expect(await next).toBe(controller.signal.reason);
-        if (maintained) reads[1].resolve([]);
-        reads[maintained ? 2 : 1].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+        if (maintained) mustAt(reads, 1).resolve([]);
+        mustAt(reads, maintained ? 2 : 1).resolve([{ ...RENAMED, uses: [reader(G1)] }]);
         await vi.advanceTimersByTimeAsync(200);
         expect(reads).toHaveLength(maintained ? 3 : 2);
         expect(delivered).toEqual([watch.getCached()]);
@@ -641,7 +642,7 @@ describe("channel.Client", () => {
         expect(await Promise.all(results)).toEqual(later.map((c) => c.signal.reason));
         if (first === "failed") {
           const error = new Error("first read failed");
-          reads[0].reject(error);
+          mustAt(reads, 0).reject(error);
           expect(await oldest).toBe(error);
         } else if (first === "aborted") {
           controller.abort();
@@ -651,7 +652,7 @@ describe("channel.Client", () => {
         await vi.advanceTimersByTimeAsync(200);
         if (first === "waiting") {
           expect(reads).toHaveLength(4);
-          reads[3].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+          mustAt(reads, 3).resolve([{ ...RENAMED, uses: [reader(G1)] }]);
           expect(await oldest).toMatchObject({ key: RENAMED.key, uses: [reader(G1)] });
         } else expect(reads).toHaveLength(3);
       },
@@ -675,11 +676,11 @@ describe("channel.Client", () => {
         expect(await first).toBe(controller.signal.reason);
         await vi.advanceTimersByTimeAsync(0);
         expect(reads).toHaveLength(when === "after" ? 2 : 1);
-        reads[0].resolve([]);
+        mustAt(reads, 0).resolve([]);
         await vi.advanceTimersByTimeAsync(100);
         expect(delivered).toEqual([]);
         expect(reads).toHaveLength(2);
-        reads[1].resolve([{ ...RENAMED, uses: [reader(G2)] }]);
+        mustAt(reads, 1).resolve([{ ...RENAMED, uses: [reader(G2)] }]);
         expect(await joined).toMatchObject({ key: RENAMED.key, uses: [reader(G2)] });
         expect(delivered).toEqual([watch.getCached()]);
       },
@@ -708,7 +709,7 @@ describe("channel.Client", () => {
         onTestFinished(watch.onChange((ch) => delivered.push(ch)));
         const result = watch.retrieve();
         await vi.advanceTimersByTimeAsync(0);
-        reads[0].resolve([{ ...RENAMED, uses: [] }]);
+        mustAt(reads, 0).resolve([{ ...RENAMED, uses: [] }]);
         await result;
         remove(stream, RENAMED.key);
         await vi.advanceTimersByTimeAsync(50);
@@ -717,7 +718,7 @@ describe("channel.Client", () => {
         await expect(watch.retrieve()).rejects.toBeInstanceOf(NotFoundError);
         expect(reads).toHaveLength(1);
         await vi.advanceTimersByTimeAsync(50);
-        reads[1].resolve([]);
+        mustAt(reads, 1).resolve([]);
         await vi.advanceTimersByTimeAsync(0);
       },
     );
@@ -736,7 +737,10 @@ describe("channel.Client", () => {
         onTestFinished(watch.onChange((page) => delivered.push(page)));
         const result = watch.retrieve();
         await vi.advanceTimersByTimeAsync(0);
-        reads[0].resolve([{ ...RENAMED, uses: used ? [reader(G1)] : [] }, survivor]);
+        mustAt(reads, 0).resolve([
+          { ...RENAMED, uses: used ? [reader(G1)] : [] },
+          survivor,
+        ]);
         await result;
         remove(stream, RENAMED.key);
         await vi.advanceTimersByTimeAsync(50);
@@ -745,7 +749,7 @@ describe("channel.Client", () => {
         expect(watch.getCached()).toMatchObject(expected);
         expect(reads).toHaveLength(1);
         await vi.advanceTimersByTimeAsync(50);
-        reads[1].resolve([survivor]);
+        mustAt(reads, 1).resolve([survivor]);
         await vi.advanceTimersByTimeAsync(0);
         expect(watch.getCached()).toMatchObject(expected);
       },
@@ -758,14 +762,14 @@ describe("channel.Client", () => {
       await vi.advanceTimersByTimeAsync(0);
       const next = watch.retrieve();
       await vi.advanceTimersByTimeAsync(0);
-      reads[1].resolve([RENAMED]);
+      mustAt(reads, 1).resolve([RENAMED]);
       expect(await next).toMatchObject({ key: RENAMED.key });
       await cache.close();
       await vi.advanceTimersByTimeAsync(100);
       expect(await Promise.race([first, Promise.resolve("pending")])).toBeInstanceOf(
         DisconnectedError,
       );
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       await vi.advanceTimersByTimeAsync(200);
       expect(reads).toHaveLength(2);
     });
@@ -779,9 +783,9 @@ describe("channel.Client", () => {
       await vi.advanceTimersByTimeAsync(0);
       remove(stream, RENAMED.key);
       await vi.advanceTimersByTimeAsync(0);
-      reads[1].resolve([RENAMED]);
+      mustAt(reads, 1).resolve([RENAMED]);
       await expect(next).rejects.toBeInstanceOf(NotFoundError);
-      reads[0].resolve([RENAMED]);
+      mustAt(reads, 0).resolve([RENAMED]);
       await vi.advanceTimersByTimeAsync(100);
       expect(reads).toHaveLength(2);
       expect(await first).toBeInstanceOf(NotFoundError);
@@ -794,7 +798,7 @@ describe("channel.Client", () => {
         const { watch, reads, result, cache, stop } = await pendingSingle(
           controller.signal,
         );
-        reads[0].resolve([]);
+        mustAt(reads, 0).resolve([]);
         await vi.advanceTimersByTimeAsync(50);
         if (how !== "abort with a subscriber") stop();
         if (how === "close") {
@@ -808,7 +812,7 @@ describe("channel.Client", () => {
         await vi.advanceTimersByTimeAsync(500);
         if (how === "abort with a subscriber") {
           expect(reads).toHaveLength(2);
-          reads[1].resolve([RENAMED]);
+          mustAt(reads, 1).resolve([RENAMED]);
           await vi.advanceTimersByTimeAsync(0);
           expect(watch.getCached()).toMatchObject({ key: RENAMED.key });
         } else expect(reads).toHaveLength(1);
@@ -821,7 +825,7 @@ describe("channel.Client", () => {
       onTestFinished(stop);
       const first = list.watch.retrieve();
       await list.advance();
-      list.reads[0].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+      mustAt(list.reads, 0).resolve([{ ...RENAMED, uses: [reader(G1)] }]);
       const {
         records: [prefix],
       } = await first;
@@ -838,16 +842,16 @@ describe("channel.Client", () => {
       const next = watch.more(1);
       await advance();
       expect(calls[2]).toMatchObject({ limit: 1, after: { key: RENAMED.key } });
-      reads[2].resolve([{ ...OTHER, uses: [reader(G2)] }]);
+      mustAt(reads, 2).resolve([{ ...OTHER, uses: [reader(G2)] }]);
       const page = await next;
       expect(page.records[0]).toBe(prefix);
       expect(page.records.map((ch) => ch.uses)).toEqual([[reader(G1)], [reader(G2)]]);
-      reads[1].resolve([{ ...RENAMED, uses: [] }]);
+      mustAt(reads, 1).resolve([{ ...RENAMED, uses: [] }]);
       await older;
       expect(watch.getCached()?.records).toEqual(page.records);
       const end = watch.more(1);
       await advance();
-      reads[3].resolve([]);
+      mustAt(reads, 3).resolve([]);
       expect((await end).end).toBeNull();
       expect((await watch.more(1)).records[0]).toBe(prefix);
       expect(calls).toHaveLength(4);
@@ -869,12 +873,12 @@ describe("channel.Client", () => {
         }),
       );
       const full = larger.retrieve();
-      reads[1].resolve([OTHER]);
+      mustAt(reads, 1).resolve([OTHER]);
       expect((await next).records).toHaveLength(2);
       await advance();
       expect(sizes).toEqual([]);
-      expect(calls[2].limit).toBe(3);
-      reads[2].resolve([RENAMED, OTHER, SENTINEL]);
+      expect(mustAt(calls, 2).limit).toBe(3);
+      mustAt(reads, 2).resolve([RENAMED, OTHER, SENTINEL]);
       expect((await full).records).toHaveLength(3);
       expect(sizes).toEqual([3]);
     });
@@ -887,12 +891,12 @@ describe("channel.Client", () => {
       const { watch, advance, calls, reads, delivered } = await firstPage();
       const next = watch.more(2);
       await advance();
-      reads[1].resolve(page);
+      mustAt(reads, 1).resolve(page);
       await advance(200);
       expect(delivered).toEqual([1]);
-      expect(calls[2].after).toBeUndefined();
-      expect(calls[2].limit).toBe(3);
-      reads[2].resolve([RENAMED, OTHER, SENTINEL]);
+      expect(mustAt(calls, 2).after).toBeUndefined();
+      expect(mustAt(calls, 2).limit).toBe(3);
+      mustAt(reads, 2).resolve([RENAMED, OTHER, SENTINEL]);
       expect((await next).records.map((ch) => ch.key)).toEqual([1, 2, 3]);
       expect(delivered).toEqual([1, 3]);
     });
@@ -917,12 +921,12 @@ describe("channel.Client", () => {
         if (event === "eviction") channels.store.evict(RENAMED.key);
         if (event === "miss") miss();
         if (event === "links") await notify();
-        reads[1].resolve([OTHER]);
+        mustAt(reads, 1).resolve([OTHER]);
         await advance(200);
         if (event === "links") {
           await notify();
           await notify();
-          reads[2].resolve([RENAMED, OTHER]);
+          mustAt(reads, 2).resolve([RENAMED, OTHER]);
           await advance(200);
         }
         expect(delivered).toEqual([1]);
@@ -952,7 +956,7 @@ describe("channel.Client", () => {
         await cache.close();
         await expect(next).rejects.toBeInstanceOf(DisconnectedError);
       }
-      reads[1].resolve([OTHER]);
+      mustAt(reads, 1).resolve([OTHER]);
       await advance(500);
       expect(delivered).toEqual([1]);
       expect(reads).toHaveLength(2);
@@ -972,13 +976,13 @@ describe("channel.Client", () => {
         stop();
         await notify();
         onTestFinished(subscribe());
-        reads[0].resolve(linked ? [RENAMED] : []);
+        mustAt(reads, 0).resolve(linked ? [RENAMED] : []);
         await advance(200);
         expect(delivered).toEqual([]);
         expect(watch.getCached()).toBeUndefined();
         expect(reads).toHaveLength(2);
         const count = linked ? 0 : 1;
-        reads[1].resolve(linked ? [] : [RENAMED]);
+        mustAt(reads, 1).resolve(linked ? [] : [RENAMED]);
         expect((await first).records).toHaveLength(count);
         expect(watch.getCached()?.records).toHaveLength(count);
         expect(delivered).toEqual([count]);
@@ -998,7 +1002,7 @@ describe("channel.Client", () => {
         await notify();
         await advance(250);
         expect(reads).toHaveLength(n);
-        reads[n - 1].resolve([]);
+        mustAt(reads, n - 1).resolve([]);
         await advance();
         expect(delivered).toEqual([]);
         expect(watch.getCached()).toBeUndefined();
@@ -1007,7 +1011,7 @@ describe("channel.Client", () => {
         expect(reads).toHaveLength(n + 1);
       }
       await notify(OTHER.key);
-      reads[2].resolve([{ ...RENAMED, uses: [reader(G2)] }]);
+      mustAt(reads, 2).resolve([{ ...RENAMED, uses: [reader(G2)] }]);
       expect((await first).records[0]?.uses).toEqual([reader(G2)]);
       expect(delivered).toEqual([1]);
       await advance(500);
@@ -1015,7 +1019,7 @@ describe("channel.Client", () => {
       await notify();
       await advance(200);
       expect(reads).toHaveLength(4);
-      reads[3].resolve([]);
+      mustAt(reads, 3).resolve([]);
       await advance();
       expect(delivered).toEqual([1, 0]);
     });
@@ -1026,20 +1030,20 @@ describe("channel.Client", () => {
       const stop = subscribe();
       const first = watch.retrieve();
       await advance();
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       await first;
       await notify();
       await advance(200);
       await notify();
       stop();
-      reads[1].resolve([RENAMED]);
+      mustAt(reads, 1).resolve([RENAMED]);
       await advance(500);
       expect(reads).toHaveLength(2);
       expect(watch.getCached()?.records).toEqual([]);
       onTestFinished(subscribe());
       await advance(200);
       expect(reads).toHaveLength(3);
-      reads[2].resolve([]);
+      mustAt(reads, 2).resolve([]);
       await advance();
       expect(delivered).not.toContain(1);
     });
@@ -1054,7 +1058,7 @@ describe("channel.Client", () => {
       const reason = new Error("the selection changed");
       controller.abort(reason);
       await expect(second).rejects.toBe(reason);
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       expect((await first).records).toEqual([]);
       await advance(500);
       expect(reads).toHaveLength(1);
@@ -1069,7 +1073,7 @@ describe("channel.Client", () => {
       const first = watch.retrieve({ signal: controller.signal });
       await advance();
       await notify();
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       await advance(ms);
       stop();
       const reason = new Error("abort with a subscriber");
@@ -1079,10 +1083,10 @@ describe("channel.Client", () => {
       expect(reads).toHaveLength(abandoned);
       await advance(200);
       expect(reads).toHaveLength(abandoned + 1);
-      reads[abandoned].resolve([RENAMED]);
+      mustAt(reads, abandoned).resolve([RENAMED]);
       await advance();
       expect(delivered).toEqual([1]);
-      if (abandoned === 2) reads[1].resolve([]);
+      if (abandoned === 2) mustAt(reads, 1).resolve([]);
       await advance(500);
       expect(watch.getCached()?.records).toHaveLength(1);
       expect(delivered).toEqual([1]);
@@ -1097,7 +1101,7 @@ describe("channel.Client", () => {
       const first = watch.retrieve({ signal: controller.signal });
       await advance();
       await notify();
-      reads[0].resolve([]);
+      mustAt(reads, 0).resolve([]);
       await advance(200);
       expect(reads).toHaveLength(2);
       const reason = new Error("the caller left");
@@ -1109,7 +1113,7 @@ describe("channel.Client", () => {
         await cache.close();
         await expect(first).rejects.toBeInstanceOf(DisconnectedError);
       }
-      reads[1].resolve([RENAMED]);
+      mustAt(reads, 1).resolve([RENAMED]);
       await advance(500);
       expect(reads).toHaveLength(2);
       expect(delivered).toEqual([]);
@@ -1123,14 +1127,14 @@ describe("channel.Client", () => {
       const first = watch.retrieve();
       await advance();
       await notify();
-      reads[0].resolve([RENAMED]);
+      mustAt(reads, 0).resolve([RENAMED]);
       await advance(200);
       await cache.reset();
-      reads[1].resolve([]);
+      mustAt(reads, 1).resolve([]);
       await advance(200);
       expect(reads).toHaveLength(3);
       const error = new ValidationError("failed to fetch");
-      reads[2].reject(error);
+      mustAt(reads, 2).reject(error);
       await expect(first).rejects.toBe(error);
       expect(delivered).toEqual([]);
       expect(watch.getCached()).toBeUndefined();
@@ -1221,12 +1225,15 @@ describe("channel.Client", () => {
         retrieve: async ({ where }) =>
           where?.used == null ? [{ ...RENAMED, uses: [reader(G1)] }] : [RENAMED],
       });
-      const [ordinary] = await channels.retrieve({
-        where: { key: { eq: RENAMED.key } },
-        includeUses: true,
-      });
+      const ordinary = mustAt(
+        await channels.retrieve({
+          where: { key: { eq: RENAMED.key } },
+          includeUses: true,
+        }),
+        0,
+      );
       expect(ordinary.uses).toEqual([reader(G1)]);
-      expect((await channels.retrieve(selected()))[0].uses).toBeUndefined();
+      expect(mustAt(await channels.retrieve(selected()), 0).uses).toBeUndefined();
     });
 
     it("should read a reselected key while its earlier request is in flight", async () => {
@@ -1246,11 +1253,11 @@ describe("channel.Client", () => {
       await started.promise;
       const other = selected();
       other.where.key.eq = OTHER.key;
-      expect((await channels.retrieve(other))[0].key).toBe(OTHER.key);
+      expect(mustAt(await channels.retrieve(other), 0).key).toBe(OTHER.key);
       const latest = channels.retrieve(selected());
       held.resolve();
       await first;
-      expect((await latest)[0].uses).toEqual([reader(G2)]);
+      expect(mustAt(await latest, 0).uses).toEqual([reader(G2)]);
       expect(reads).toBe(2);
     });
 
@@ -1443,6 +1450,29 @@ describe("channel.Client", () => {
         }),
       );
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
+    });
+
+    it("should keep a fetched channel when its create echoes late", async () => {
+      const fetched: channel.Payload = {
+        ...RENAMED,
+        key: CREATED_KEY,
+        name: CREATED.name,
+        virtual: CREATED.virtual,
+      };
+      const { stream, channels } = await createStreamedClient({ stored: [fetched] });
+      await channels.retrieve(CREATED_KEY);
+      const before = channels.store.get(CREATED_KEY);
+      expect(before).toBeDefined();
+      stream.push(createdFrame(1));
+      stream.push(
+        new framer.Frame({
+          [channel.DELETE_CHANNEL_NAME]: new Series({
+            data: new Uint32Array([SENTINEL.key]),
+          }),
+        }),
+      );
+      await expect.poll(() => channels.store.has(SENTINEL.key)).toBe(false);
+      expect(channels.store.get(CREATED_KEY) === before).toBe(true);
     });
 
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {

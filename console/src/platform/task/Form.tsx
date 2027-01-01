@@ -42,6 +42,7 @@ import {
   formPath,
   type SaveRule,
 } from "@/platform/task/types";
+import { useConfirmDeploy } from "@/platform/task/useConfirmDeploy";
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -114,6 +115,7 @@ export interface DeployParams {
 export interface TaskForm extends FC<FormTabProps> {
   /**
    * Deploys and starts the stored task as Start in the form does, with no form open.
+   * It does not ask about the programs that the deploy affects.
    * @returns false when the signal aborted before the start command went out.
    * @throws {ConfigFieldError} if the config fails a check of the form.
    */
@@ -340,6 +342,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const deployChecked = useRef(false);
     const deploys = useDeploys();
     const runDeploy = useDeploy();
+    const confirmDeploy = useConfirmDeploy();
 
     const failure = deploys.failureOf(taskKey);
     useEffect(() => {
@@ -386,6 +389,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           if (!(await flush())) return;
           await client.tasks.settled(taskKey);
         }
+        if (!(await confirmDeploy(client, [taskKey])) || signal.aborted) return;
         await provision(client, taskKey, schemas.config);
       }
       if (signal.aborted) return;

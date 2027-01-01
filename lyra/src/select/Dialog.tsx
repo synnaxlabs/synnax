@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,6 +33,8 @@ import { menuKeyDown, menuKeyUp, openContextMenu } from "@/menu/keyboard";
 import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext } from "@/select/Context";
 import { onFirstInput } from "@/select/firstInput";
+import { hasItemName } from "@/select/ItemName";
+import { OptionNameEditContext, useNameEdit } from "@/select/NameEditor";
 import { useRegistryContext } from "@/select/registry";
 import {
   ClosedContext,
@@ -58,7 +61,8 @@ export interface DialogProps extends BaseDialog.DialogProps {
   /**
    * The context menu of an option. A right click on an option opens it, and so do
    * Shift+F10 and the Menu key while an option holds the hover. It gets the key of that
-   * option only, even when other options are selected.
+   * option only, even when other options are selected. It gets an `editName` when the
+   * option shows an {@link ItemName}.
    */
   menu?: Menu.ContextMenuProps["menu"];
   /**
@@ -69,7 +73,8 @@ export interface DialogProps extends BaseDialog.DialogProps {
   hasMenu?: (key: string) => boolean;
   /**
    * Whether the dialog closes after an item of `menu` acts. Leave it off for a menu
-   * with an item that opens a view in the dialog.
+   * with an item that opens a view in the dialog. An item that edits the name of the
+   * option keeps the dialog open.
    */
   closeOnMenuItem?: boolean;
 }
@@ -78,10 +83,17 @@ const subscribe = (): destructor.Destructor => destructor.NOOP;
 const getSnapshot = (): boolean => true;
 const getServerSnapshot = (): boolean => false;
 
-const Closed = ({ children }: PropsWithChildren): ReactNode => {
-  const [detached] = useState(() => document.createElement("div"));
-  return createPortal(<ClosedContext value>{children}</ClosedContext>, detached);
+// React attaches a listener for every event to each new portal container, so all closed
+// dialogs share one. It is made on first use, since the server has no document.
+let detached: HTMLElement | null = null;
+
+const getDetached = (): HTMLElement => {
+  detached ??= document.createElement("div");
+  return detached;
 };
+
+const Closed = ({ children }: PropsWithChildren): ReactNode =>
+  createPortal(<ClosedContext value>{children}</ClosedContext>, getDetached());
 
 // The dialog opens on its first choice, as a native dropdown does. A fetched list can
 // load the choice after the dialog is placed, so the reveal waits for it once, until
@@ -142,7 +154,12 @@ const MenuViews = ({
   const { close } = BaseDialog.useContext();
   const [viewing, setViewing] = useState(false);
   const contextMenu = Menu.useContextMenu();
-  useHoldKeys(viewing || contextMenu.visible);
+  const { edit, editNameOf } = useNameEdit();
+  // Whether the menu item that acts started an edit.
+  const startedEditRef = useRef(false);
+  useHoldKeys(viewing || contextMenu.visible || edit != null);
+  // The save of a name can ask the user to confirm it.
+  BaseDialog.useStayUnderModal(edit != null);
   const { getState } = useContext();
   const getElement = useGetElement();
   const registry = useRegistryContext("Select.Dialog");
@@ -185,6 +202,14 @@ const MenuViews = ({
   const handleMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
     if ((e.button === 2 || e.ctrlKey) && onMenuOption(e)) e.preventDefault();
   };
+  const editNameIn = (option: HTMLElement): Menu.EditName | undefined => {
+    if (!hasItemName(option)) return undefined;
+    const editName = editNameOf(optionKey(option));
+    return (save) => {
+      startedEditRef.current = true;
+      return editName(save);
+    };
+  };
   // Inside the views, so that a menu item can open a view in place of the options.
   return (
     <BaseDialog.Views
@@ -198,16 +223,20 @@ const MenuViews = ({
         onClick={(e) => {
           // React bubbles the click out of the portal, to an item around the select.
           e.stopPropagation();
-          if (closeOnMenuItem) close();
+          const editing = startedEditRef.current;
+          startedEditRef.current = false;
+          if (closeOnMenuItem && !editing) close();
         }}
-        menu={(props) =>
+        menu={({ target, ...props }) =>
           menu({
             ...props,
-            keys: props.target == null ? [] : [optionKey(props.target)],
+            target,
+            keys: target == null ? [] : [optionKey(target)],
+            editName: target == null ? undefined : editNameIn(target),
           })
         }
       >
-        {children}
+        <OptionNameEditContext value={edit}>{children}</OptionNameEditContext>
       </Menu.ContextMenu>
     </BaseDialog.Views>
   );

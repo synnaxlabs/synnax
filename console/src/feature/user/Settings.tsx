@@ -60,7 +60,8 @@ interface NameProps {
 const Name = ({ current }: NameProps): ReactElement => {
   const canRename = Access.useUpdateGranted(user.resourceID(current.key));
   const { update: rename } = User.useRename();
-  const handleRename = (name: string): void => {
+  const handleRename = (value: string): void => {
+    const name = value.trim();
     if (name !== current.name) rename({ key: current.key, name });
   };
   return (

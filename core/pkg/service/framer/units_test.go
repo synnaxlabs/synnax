@@ -479,6 +479,26 @@ var _ = Describe("Units", func() {
 			Expect(values(bar)).To(HaveExactElements(about(20/barInPSI), about(2)))
 		})
 
+		It("Should give each latest result from samples in its unit", func(
+			ctx SpecContext,
+		) {
+			double(ctx, telem.Float64T)
+			write(ctx, 1, 10, "psi")
+			write(ctx, 2, 1, "bar")
+			iter := MustSucceed(svc.OpenIterator(ctx, framer.IteratorConfig{
+				Keys:      channel.Keys{inPSI, inBar},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 1,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(framer.IteratorAutoSpan)).To(BeTrue())
+			latest := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			Expect(values(latest.Get(inPSI).Series)).
+				To(HaveExactElements(about(2 * barInPSI)))
+			Expect(values(latest.Get(inBar).Series)).To(HaveExactElements(about(2)))
+		})
+
 		It("Should keep the fractions of whole numbers that it converts", func(
 			ctx SpecContext,
 		) {
