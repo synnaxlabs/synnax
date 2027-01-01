@@ -310,6 +310,9 @@ type progress struct {
 	// rebuilt, and those to copy again, until a start made their copies. Nothing of
 	// them is sent.
 	lost set.Set[channel.Key]
+	// thinned holds the channels whose copy can hold fewer samples than this Core, with
+	// nothing on the copy that shows it.
+	thinned set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
 	// refusedUnits holds why the other Core refused the units of channels here. Nothing
@@ -342,6 +345,7 @@ func newProgress(
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
+		thinned:   make(set.Set[channel.Key]),
 		left:      make(set.Set[channel.Key]),
 		onAsk:     func() {},
 	}
@@ -360,6 +364,7 @@ func (p *progress) load(m Memory) {
 	}
 	p.deleted = set.New(m.Deleted...)
 	p.lost = set.New(m.Lost...)
+	p.thinned = set.New(m.Thinned...)
 	p.trackLocked()
 	var fills []late.Fill
 	for _, span := range m.Fills {
@@ -491,6 +496,7 @@ func (p *progress) forgetLocked() {
 	clear(p.positions)
 	clear(p.deleted)
 	clear(p.lost)
+	clear(p.thinned)
 	clear(p.left)
 	p.refusedUnits = nil
 	p.coverage.Forget()
@@ -502,8 +508,8 @@ func (p *progress) forgetLocked() {
 
 // forgetCopies makes each copy of the progress a lost one with nothing sent, so that
 // the next start makes it again. The deletes that the other Core has not made stay, and
-// new ones still go to it. A read-back stays too, since only a person ends it. Nothing
-// may copy meanwhile.
+// new ones still go to it. What it knows of thinned copies stays as well, and so does a
+// read-back, since only a person ends it. Nothing may copy meanwhile.
 func (p *progress) forgetCopies(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -513,6 +519,7 @@ func (p *progress) forgetCopies(ctx context.Context) error {
 		Link:     p.memory.Link,
 		Start:    p.memory.Start,
 		Lost:     slices.Sorted(maps.Keys(p.positions)),
+		Thinned:  p.memory.Thinned,
 		Deletes:  p.memory.Deletes,
 		ReadBack: p.memory.ReadBack,
 	}
@@ -651,6 +658,7 @@ func (p *progress) know(
 		if !stored.Contains(key) {
 			delete(p.positions, key)
 			p.lost.Remove(key)
+			p.thinned.Remove(key)
 			continue
 		}
 		if p.isLostLocked(key, held) {
@@ -661,6 +669,13 @@ func (p *progress) know(
 		}
 		if !named.Contains(key) {
 			p.left.Add(key)
+		}
+	}
+	for _, c := range here {
+		_, known := p.positions[c.Key()]
+		isOlder := !known && lo.HasKey(held.copies, c.Key())
+		if isOlder || c.every > 1 && !c.isReduced() {
+			p.thinned.Add(c.Key())
 		}
 	}
 	p.memory.Projects = fromPairs(p.pairsLocked(held))
@@ -842,6 +857,7 @@ func (p *progress) collectLocked() {
 	}
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
+	p.memory.Thinned = slices.Sorted(maps.Keys(p.thinned))
 }
 
 // toDeletes returns the deletes as the memory holds them, without the kept ones: the
