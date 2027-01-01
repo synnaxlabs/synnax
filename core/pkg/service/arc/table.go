@@ -142,7 +142,8 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 				tx gorp.Tx,
 				a *Arc,
 			) error {
-				t.resyncs.add(tx, a.Base().Key)
+				// The write changes no source, so the lists stay correct.
+				t.resyncs.attachment.Add(tx, a.Base().Key)
 				return nil
 			},
 		},

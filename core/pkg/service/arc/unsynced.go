@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -30,46 +31,76 @@ import (
 // also holds each of them until a resync has done the work that the change needs.
 type unsynced struct {
 	attachment *gorp.Attachment[Key]
-	// mu guards keys.
-	mu   sync.Mutex
-	keys set.Set[Key]
+	// mu guards holds and last.
+	mu sync.Mutex
+	// holds has the holds of each Arc, so the end of one does not end a later one.
+	holds map[Key]set.Set[uint64]
+	last  uint64
 }
+
+// committed is the hold of each change that no open transaction made.
+const committed uint64 = 0
 
 func newUnsynced() *unsynced {
 	return &unsynced{
 		attachment: gorp.NewAttachment[Key](),
-		keys:       set.New[Key](),
+		holds:      make(map[Key]set.Set[uint64]),
 	}
 }
 
-// add attaches key to tx and holds it. A rollback does not release it, which costs a
-// later lookup time and changes no result.
+// add attaches key to tx and holds it. A tx that ends with no commit ends its hold.
 func (u *unsynced) add(tx gorp.Tx, key Key) {
-	u.hold(key)
 	u.attachment.Add(tx, key)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.last++
+	hold := u.last
+	u.put(key, hold)
+	gorp.AfterEnd(tx, func(done bool) {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		holds := u.holds[key]
+		if !holds.Contains(hold) {
+			return
+		}
+		holds.Remove(hold)
+		if done {
+			holds.Add(committed)
+		} else if len(holds) == 0 {
+			delete(u.holds, key)
+		}
+	})
+}
+
+// put adds hold to the holds of key. The caller holds mu.
+func (u *unsynced) put(key Key, hold uint64) {
+	if u.holds[key] == nil {
+		u.holds[key] = set.New[uint64]()
+	}
+	u.holds[key].Add(hold)
 }
 
 func (u *unsynced) hold(key Key) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.keys.Add(key)
+	u.put(key, committed)
 }
 
 func (u *unsynced) release(key Key) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.keys.Remove(key)
+	delete(u.holds, key)
 }
 
 func (u *unsynced) held() []Key {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.keys.Slice()
+	return slices.Collect(maps.Keys(u.holds))
 }
 
 // unitUser is an Arc that uses channels whose units change.
 type unitUser struct {
-	base Base
+	arc Arc
 	// channels are channels that the Arc uses.
 	channels []channel.Key
 }
@@ -88,7 +119,7 @@ func (s *Service) unitUsers(
 	}
 	held := heldChannels{params: s.params}
 	users := lo.Map(listed, func(a Arc, _ int) unitUser {
-		return unitUser{base: a.Base(), channels: held.all(a.Base())}
+		return unitUser{arc: a, channels: held.all(a.Base())}
 	})
 	named, err := s.unsyncedUsers(ctx, snap, keys)
 	if err != nil {
@@ -97,7 +128,7 @@ func (s *Service) unitUsers(
 	for _, n := range named {
 		i := slices.IndexFunc(
 			users,
-			func(u unitUser) bool { return u.base.Key == n.base.Key },
+			func(u unitUser) bool { return u.arc.Base().Key == n.arc.Base().Key },
 		)
 		if i < 0 {
 			users = append(users, n)
@@ -120,33 +151,22 @@ func (s *Service) unsyncedUsers(
 	if len(unlisted) == 0 {
 		return nil, nil
 	}
-	arcs, err := s.retrieveExisting(ctx, snap, unlisted)
+	users, err := s.naming(ctx, snap, unlisted, keys)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		users    []unitUser
-		modules  []modulePath
-		exported []channel.Key
-	)
-	for _, a := range arcs {
-		named, err := s.namedBy(ctx, snap, a, set.New[Key]())
+	var modules []modulePath
+	for _, u := range users {
+		if u.arc.Type() != TypeModule {
+			continue
+		}
+		path, err := s.pathOf(ctx, snap, u.arc)
 		if err != nil {
 			return nil, err
 		}
-		if named = lo.Intersect(named, keys); len(named) == 0 {
-			continue
-		}
-		users = append(users, unitUser{base: a.Base(), channels: named})
-		if a.Type() != TypeModule {
-			continue
-		}
-		path, err := s.pathOf(ctx, snap, a)
-		if err != nil {
-			return nil, err
-		}
-		modules = append(modules, modulePath{project: a.Base().Project, path: path})
-		exported = append(exported, named...)
+		modules = append(
+			modules, modulePath{project: u.arc.Base().Project, path: path},
+		)
 	}
 	if len(modules) == 0 {
 		return users, nil
@@ -155,11 +175,34 @@ func (s *Service) unsyncedUsers(
 	if err != nil {
 		return nil, err
 	}
-	if arcs, err = s.retrieveExisting(ctx, snap, importers); err != nil {
+	named, err := s.naming(ctx, snap, importers, keys)
+	return append(users, named...), err
+}
+
+// naming returns each Arc of arcs whose source names a channel of keys, with those
+// channels. It skips an Arc that snap does not hold.
+func (s *Service) naming(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	arcs []Key,
+	keys []channel.Key,
+) ([]unitUser, error) {
+	var found []Arc
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](arcs...)).
+		SkipMissingKeys(), &found).
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	for _, a := range arcs {
-		users = append(users, unitUser{base: a.Base(), channels: exported})
+	var users []unitUser
+	for _, a := range found {
+		named, err := s.namedBy(ctx, snap, a, set.New[Key]())
+		if err != nil {
+			return nil, err
+		}
+		if named = lo.Intersect(named, keys); len(named) > 0 {
+			users = append(users, unitUser{arc: a, channels: named})
+		}
 	}
 	return users, nil
 }
@@ -211,18 +254,4 @@ func (s *Service) namedBy(
 		keys = append(keys, named...)
 	}
 	return keys, nil
-}
-
-// retrieveExisting returns the Arcs of keys that snap holds.
-func (s *Service) retrieveExisting(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []Key,
-) ([]Arc, error) {
-	var arcs []Arc
-	err := gorp.BindValues(s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Arc](keys...)).
-		SkipMissingKeys(), &arcs).
-		Exec(ctx, snap)
-	return arcs, err
 }

@@ -859,6 +859,73 @@ var _ = Describe("Units", func() {
 			Expect(units(ctx, key)).To(ConsistOf(kept()))
 		})
 
+		It("Should give an importer the channels of its own modules only", func(
+			ctx SpecContext,
+		) {
+			a := create(ctx, arc.TypeModule, "au_mod_a", "export limit := au_bar")
+			b := create(ctx, arc.TypeModule, "au_mod_b", "export limit := au_bar")
+			used(ctx, a, bar.Key())
+			used(ctx, b, bar.Key())
+			key := create(ctx, arc.TypeAutomation, "au_reads_a",
+				"import au_mod_a\n\nau_mod_a.limit > 50 -> au_out")
+			used(ctx, key, bar.Key())
+			other := late(ctx, "au_first")
+			edit(ctx, a, "export limit := au_plain")
+			edit(ctx, b, "export limit := au_first")
+			label(ctx, &other, "psi")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+					plain.Key(): {New: "psi"}, other.Key(): {New: "psi"},
+				}, nil)
+			})).To(Succeed())
+			Expect(units(ctx, key)).To(ConsistOf(ignores()))
+		})
+
+		// shadows creates a module with a variable that has the name of au_bar. Its
+		// source names the channel, and its lists do not hold it.
+		shadows := func(ctx SpecContext) arc.Key {
+			GinkgoHelper()
+			key := create(ctx, arc.TypeModule, "au_shadow",
+				"export func hot() bool {\n\tau_bar := 5.0\n"+
+					"\treturn au_plain > au_bar\n}")
+			used(ctx, key, plain.Key())
+			return key
+		}
+
+		It("Should trust the lists again after an edit that rolls back", func(
+			ctx SpecContext,
+		) {
+			key := shadows(ctx)
+			doc := crdt.New(903)
+			stored := textOf(retrieveArc(ctx, key).Base()).Doc
+			doc.Load(stored.Inserts, stored.Deletes)
+			Expect(write(ctx, func(w arc.Writer) error {
+				for range 2 {
+					op := doc.Insert(0, " ")[0]
+					if err := w.Apply(ctx, key,
+						arc.NewInsertCharAction(arc.InsertCharPayload{
+							ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
+						}),
+					); err != nil {
+						return err
+					}
+				}
+				return validate.ErrValidation
+			})).To(MatchError(validate.ErrValidation))
+			moved(ctx)
+			Expect(units(ctx, key)).To(BeEmpty())
+		})
+
+		It("Should trust the lists after a write of a channel that they hold", func(
+			ctx SpecContext,
+		) {
+			key := shadows(ctx)
+			ch := plain
+			label(ctx, &ch, "psi")
+			moved(ctx)
+			Expect(units(ctx, key)).To(BeEmpty())
+		})
+
 		DescribeTable(
 			"Should follow the imports of a text that does not parse",
 			func(ctx SpecContext, raw string) {

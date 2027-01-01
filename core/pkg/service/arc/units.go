@@ -65,7 +65,7 @@ func (s *Service) AdoptUnits(
 	}
 	w := s.NewWriter(tx)
 	for _, u := range users {
-		b := u.base
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
@@ -93,7 +93,7 @@ func (s *Service) KeepUnits(
 	}
 	w := s.NewWriter(tx)
 	for _, u := range users {
-		b := u.base
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
