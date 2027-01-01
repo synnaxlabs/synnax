@@ -97,10 +97,10 @@ class Client[C]:
 
         :param links: The link to create, or a list of links.
         :returns: The created link, or the list of created links.
-        :raises ValidationError: If a link is invalid or its key or name exists, if this
-            Core has no name, if another link has its user, or if it names a secret or
-            a certificate that does not exist or is a file of a rack other than this
-            Core's own.
+        :raises ValidationError: If a link is invalid or its key, name, or handle
+            exists, if this Core has no name, if another link has its user, or if it
+            names a secret or a certificate that does not exist or is a file of a rack
+            other than this Core's own.
         """
         res = self._client.send(
             "/link/create",
@@ -117,6 +117,17 @@ class Client[C]:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Link: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -163,12 +174,12 @@ class Client[C]:
     ) -> Link | list[Link]:
         """Retrieves links. With no arguments, retrieves every link.
 
-        Each filter field (``key``, ``name``, and ``users``) takes a value, a list of
-        values, or an operator, and a link must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``users``) takes a value,
+        a list of values, or an operator, and a link must match every field.
 
         :param key: Retrieves the one link with this key.
         :param where: A filter tree that the links must also match.
-        :param search_term: A fuzzy search term matched against link names.
+        :param search_term: A fuzzy search term matched against link names and handles.
         :param limit: The maximum number of links to retrieve.
         :param order: The order of the links. Defaults to no set order.
         :param after: Retrieves the links past this position in the order: the
@@ -176,8 +187,8 @@ class Client[C]:
             field.
         :param include_status: Whether to populate the status of each link.
         :param one: Returns one link for any filter.
-        :returns: One link for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of links.
+        :returns: One link for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of links.
         :raises NotFoundError: If one link is wanted and none matches.
         :raises MultipleFoundError: If one link is wanted and more than one
             matches.

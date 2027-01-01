@@ -36,6 +36,8 @@ type Handles[K gorp.Key, E gorp.Entry[K]] struct {
 	Handle func(e E) handle.Handle
 	// Create creates e through a writer of the service with the given rename if taken.
 	Create func(ctx context.Context, e E, rename bool) error
+	// RefusesTaken is true for a service whose creates never rename a record.
+	RefusesTaken bool
 	// CreateLater creates e as an upgrade does, which fills the handles after it. Nil
 	// for a service that no upgrade creates records in.
 	CreateLater func(ctx context.Context, e E) error
@@ -132,6 +134,9 @@ func (s *handleSpecs[K, E]) describeCreates() {
 	ginkgo.It("Should number a taken handle with rename if taken", func(
 		ctx ginkgo.SpecContext,
 	) {
+		if s.RefusesTaken {
+			ginkgo.Skip("the creates of the service never rename a record")
+		}
 		gomega.Expect(s.Create(ctx, s.New(s.name, s.made), false)).
 			To(gomega.Succeed())
 		restored := s.New(s.name+" B", s.made)

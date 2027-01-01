@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from synnax import secret as secret_, status as status_, tls, user as user_
 from synnax.resource import ID
-from x import filter, net, validate
+from x import filter, handle as handle_, net, validate
 from x.filter import shorthand
 
 STATE_DISCONNECTED: Literal["disconnected"] = "disconnected"
@@ -105,6 +105,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         users: Matches the links that name any of the given users.
     """
@@ -115,6 +116,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     users: list[user_.Key] | None = None
 
@@ -133,6 +135,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "users": user_.Key | list[user_.Key],
     },
@@ -183,6 +186,7 @@ class Link(BaseModel):
 
     Attributes:
         key: Uniquely identifies the link.
+        handle: Names the link in files and scripts. It is unique in the Core.
         name: Is a human-readable name for the link.
         route: Is which Core opens the connection, and how.
         secret: Is the secret that holds the API key with which this Core logs in to the
@@ -191,6 +195,9 @@ class Link(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     route: Route
     secret: Annotated[secret_.Key, AfterValidator(validate.non_nil_uuid)]

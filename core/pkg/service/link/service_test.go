@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -25,9 +26,12 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -400,6 +404,45 @@ var _ = Describe("Service", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got).To(Equal([]link.Link{l}))
 		})
+	})
+
+	svctestutil.DescribeHandles(func(
+		ctx SpecContext,
+	) svctestutil.Handles[link.Key, *link.Link] {
+		// The specs call New after ctx ends, so New makes no secret. A user belongs to
+		// one link, so the links name none.
+		base := newLink(ctx)
+		base.Route = dial(overTLS(nil, nil), nil)
+		return svctestutil.Handles[link.Key, *link.Link]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *link.Link {
+				l := base
+				l.Key, l.Name, l.Handle = uuid.New(), name, h
+				return &l
+			},
+			Handle: func(l *link.Link) handle.Handle { return l.Handle },
+			Create: func(ctx context.Context, l *link.Link, _ bool) error {
+				return svc.NewWriter(tx).Create(ctx, l)
+			},
+			RefusesTaken: true,
+			SetHandle: func(ctx context.Context, key link.Key, h handle.Handle) error {
+				return svc.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
+					link.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*link.Link, error) {
+				match, err := link.MatchWhere(link.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var ls []link.Link
+				err = svc.NewRetrieve().Where(match).Entries(&ls).Exec(ctx, tx)
+				return lo.ToSlicePtr(ls), err
+			},
+		}
 	})
 
 	Describe("Apply", func() {

@@ -22,6 +22,7 @@ import { type Link, routeZ } from "@/link/types.gen";
 import { secret } from "@/secret";
 
 const documentZ = z.object({
+  handle: z.string(),
   name: z.string(),
   route: routeZ,
   secret: secret.keyZ,

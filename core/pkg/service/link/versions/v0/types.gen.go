@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"uuid"
 
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -22,10 +23,13 @@ import (
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies a link.
 type Key = uuid.UUID
@@ -273,6 +277,8 @@ type Status = status.Status[StatusDetails]
 type Link struct {
 	// Key uniquely identifies the link.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the link in files and scripts. It is unique in the Core.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the link.
 	Name string `json:"name" msgpack:"name"`
 	// Route is which Core opens the connection, and how.
@@ -288,6 +294,8 @@ type Link struct {
 // schema constraints.
 func (l Link) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
 	v.NonZero("secret", l.Secret)
 	v.Exec(func() error { return validate.PathedError(l.Route.Validate(), "route") })

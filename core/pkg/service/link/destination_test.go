@@ -108,6 +108,7 @@ var _ = Describe("Destination", func() {
 			Expect(got).To(BeEmpty())
 		},
 		Entry("the name", []string{"name"}, func() any { return "Core C" }),
+		Entry("the handle", []string{"handle"}, func() any { return "core_c" }),
 		Entry("the user that the other Core calls as", []string{"route", "user"},
 			func() any { return other.String() }),
 	)
