@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,9 +136,9 @@ func (m *Manager) StdImports() []string {
 }
 
 // NonStdImports returns every non-standard-library import — plain external paths and
-// aliased internal ones alike — sorted by path. An external import whose package name
-// is claimed by an internal alias is dropped: the internal package shadows it, and
-// selectors resolve through the alias instead.
+// aliased internal ones alike — sorted by path, then by alias. An external import whose
+// package name is claimed by an internal alias is dropped: the internal package shadows
+// it, and selectors resolve through the alias instead.
 func (m *Manager) NonStdImports() []InternalImportData {
 	result := make([]InternalImportData, 0, len(m.external)+len(m.internal))
 	for imp := range m.external {
@@ -157,7 +157,7 @@ func (m *Manager) NonStdImports() []InternalImportData {
 		result = append(result, InternalImportData{Path: imp.Path, Alias: imp.Alias})
 	}
 	slices.SortFunc(result, func(a, b InternalImportData) int {
-		return cmp.Compare(a.Path, b.Path)
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Alias, b.Alias))
 	})
 	return result
 }
