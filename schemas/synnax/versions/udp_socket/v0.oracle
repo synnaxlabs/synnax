@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,6 +79,7 @@ Socket struct {
 
     @doc value     "is a UDP socket that a rack's Driver opens."
     @go entry      "udp_socket"
+    @go imex
     @go marshal
     @go migrate
     @resource type "udp_socket"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1296,6 +1296,9 @@ var _ = Describe("Copier", func() {
 			Entry("a folder that no tree has", func() {
 				files[root+"plots/pressure.json"] = files[plot]
 			}, "plots/pressure.json: a tree has no such file or folder"),
+			Entry("the file of a device, which no copy reads", func() {
+				files[root+"devices/mod1.json"] = `{"type":"ni_device","name":"Mod 1"}`
+			}, "devices/mod1.json: a copy or an apply does not read device files yet"),
 			Entry("a name for the folder of a type", func() {
 				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
 			}, "only a folder of records can have a name"),
