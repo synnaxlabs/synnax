@@ -341,10 +341,10 @@ the theme.
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
 Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
-image or effect. A question from the window takes over the window. A question from the
-icon is a small dialog of the system, so it opens no window: only a restart that
-interrupts a recording needs one. A stop from the icon asks nothing, because its item
-names what it interrupts and the system asks for an administrator.
+image or effect. A question from the window takes over the window. From the icon, a
+restart that interrupts a recording asks in a small dialog of the system, and a stop
+asks nothing, because its item counts what it interrupts and the system asks for an
+administrator. An update, a fix, and the setup need the window, so their items open it.
 
 | State               | Icon badge | Main button                               |
 | ------------------- | ---------- | ----------------------------------------- |
@@ -367,8 +367,9 @@ names what it interrupts and the system asks for an administrator.
   a person rarely uses, such as a copy button, show on hover and keep their space.
 - "Remove from Menu Bar" in the menu, and "Remove from system tray" in the panel, remove
   the icon. Each system uses those names.
-- A stop or restart names what it interrupts. It also names the tasks that will not
-  start again by themselves, which are those with **Auto start** off.
+- The question before a stop or a restart names what it interrupts. It also counts the
+  tasks that will not start again by themselves, which are those with **Auto start**
+  off.
 - The icon can be hidden by the user or the system, so the window also opens from the
   Start menu or Applications.
 - "Just installed" shows only while the password in the `root-password` file still logs

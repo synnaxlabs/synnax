@@ -94,6 +94,51 @@ describe("Action", () => {
       );
     });
 
+    it.each<[string, Core.Snapshot]>([
+      ["stopped", pretendSnapshot("held")],
+      [
+        "began another change",
+        pretendSnapshot("running", {
+          snapshot: { request: { change: { type: "stop" } } },
+        }),
+      ],
+    ])("should not restart a Core that %s during the question", async (_, next) => {
+      const change = vi.fn();
+      let answer: (confirmed: boolean) => void = () => {};
+      const question = new Promise<boolean>((resolve) => (answer = resolve));
+      const { result, setCore } = renderAction(Action.usePick, pretendSnapshot(), {
+        ask: async () => await question,
+        change,
+      });
+      result.current("restart");
+      setCore(next);
+      answer(true);
+      await question;
+      await Promise.resolve();
+      expect(change).not.toHaveBeenCalled();
+    });
+
+    it("should ask one question at a time", async () => {
+      const change = vi.fn();
+      const answers: ((confirmed: boolean) => void)[] = [];
+      const ask = vi.fn(
+        async () => await new Promise<boolean>((resolve) => answers.push(resolve)),
+      );
+      const { result } = renderAction(Action.usePick, pretendSnapshot(), {
+        ask,
+        change,
+      });
+      result.current("restart");
+      result.current("restart");
+      expect(ask).toHaveBeenCalledOnce();
+      answers[0](false);
+      await vi.waitFor(() => {
+        result.current("restart");
+        expect(ask).toHaveBeenCalledTimes(2);
+      });
+      expect(change).not.toHaveBeenCalled();
+    });
+
     it("should leave the Core alone when the person says no", async () => {
       const change = vi.fn();
       const answer = Promise.resolve(false);
@@ -130,6 +175,17 @@ describe("Action", () => {
       setCore(withRequest());
       setCore(withRequest("the service did not stop in time"));
       expect(tell).toHaveBeenCalledTimes(2);
+    });
+
+    it("should leave out the backticks of the cause", () => {
+      const tell = vi.fn();
+      const { setCore } = renderAction(Action.useFailureAlert, pretendSnapshot(), {
+        tell,
+      });
+      setCore(withRequest("failed to start the `synnax` command"));
+      expect(tell).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ detail: "Failed to start the synnax command." }),
+      );
     });
   });
 });
