@@ -90,31 +90,45 @@ func (s *Service) unitUsers(
 	users := lo.Map(listed, func(a Arc, _ int) unitUser {
 		return unitUser{base: a.Base(), channels: held.all(a.Base())}
 	})
+	named, err := s.unsyncedUsers(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range named {
+		i := slices.IndexFunc(
+			users,
+			func(u unitUser) bool { return u.base.Key == n.base.Key },
+		)
+		if i < 0 {
+			users = append(users, n)
+			continue
+		}
+		users[i].channels = append(users[i].channels, n.channels...)
+	}
+	return users, nil
+}
+
+// unsyncedUsers returns the Arcs that are not synced and whose source names a channel
+// of keys, and the importers of each such module, since a module can give a channel a
+// name that they use. An Arc can be in the result more than once.
+func (s *Service) unsyncedUsers(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+) ([]unitUser, error) {
 	unlisted := lo.Union(s.resyncs.held(), s.editedModules.held())
 	if len(unlisted) == 0 {
-		return users, nil
+		return nil, nil
 	}
 	arcs, err := s.retrieveExisting(ctx, snap, unlisted)
 	if err != nil {
 		return nil, err
 	}
-	// A module can give a channel a name that the source of an importer uses.
 	var (
+		users    []unitUser
 		modules  []modulePath
 		exported []channel.Key
 	)
-	use := func(a Arc, named []channel.Key) {
-		b := a.Base()
-		i := slices.IndexFunc(
-			users,
-			func(u unitUser) bool { return u.base.Key == b.Key },
-		)
-		if i < 0 {
-			users = append(users, unitUser{base: b, channels: named})
-			return
-		}
-		users[i].channels = append(users[i].channels, named...)
-	}
 	for _, a := range arcs {
 		named, err := s.namedBy(ctx, snap, a, set.New[Key]())
 		if err != nil {
@@ -123,7 +137,7 @@ func (s *Service) unitUsers(
 		if named = lo.Intersect(named, keys); len(named) == 0 {
 			continue
 		}
-		use(a, named)
+		users = append(users, unitUser{base: a.Base(), channels: named})
 		if a.Type() != TypeModule {
 			continue
 		}
@@ -145,7 +159,7 @@ func (s *Service) unitUsers(
 		return nil, err
 	}
 	for _, a := range arcs {
-		use(a, exported)
+		users = append(users, unitUser{base: a.Base(), channels: exported})
 	}
 	return users, nil
 }
