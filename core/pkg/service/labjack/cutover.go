@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -132,7 +132,6 @@ func (s *Service) move(
 		return err
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
-	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
