@@ -129,8 +129,8 @@ export const Text = ({
   // Set by an Esc, so no blur commits until the next edit.
   const discardedRef = useRef(false);
   const internalRef = useRef<HTMLInputElement>(null);
-  // True from when the window leaves with the focus in the input until the next press or
-  // key, since the focus comes back with the window.
+  // True from when the window leaves with the focus in the input until the next press
+  // or key, since the focus comes back with the window.
   const windowLeftRef = useRef(false);
   // Whether the release of the press under way selects the text.
   const pressSelectsRef = useRef(false);
