@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, Synnax, Table } from "@synnaxlabs/pluto";
+import { primitive } from "@synnaxlabs/x";
 
 import { Category } from "@/feature/table/category";
+import { readsOf } from "@/feature/table/channels";
 import { Session } from "@/session";
 
 type Block = Session.Table.CopiedCell[][];
@@ -52,13 +53,6 @@ const assign = (
   return new Map(
     at.map(({ key, x, y }) => [key, copied[(y - top) % height][(x - left) % width]]),
   );
-};
-
-// unitChannelOf returns the channel whose unit the redline or the step of a cell is in,
-// or 0 for none.
-const unitChannelOf = ({ config }: { config: Table.Cell.Config }): channel.Key => {
-  if (config.variant === "readout") return config.channel;
-  return config.variant === "setpoint" ? config.commandChannel : 0;
 };
 
 /** @returns the categories that a paste of the copied properties changes on cells. */
@@ -167,8 +161,10 @@ export const useClipboard = (): Clipboard => {
       if (client == null || copied == null || current == null) return;
       const { cells, inlines } = copied;
       const channels = [...cells.flat(), ...current.rows.flatMap((row) => row.cells)]
-        .map(unitChannelOf)
-        .filter((key) => key !== 0);
+        .flatMap(({ config }) =>
+          "commandChannel" in config ? config.commandChannel : readsOf(config),
+        )
+        .filter(primitive.isNonZero);
       handleError(async () => {
         const block = await client.references.fit(cells, current.project, inlines);
         // The units come from the cache, which can miss a channel of another window.
