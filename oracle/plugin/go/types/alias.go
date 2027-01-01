@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,7 @@ func (g *aliasFileGenerator) GenerateFile(
 	if _, ok := g.pathMap[ctx.OutputPath]; !ok {
 		return "", nil
 	}
-	content, err := renderResolved(
+	content, err := RenderResolved(
 		ctx.OutputPath, ctx.RepoRoot,
 		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
 			return g.render(ctx, aliasOverrides)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -514,14 +514,14 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	return renderResolved(f.outputPath, f.repoRoot, f.render)
+	return RenderResolved(f.outputPath, f.repoRoot, f.render)
 }
 
-// renderResolved returns the content of the file at outputPath from render, which also
+// RenderResolved returns the content of the file at outputPath from render, which also
 // returns the import alias conflicts of the content. Two versions of one dependency, or
 // two packages with one name, derive the same alias. On a conflict, it renders again
 // with aliases that differ, and it returns an error when a conflict remains.
-func renderResolved(
+func RenderResolved(
 	outputPath, repoRoot string,
 	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
 ) ([]byte, error) {

@@ -18,7 +18,7 @@ import (
 var _ = Describe("Go Types import conflicts", func() {
 	It("Should rename a package that has the name of an external package", func() {
 		loader := NewMockFileLoader().Add("schemas/kinds", `
-			@go output "core/pkg/types"
+			@go output "core/proto/types"
 
 			Kind uint32
 		`)
@@ -40,10 +40,10 @@ var _ = Describe("Go Types import conflicts", func() {
 		ExpectContent(resp, "types.gen.go").
 			ToBeValidGoSource().
 			ToContain(
-				`pkgtypes "github.com/synnaxlabs/synnax/core/pkg/types"`,
+				`prototypes "github.com/synnaxlabs/synnax/core/proto/types"`,
 				`"github.com/synnaxlabs/x/types"`,
 				"Key types.Uint12",
-				"Kind pkgtypes.Kind",
+				"Kind prototypes.Kind",
 			)
 	})
 })
