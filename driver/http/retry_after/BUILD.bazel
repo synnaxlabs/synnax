@@ -1,0 +1,33 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "retry_after",
+    srcs = ["retry_after.cpp"],
+    hdrs = ["retry_after.h"],
+    visibility = ["//driver/http:__subpackages__"],
+    deps = [
+        "//x/cpp/telem",
+        "@abseil-cpp//absl/strings",
+        "@curl",
+    ],
+)
+
+cc_test(
+    name = "retry_after_test",
+    srcs = ["retry_after_test.cpp"],
+    deps = [
+        ":retry_after",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
