@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,11 +36,14 @@ func (w Writer) importMoveOf(
 		return importMove{}, err
 	}
 	to, err := entryPath(ctx, w.tx, w.folders, w.root, next)
+	if err != nil {
+		return importMove{}, err
+	}
 	return importMove{
 		from:   modulePath{project: prev.project, path: from},
 		to:     modulePath{project: next.project, path: to},
 		folder: next.id.Type == resource.TypeArcFolder,
-	}, err
+	}, nil
 }
 
 // pathOf returns the new path of the module that had the import path path, and false

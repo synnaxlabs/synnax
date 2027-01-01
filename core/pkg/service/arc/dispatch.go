@@ -99,7 +99,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return err
 			}
 		}
-		if !module || !pathChanged || next.Folder == nil {
+		if !module || !pathChanged || next.Folder == nil || w.holdImports {
 			return nil
 		}
 		move, err := w.importMoveOf(ctx, baseEntry(prev), baseEntry(next))

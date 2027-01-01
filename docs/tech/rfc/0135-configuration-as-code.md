@@ -361,9 +361,11 @@ unique in its folder, or in its unit when the type has no folder. Labels, roles,
 policies, secrets, certificates, and projects have a handle that is unique in the Core.
 A name is unique nowhere. A migration at Core start gives each stored record a handle:
 
-1. A channel, an Arc module, or an Arc folder whose name fits the rule, or is a keyword,
-   takes it as its handle, in the case that it has. The channel has no name until a
-   person writes one, and it shows its handle.
+1. A channel, an Arc module, or an Arc folder whose name fits the rule takes it as its
+   handle, in the case that it has. A channel takes a keyword too, and an Arc module or
+   folder takes it with `_` in front. When the names of two Arc modules or folders in
+   one folder differ only in case, one of them gets a number. The channel has no name
+   until a person writes one, and it shows its handle.
 2. Every other record takes the handle that a create makes from its name, and keeps the
    name.
 3. When two records want one handle, a built-in takes it first, then a global record,
@@ -374,7 +376,8 @@ A name is unique nowhere. A migration at Core start gives each stored record a h
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
 5. A channel that gets a handle other than its old name goes through the text pass of
-   RFC 0119 §4.9, so stored Arc text and calculations follow.
+   RFC 0119 §4.9, so stored Arc text and calculations follow. When an Arc module or
+   folder gets a handle other than its name, each import of it follows.
 
 Channels and channel folders get their handles in the migrations of the channel table,
 before the step that writes paths into Arc text. So that step writes handles, and each

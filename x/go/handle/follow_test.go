@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,10 @@ var _ = Describe("Followed", func() {
 			"Fuel tank",
 			"fuel_tank",
 		),
+		Entry("a reserved word that is the old name",
+			"Sequence", "Sequence", "Ignition", "ignition"),
+		Entry("the old name with a number that an upgrade added",
+			"ox__tank_2", "Ox__tank", "Fuel tank", "fuel_tank"),
 		Entry("the word of a name that gives none", "arc", "+++", "Purge", "purge"),
 		Entry("a record with no name", "Ox_Tank", "", "Fuel tank", "fuel_tank"),
 	)
