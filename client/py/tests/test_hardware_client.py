@@ -10,7 +10,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import ModuleType
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -59,8 +59,6 @@ class Resource:
     client: Callable[[sy.Synnax], Any]
     integrations: list[sy.rack.Integration] = field(default_factory=list)
     """The integrations that the rack of the resource runs."""
-    ordered: bool = False
-    """Whether the retrieve of the resource takes an order."""
 
     def rename(self, name: str) -> Any:
         return self.module.set(self.module.SetPayload(path=["name"], value=name))
@@ -130,7 +128,6 @@ KEYED = [
             labjack.device,
             on_rack(new_labjack_device),
             lambda c: c.labjack.devices,
-            ordered=True,
         ),
         id="labjack",
         marks=pytest.mark.labjack,
@@ -141,7 +138,6 @@ KEYED = [
             logix.controller,
             on_rack(new_controller),
             lambda c: c.logix.controllers,
-            ordered=True,
             integrations=["logix"],
         ),
         id="logix",
@@ -153,11 +149,7 @@ RESOURCES = [
     *KEYED,
     pytest.param(
         Resource(
-            "server",
-            http.server,
-            on_rack(new_http_server),
-            lambda c: c.http.servers,
-            ordered=True,
+            "server", http.server, on_rack(new_http_server), lambda c: c.http.servers
         ),
         id="http",
         marks=pytest.mark.http,
@@ -168,7 +160,6 @@ RESOURCES = [
             sift.environment,
             new_sift_environment,
             lambda c: c.sift.environments,
-            ordered=True,
             integrations=["sift"],
         ),
         id="sift",
@@ -180,7 +171,6 @@ RESOURCES = [
             opcua.server,
             on_rack(new_opcua_server),
             lambda c: c.opcua.servers,
-            ordered=True,
         ),
         id="opcua",
         marks=pytest.mark.opcua,
@@ -378,9 +368,13 @@ class TestKeyedClient:
         assert {x.key for x in found} == {a.key, b.key}
 
 
-@pytest.mark.parametrize(
-    "res", [p for p in RESOURCES if cast(Resource, p.values[0]).ordered]
-)
+# The resources whose retrieve takes an order.
+ORDERED = [
+    p for p in RESOURCES if p.id in {"labjack", "logix", "http", "sift", "opcua"}
+]
+
+
+@pytest.mark.parametrize("res", ORDERED)
 class TestOrderedClient:
     """Tests for the retrieve order, on the clients that take one."""
 
