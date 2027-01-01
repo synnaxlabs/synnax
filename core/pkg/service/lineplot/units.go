@@ -115,12 +115,15 @@ func (s *Service) adoptedUnits(
 			key channel.Key, c channel.Channel,
 		) bool {
 			label, ok := labels[key]
+			if !ok || c.UnitText() != label.New {
+				return false
+			}
 			// An axis names a unit only once a channel gave it one, so the first unit
 			// of another channel leaves it.
-			if !ok || label.Old == "" {
-				return ok && a.units == ""
+			if label.Old == "" {
+				return a.units == ""
 			}
-			return c.UnitText() == label.New && vis.Follows(a.units, label)
+			return vis.Follows(a.units, label)
 		})
 		if err != nil {
 			return nil, err
