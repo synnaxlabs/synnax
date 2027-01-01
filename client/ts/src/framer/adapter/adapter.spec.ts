@@ -674,7 +674,8 @@ describe("ReadAdapter", () => {
     );
     units[40_000] = "bar";
     const added = new Series({ data: new Float64Array([1]), unitKey: 40_000 });
-    expect((await adapter.adapt(new Frame([1], [added]))).get(1).unit).toEqual("bar");
+    const frame = await adapter.adapt(new Frame([1], [added]));
+    expect(frame.series[0].unit).toEqual("bar");
   });
 
   describe("update", () => {
