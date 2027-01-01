@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -960,10 +960,7 @@ export class Series<T extends TelemValue = TelemValue> {
       if (required) throw new Error(`[series] - no value at index ${index}`);
       return undefined;
     }
-    return uuid.fromBytes(
-      this.data as Uint8Array,
-      index * this.dataType.density.valueOf(),
-    );
+    return formatUUID(this.data as Uint8Array, index * this.dataType.density.valueOf());
   }
 
   /**
@@ -1350,6 +1347,23 @@ class JSONSeriesIterator implements Iterator<unknown> {
   }
 }
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, b) =>
+  b.toString(16).padStart(2, "0"),
+);
+
+// uuid.fromBytes refuses a UUID with no RFC 9562 version or variant, but a UUID channel
+// holds any 16 bytes, as Go, Python, and C++ write them.
+const formatUUID = (data: Uint8Array, offset: number): string => {
+  let out = "";
+  let i = 0;
+  for (const byte of data.subarray(offset, offset + 16)) {
+    if (i === 4 || i === 6 || i === 8 || i === 10) out += "-";
+    out += HEX_BYTES[byte];
+    i++;
+  }
+  return out;
+};
+
 class UUIDSeriesIterator implements Iterator<string> {
   private readonly series: Series;
   private index: number;
@@ -1367,7 +1381,7 @@ class UUIDSeriesIterator implements Iterator<string> {
 
   next(): IteratorResult<string> {
     if (this.index >= this.series.length) return { done: true, value: undefined };
-    const uuidString = uuid.fromBytes(this.data, this.index * this.density);
+    const uuidString = formatUUID(this.data, this.index * this.density);
     this.index++;
     return { done: false, value: uuidString };
   }

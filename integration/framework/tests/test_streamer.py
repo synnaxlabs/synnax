@@ -81,6 +81,25 @@ class TestStreamer:
         assert client.opened_by is threading.current_thread()
         stop(streamer)
 
+    def test_subscribe_after_start_raises(
+        self, client: Client, streamer: Streamer
+    ) -> None:
+        """Should raise, because the open stream would never carry the channel."""
+        streamer.start()
+        with pytest.raises(RuntimeError, match=r"late.*Call subscribe in setup"):
+            streamer.subscribe("late")
+        assert not streamer.is_subscribed("late")
+        stop(streamer)
+
+    def test_subscribe_after_start_without_channels_raises(
+        self, client: Client
+    ) -> None:
+        """Should raise when start had no channels, so it opened no stream."""
+        streamer = Streamer(client=client, read_timeout=0.01, log=lambda _: None)
+        streamer.start()
+        with pytest.raises(RuntimeError, match="Call subscribe in setup"):
+            streamer.subscribe(CHANNEL)
+
     def test_raises_open_error(self, client: Client, streamer: Streamer) -> None:
         """Should raise an error from opening the stream."""
         client.open_error = ConnectionError("refused")

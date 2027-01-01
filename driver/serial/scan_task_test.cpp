@@ -14,50 +14,37 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/serial/port/json.gen.h"
+#include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
-#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/testutil.h"
 #include "driver/serial/list.h"
-#include "driver/serial/scan_task.h"
 #include "driver/serial/serial.h"
 #include "driver/task/task.h"
 #include "driver/transport/errors.h"
 
 namespace driver::serial {
 namespace {
-/// @brief Fixture is a scan task on a host with the ports found, or whose listing
+/// @brief Fixture lists the ports of a host with the ports found, or whose listing
 /// fails with err.
 struct Fixture {
     std::vector<Entry> found;
     x::errors::Error err = x::errors::NIL;
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        nullptr
-    );
-    synnax::task::Task task{
-        .key = x::uuid::create(),
-        .name = SCAN_TASK_NAME,
-        .type = SCAN_TASK_TYPE,
-        .config_hash = "hash",
-    };
-    ScanTask scan{
-        this->ctx,
-        this->task,
-        [this] { return std::pair{this->found, this->err}; },
-    };
-    x::breaker::Breaker breaker;
+    std::unique_ptr<task::Factory> factory = create_factory([this] {
+        return std::pair{this->found, this->err};
+    });
 
-    synnax::task::Status exec(const std::string &type) {
-        synnax::task::Command cmd{
-            .task = this->task.key,
-            .type = type,
-            .key = "cmd",
-        };
-        this->scan.exec(cmd, this->breaker);
-        return this->ctx->last_status();
+    /// @returns the reply to a list ports command.
+    [[nodiscard]] synnax::task::Status list() const {
+        return bus::testutil::exec_scan(
+            *this->factory,
+            SCAN_TASK_TYPE,
+            synnax::task::Command{.type = LIST_PORTS_CMD_TYPE}
+        );
     }
 };
 }
@@ -70,14 +57,9 @@ TEST(SerialScanTask, ListsPorts) {
         {.path = "/dev/ttyS0"},
         {.path = "/dev/ttyUSB0", .description = "FT232R USB UART"},
     };
-    const auto status = f.exec(LIST_PORTS_CMD_TYPE);
+    const auto status = f.list();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(status.message, "Listed serial ports");
-    ASSERT_EQ(status.name, SCAN_TASK_NAME);
-    ASSERT_EQ(status.owner, synnax::task::resource_id(f.task.key));
-    ASSERT_TRUE(status.details.running);
-    ASSERT_EQ(status.details.cmd, "cmd");
-    ASSERT_EQ(status.details.config_hash, "hash");
     ASSERT_EQ(x::json::json(status.details.data.value()), x::json::json::parse(R"({
             "ports": [
                 {"path": "/dev/ttyS0"},
@@ -91,12 +73,12 @@ TEST(SerialScanTask, ListsPorts) {
 TEST(SerialScanTask, ListsAgainOnEachCommand) {
     Fixture f;
     ASSERT_EQ(
-        x::json::json(f.exec(LIST_PORTS_CMD_TYPE).details.data.value()),
+        x::json::json(f.list().details.data.value()),
         x::json::json::parse(R"({"ports": []})")
     );
     f.found = {{.path = "COM3"}};
     ASSERT_EQ(
-        x::json::json(f.exec(LIST_PORTS_CMD_TYPE).details.data.value()),
+        x::json::json(f.list().details.data.value()),
         x::json::json::parse(R"({"ports": [{"path": "COM3"}]})")
     );
 }
@@ -108,47 +90,38 @@ TEST(SerialScanTask, ReportsListError) {
         transport::UNREACHABLE_ERROR,
         "failed to read /sys: Permission denied"
     );
-    const auto status = f.exec(LIST_PORTS_CMD_TYPE);
+    const auto status = f.list();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     ASSERT_EQ(status.message, "Failed to list serial ports");
     ASSERT_EQ(status.description, "failed to read /sys: Permission denied");
-    ASSERT_EQ(status.details.cmd, "cmd");
     ASSERT_FALSE(status.details.data.has_value());
 }
 
-/// @brief it should reject a command that it does not accept.
-TEST(SerialScanTask, UnknownCommand) {
-    Fixture f;
-    const auto status = f.exec("scan");
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    ASSERT_EQ(status.message, "Failed to execute command");
-    ASSERT_EQ(status.description, "The task does not accept the 'scan' command.");
-    ASSERT_EQ(status.details.cmd, "cmd");
-}
-
 /// @brief it should answer a list ports command from the ports of this host.
-TEST(SerialFactory, ConfiguresScanTaskThatListsHostPorts) {
-    const auto factory = create_factory();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    x::breaker::Breaker breaker;
-    auto [scan, handled] = factory->configure_task(
-        ctx,
-        synnax::task::Task{
-            .key = x::uuid::create(),
-            .name = SCAN_TASK_NAME,
-            .type = SCAN_TASK_TYPE,
-        },
-        "",
-        breaker
+TEST(SerialScanTask, ListsPortsOfHost) {
+    const auto status = bus::testutil::exec_scan(
+        *create_factory(),
+        SCAN_TASK_TYPE,
+        synnax::task::Command{.type = LIST_PORTS_CMD_TYPE}
     );
-    ASSERT_TRUE(handled);
-    ASSERT_NE(scan, nullptr);
-    ASSERT_EQ(scan->name(), SCAN_TASK_NAME);
-    synnax::task::Command cmd{.type = LIST_PORTS_CMD_TYPE, .key = "cmd"};
-    scan->exec(cmd, breaker);
-    ASSERT_EQ(ctx->snapshot().size(), 1);
-    const auto status = ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
     ASSERT_TRUE(x::json::json(status.details.data.value()).at("ports").is_array());
+}
+
+/// @brief it should answer a connection test with the error of the open.
+TEST(SerialScanTask, TestsConnection) {
+    const synnax::serial::port::Port port{
+        .rack = 1,
+        .name = "scale",
+        .path = "/dev/does-not-exist",
+    };
+    bus::testutil::expect_failed(
+        bus::testutil::test_connection(
+            *create_factory(),
+            SCAN_TASK_TYPE,
+            port.to_json()
+        ),
+        "failed to open serial port /dev/does-not-exist: "
+    );
 }
 }

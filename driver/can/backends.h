@@ -28,6 +28,11 @@ class Backends final : public Backend {
     std::map<std::string, std::shared_ptr<Backend>> backends;
     std::string opens;
 
+    /// @returns the backend of the adapter of bus, or transport::CONFIG_ERROR when no
+    /// backend opens it.
+    [[nodiscard]] std::pair<std::shared_ptr<Backend>, x::errors::Error>
+    find(const synnax::can::bus::Bus &bus) const;
+
 public:
     /// @param backends each backend by its key, as the adapter of a bus names it.
     /// @param opens the adapters that they open, such as Kvaser and gs_usb adapters.
@@ -37,6 +42,8 @@ public:
     );
 
     Listing list() override;
+
+    x::errors::Error verify(const synnax::can::bus::Bus &bus) override;
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
     open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
