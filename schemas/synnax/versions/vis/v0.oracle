@@ -197,6 +197,9 @@ SelectConfig struct extends SettableConfig {
     enumeration enumeration.Key? {
         @doc value "is the enumeration whose entries the select offers."
     }
+    units       string = "" {
+        @doc value "is the unit of the entry values. Empty follows the command channel."
+    }
 
     @doc value  "is a list to pick a value from."
     @go marshal

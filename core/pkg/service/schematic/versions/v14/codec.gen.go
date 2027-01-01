@@ -3527,6 +3527,7 @@ func (ssc SelectSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(ssc.Units)
 	w.Bool(ssc.Disabled)
 	w.String(string(ssc.Size))
 	if err := ssc.Control.EncodeOrc(w); err != nil {
@@ -3605,6 +3606,9 @@ func (ssc *SelectSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			ssc.Enumeration = &hv
 		}
+	}
+	if ssc.Units, err = r.String(); err != nil {
+		return err
 	}
 	if ssc.Disabled, err = r.Bool(); err != nil {
 		return err

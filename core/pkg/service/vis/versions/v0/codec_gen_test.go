@@ -245,6 +245,7 @@ var _ = Describe("Codec", func() {
 				StalenessTimeout: telem.TimeSpan(6),
 				StateChannel:     channel.Key(7),
 				Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Units:            "test_8",
 			}),
 			Entry("zero values", v0.SelectConfig{
 				CommandChannel:   channel.Key(0),
@@ -253,6 +254,7 @@ var _ = Describe("Codec", func() {
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
 				Enumeration:      nil,
+				Units:            "",
 			}),
 		)
 	})
@@ -510,6 +512,7 @@ func BenchmarkEncodeDecodeSelectConfig(b *testing.B) {
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Units:            "test_8",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -921,6 +924,7 @@ func FuzzDecodeSelectConfig(f *testing.F) {
 			StalenessTimeout: telem.TimeSpan(6),
 			StateChannel:     channel.Key(7),
 			Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Units:            "test_8",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -936,6 +940,7 @@ func FuzzDecodeSelectConfig(f *testing.F) {
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
 			Enumeration:      nil,
+			Units:            "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

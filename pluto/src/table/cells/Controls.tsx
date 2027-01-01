@@ -204,8 +204,7 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
     source: telem.streamChannelValue({
       channel: commandChannel,
       units,
-      // A person reads this number only in a setpoint.
-      shortest: variant === "setpoint",
+      shortest: true,
     }),
   });
   return { ...command, value, send: command.guard(set) };
@@ -709,10 +708,14 @@ const OptionState = ({
  * Select is a cell that sends one of the states of an enumeration. Its field holds the
  * last commanded state, and the state that the device reports shows beside it.
  */
-export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
+export const Select = (cell: VariantProps<table.SelectCellConfig>): ReactElement => {
+  const { unit: recorded } = Readout.useUnit(cell.commandChannel);
+  // Units that do not convert stay, so the command fails and sends no other quantity.
+  const props = { ...cell, units: cell.units || recorded };
   const {
     cellKey,
     enumeration,
+    units,
     commandChannel,
     stateChannel,
     stalenessTimeout,
@@ -725,6 +728,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
     loading: false,
     channel: stateChannel,
     enumeration,
+    units,
     stalenessTimeout,
   });
   const { states: options, ready, entry, stale, received } = reported;

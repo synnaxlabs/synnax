@@ -194,6 +194,8 @@ func unitTexts(s Schematic) []vis.UnitText {
 			node(TankNodeConfigType, c.Units, c.Channel)
 		case SetpointNodeConfig:
 			node(SetpointNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
+		case SelectNodeConfig:
+			node(SelectNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
 		case SymbolNodeConfig:
 			kind := string(SymbolNodeConfigType)
 			addStates("nodes", n.Key, kind, c.States)

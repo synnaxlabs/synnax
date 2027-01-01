@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,10 +16,17 @@ import { Unit } from "@/unit";
 
 const path = deep.path<{ commandChannel: channel.Key; units: string }>();
 
-/** UnitsField edits the unit that a person types a command in. */
-export const UnitsField = (): ReactElement => {
+/** UnitsField edits the unit of a command. */
+export const UnitsField = (
+  props: Pick<Unit.FieldProps<Unit.Settings>, "optional">,
+): ReactElement => {
   const { value, onChange } = Form.useField(path);
   return (
-    <Unit.Field channel={value.commandChannel} settings={value} onChange={onChange} />
+    <Unit.Field
+      {...props}
+      channel={value.commandChannel}
+      settings={value}
+      onChange={onChange}
+    />
   );
 };

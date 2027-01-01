@@ -114,6 +114,7 @@ export interface GaugeConfig extends z.infer<typeof gaugeConfigZ> {}
 
 const selectConfigZSchema = settableConfigZ.extend({
   enumeration: zod.nullToUndefined(enumeration.keyZ),
+  units: z.string().default(""),
 });
 type SelectConfigZSchema = typeof selectConfigZSchema;
 export interface SelectConfigZ extends SelectConfigZSchema {}

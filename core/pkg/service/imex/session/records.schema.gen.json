@@ -18122,6 +18122,11 @@
             "integer"
           ]
         },
+        "units": {
+          "description": "units is the unit of the entry values. Empty follows the command channel.",
+          "type": "string",
+          "default": ""
+        },
         "variant": {
           "const": "select"
         }
@@ -21191,6 +21196,11 @@
             "string",
             "integer"
           ]
+        },
+        "units": {
+          "description": "units is the unit of the entry values. Empty follows the command channel.",
+          "type": "string",
+          "default": ""
         },
         "variant": {
           "const": "select"

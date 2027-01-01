@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,8 @@ export interface UseEntryProps extends Pick<
   "channel" | "enumeration" | "stalenessTimeout"
 > {
   aetherKey: string;
+  /** The unit of the entry values. Empty, the default, takes that of the sample. */
+  units?: string;
   /** Set while the data type of the channel loads. */
   loading: boolean;
 }
@@ -41,12 +43,13 @@ export const useEntry = ({
   loading,
   channel,
   enumeration,
+  units,
   stalenessTimeout,
 }: UseEntryProps): UseEntryReturn => {
   const { states, loading: statesLoading } = Options.use(enumeration);
   const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey,
-    source: telem.streamChannelValue({ channel }),
+    source: telem.streamChannelValue({ channel, units, shortest: true }),
     options: states,
     stalenessTimeout,
   });
