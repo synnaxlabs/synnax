@@ -2089,7 +2089,7 @@ describe("Aether Main", () => {
       );
       await waitFor(() => expect(setters.size).toBe(5));
       deliveries.length = 0;
-      setters.forEach((set, index) => set(index + 1));
+      for (const [index, set] of setters) set(index + 1);
       await waitFor(() => expect(deliveries).toHaveLength(1));
       expect(deliveries[0]).toHaveLength(5);
     });

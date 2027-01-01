@@ -13,7 +13,6 @@ export * from "@/arc/client";
 export * from "@/arc/compiler";
 export * from "@/arc/folder";
 export * from "@/arc/graph";
-export * from "@/arc/identifier";
 export * from "@/arc/ir";
 export * from "@/arc/program";
 export * from "@/arc/task";

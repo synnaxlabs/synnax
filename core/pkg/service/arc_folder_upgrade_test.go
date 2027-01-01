@@ -57,7 +57,7 @@ var _ = Describe("Arc folder upgrade", func() {
 			ctx,
 			n.DB,
 			"Arc",
-			arcversions.NewMigrations(root.Key),
+			arcversions.NewMigrations(root.Key, nil),
 			"v63_arc_compile_keys",
 		)
 		a := arcv4.Arc{Variant: arcv4.ModuleArc{Base: arcv4.Base{
@@ -76,7 +76,9 @@ var _ = Describe("Arc folder upgrade", func() {
 			To(Succeed())
 		Expect(folders).To(ConsistOf(
 			arcfolder.Folder{Key: root.Key, Name: "Arcs"},
-			arcfolder.Folder{Key: lib.Key, Name: "lib", Parent: &root.Key},
+			arcfolder.Folder{
+				Key: lib.Key, Name: "lib", Handle: "lib", Parent: &root.Key,
+			},
 		))
 		Expect(rowsOf(ctx, n.DB, foldersV062)).To(BeEmpty())
 		var upgraded svcarc.Arc

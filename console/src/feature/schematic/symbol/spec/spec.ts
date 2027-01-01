@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -404,12 +404,6 @@ export const holdings = (
   const root = parseDrawing(spec.drawing.markup);
   return selectors.map((s) => holdingOf(root, spec.parts, s));
 };
-
-/** @returns the part that holds the shape of selector, as {@link holding} finds it. */
-export const owner = (
-  spec: Pick<Spec, "drawing" | "parts">,
-  selector: string,
-): schematic.symbol.Part | undefined => holdings(spec, [selector])[0]?.part;
 
 /** Members are parts and shapes that an edit takes as one. */
 export interface Members {

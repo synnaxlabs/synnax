@@ -66,7 +66,7 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
       ...rest
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
@@ -82,7 +82,7 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     <Control.Field {...props} {...field}>
       <Primitive.Input
         onSend={guard(set)}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         value={value}
         size={size}
         inlineSize={inlineSize}
@@ -104,11 +104,11 @@ export const Preview = ({
   orientation,
   size,
 }: schematic.InputNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Input
       value="send message"
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       orientation={orientation}
       size={size}
       disabled

@@ -146,7 +146,10 @@ the two are different, the task does not start. Two ways to write one unit, such
 The task calculates each value as a `float64`, then converts it to the data type of the
 channel. A new channel of a scaled input is a `float64`. When you deploy a task that has
 a scaled input on an integer channel, the Core changes the channel to `float64`, so each
-value keeps its fraction. Samples that are already stored keep their data type.
+value keeps its fraction. Samples that are already stored keep their data type. The
+Console asks first when an automation or calculation
+[will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel) with
+the new type.
 
 <Divider.Divider x />
 
@@ -219,7 +222,7 @@ When you find that a calibration was wrong, make a
 [calculated channel](/reference/channels/calculated) from the raw channel, with the
 correct numbers:
 
-```arc
+```arc fragment
 return (tank_pressure_raw - 0.52) * 125.0
 ```
 

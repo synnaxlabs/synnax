@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -662,8 +662,34 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should time a message with no time field by the midpoint of the request.
-TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
+/// @brief it should time a message with no time field by the request that read it, not
+/// by a slow redirect before it.
+TEST(HTTPReadTask, TimesMessageAfterRedirect) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .path = "/api/data",
+                    .status_code = 302,
+                    .delay = delay,
+                    .redirect_to = "/api/new",
+                },
+                route("/api/new", R"({"value": 42.0})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto client = new_test_client();
+    const auto ep = create_float_endpoint(client, "/api/data");
+    const auto before = x::telem::Timestamp::now();
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_GE(group_time(fr, 0), (before + delay).nanoseconds());
+}
+
+/// @brief it should time a message with no time field within the request.
+TEST(HTTPReadTask, TimesMessageWithinRequest) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
@@ -1618,7 +1644,7 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
 }
 
 /// @brief it should send the value of each query parameter of the request message:
-/// the value of its binding, or else its default.
+/// the value of its binding, or else its default. A repeated name sends each value.
 TEST(HTTPReadTask, EndpointQueryParams) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
@@ -1630,18 +1656,26 @@ TEST(HTTPReadTask, EndpointQueryParams) {
         synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
         "json"
     );
+    const auto pump = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "p");
+    const auto fan = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "f");
     const auto ep = local_endpoint(
         "/api/data",
-        {.parameters = {key, format}, .bindings = {text(key.key, "abc123")}}
+        {.parameters = {key, pump, format, fan}, .bindings = {text(key.key, "abc123")}}
     );
     const auto [fr, res] = read_local(ep, server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(2, 0), 42.0, 0.001);
     const auto requests = server.received_requests();
     ASSERT_EQ(requests.size(), 1);
-    const auto &params = requests[0].query_params;
-    EXPECT_EQ(params.find("api_key")->second, "abc123");
-    EXPECT_EQ(params.find("format")->second, "json");
+    EXPECT_EQ(
+        requests[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"api_key", "abc123"},
+            {"format", "json"},
+            {"id", "p"},
+            {"id", "f"},
+        })
+    );
 }
 
 /// @brief it should send the value of each header parameter of the request message.
@@ -2028,6 +2062,40 @@ TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
         "Waiting for the first valid value of /value (/api/a) and /value (/api/b)."
     );
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should skip a value with decimals that an integer channel cannot hold,
+/// with no warning, and write the other fields.
+TEST(HTTPReadTask, SkipsDecimalsOfIntegerChannelWithNoWarning) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"count": 1.5, "value": 2.5})")},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto ep = message_endpoint(
+        "/api/data",
+        synnax::icd::JSONPayload{
+            .fields =
+                {
+                    field<synnax::icd::FloatJSONField>("/count"),
+                    field<synnax::icd::FloatJSONField>("/value"),
+                },
+        },
+        {
+            {.key = 2, .name = "count", .data_type = x::telem::INT32_T},
+            {.key = 3, .name = "value", .data_type = x::telem::FLOAT64_T},
+        },
+        Sent{}
+    );
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    const auto [fr, res] = read_local(ep, server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_TRUE(res.truncated.empty());
+    EXPECT_EQ(res.note, "Waiting for the first valid value of /count (/api/data).");
+    EXPECT_FALSE(fr.contains(2));
+    EXPECT_EQ(fr.at<double>(3, 0), 2.5);
 }
 
 /// @brief it should start each run with no note of the run before.
