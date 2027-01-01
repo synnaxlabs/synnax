@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { panel, Synnax } from "@synnaxlabs/client";
+import type { panel, Synnax, view } from "@synnaxlabs/client";
 import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren, Suspense } from "react";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 
 import {
   createPanelWrapper,
@@ -78,6 +79,33 @@ export const createTabWrapper = async ({
   const Tab: FC<PropsWithChildren> = ({ children }) =>
     createElement(wrapper, null, createElement(Suspense, null, children));
   return { wrapper: Tab, store: resolved, panelKey, tabKey };
+};
+
+/**
+ * Creates a view on the Core, of ranges unless props give another. The view is deleted
+ * once the test finishes, so call it only inside a test. The strip of views loads one
+ * page, so views left behind would push new ones off it.
+ */
+export const createTestView = async (
+  client: Synnax,
+  props: view.New = { name: uniqueName("view"), type: "range" },
+): Promise<view.View> => {
+  const created = await client.views.create(props);
+  onTestFinished(async () => await client.views.delete(created.key));
+  return created;
+};
+
+/**
+ * Creates a unique view name for a view that the spec creates through the Console, and
+ * deletes the views with that name once the test finishes.
+ */
+export const createTestViewName = (client: Synnax, prefix = "view"): string => {
+  const name = uniqueName(prefix);
+  onTestFinished(async () => {
+    const views = await client.views.retrieve({ where: { name: { eq: name } } });
+    await client.views.delete(views.map((v) => v.key));
+  });
+  return name;
 };
 
 /**

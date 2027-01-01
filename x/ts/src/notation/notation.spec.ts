@@ -404,22 +404,20 @@ describe("stringifyNumber", () => {
       [9007199254740993n, "scientific", "9.007199254740993ᴇ15"],
       [18446744073709551615n, "engineering", "18.446744073709551615ᴇ18"],
     ];
-    CASES.forEach(([value, n, expected]) =>
+    for (const [value, n, expected] of CASES)
       it(`should write ${value} in ${n} as ${expected}`, () => {
         expect(notation.stringifyNumber(value, undefined, n)).toBe(expected);
-      }),
-    );
+      });
   });
 
-  TEST_CASES.forEach(({ number, precision, expected }) =>
-    describe(`${typeof number === "bigint" ? "bigint " : ""}number: ${number}, precision: ${precision}`, () =>
-      notation.NOTATIONS.forEach((n) =>
+  for (const { number, precision, expected } of TEST_CASES)
+    describe(`${typeof number === "bigint" ? "bigint " : ""}number: ${number}, precision: ${precision}`, () => {
+      for (const n of notation.NOTATIONS)
         it(`should format correctly in ${n} notation`, () => {
           const result = notation.stringifyNumber(number, precision, n);
           expect(result).toBe(expected[n]);
-        }),
-      )),
-  );
+        });
+    });
 });
 
 describe("parseNumber", () => {
@@ -427,8 +425,8 @@ describe("parseNumber", () => {
     expect(notation.parseNumber("cat")).toBeNaN();
   });
 
-  notation.NOTATIONS.forEach((n) =>
-    [
+  for (const n of notation.NOTATIONS)
+    for (const value of [
       1234.5,
       0.00012,
       -1234.5,
@@ -437,13 +435,11 @@ describe("parseNumber", () => {
       NaN,
       Infinity,
       -Infinity,
-    ].forEach((value) =>
+    ])
       it(`should read ${value} back from ${n} notation`, () => {
         const written = notation.stringifyNumber(value, undefined, n);
         expect(notation.parseNumber(written)).toBe(value);
-      }),
-    ),
-  );
+      });
 
   const CASES: Array<[string, number]> = [
     ["1234.57", 1234.57],
@@ -454,9 +450,8 @@ describe("parseNumber", () => {
     ["∞", Infinity],
     ["-∞", -Infinity],
   ];
-  CASES.forEach(([value, expected]) =>
+  for (const [value, expected] of CASES)
     it(`should read ${value} as ${expected}`, () => {
       expect(notation.parseNumber(value)).toBe(expected);
-    }),
-  );
+    });
 });

@@ -53,15 +53,13 @@ describe("integration", () => {
   });
 
   it("should prerender every route but the consent route", () => {
-    routes.forEach(({ pattern, prerender }) =>
-      expect(prerender).toBe(pattern !== "/consent"),
-    );
+    for (const { pattern, prerender } of routes)
+      expect(prerender).toBe(pattern !== "/consent");
   });
 
   it("should point every route at an existing entry point", () => {
-    routes.forEach(({ entrypoint }) =>
-      expect(existsSync(fileURLToPath(entrypoint))).toBe(true),
-    );
+    for (const { entrypoint } of routes)
+      expect(existsSync(fileURLToPath(entrypoint))).toBe(true);
   });
 
   it("should add the interaction directive from an existing entry point", () => {
