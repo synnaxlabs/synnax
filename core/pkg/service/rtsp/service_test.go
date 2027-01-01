@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -46,16 +48,19 @@ var _ = Describe("Service", func() {
 		Expect(types).To(ConsistOf(scanTaskType, readTaskType))
 	})
 
-	// createRead stores a read task of the stream at path of c as a client does.
-	createRead := func(ctx SpecContext, c camera.Camera, path string) task.Task {
+	// createRead stores a read task on the rack with rackKey as a client does.
+	createRead := func(
+		ctx SpecContext,
+		rackKey rack.Key,
+		cfg rtsp.ReadConfig,
+	) task.Task {
 		GinkgoHelper()
-		cfg := rtsp.ReadConfig{Device: &c.Key, Path: path}
 		var config msgpack.EncodedJSON
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
 		t := task.Task{
 			Name:   uuid.New().String(),
 			Type:   readTaskType,
-			Rack:   new(c.Rack),
+			Rack:   new(rackKey),
 			Config: config,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -65,12 +70,13 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Read config check", func() {
-		// create stores a read task of the stream at path of a camera that binds
-		// livePath to ch.
-		create := func(ctx SpecContext, ch channel.Channel, path string) task.Task {
+		// create stores a read task that writes to the channel with key.
+		create := func(ctx SpecContext, key channel.Key) task.Task {
 			GinkgoHelper()
-			c := createCamera(ctx, createRack(ctx), 554, withRead(livePath, ch))
-			return createRead(ctx, c, path)
+			c := createCamera(ctx, createRack(ctx), 554)
+			return createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath, Channel: key,
+			})
 		}
 		setType := func(ctx SpecContext, ch channel.Channel, dt telem.DataType) {
 			GinkgoHelper()
@@ -86,10 +92,10 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		}
 
-		It("Should report a bound channel that stops holding video until it "+
+		It("Should report a channel that stops holding video until it "+
 			"holds video again", func(ctx SpecContext) {
 			ch := createStored(ctx, telem.VideoT)
-			t := create(ctx, ch, livePath)
+			t := create(ctx, ch.Key())
 			setType(ctx, ch, telem.BytesT)
 			st := taskStatus(ctx, t)
 			Expect(st.Variant).To(Equal(status.VariantError))
@@ -101,11 +107,11 @@ var _ = Describe("Service", func() {
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		})
 
-		It("Should report a bound channel that stores no samples", func(
+		It("Should report a channel that stores no samples", func(
 			ctx SpecContext,
 		) {
 			ch := createVirtual(ctx, telem.VideoT)
-			st := taskStatus(ctx, create(ctx, ch, livePath))
+			st := taskStatus(ctx, create(ctx, ch.Key()))
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
@@ -115,10 +121,8 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should report nothing for a path that the camera does not bind", func(
-			ctx SpecContext,
-		) {
-			t := create(ctx, createStored(ctx, telem.VideoT), "/new")
+		It("Should report nothing for a task with no channel", func(ctx SpecContext) {
+			t := create(ctx, 0)
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		})
 	})
@@ -133,10 +137,12 @@ var _ = Describe("Service", func() {
 			edits ...func(*camera.Camera),
 		) (before, after string) {
 			GinkgoHelper()
-			c := createCamera(ctx, createRack(ctx), 554, append(edits, withRead(
-				livePath, createStored(ctx, telem.VideoT),
-			))...)
-			t := createRead(ctx, c, livePath)
+			c := createCamera(ctx, createRack(ctx), 554, edits...)
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device:  &c.Key,
+				Path:    livePath,
+				Channel: createStored(ctx, telem.VideoT).Key(),
+			})
 			stored := func() string {
 				GinkgoHelper()
 				var found task.Task
@@ -168,19 +174,6 @@ var _ = Describe("Service", func() {
 		It("Should change with the address of the camera", func(ctx SpecContext) {
 			before, after := hashes(ctx, "address", func(camera.Camera) any {
 				return map[string]any{"host": "10.0.0.6"}
-			})
-			Expect(after).ToNot(Equal(before))
-		})
-
-		It("Should change with the channel of its stream", func(ctx SpecContext) {
-			before, after := hashes(ctx, "reads", func(camera.Camera) any {
-				return []camera.Read{
-					{
-						Key:     livePath,
-						Path:    livePath,
-						Channel: createStored(ctx, telem.VideoT).Key(),
-					},
-				}
 			})
 			Expect(after).ToNot(Equal(before))
 		})
@@ -247,16 +240,140 @@ var _ = Describe("Service", func() {
 			})
 			Expect(after).To(Equal(before))
 		})
+	})
 
-		It("Should keep with the channel of another stream", func(ctx SpecContext) {
-			before, after := hashes(ctx, "reads", func(c camera.Camera) any {
-				return append(c.Reads, camera.Read{
-					Key:     "other",
-					Path:    "/other",
-					Channel: createStored(ctx, telem.VideoT).Key(),
-				})
+	Describe("Points", func() {
+		It("Should return the camera and the path without its query", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx, telem.VideoT)
+			c := createCamera(ctx, createRack(ctx), 554)
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath + "?pwd=x", Channel: ch.Key(),
 			})
-			Expect(after).To(Equal(before))
+			Expect(svc.RTSP.Read.Points(ctx, db, t.Key)).
+				To(Equal([]config.Point{{
+					Channel: ch.Key(),
+					Device:  camera.ResourceID(c.Key),
+					Address: livePath,
+				}}))
 		})
 	})
+
+	Describe("Slots", func() {
+		It("Should give the channel the name of its camera", func(ctx SpecContext) {
+			ch := createStored(ctx, telem.VideoT)
+			c := createCamera(ctx, createRack(ctx), 554, func(c *camera.Camera) {
+				c.Name = "Pad Camera 2"
+			})
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath, Channel: ch.Key(),
+			})
+			Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).
+				To(Equal([]config.Slot{{
+					Default:      "Pad_Camera_2_video",
+					DataType:     telem.VideoT,
+					Accepts:      []telem.DataType{telem.VideoT},
+					Path:         []string{"channel"},
+					Position:     []string{"channel"},
+					NamePosition: []string{"channel_name"},
+					Channel:      ch.Key(),
+				}}))
+		})
+
+		It("Should give the stored name and the default name of the channel", func(
+			ctx SpecContext,
+		) {
+			c := createCamera(ctx, createRack(ctx), 554, func(c *camera.Camera) {
+				c.Name = "Pad Camera 4"
+			})
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+				Device: &c.Key, Path: livePath, ChannelName: "pad.west.",
+			})
+			Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).To(HaveExactElements(SatisfyAll(
+				HaveField(
+					"Name",
+					"pad.west.",
+				),
+				HaveField("Default", "Pad_Camera_4_video"),
+			)))
+		})
+
+		DescribeTable("Should refuse a config that cannot run",
+			func(ctx SpecContext, edit func(*rtsp.ReadConfig), message string) {
+				c := createCamera(ctx, createRack(ctx), 554)
+				cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
+				edit(&cfg)
+				t := createRead(ctx, c.Rack, cfg)
+				Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+			},
+			Entry("no camera", func(c *rtsp.ReadConfig) {
+				c.Device = nil
+			}, "device: choose a camera"),
+		)
+
+		It("Should name the channel of a config with no path", func(ctx SpecContext) {
+			c := createCamera(ctx, createRack(ctx), 554, func(c *camera.Camera) {
+				c.Name = "Pad Camera 3"
+			})
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{Device: &c.Key})
+			found := MustSucceed(svc.RTSP.Read.Slots(ctx, db, t.Key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Default).To(Equal("Pad_Camera_3_video"))
+			Expect(found[0].NotReady).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("path: enter the path of a stream")),
+			))
+		})
+
+		DescribeTable("Should refuse a channel that cannot hold the video",
+			func(
+				ctx SpecContext,
+				create func(context.Context, telem.DataType) channel.Channel,
+				dt telem.DataType,
+				message string,
+			) {
+				c := createCamera(ctx, createRack(ctx), 554)
+				t := createRead(ctx, c.Rack, rtsp.ReadConfig{
+					Device: &c.Key, Path: livePath, Channel: create(ctx, dt).Key(),
+				})
+				Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+			},
+			Entry("with another data type", createStored, telem.Float32T,
+				"holds float32, but a camera needs a video channel"),
+			Entry("that is virtual", createVirtual, telem.VideoT,
+				"is virtual, but a camera needs a channel that stores its samples"),
+		)
+	})
+
+	DescribeTable("Should refuse the path of a read config",
+		func(path string) {
+			Expect(rtsp.ReadConfig{Path: path}.Validate()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("path")),
+			))
+		},
+		Entry("with no leading slash", "live"),
+		Entry("with a space", "/live 1"),
+		Entry("with a fragment", "/live#1"),
+		Entry("with a quote", "/live\""),
+		Entry("with a line break", "/live\r\nCSeq: 1"),
+	)
+
+	DescribeTable("Should accept the path of a read config",
+		func(path string) {
+			Expect(rtsp.ReadConfig{Path: path}.Validate()).To(Succeed())
+		},
+		Entry("of a draft with no path", ""),
+		Entry("of the root", "/"),
+		Entry("with a query", "/axis-media/media.amp?camera=1"),
+	)
 })

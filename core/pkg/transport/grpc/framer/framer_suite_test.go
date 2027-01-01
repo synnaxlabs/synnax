@@ -37,6 +37,9 @@ var (
 	conn          *grpc.ClientConn
 )
 
+// decodeLimit is the decode limit of the frame codecs that the suite binds.
+const decodeLimit = 1 << 20
+
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
@@ -59,7 +62,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
-	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	bindable = grpcframer.New(
+		&transport,
+		apiChannelSvc,
+		decodeLimit,
+		api.NewErrorCodec(),
+	)
 	conn = Connect(bindable.BindTo)
 })
 

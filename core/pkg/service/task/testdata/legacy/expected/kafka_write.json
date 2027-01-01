@@ -11,6 +11,7 @@
           {
             "channel": 1048586,
             "field": "value",
+            "name": "",
             "type": "channel"
           },
           {
@@ -22,6 +23,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "message": "fixture_1048586"
       },
       "record_key": "fixture_1048586",

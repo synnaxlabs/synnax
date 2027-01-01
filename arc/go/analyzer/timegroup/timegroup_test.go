@@ -62,15 +62,14 @@ var modules = map[string]string{
 
 func newRoot() *symbol.Symbol {
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := modules[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}, Channels: channels}, nil
 		},
-		Channels: channels,
-		Ambient:  stl.NewSymbols,
+		Ambient: stl.NewSymbols,
 	})
 	return symbol.NewRoot(channels, stl.NewSymbols(), symbol.WithModules(loader))
 }
@@ -145,6 +144,20 @@ x -> f()
 func f() {
     a = 1
     p = 6.9psi
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
+		Entry("a number with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 7
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
+		Entry("a product with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 2 * 3
 }
 x -> f()
 `, []ir.TimeGroup{group(1, 8)}),
@@ -343,6 +356,25 @@ v := x * 2.0
 v -> a
 v -> b
 x -> a
+`),
+		Entry("rule 5: a port that gives a series", `
+func pair() {v f32} series f32 {
+    return [v, v]
+}
+y := x * [1.0, 2.0]
+y -> a
+y -> b
+x -> pair() -> c
+`),
+		Entry("rule 5: a series and a value from it", `
+func pair() {v f32} series f32 {
+    return [v, v]
+}
+func first() {s series f32} f32 {
+    return s[0]
+}
+x -> pair() -> a
+x -> pair() -> first() -> b
 `),
 		Entry("rule 5: a port with one sink", `
 v := x * 2.0

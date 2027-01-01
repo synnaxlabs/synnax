@@ -11,8 +11,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstring>
+#include <cerrno>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include "absl/log/log.h"
@@ -93,6 +94,9 @@ public:
     ):
         config(config), rt_handle(std::move(rt_handle)), api(std::move(api)) {}
 
+    Linux(const Linux &) = delete;
+    Linux &operator=(const Linux &) = delete;
+
     ~Linux() override { this->close_fds(); }
 
     WakeReason wait(
@@ -133,7 +137,7 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to create epoll: " + std::string(strerror(errno))
+                    "Failed to create epoll: " + std::generic_category().message(errno)
                 )
             );
 
@@ -142,7 +146,8 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to create eventfd: " + std::string(strerror(errno))
+                    "Failed to create eventfd: " +
+                        std::generic_category().message(errno)
                 )
             );
 
@@ -153,7 +158,8 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to add eventfd to epoll: " + std::string(strerror(errno))
+                    "Failed to add eventfd to epoll: " +
+                        std::generic_category().message(errno)
                 )
             );
 
@@ -171,7 +177,8 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to create timerfd: " + std::string(strerror(errno))
+                    "Failed to create timerfd: " +
+                        std::generic_category().message(errno)
                 )
             );
         ev.events = EPOLLIN;
@@ -180,7 +187,8 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to add timerfd to epoll: " + std::string(strerror(errno))
+                    "Failed to add timerfd to epoll: " +
+                        std::generic_category().message(errno)
                 )
             );
         return x::errors::NIL;
@@ -206,13 +214,13 @@ public:
                 // Update the registration instead - this makes watch() idempotent.
                 if (epoll_ctl(this->epoll_fd, EPOLL_CTL_MOD, fd, &ev) == -1) {
                     LOG(ERROR) << "[arc.loop] Failed to modify watched fd " << fd
-                               << ": " << strerror(errno);
+                               << ": " << std::generic_category().message(errno);
                     return false;
                 }
                 return true;
             }
             LOG(ERROR) << "[arc.loop] Failed to watch notifier fd " << fd << ": "
-                       << strerror(errno);
+                       << std::generic_category().message(errno);
             return false;
         }
 
@@ -253,7 +261,8 @@ private:
         this->latency_fd = this->api.hold_latency();
         if (this->latency_fd == -1)
             LOG(WARNING) << "[arc.loop] failed to keep cores out of deep idle states, "
-                         << "so their wake-up can delay deadlines: " << strerror(errno);
+                         << "so their wake-up can delay deadlines: "
+                         << std::generic_category().message(errno);
     }
 
     void close_fds() {
@@ -289,7 +298,8 @@ private:
             const int n = epoll_wait(this->epoll_fd, events, 2, 0);
             if (n > 0) return this->consume_events(events, n);
             if (n == -1 && errno != EINTR) {
-                LOG(ERROR) << "[arc.loop] epoll_wait error: " << strerror(errno);
+                LOG(ERROR) << "[arc.loop] epoll_wait error: "
+                           << std::generic_category().message(errno);
                 return WakeReason::Shutdown;
             }
             if (max_timeout.nanoseconds() > 0 && sw.elapsed() >= max_timeout)
@@ -326,7 +336,10 @@ private:
         ts.it_value.tv_sec = deadline / second;
         ts.it_value.tv_nsec = deadline % second;
         if (this->api.set(this->timer_fd, ts) == -1) {
-            report_arm_failure(this->arm_failed, strerror(errno));
+            report_arm_failure(
+                this->arm_failed,
+                std::generic_category().message(errno)
+            );
             return false;
         }
         return deadline > 0;
@@ -359,7 +372,8 @@ private:
         if (n == 0)
             return this->direct && deadline ? WakeReason::Timer : WakeReason::Timeout;
         if (errno != EINTR)
-            LOG(ERROR) << "[arc.loop] epoll_wait error: " << strerror(errno);
+            LOG(ERROR) << "[arc.loop] epoll_wait error: "
+                       << std::generic_category().message(errno);
         return WakeReason::Shutdown;
     }
 
@@ -407,7 +421,8 @@ private:
                 if (others > 0) return this->consume_events(events, others);
             } else if (n == -1) {
                 if (errno != EINTR)
-                    LOG(ERROR) << "[arc.loop] epoll_wait error: " << strerror(errno);
+                    LOG(ERROR) << "[arc.loop] epoll_wait error: "
+                               << std::generic_category().message(errno);
                 return WakeReason::Shutdown;
             }
             if (!deadline) return WakeReason::Timeout;

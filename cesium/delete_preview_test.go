@@ -32,7 +32,12 @@ import (
 var _ = Describe("PreviewDelete", func() {
 	const blockSize = 8 * blockSamples
 	var r *usageRoot
-	BeforeEach(func(ctx SpecContext) { r = createUsageRoot(ctx, xfs.NewMem()) })
+	BeforeEach(func(ctx SpecContext) {
+		// The preview cannot know what packing saves, so with no room to encode, and
+		// with samples that no method shrinks, each copy is raw.
+		r = createUsageRoot(ctx, xfs.NewMem(),
+			cesium.WithRewriteRoom(func() telem.Size { return 0 }))
+	})
 
 	stored := func(ctx context.Context) (size telem.Size) {
 		GinkgoHelper()
@@ -197,7 +202,16 @@ var _ = Describe("PreviewDelete", func() {
 		It(fmt.Sprintf("Should agree with random deletes over parts, key %d", key),
 			func(ctx SpecContext) {
 				var (
-					start       = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+					start = time.Date(
+						2026,
+						time.November,
+						1,
+						0,
+						0,
+						0,
+						0,
+						time.UTC,
+					)
 					clock       = timetestutil.NewClock(start)
 					watch, head = watchHeads()
 				)
@@ -217,6 +231,7 @@ var _ = Describe("PreviewDelete", func() {
 	It("Should free the packed file of a clock only with its last stamp", func(
 		ctx SpecContext,
 	) {
+		r = createUsageRoot(ctx, xfs.NewMem())
 		r.write(ctx, 0, 4*blockSamples, usageIndex)
 		r.write(ctx, farAhead, 1, usageIndex)
 		Eventually(func() telem.Size { return r.fileSize() }).
@@ -279,7 +294,9 @@ var _ = Describe("PreviewDelete", func() {
 		ctx SpecContext,
 	) {
 		// A rewrite waits for clock, which never moves, to keep to its rate.
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		r = createUsageRoot(ctx, xfs.NewMem(), cesium.WithClock(clock))
 		r.write(ctx, 0, 4*blockSamples, usageAlone)
 		r.write(ctx, farAhead, 1, usageAlone)

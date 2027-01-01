@@ -32,6 +32,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/common.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
@@ -76,7 +77,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             "device"
         );
         if (!device.has_value()) parser.field_err("device", "this field is required");
-        std::set<synnax::channel::Key> claimed;
+        const auto device_key = device.has_value() ? device->to_string() : "";
+        common::ChannelClaims claims;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto channel = synnax::logix::ReadChannel::parse(cp);
@@ -85,11 +87,21 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             if (err) cp.field_err("tag", err.data());
             if (channel.channel == 0)
                 cp.field_err("channel", "channel must be specified");
-            else if (!claimed.insert(channel.channel).second)
-                cp.field_err("channel", "another channel in the task reads into it");
+            else
+                claims.claim(
+                    client->channels,
+                    cp,
+                    "channel",
+                    channel.channel,
+                    channel.tag
+                );
             bindings.emplace_back(cp, channel.channel);
             this->channels.push_back({channel.tag, std::move(address)});
-            this->inputs.push_back({.scale = channel.scale, .raw = channel.raw});
+            this->inputs.push_back({
+                .scale = channel.scale,
+                .raw = channel.raw,
+                .settings = common::reading_settings(cp.get_json(), device_key),
+            });
         });
         if (this->channels.empty())
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -168,6 +180,8 @@ class ReadTaskSource final : public common::Source {
     std::vector<x::telem::Timestamp> stamps;
     /// @brief the first problem of each channel in the current read.
     std::vector<x::errors::Error> faults;
+    /// @brief names the integer channels of float values in the current read.
+    std::set<std::string> truncated;
 
     /// @brief points the reader at the address of the controller in the Core.
     x::errors::Error locate() {
@@ -218,6 +232,9 @@ class ReadTaskSource final : public common::Source {
                     );
             }
             if (!problem) {
+                const auto type = x::telem::DataType::infer(readings[i].value);
+                if (x::telem::truncates(type, read_type))
+                    this->truncated.insert(common::typed_name(ch));
                 values[i] = value;
                 continue;
             }
@@ -308,6 +325,7 @@ public:
             s.clear();
         this->stamps.clear();
         this->faults.assign(this->cfg.channels.size(), x::errors::NIL);
+        this->truncated.clear();
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
             if (res.error = this->sample(); res.error) {
                 this->restart_timer();
@@ -334,6 +352,7 @@ public:
                 );
         res.warning = problems.warning("Received bad values");
         if (this->slow() && res.warning.empty()) res.warning = SLOW_WARNING;
+        res.truncated = std::move(this->truncated);
         return res;
     }
 };

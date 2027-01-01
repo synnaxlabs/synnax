@@ -149,7 +149,9 @@ var _ = Describe("storage", func() {
 
 	It("Should give the clear handler the marker of a failed checkpoint at the first "+
 		"checkpoint", func(ctx SpecContext) {
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		cleared := make(chan error, 10)
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname:      "data",
@@ -463,6 +465,73 @@ var _ = Describe("storage", func() {
 			To(MatchError(ContainSubstring("of key 2 fails two reads")))
 	})
 
+	DescribeTable("Should compress stored telemetry in the background",
+		func(ctx SpecContext, cfg storage.LayerConfig, compressed bool) {
+			var (
+				// Compression waits for free space.
+				disk  = OnDisk(telem.Terabyte, telem.Terabyte)
+				clock = timetestutil.NewClock(time.Unix(1_000_000, 0))
+			)
+			l := MustOpenContext(storage.OpenLayer(ctx, disk, storage.LayerConfig{
+				Clock:       clock,
+				Random:      rand.NewPCG(1, 2),
+				LogFileSize: 8 << 20,
+			}, cfg))
+			StartRun(l.Run)
+			keys := []cesium.ChannelKey{1, 2}
+			const n = 100_000
+			write := func(start telem.TimeStamp, n int) {
+				GinkgoHelper()
+				w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      1,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+					),
+					Clock: 1,
+					Start: start,
+				}))
+				stamps := make([]telem.TimeStamp, n)
+				for i := range stamps {
+					stamps[i] = start.Add(telem.TimeSpan(i) * telem.Millisecond)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeries(stamps), telem.NewSeries(make([]int64, n)),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			write(telem.SecondTS, n)
+			// A write a year later ends the files of the first one.
+			write(telem.SecondTS.Add(365*telem.Day), 1)
+			// The background work waits for its turn on the clock.
+			size := func() (size int64) {
+				GinkgoHelper()
+				clock.Advance(time.Second)
+				for _, e := range MustSucceed(
+					disk.TSFS.List(path.Join(disk.Dirname, "cesium", "2")),
+				) {
+					size += e.Size()
+				}
+				return size
+			}
+			if compressed {
+				Eventually(size).Should(BeNumerically("<", n))
+			} else {
+				Consistently(size).Should(BeNumerically(">", 8*n))
+			}
+		},
+		Entry("by default", storage.LayerConfig{}, true),
+		Entry("unless compression is off",
+			storage.LayerConfig{CompressionDisabled: new(true)}, false),
+		Entry("at no more than the background disk rate",
+			storage.LayerConfig{BackgroundDiskRate: new(telem.Size(1))}, false),
+	)
+
 	Describe("Run", func() {
 		It("Should run the time-series engine until its context ends", func(
 			ctx SpecContext,
@@ -662,6 +731,13 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"gorp_wait_warning",
+			),
+			Entry("Background disk rate of zero",
+				func(cfg storage.LayerConfig) storage.LayerConfig {
+					cfg.BackgroundDiskRate = new(telem.Size(0))
+					return cfg
+				},
+				"background_disk_rate",
 			),
 			Entry("Invalid permissions",
 				func(cfg storage.LayerConfig) storage.LayerConfig {

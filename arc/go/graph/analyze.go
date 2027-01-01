@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/constant"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -93,8 +94,9 @@ func Analyze(
 		return ir.IR{}, aCtx.Diagnostics
 	}
 	for node, typ := range aCtx.TypeMap {
-		aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(typ)
+		aCtx.TypeMap[node] = aCtx.Constraints.ResolveExpression(typ)
 	}
+	expression.CheckSeriesNegations(aCtx)
 	for _, fn := range g.Functions {
 		if fn.Body.Raw != "" {
 			constant.Check(aCtx.Child(fn.Body.AST))

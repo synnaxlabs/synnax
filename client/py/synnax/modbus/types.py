@@ -8,19 +8,16 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import override
 
-from freighter import UnaryClient
 from synnax import task
-from synnax.exceptions import ValidationError
-from synnax.modbus import bindings, server
+from synnax.modbus import server
 from synnax.modbus.types_gen import (
     ReadChannel,
     ReadConfig,
     WriteChannel,
     WriteConfig,
 )
-from synnax.telem import CrudeRate, Rate
+from synnax.telem import CrudeRate
 
 # Device identifiers - must match Console expectations
 MAKE = "Modbus"
@@ -28,7 +25,10 @@ MODEL = "Modbus"
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for sampling data from a Modbus server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating a Modbus read
@@ -37,8 +37,11 @@ class ReadTask(
     :param device: The key of the Modbus server to read from.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the Modbus server.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -58,8 +61,8 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
+        sample_rate: CrudeRate | None = None,
+        stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         channels: Sequence[ReadChannel] | None = None,
@@ -68,23 +71,12 @@ class ReadTask(
             return
         self.config = ReadConfig(
             device=device,
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
+            **task.given_rates(sample_rate, stream_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the read channels of the task to their values on the server.
-
-        :raises ValidationError: If the task has no server.
-        """
-        if self.config.device is None:
-            raise ValidationError("Select a server for the task")
-        bindings.write(client, self.config.device, reads=self.config.channels)
 
 
 class WriteTask(
@@ -122,13 +114,3 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the command channels of the task to their values on the server.
-
-        :raises ValidationError: If the task has no server.
-        """
-        if self.config.device is None:
-            raise ValidationError("Select a server for the task")
-        bindings.write(client, self.config.device, writes=self.config.channels)

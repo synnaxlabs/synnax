@@ -21,6 +21,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/scale/actions.gen";
 import {
   type Key,
@@ -119,7 +120,7 @@ export class Client extends query.Retriever<
       ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/scale/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -156,28 +157,26 @@ export class Client extends query.Retriever<
       .toArray(scales)
       .map((s) => zod.parse(scaleZ, s, { label: "scale" }));
     const keys = optimistic.map(({ key }) => key);
-    const res = await query.optimistic({
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/scale/create",
+            {
+              scales: optimistic,
+              dispatchKey,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).scales,
       // The uses land first, so a query that asks for them lists each new record.
-      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          keys,
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/scale/create",
-              {
-                scales: optimistic,
-                dispatchKey,
-                renameIfTaken: opts.renameIfTaken,
-              },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.scales);
-    return isMany ? res.scales : res.scales[0];
+      [this.uses.created(keys)],
+    );
+    return isMany ? created : created[0];
   }
 
   /**
@@ -216,6 +215,10 @@ export class Client extends query.Retriever<
         this.store.set(zod.parse(createResZ, res, { label: "create response" }).scales);
       },
     };
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

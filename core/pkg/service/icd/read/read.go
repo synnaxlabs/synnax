@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -49,12 +48,17 @@ type Read struct {
 	// Framed is true when the task splits a byte stream into messages with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
+	// VirtualShared is whether several fields can write to one virtual channel, which
+	// then streams the values of each. Raw readings never share a channel.
+	VirtualShared bool
 }
 
 // Tag is a tag, at a path of a task config, whose values one channel takes with no ICD.
 type Tag struct {
 	// Path is the path of the tag in its config.
 	Path []string
+	// Name names the tag in an error, such as tag plant/line1/temp.
+	Name string
 	// Channel is the key of the channel, or zero for a tag with no channel yet.
 	Channel channel.Key
 	// Scale is the key of the scale of the values, or nil for none.
@@ -91,7 +95,11 @@ func (r Resolver) NewChecker(
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	n := namedBy(reads, tags)
-	c := Checker{scaler: new(scale.Scaler), written: make(map[channel.Key]string)}
+	c := Checker{
+		scaler:  new(scale.Scaler),
+		written: make(map[channel.Key]string),
+		raw:     make(set.Set[channel.Key]),
+	}
 	var err error
 	if c.icds, err = r.holdICDs(ctx, snap, n.icds, icds); err != nil {
 		return Checker{}, err
@@ -231,18 +239,6 @@ func (r Resolver) Hash(
 	return r.icds.Scales().Hash(ctx, snap, h, scales...)
 }
 
-// HashChannels writes to h the data type of each channel of each binding of reads, read
-// through snap, so a change to the data type of a bound channel changes the hash. A
-// channel that a client has yet to create writes nothing.
-func (r Resolver) HashChannels(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	h *content.Hash,
-	reads []Read,
-) error {
-	return icd.HashChannelTypes(ctx, snap, h, r.channels, namedBy(reads, nil).channels)
-}
-
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the channels that each read writes.
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
@@ -371,8 +367,12 @@ type Checker struct {
 	// enumerations holds the enumerations that the fields of icds link.
 	enumerations map[enumeration.Key]enumeration.Enumeration
 	scaler       *scale.Scaler
-	// written holds the path of the binding or tag that writes to each channel.
+	// written holds the name of the field or tag that writes to each channel.
 	written map[channel.Key]string
+	// raw holds the channels that take raw readings.
+	raw set.Set[channel.Key]
+	// virtualShared is VirtualShared of the read that is checked.
+	virtualShared bool
 }
 
 // Read checks each message of rd against its ICD and the channels of its bindings, and
@@ -380,6 +380,7 @@ type Checker struct {
 // validation error that keep, when not nil, does not go on past, at the path of its
 // problem, such as two messages of different formats.
 func (c Checker) Read(rd Read, keep func(error) bool) error {
+	c.virtualShared = rd.VirtualShared
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil
@@ -407,17 +408,31 @@ func (c Checker) Read(rd Read, keep func(error) bool) error {
 	return nil
 }
 
-// claim takes key for the binding or tag at path. It returns a validation error when
-// another binding or tag of the config already writes to key.
-func (c Checker) claim(key channel.Key, path []string) error {
-	if other, ok := c.written[key]; ok {
-		return validate.PathedError(
-			validate.Errorf("channel %d is also written by %s", key, other),
-			path...,
-		)
+// claim takes key for writer, the name of the field or tag at path. It returns a
+// validation error when another field or tag of the config already writes to key.
+func (c Checker) claim(key channel.Key, writer string, path []string) error {
+	other, ok := c.written[key]
+	if !ok {
+		c.written[key] = writer
+		return nil
 	}
-	c.written[key] = strings.Join(path, ".")
-	return nil
+	target := "a channel that does not exist"
+	if ch, ok := c.channels[key]; ok {
+		target = "channel " + ch.Name
+	}
+	shared := other + " and " + writer + " both use " + target
+	if other == writer {
+		shared = "Two entries for " + writer + " use " + target
+	}
+	return validate.PathedError(
+		validate.Errorf("%s. Give each its own channel.", shared), path...,
+	)
+}
+
+// claimRaw takes key for the raw readings of writer, as claim does.
+func (c Checker) claimRaw(key channel.Key, writer string, path []string) error {
+	c.raw.Add(key)
+	return c.claim(key, "raw readings of "+writer, path)
 }
 
 // Tag checks the channels of t and claims them. takes reports whether a channel of a
@@ -445,7 +460,7 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 			), rawPath...)
 		}
 	}
-	if err := c.claim(t.Channel, path); err != nil {
+	if err := c.claim(t.Channel, t.Name, path); err != nil {
 		return err
 	}
 	if t.Raw == nil {
@@ -461,7 +476,7 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 	if err := c.checkRawTime(t.Channel, raw); err != nil {
 		return validate.PathedError(err, rawPath...)
 	}
-	return c.claim(t.Raw.Channel, rawPath)
+	return c.claimRaw(t.Raw.Channel, t.Name, rawPath)
 }
 
 // checkRawTime returns a validation error when raw stores the raw readings of the
@@ -581,7 +596,7 @@ func rawChannel(
 
 // message checks rm, at path, against its message in ic and the channels of its
 // bindings, claims each channel of a binding, and returns the message, or false when ic
-// lacks it. name names the read of rm in the error of a message that ic does not have.
+// lacks it. name names the read of rm in an error, or is empty for a read with no name.
 // It returns the first validation error that keep, when not nil, does not go on past.
 func (c Checker) message(
 	rm icd.ReadMessage,
@@ -595,22 +610,13 @@ func (c Checker) message(
 	}
 	msg, ok := ic.Message(rm.Message)
 	if !ok {
-		err := validate.Errorf("the ICD %s does not have the message", ic.Name)
-		if name != "" {
-			err = errors.Wrap(err, name)
-		}
-		if err = at(err, "message"); err != nil {
-			return icd.Message{}, false, err
-		}
-		for j, b := range rm.Bindings {
-			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
-				return icd.Message{}, false, err
-			}
-		}
-		return icd.Message{}, false, nil
+		return icd.Message{}, false, c.missingMessage(rm, ic, name, path, keep)
 	}
 	fields := fieldsOf(msg.Payload)
+	msgName := msg.Name
+	if name == "" && len(c.icds) > 1 {
+		msgName += " of ICD " + ic.Name
+	}
 	if rm.Time != nil {
 		if err := checkTime(*rm.Time, fields, msg.Name); err != nil {
 			if err = at(err, "time"); err != nil {
@@ -627,29 +633,106 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+			w := writerOf("a field that message "+msgName+" does not have", name)
+			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
 		}
-		if err := c.checkBinding(b, f, bindingPath, keep); err != nil {
+		w := writerOf("field "+f.name+" of message "+msgName, name)
+		if err := c.checkBinding(b, f, w, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
+	}
+	if err := checkDisabled(rm, fields, path, keep); err != nil {
+		return icd.Message{}, false, err
 	}
 	return msg, true, nil
 }
 
-// claimBinding claims each channel of b, the binding at path, that exists, and returns
-// the first claim error that keep, when not nil, does not go on past.
-func (c Checker) claimBinding(
-	b icd.ReadBinding,
+// checkDisabled checks that rm, at path, disables no field of fields that it also
+// enables. It returns the first validation error that keep, when not nil, does not go
+// on past.
+func checkDisabled(
+	rm icd.ReadMessage,
+	fields map[icd.FieldKey]field,
 	path []string,
 	keep func(error) bool,
 ) error {
-	if _, ok := c.channels[b.Channel]; ok {
-		err := c.claim(b.Channel, slices.Concat(path, []string{"channel"}))
-		if err = pass(keep, err); err != nil {
+	for j, b := range rm.DisabledBindings {
+		if !lo.ContainsBy(rm.Bindings, func(on icd.ReadBinding) bool {
+			return on.Field == b.Field
+		}) {
+			continue
+		}
+		if err := pass(keep, validate.PathedError(
+			validate.Errorf(
+				"field %s is enabled and disabled at the same time",
+				fields[b.Field].name,
+			),
+			slices.Concat(
+				path, []string{"disabled_bindings", strconv.Itoa(j), "field"},
+			)...,
+		)); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// missingMessage reports that ic lacks the message of rm, the read at path that name
+// names, and claims each channel of its bindings. It returns the first validation error
+// that keep, when not nil, does not go on past.
+func (c Checker) missingMessage(
+	rm icd.ReadMessage,
+	ic icd.ICD,
+	name string,
+	path []string,
+	keep func(error) bool,
+) error {
+	err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+	if name != "" {
+		err = errors.Wrap(err, name)
+	}
+	err = validate.PathedError(err, slices.Concat(path, []string{"message"})...)
+	if err = pass(keep, err); err != nil {
+		return err
+	}
+	w := writerOf("a field of a message that the ICD "+ic.Name+" does not have", name)
+	for j, b := range rm.Bindings {
+		bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
+		if err = c.claimBinding(b, w, bindingPath, keep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writerOf names field, a field of the read that name names, in an error. A read with
+// no name leaves only field.
+func writerOf(field, name string) string {
+	if name == "" {
+		return field
+	}
+	return field + " (" + name + ")"
+}
+
+// claimBinding claims each channel of b, the binding at path of the field that writer
+// names, that exists, and returns the first claim error that keep, when not nil, does
+// not go on past.
+func (c Checker) claimBinding(
+	b icd.ReadBinding,
+	writer string,
+	path []string,
+	keep func(error) bool,
+) error {
+	if ch, ok := c.channels[b.Channel]; ok {
+		err := c.claim(b.Channel, writer, slices.Concat(path, []string{"channel"}))
+		shared := ch.Virtual && c.virtualShared && !c.raw.Contains(b.Channel)
+		if !shared {
+			if err = pass(keep, err); err != nil {
+				return err
+			}
 		}
 	}
 	if b.Raw == nil {
@@ -660,7 +743,9 @@ func (c Checker) claimBinding(
 	}
 	return pass(
 		keep,
-		c.claim(b.Raw.Channel, slices.Concat(path, []string{"raw", "channel"})),
+		c.claimRaw(
+			b.Raw.Channel, writer, slices.Concat(path, []string{"raw", "channel"}),
+		),
 	)
 }
 
@@ -735,11 +820,12 @@ func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) 
 }
 
 // checkBinding checks b, at path, against f, the field it binds, and its channels, and
-// claims the channels. It returns the first validation error that keep, when not nil,
-// does not go on past.
+// claims the channels for writer, the name of the field in an error. It returns the
+// first validation error that keep, when not nil, does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
 	f field,
+	writer string,
 	path []string,
 	keep func(error) bool,
 ) error {
@@ -762,7 +848,8 @@ func (c Checker) checkBinding(
 	if b.Scale != nil {
 		check = f.checkScaled
 	}
-	if b.DataType != nil {
+	// A binding that holds a channel reads into the data type of that channel.
+	if b.DataType != nil && b.Channel == 0 {
 		if err := check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			if err = at(err, "data_type"); err != nil {
 				return err
@@ -781,7 +868,7 @@ func (c Checker) checkBinding(
 			return err
 		}
 	}
-	return c.claimBinding(b, path, keep)
+	return c.claimBinding(b, writer, path, keep)
 }
 
 // checkRaw checks the channel that takes the raw readings of b, a binding of f.

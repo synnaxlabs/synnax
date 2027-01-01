@@ -221,12 +221,18 @@ jobs:
     outputs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       PURE_VERSION: ${{ steps.version.outputs.PURE_VERSION }}
+      # The part of an artifact name between the product and the system. The builds of one
+      # release run have the same version, and its tests download the simple names, so a
+      # build for a release tag has its own names.
+      ARTIFACT_LABEL:
+        ${{ !inputs.use_simple_artifact_names && format('{0}v{1}-', inputs.release_tag
+        && 'tag-' || '', steps.version.outputs.VERSION) || '' }}
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       build_matrix: ${{ steps.set-matrix.outputs.build_matrix }}
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -448,10 +454,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-windows' ||
-            format('synnax-driver-debug-symbols-v{0}-windows',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}windows
           path: bazel-bin/driver/driver.pdb
           retention-days: 7
           if-no-files-found: error
@@ -483,9 +486,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-macos'
-            || format('synnax-driver-debug-symbols-v{0}-macos',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
           path: bazel-bin/driver/driver.dSYM
           retention-days: 7
           if-no-files-found: error
@@ -520,10 +521,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-nilinuxrt' ||
-            format('synnax-driver-debug-symbols-v{0}-nilinuxrt',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL
+            }}nilinuxrt
           path: bazel-bin/driver/driver-nilinuxrt.debug
           retention-days: 7
           if-no-files-found: error
@@ -532,9 +531,7 @@ jobs:
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-nilinuxrt' ||
-            format('synnax-driver-v{0}-nilinuxrt', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}nilinuxrt
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
           retention-days: 7
@@ -553,17 +550,10 @@ jobs:
         if:
           inputs.driver && inputs.nilinuxrt && inputs.release_tag != '' && matrix.os ==
           'ubuntu-build-bot'
-        env:
-          BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
         run: |
-          cat > install-driver-nilinuxrt.sh <<EOF
-          #!/bin/bash
-          curl -LO "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${BINARY}"
-          chmod +x ${BINARY}
-          ./${BINARY} stop
-          sudo ./${BINARY} install
-          ./${BINARY} start
-          EOF
+          .github/scripts/nilinuxrt_install_script.sh \
+            "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt" \
+            > install-driver-nilinuxrt.sh
           gh release upload --clobber "$RELEASE_TAG" install-driver-nilinuxrt.sh
 
       - name: Build Driver (Linux)
@@ -597,24 +587,66 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-linux'
-            || format('synnax-driver-debug-symbols-v{0}-linux',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: bazel-bin/driver/driver.debug
           retention-days: 7
           if-no-files-found: error
 
-      - name: Set up trusted-signing-cli
+      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
+      # extracting the Go archive takes over three minutes there. The Driver needs Go for
+      # its name and icon.
+      - name: Key the Go toolchain cache
+        id: go-toolchain
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        shell: bash
+        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go toolchain
+        id: go-restore
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
+      - name: Set up Go
+        if:
+          (inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true') ||
+          (matrix.os == 'windows-build-bot' && inputs.driver && env.DRIVER_REF_RUN_ID ==
+          '')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          # Don't use GitHub cache. Local cache is faster.
+          cache: false
+
+      # Merge queue caches are unreachable from later runs, so the queue never saves.
+      - name: Save the Go toolchain
+        if:
+          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
+          'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
-      - name: Remove read-only attribute from Driver for signing
-        if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
-        shell: powershell
+      - name: Set the name and the icon of the Driver (Windows)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'windows-build-bot'
+        shell: bash
         run:
-          Set-ItemProperty -Path bazel-bin/driver/driver.exe -Name IsReadOnly -Value
-          $false
+          .github/scripts/set_windows_resources.sh bazel-bin/driver/driver.exe
+          driver/winres.json "$VERSION"
 
       - name: Sign Driver (Windows)
         if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
@@ -667,9 +699,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -838,9 +869,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console/dist/
           retention-days: 7
           if-no-files-found: error
@@ -865,40 +895,6 @@ jobs:
         shell: powershell
         run: |
           Copy-Item -Recurse -Force console/dist/* core/pkg/console/dist/
-
-      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
-      # extracting the Go archive takes over three minutes there.
-      - name: Key the Go toolchain cache
-        id: go-toolchain
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        shell: bash
-        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Go toolchain
-        id: go-restore
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
-
-      - name: Set up Go
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: core/go.mod
-          # Don't use GitHub cache. Local cache is faster.
-          cache: false
-
-      # Merge queue caches are unreachable from later runs, so the queue never saves.
-      - name: Save the Go toolchain
-        if:
-          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
-          'true' && github.event_name != 'merge_group'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
 
       - name: Download the Go modules
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
@@ -946,6 +942,13 @@ jobs:
           startsWith(matrix.os, 'macos')
         run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
 
+      - name: Set the name and the icon of the Core (Windows)
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
+        shell: bash
+        run:
+          .github/scripts/set_windows_resources.sh "core/synnax-v$VERSION.exe"
+          core/winres.json "$VERSION"
+
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -976,9 +979,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path: core/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
           if-no-files-found: error
@@ -1033,9 +1035,7 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       RELEASE_ASSET: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS:
@@ -1128,13 +1128,10 @@ jobs:
       GODEBUG: http2client=0
       SIGNING_DEFERRED: true
       DRIVER_REF_RUN_ID: ${{ github.run_id }}
-      DRIVER_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      DRIVER_REF_ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       CONSOLE_REF_RUN_ID: ${{ github.run_id }}
       CONSOLE_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-macos' ||
-        format('synnax-console-assets-v{0}-macos', needs.setup.outputs.VERSION) }}
+        synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       VERSION: ${{ needs.setup.outputs.VERSION }}
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
@@ -1155,9 +1152,7 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-core-macos' ||
-        format('synnax-core-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-core-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-v${{ needs.setup.outputs.VERSION }}
       RELEASE_ASSET: synnax-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
@@ -1176,7 +1171,7 @@ jobs:
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
@@ -1256,7 +1251,7 @@ jobs:
     needs: *sign_needs
     if: *sign_if
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: *sign_permissions
     runs-on: ubuntu-latest
     env:
@@ -1353,9 +1348,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -1392,9 +1386,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console-dist/
           retention-days: 7
           if-no-files-found: error
@@ -1418,9 +1411,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
@@ -1452,9 +1444,7 @@ jobs:
         if: inputs.driver
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-linux' ||
-            format('synnax-driver-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: ./driver-artifact/
 
       - name: Prepare Driver binary
@@ -1474,9 +1464,7 @@ jobs:
         if: inputs.console
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-linux' ||
-            format('synnax-console-assets-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: core/pkg/console/dist/
 
       - name: Download Driver release
@@ -1515,6 +1503,8 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          buildkitd-config: .github/buildkitd.toml
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
@@ -1615,6 +1605,7 @@ jobs:
       sign_binaries: ${{ inputs.sign_binaries }}
       release_tag: ${{ inputs.release_tag }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: &tauri_secrets
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -1647,6 +1638,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets:
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
@@ -1680,6 +1672,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets
 
@@ -1702,5 +1695,6 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets

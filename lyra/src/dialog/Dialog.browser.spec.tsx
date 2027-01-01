@@ -14,6 +14,8 @@ import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  Suspense,
+  use,
   useLayoutEffect,
   useRef,
   useState,
@@ -120,8 +122,8 @@ const openModal = async (
   content: ReactNode,
   behind?: ReactNode,
   props?: Dialog.DialogProps,
-): Promise<{ trigger: HTMLElement; dialog: Element }> => {
-  await renderThemed(
+): Promise<{ trigger: HTMLElement; dialog: Element; unmount: () => unknown }> => {
+  const { unmount } = await renderThemed(
     <Shortcut.Provider>
       {behind}
       <Dialog.Frame variant="modal">
@@ -134,7 +136,7 @@ const openModal = async (
   trigger.focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("dialog")).toBeVisible();
-  return { trigger, dialog: page.getByRole("dialog").element() };
+  return { trigger, dialog: page.getByRole("dialog").element(), unmount };
 };
 
 /** Opens a dropdown from the keyboard, between a field before it and one after it. */
@@ -328,6 +330,14 @@ const MenuTarget = (): ReactElement => {
   );
 };
 
+const PAGE_KEYS = { page: ["R"] };
+
+/** Runs on "R", as a command of the view behind a dialog does. */
+const PageCommand = ({ onRun }: { onRun: () => void }): null => {
+  Shortcut.useCommand("page", onRun);
+  return null;
+};
+
 /**
  * A dropdown one area deeper than the context menu around it. A right click in the
  * dropdown opens the outer menu over it.
@@ -373,10 +383,10 @@ const Nested = (): ReactElement => {
   );
 };
 
-/** A modal body that grows to most of the window when its button is clicked. */
+/** A modal body that grows past the window when its button is clicked. */
 const GrowingBody = (): ReactElement => {
   const [grown, setGrown] = useState(false);
-  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  const style: CSSProperties = { height: grown ? window.innerHeight * 1.5 : 20 };
   return (
     <>
       <button onClick={() => setGrown(true)}>Grow</button>
@@ -385,23 +395,17 @@ const GrowingBody = (): ReactElement => {
   );
 };
 
-/**
- * A modal body that grows to most of the window, then grows again in an update that is
- * still pending when the frame reads the first size.
- */
-const TwiceGrowingBody = (): ReactElement => {
+/** A modal that renders again as it grows, since its owner holds what grows it. */
+const GrowingModal = (): ReactElement => {
   const [grown, setGrown] = useState(false);
-  const [extra, setExtra] = useState(false);
-  const grow = (): void => {
-    setGrown(true);
-    requestAnimationFrame(() => setExtra(true));
-  };
-  const height = (grown ? window.innerHeight * 0.7 : 20) + (extra ? 30 : 0);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
   return (
-    <>
-      <button onClick={grow}>Grow</button>
-      <div style={{ height }} />
-    </>
+    <Dialog.Frame variant="modal" initialVisible>
+      <Dialog.Dialog>
+        <button onClick={() => setGrown(true)}>Grow</button>
+        <div style={style} />
+      </Dialog.Dialog>
+    </Dialog.Frame>
   );
 };
 
@@ -452,7 +456,88 @@ const Chain = (): ReactElement => {
   );
 };
 
+/** One frame that swaps its modal, or drops it and stays open. */
+const Swap = (): ReactElement => {
+  const [step, setStep] = useState<"first" | "second" | "page" | null>("first");
+  return (
+    <Shortcut.Provider>
+      {step === "page" && <input aria-label="Page field" autoFocus />}
+      <Dialog.Frame id="swap" variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        {step === "first" && (
+          <Dialog.Dialog>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setStep(null)}>Drop</button>
+            <button onClick={() => setStep("page")}>Edit in page</button>
+          </Dialog.Dialog>
+        )}
+        {step === "second" && (
+          <Dialog.Dialog key="second">
+            <input aria-label="Name" autoFocus />
+          </Dialog.Dialog>
+        )}
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
+interface AnswerProps {
+  answer: Promise<string>;
+}
+
+const Answer = ({ answer }: AnswerProps): ReactElement => <p>{use(answer)}</p>;
+
+/** Two steps in one frame that suspend after they show, as a wait for data does. */
+const Suspending = ({ answer }: AnswerProps): ReactElement => {
+  const [step, setStep] = useState("first");
+  const [asked, setAsked] = useState(false);
+  return (
+    <Shortcut.Provider>
+      <Dialog.Frame variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        <Suspense>
+          <Dialog.Dialog key={step}>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setAsked(true)}>Ask</button>
+            {asked && <Answer answer={answer} />}
+          </Dialog.Dialog>
+        </Suspense>
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
 describe("Dialog", () => {
+  describe.each(["connected", "floating", "modal"] as const)(
+    "plain keys over a %s dialog",
+    (variant) => {
+      it("should not reach the page until the dialog closes", async () => {
+        const onRun = vi.fn();
+        const { getByText } = await renderThemed(
+          <Shortcut.Provider bindings={PAGE_KEYS}>
+            <PageCommand onRun={onRun} />
+            <Dialog.Frame variant={variant}>
+              <Dialog.Trigger>Toggle</Dialog.Trigger>
+              <Dialog.Dialog>
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        await userEvent.click(getByText("Toggle").element());
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        // A click on empty space of the dialog leaves the focus on the page.
+        await userEvent.click(getByText("Content").element());
+        await userEvent.keyboard("r");
+        expect(onRun).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+        await userEvent.keyboard("r");
+        expect(onRun).toHaveBeenCalledOnce();
+      });
+    },
+  );
+
   describe("a trigger in a pack", () => {
     const CORNERS = ["top-left", "bottom-left", "top-right", "bottom-right"] as const;
 
@@ -871,6 +956,46 @@ describe("Dialog", () => {
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(field("Before"));
       });
+
+      describe("openOnFocusOutside", () => {
+        const dialog = page.getByRole("dialog");
+
+        beforeEach(async () => {
+          await renderThemed(
+            <Shortcut.Provider>
+              <input aria-label="Before" />
+              <Dialog.Frame initialVisible openOnFocusOutside>
+                <input aria-label="Count" />
+                <Dialog.Dialog>Message</Dialog.Dialog>
+              </Dialog.Frame>
+            </Shortcut.Provider>,
+          );
+          await expect.element(dialog).toBeVisible();
+          field("Count").focus();
+        });
+
+        it("should stay open on a focus outside until a click outside", async () => {
+          field("Before").focus();
+          await scheduler.nextFrame();
+          await expect.element(dialog).toBeVisible();
+          await userEvent.click(page.getByLabelText("Before"));
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
+
+        it("should close on a key press outside, which still types", async () => {
+          await userEvent.keyboard("1");
+          await expect.element(dialog).toBeVisible();
+          field("Before").focus();
+          await userEvent.keyboard("2");
+          await expect.element(dialog).not.toBeInTheDocument();
+          await expect.element(page.getByLabelText("Before")).toHaveValue("2");
+        });
+
+        it("should close on Escape inside", async () => {
+          await userEvent.keyboard("{Escape}");
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
+      });
     });
   });
 
@@ -1049,6 +1174,75 @@ describe("Dialog", () => {
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
       });
+
+      describe("in a frame that stays open", () => {
+        const openSwap = async (): Promise<HTMLElement> => {
+          await renderThemed(<Swap />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          return start;
+        };
+
+        it("should give the focus to the opener only after the last modal", async () => {
+          const start = await openSwap();
+          const onFocus = vi.fn();
+          start.addEventListener("focus", onFocus);
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          expect(onFocus).not.toHaveBeenCalled();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+
+        it("should give the focus to the opener when no modal takes the place", async () => {
+          const start = await openSwap();
+          await userEvent.click(button("Drop"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+
+        it("should leave the focus in a field that takes it as the modal goes", async () => {
+          await openSwap();
+          await userEvent.click(button("Edit in page"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(field("Page field"));
+        });
+
+        it("should give the focus back to an SVG element after the last modal", async () => {
+          await renderThemed(<Swap />);
+          const pipe = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          pipe.tabIndex = 0;
+          document.body.append(pipe);
+          onTestFinished(() => pipe.remove());
+          pipe.focus();
+          act(() => Dialog.open("swap"));
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(pipe);
+        });
+
+        it("should free the page while the modal suspends, then show it again", async () => {
+          const { promise, resolve } = Promise.withResolvers<string>();
+          await renderThemed(<Suspending answer={promise} />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          await userEvent.click(button("Next"));
+          await userEvent.click(button("Ask"));
+          await expect.poll(() => document.querySelector("dialog:modal")).toBeNull();
+          expect(document.activeElement).toBe(start);
+          resolve("Ready");
+          await expect.element(page.getByText("Ready")).toBeVisible();
+          expect(document.querySelector("dialog:modal")).not.toBeNull();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+      });
     });
 
     describe("name", () => {
@@ -1069,52 +1263,146 @@ describe("Dialog", () => {
       });
     });
 
-    describe("position", () => {
-      /** @returns the ResizeObserver loop errors that the window reports. */
-      const watchLoops = (): string[] => {
-        const loops: string[] = [];
-        const handleError = ({ message }: ErrorEvent): void => {
-          if (message.startsWith("ResizeObserver loop")) loops.push(message);
-        };
-        window.addEventListener("error", handleError);
-        onTestFinished(() => window.removeEventListener("error", handleError));
-        return loops;
+    describe("placement", () => {
+      interface Placement {
+        /** From the padding of the backdrop to the surface. */
+        above: number;
+        below: number;
+        height: number;
+      }
+
+      const measure = (surface: HTMLElement): Placement => {
+        const { parentElement: backdrop, offsetTop, offsetHeight: height } = surface;
+        assert(backdrop != null);
+        const style = getComputedStyle(backdrop);
+        const paddingTop = parseFloat(style.paddingTop);
+        const paddingBottom = parseFloat(style.paddingBottom);
+        const above = offsetTop - paddingTop;
+        const room = backdrop.clientHeight - paddingTop - paddingBottom;
+        return { above, below: room - above - height, height };
       };
 
-      it("should not loop the observer when a move changes the size of a modal", async () => {
-        const loops = watchLoops();
-        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
-        // As WebKit does when a restyle lays out a scrollbar of the body again.
-        const grow = document.createElement("style");
-        grow.textContent = `.${shifted}::after { content: ""; height: 6px; }`;
-        document.head.appendChild(grow);
-        onTestFinished(() => grow.remove());
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
-        await userEvent.click(button("Grow"));
-        await expect.element(surface).toHaveClass(shifted);
-        await scheduler.nextFrame();
-        expect(loops).toEqual([]);
+      /** Measures a modal whose content is as tall as the share of the window. */
+      const measureOpen = async (
+        share: number,
+        props?: Dialog.DialogProps,
+      ): Promise<Placement> => {
+        const style: CSSProperties = { height: window.innerHeight * share };
+        const { dialog, unmount } = await openModal(
+          <div style={style} />,
+          undefined,
+          props,
+        );
+        const placement = measure(surfaceOf(dialog));
+        await unmount();
+        return placement;
+      };
+
+      it("should open a tall modal higher than a short one", async () => {
+        const short = await measureOpen(0.3);
+        const tall = await measureOpen(0.65);
+        expect(tall.above).toBeGreaterThan(0);
+        expect(tall.above).toBeLessThan(short.above);
       });
 
-      it("should not commit other updates as it moves a modal that grows", async () => {
-        const loops = watchLoops();
-        const { dialog } = await openModal(<TwiceGrowingBody />);
-        const surface = surfaceOf(dialog);
+      it("should open every modal of up to 60% of the window at one height", async () => {
+        const { above } = await measureOpen(0.1);
+        expect((await measureOpen(0.55)).above).toBeCloseTo(above, 0);
+      });
+
+      it("should never open a modal lower than the center", async () => {
+        const { above, below } = await measureOpen(0.88);
+        expect(above).toBeGreaterThan(0);
+        expect(above).toBeCloseTo(below, 0);
+      });
+
+      it("should fill the window with a modal that is too tall for it", async () => {
+        const { above, below } = await measureOpen(1.5);
+        expect(above).toBe(0);
+        expect(below).toBeCloseTo(0, 0);
+      });
+
+      it("should open a modal where it fits at its full height", async () => {
+        const full = await measureOpen(0.7);
+        const small = await measureOpen(0.1, { fullHeight: full.height });
+        expect(small.height).toBeLessThan(full.height);
+        expect(small.above).toBeCloseTo(full.above, 0);
+      });
+
+      it("should go by its own height when it opens taller than its full height", async () => {
+        const { above } = await measureOpen(0.88);
+        const fullHeight = window.innerHeight * 0.7;
+        expect((await measureOpen(0.88, { fullHeight })).above).toBeCloseTo(above, 0);
+      });
+
+      it("should keep a modal in the window when its full height does not fit", async () => {
+        const fullHeight = window.innerHeight * 2;
+        expect((await measureOpen(0.1, { fullHeight })).above).toBe(0);
+      });
+
+      it("should open a short modal higher in a window of 800 px or less", async () => {
+        const { innerWidth, innerHeight } = window;
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+        await page.viewport(innerWidth, 801);
+        const { above } = await measureOpen(0.3);
+        await page.viewport(innerWidth, 800);
+        const { above: higher } = await measureOpen(0.3);
+        expect(higher).toBeGreaterThan(0);
+        // More than the pixel that the window lost.
+        expect(higher).toBeLessThan(above - 1);
+      });
+
+      it("should keep a modal under the max height its caller sets", async () => {
+        const style: CSSProperties & Record<string, string> = {
+          [CSS.variable("dialog-max-height")]: "100px",
+        };
+        expect((await measureOpen(0.7, { style })).height).toBe(100);
+      });
+
+      it("should hold its top still as it grows", async () => {
+        await renderThemed(
+          <Shortcut.Provider>
+            <GrowingModal />
+          </Shortcut.Provider>,
+        );
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        const surface = surfaceOf(page.getByRole("dialog").element());
+        const { offsetTop, offsetHeight } = surface;
         await userEvent.click(button("Grow"));
+        await expect.poll(() => surface.offsetHeight).toBeGreaterThan(offsetHeight);
+        expect(surface.offsetTop).toBe(offsetTop);
+      });
+
+      it("should keep a modal that grows past the window inside it", async () => {
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        const { offsetTop } = surface;
+        await userEvent.click(button("Grow"));
+        await expect.poll(() => measure(surface).below).toBeCloseTo(0, 0);
+        expect(surface.offsetTop).toBe(offsetTop);
+      });
+
+      it("should place a modal again when the window changes size", async () => {
+        const { innerWidth, innerHeight } = window;
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+        const { dialog } = await openModal(<div style={{ height: innerHeight / 2 }} />);
+        const surface = surfaceOf(dialog);
+        await page.viewport(innerWidth, Math.round(innerHeight * 0.55));
         await expect
-          .poll(() => surface.offsetHeight)
-          .toBeGreaterThan(window.innerHeight * 0.7 + 20);
-        await expect
-          .element(surface)
-          .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
-        expect(loops).toEqual([]);
+          .poll(() => {
+            const { above, below } = measure(surface);
+            return Math.abs(above - below);
+          })
+          .toBeLessThanOrEqual(1);
       });
     });
 
     describe("pending", () => {
       /** Opens a pending modal, and returns a function that ends its pending state. */
-      const openPending = async (onVisibleChange = vi.fn()) => {
+      const openPending = async (
+        onVisibleChange = vi.fn(),
+        content: (pending: boolean) => ReactNode = () => <p>Content</p>,
+      ) => {
         let settle = (): void => {};
         const Pending = (): ReactElement => {
           const [pending, setPending] = useState(true);
@@ -1126,9 +1414,7 @@ describe("Dialog", () => {
               pending={pending}
               onVisibleChange={onVisibleChange}
             >
-              <Dialog.Dialog aria-label="Pending">
-                <p>Content</p>
-              </Dialog.Dialog>
+              <Dialog.Dialog aria-label="Pending">{content(pending)}</Dialog.Dialog>
             </Dialog.Frame>
           );
         };
@@ -1155,6 +1441,16 @@ describe("Dialog", () => {
         settle();
         await expect.element(page.getByRole("dialog")).toBeVisible();
         expect(document.activeElement).toBe(dialog);
+      });
+
+      it("should place itself by the content that shows once pending ends", async () => {
+        const { dialog, settle } = await openPending(vi.fn(), (pending) => (
+          <div style={{ height: pending ? 20 : window.innerHeight * 0.7 }} />
+        ));
+        const surface = surfaceOf(dialog);
+        const { offsetTop } = surface;
+        settle();
+        expect(surface.offsetTop).toBeLessThan(offsetTop);
       });
 
       it("should close on Escape while pending", async () => {
@@ -1212,6 +1508,12 @@ describe("Dialog", () => {
         assert(dialog instanceof HTMLDialogElement);
         dialog.close();
         await expect.poll(() => dialog.matches(":modal")).toBe(true);
+      });
+
+      it("should ignore a close event that comes once the dialog shows again", async () => {
+        const { trigger, dialog } = await openModal(FIELDS);
+        act(() => void dialog.dispatchEvent(new Event("close")));
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
       });
 
       it("should close nested dropdowns one Escape at a time before the modal", async () => {
@@ -1513,7 +1815,7 @@ describe("Dialog", () => {
 
   describe("variants", () => {
     const VARIANTS: Dialog.Variant[] = ["connected", "floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS)
       it(`should display a ${variant} dialog`, () => {
         const c = render(
           <Shortcut.Provider>
@@ -1532,11 +1834,10 @@ describe("Dialog", () => {
         const surface = variant === "modal" ? surfaceOf(dialog) : dialog;
         expect(surface.classList).toContain(`lyra--${variant}`);
       });
-    });
   });
   describe("portal target", () => {
     const VARIANTS: Dialog.Variant[] = ["floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS) {
       it(`should portal a ${variant} dialog into the root element by default`, () => {
         const root = document.createElement("div");
         root.id = "root";
@@ -1567,7 +1868,7 @@ describe("Dialog", () => {
         expect(target.contains(c.getByRole("dialog"))).toBe(true);
         target.remove();
       });
-    });
+    }
   });
   describe("anchor", () => {
     afterEach(() => {

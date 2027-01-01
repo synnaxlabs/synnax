@@ -129,13 +129,13 @@ const createPicker = (unlabeled: boolean) => {
             resourceName="label"
             onSearch={search}
             status={status}
-            fixedItems={
-              unlabeled ? (
+            footer={
+              unlabeled && (
                 <Select.Item<label.Key> itemKey={NO_LABELS} textValue="No labels">
-                  <Icon.Label />
+                  <Icon.None />
                   No labels
                 </Select.Item>
-              ) : undefined
+              )
             }
           >
             {labelItem}
@@ -181,13 +181,13 @@ const Operator = ({
 
 const Value = ({ value }: View.Filter.ConditionProps<Condition>): ReactElement => {
   const { data: labels = [] } = Label.useResultMultiple({ keys: value.keys });
-  const resolve = Color.useResolve();
+  const colors = Color.useValues(labels.map(({ color }) => color));
   if (value.match === "empty") return <>No labels</>;
   return (
     <>
       <Flex.Box x empty className={CSS.BE("label-filter", "dots")}>
-        {labels.map(({ key, color }) => (
-          <Icon.Circle key={key} color={resolve(color)} />
+        {labels.map(({ key }, i) => (
+          <Icon.Circle key={key} color={colors[i]} />
         ))}
       </Flex.Box>
       {summarize(labels.map(({ name }) => name))}

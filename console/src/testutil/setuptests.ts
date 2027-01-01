@@ -14,7 +14,6 @@ import {
   createElementError,
   installDragEvent,
   installInnerText,
-  preloadTimeLanguage,
 } from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
@@ -82,8 +81,6 @@ class IntersectionObserverMock {
   unobserve = vi.fn();
   disconnect = vi.fn();
 }
-
-preloadTimeLanguage();
 
 beforeAll(() => {
   vi.stubGlobal("ResizeObserver", SizeFiringResizeObserver);

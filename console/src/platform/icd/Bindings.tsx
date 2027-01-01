@@ -52,16 +52,10 @@ export interface ReadCheckboxProps {
   field: TreeField;
   /** Starts or stops reading the field. */
   onChange: (on: boolean) => void;
-  disabled?: boolean;
 }
 
 /** Reads the field into a channel, or stops reading it. */
-export const ReadCheckbox: FC<ReadCheckboxProps> = ({
-  bindings,
-  field,
-  onChange,
-  disabled = false,
-}) => {
+export const ReadCheckbox: FC<ReadCheckboxProps> = ({ bindings, field, onChange }) => {
   const isPreview = Task.useIsPreview();
   const bound = Form.useFieldValue(bindings).some(
     ({ field: key }) => key === field.key,
@@ -76,7 +70,7 @@ export const ReadCheckbox: FC<ReadCheckboxProps> = ({
       checkedIcon={<Status.Indicator variant="success" />}
       uncheckedIcon={<Status.Indicator variant="disabled" />}
       size="small"
-      disabled={isPreview || !field.readable || disabled}
+      disabled={isPreview || !field.readable}
       aria-label={`Read ${field.name}`}
       tooltip={tooltip}
     />

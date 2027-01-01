@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -27,7 +27,6 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import create_channel, hold
-from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float, to_int
 
@@ -64,8 +63,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
     def to_payload(self) -> sy.task.Payload: ...
 
     def set_internal(self, task: sy.Task) -> None: ...
-
-    def write_bindings(self, client: UnaryClient) -> None: ...
 
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
@@ -458,39 +455,45 @@ def assert_configure_rejected(
     raise AssertionError(f"Configure did not reject {label}")
 
 
-def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str) -> str:
-    """Save a task and assert the Core refuses it with a validation error. Returns the
-    refusal message."""
-    try:
-        client.tasks.configure(task)
-    except sy.ValidationError as e:
-        return str(e)
-    cleanup_task(client, task)
-    raise AssertionError(f"Core did not refuse {label}")
-
-
-def assert_configure_not_found(
-    case: TestCase, task: sy.task.Protocol, label: str
+def assert_create_refused(
+    case: TestCase,
+    task: sy.task.Protocol,
+    label: str,
+    *parts: str,
+    exact: str | None = None,
 ) -> str:
-    """Save a task and fail the case unless the Core refuses it because a record that
-    it names does not exist. Returns the refusal message."""
+    """Save a task, assert the Core refuses it with a validation error that holds each
+    of parts, or is exact when given, and log the refusal. Returns the refusal
+    message."""
     try:
         case.client.tasks.configure(task)
-    except sy.NotFoundError as e:
+    except sy.ValidationError as e:
         message = str(e)
     else:
         cleanup_task(case.client, task)
-        case.fail(f"Configure did not refuse {label}")
+        raise AssertionError(f"Core did not refuse {label}")
+    if exact is not None and message != exact:
+        raise AssertionError(f"Refusal of {label} is {message!r}, expected {exact!r}")
+    _assert_holds(label, message, parts)
     case.log(f"  Correctly refused ({label}): {message}")
     return message
 
 
 def assert_deploy_fails(
-    case: TestCase, task: DriverTask[sy.task.StartConfig], label: str
-) -> None:
-    """Save a task and assert the Driver rejects it on start."""
+    case: TestCase, task: DriverTask[sy.task.StartConfig], label: str, *parts: str
+) -> str:
+    """Save a task, assert the Driver rejects it on start with a message that holds
+    each of parts, and log the rejection. Returns the rejection message."""
     message = assert_start_rejected(case.client, task, label)
+    _assert_holds(label, message, parts)
     case.log(f"  Correctly rejected ({label}): {message}")
+    return message
+
+
+def _assert_holds(label: str, message: str, parts: tuple[str, ...]) -> None:
+    missing = [part for part in parts if part not in message]
+    if missing:
+        raise AssertionError(f"Message of {label} lacks {missing}: {message!r}")
 
 
 def assert_start_rejected(

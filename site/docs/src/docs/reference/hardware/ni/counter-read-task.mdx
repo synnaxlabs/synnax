@@ -10,9 +10,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI counter read task reads the counter inputs of NI devices into channels. A counter
@@ -58,8 +58,8 @@ stops right after it starts, with an error that names the running task.
    [channel reference](#channel-reference).
 6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `dev1`, counter 0
-gives `dev1_ctr_0`.
+The Core creates the channels. For a device with the identifier `dev1`, counter 0 gives
+`dev1_ctr_0`.
 
 <Video
   id="hardware/ni/counter-read-task"
@@ -69,7 +69,8 @@ gives `dev1_ctr_0`.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -97,19 +98,20 @@ task.start()
 ```
 
 Python puts the task on the Driver of the devices that its channels use. All the devices
-must be on the same Driver. If you open the task in the Console and click **Start**, the
-Console replaces your channels with its own.
+must be on the same Driver.
 
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first, as in the Python example.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first, as in the Python
+example.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Flow meter",
   rack: dev.rack,
   type: "ni_counter_read",
@@ -142,6 +144,9 @@ Tare sets the current value of a channel to zero. The task must be running.
 1. In the channel list, click **Tare** on a channel. To tare several channels, select
    them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 
@@ -412,12 +417,13 @@ Measures angular velocity from an encoder.
 
 ### Scale
 
-A [scale](/reference/hardware/scales) turns the reading of a channel into a value, such
-as the frequency of a flow meter into liters per minute. In the Console, pick it in the
-**Scaling** section of the channel. In code, set `scale` to its key. The scale takes the
-reading in the `units` of the channel. Two types have no `units`: an **Edge count**
-channel reads a number of edges, and a **Duty cycle** channel reads from 0 to 1. A
-channel can also [save its raw readings](/reference/hardware/scales#save-raw-readings).
+A [scale](/reference/hardware/scales) turns the raw reading of a channel into a scaled
+value, such as the frequency of a flow meter into liters per minute. In the Console,
+pick it in the **Scaling** section of the channel. In code, set `scale` to its key. The
+scale takes the raw reading in the `units` of the channel. Two types have no `units`: an
+**Edge count** channel reads a number of edges, and a **Duty cycle** channel reads from
+0 to 1. A channel can also
+[save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 <Divider.Divider x />
 

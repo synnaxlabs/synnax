@@ -21,8 +21,11 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
 
@@ -45,6 +48,7 @@ func NewCmd() *cobra.Command {
 	stopCmd := newStopCmd()
 	restartCmd := newRestartCmd()
 	setCmd := newSetCmd()
+	moveCmd := newMoveCmd()
 	setupCmd := newSetupCmd()
 	statusCmd := newStatusCmd()
 	logCmd := newLogCmd()
@@ -56,6 +60,7 @@ func NewCmd() *cobra.Command {
 		stopCmd,
 		restartCmd,
 		setCmd,
+		moveCmd,
 		setupCmd,
 		statusCmd,
 		logCmd,
@@ -91,7 +96,7 @@ func newInstallCmd() *cobra.Command {
 		flagEncrypt,
 		false,
 		"Encrypt connections with a certificate that the Core makes, and let only "+
-			"programs on this computer connect. `synnax service set other-computers on` "+
+			"programs on this computer connect. `synnax service set networks all` "+
 			"lets other computers connect",
 	)
 	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cmdstart.FlagInsecure)
@@ -177,9 +182,10 @@ func newRestartCmd() *cobra.Command {
 		Use:   "restart",
 		Short: "Restart the Core service",
 		Long: "Stops the Core service, starts it again, and waits until the Core is " +
-			"ready. The command does nothing while a stop with --hold is on. When the " +
-			"Core does not start again, the command returns the cause as an error, " +
-			"and any user can try `synnax service start`.",
+			"ready. Every user can run the command. It does nothing during an update " +
+			"or while a stop with --hold is on. When the Core does not start again, " +
+			"the command returns the cause as an error, and any user can try " +
+			"`synnax service start`.",
 		Args: cobra.NoArgs,
 		RunE: runRestart,
 	}
@@ -187,30 +193,43 @@ func newRestartCmd() *cobra.Command {
 
 func newSetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "set <setting> <value>",
-		Short: "Change a setting of the Core service",
-		Long: "Changes a setting in " + ConfigPath() + ". The settings are:\n\n" +
-			"  port             The port of the Core.\n" +
-			"  encryption       on or off. With on, clients on other computers must " +
+		Use:   "set <setting> <value> [<setting> <value>...]",
+		Short: "Change settings of the Core service",
+		Long: "Changes settings in " + ConfigPath() + ". The settings are:\n\n" +
+			"  port                  The port of the Core.\n" +
+			"  encryption            on or off. With on, clients on other computers must " +
 			"use TLS.\n" +
-			"  other-computers  on or off. With off, only programs on this computer " +
-			"can connect." + otherComputersNote + "\n" +
-			"  console-updates  on or off. With on, an administrator can update the " +
+			"  networks              Which other computers can connect: none, all, or the " +
+			"ones on one network, such as 192.168.1.0/24." + networksNote + "\n" +
+			"  disk-reserve          The free space in megabytes below which the Core " +
+			"saves no data, or default.\n" +
+			"  compression           on or off. With off, new telemetry stays uncompressed " +
+			"on the disk.\n" +
+			"  background-disk-rate  The most megabytes a second that the background " +
+			"work on stored telemetry reads, or default.\n" +
+			"  driver                on or off. With off, the Core starts no built-in " +
+			"Driver.\n" +
+			"  verbose               on or off. With on, the log has more detail.\n" +
+			"  console-updates       on or off. With on, an administrator can update the " +
 			"Core from the Console, over an encrypted connection.\n\n" +
-			"A change of console-updates applies at once. Each other change restarts " +
-			"the Core. The command refuses a value that the Core cannot use. When the " +
-			"Core does not start with the new value, the command puts the old one " +
-			"back. While a stop with --hold is on, it changes only console-updates.",
+			"A change of console-updates applies at once. The other changes restart " +
+			"the Core, one time for all of them. The command changes nothing when the " +
+			"Core cannot use one of the values. When the Core does not start with the " +
+			"new values, the command puts the old ones back. While a stop with --hold " +
+			"is on, it changes only console-updates.",
 		Example: "synnax service set port 9091\n" +
-			"synnax service set other-computers on",
-		Args: cobra.ExactArgs(2),
+			"synnax service set encryption on networks 192.168.1.0/24",
+		Args: cobra.MinimumNArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			c.SilenceUsage = true
-			err := changeSetting(c.Context(), c.OutOrStdout(), args[0], args[1])
+			changes, err := setting.Parse(args)
 			if err != nil {
 				return err
 			}
-			c.Printf("%s has %s %s.\n", name, args[0], args[1])
+			if err = changeSettings(c.Context(), c.OutOrStdout(), changes); err != nil {
+				return err
+			}
+			c.Printf("%s has %s.\n", name, changes)
 			return nil
 		},
 	}
@@ -275,25 +294,44 @@ func newStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show the status of the Core service",
 		Long: "Shows whether the service is installed and running, why the Core " +
-			"stopped, its addresses, and the tasks and clients that save data now. An " +
-			"administrator also sees its configuration and its last warnings and " +
-			"errors.",
+			"stopped, its last warnings and errors, its configuration, its " +
+			"addresses, and the tasks and clients that save data now. Every user can " +
+			"run the command.",
 		Args: cobra.NoArgs,
 		RunE: runStatus,
 	}
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
-// the service as the defaults of the paths.
+// the service as the defaults of the paths. With --copy-data, the data and certificates
+// folders keep the defaults of a Core that a person starts in a terminal, and a
+// relative path that no flag sets is an error, because the folder of that terminal is
+// not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
+	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
+	viper.SetDefault(instrumentation.FlagLogFilePath, log)
+	if viper.GetBool(flagCopyData) {
+		// The config file in the docs up to 0.62 has a log path that is relative to the
+		// folder of the terminal.
+		if !filepath.IsAbs(viper.GetString(instrumentation.FlagLogFilePath)) {
+			viper.Set(instrumentation.FlagLogFilePath, log)
+		}
+		for _, key := range pathKeys {
+			p := viper.GetString(key)
+			if p != "" && !filepath.IsAbs(p) && !cmd.Flags().Changed(key) {
+				cmd.SilenceUsage = true
+				return errors.Mark(errors.Newf(
+					"write the full path of %s in %s. %q is not a full path",
+					key, viper.ConfigFileUsed(), p,
+				), validate.ErrValidation)
+			}
+		}
+		return nil
+	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(ConfigDir(), "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
 }

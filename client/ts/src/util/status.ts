@@ -117,9 +117,8 @@ export const fetchWithStatuses = async <
       await statuses.track(async (statusSince) => {
         const { records, seq } = await fetch();
         store.ingest(records.map(strip), { since, seq });
-        records.forEach(({ status: st }) => {
+        for (const { status: st } of records)
           if (st != null) statuses.ingest(st, { since: statusSince });
-        });
         return records;
       }),
   );

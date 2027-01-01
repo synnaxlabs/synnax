@@ -35,8 +35,10 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 var _ = Describe("Cluster scan", func() {
@@ -459,7 +461,6 @@ var _ = Describe("Cluster scan", func() {
 		) {
 			c := newCluster(brokers(cluster))
 			c.Name = ""
-			c.Reads = []kcluster.Read{{Topic: "plant"}}
 			args := map[string]any{"cluster": c}
 			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 		})
@@ -499,7 +500,7 @@ var _ = Describe("Cluster scan", func() {
 			}}
 			args := grantTest(ctx, c, password.Base().Key)
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
-			expectSettingsFailure(stat, "cannot read password")
+			expectSettingsFailure(stat, "cannot read secret")
 		})
 
 		Describe("Client certificates", func() {
@@ -690,8 +691,9 @@ var _ = Describe("Cluster scan", func() {
 				c.Auth = auth(password)
 				stat := testCluster(ctx, c, password)
 				expectFailure(stat, "Authentication failed")
-				Expect(stat.Description).To(HaveSuffix(
-					". Check the username, the password, and the SASL mechanism.",
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check the username, the password, and the SASL ` +
+						`mechanism\.$`,
 				))
 			},
 			Entry("PLAIN", func(p secret.Key) kcluster.Auth {
@@ -709,7 +711,35 @@ var _ = Describe("Cluster scan", func() {
 			func(ctx SpecContext) {
 				c, _ := saslCluster(ctx)
 				c.Auth = kcluster.Auth{Variant: kcluster.NoneAuth{}}
-				expectFailure(testCluster(ctx, c), "Failed to read cluster metadata")
+				stat := testCluster(ctx, c)
+				expectFailure(stat, "Failed to read cluster metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
+						`listener of the broker\.$`,
+				))
+			},
+		)
+
+		It("Should name the grant that a user without access to the metadata needs",
+			func(ctx SpecContext) {
+				fake := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
+				DeferCleanup(fake.Close)
+				fake.ControlKey(
+					int16(kmsg.Metadata),
+					func(req kmsg.Request) (kmsg.Response, error, bool) {
+						fake.KeepControl()
+						res := kmsg.NewPtrMetadataResponse()
+						res.Version = req.GetVersion()
+						res.ErrorCode = kerr.ClusterAuthorizationFailed.Code
+						return res, nil, true
+					},
+				)
+				stat := testCluster(ctx, newCluster(brokers(fake)))
+				expectFailure(stat, "Not authorized to read metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Grant the user the Describe operation on the ` +
+						`cluster\.$`,
+				))
 			},
 		)
 
@@ -753,7 +783,10 @@ var _ = Describe("Cluster scan", func() {
 		It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
 			args := map[string]any{"cluster": newCluster(nil)}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
-			expectSettingsFailure(stat, "brokers")
+			Expect(stat.Message).To(Equal("Invalid cluster settings"))
+			Expect(stat.Description).To(Equal(
+				"brokers: must be non-empty. Edit the cluster settings.",
+			))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {

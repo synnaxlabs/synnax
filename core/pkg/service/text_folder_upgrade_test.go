@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"fmt"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -107,6 +109,33 @@ var _ = Describe("Folder text upgrade", func() {
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'Stand A.plant.pt_2'"))
 		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.plant.pt_2' }"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
+	})
+
+	It("Should write the path of a channel in place of its key in an Arc", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stand := folder("Stand A")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt"},
+			func(cs []channelv1.Channel) {
+				cs[0].Internal, cs[0].Group = true, &stand.Key
+				cs[1].Group = &stand.Key
+			},
+			stand,
+		)
+		const program = "func f(c chan f32) { c = 5.0 }\ninterval(1s) -> f(c=%s)"
+		arcs := storeArcs(ctx, n, []string{
+			fmt.Sprintf(program, strconv.Itoa(int(stored[1].Key()))),
+			fmt.Sprintf(program, "4000000"),
+		}, nil)
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(sourceOf(ctx, n, arcs[0])).
+			To(Equal(fmt.Sprintf(program, "'Stand A.pt_2'")))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal(fmt.Sprintf(program, "4000000")))
 	})
 
 	// A v0.62 Core moved a folder with no check of its own chain, so a store can hold a

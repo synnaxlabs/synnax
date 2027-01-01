@@ -16,7 +16,6 @@ import { Dialog } from "@/dialog";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 
 const HINT = "Try 2h 30min, 1:30:00, 90, or an hour and a half";
 
@@ -59,7 +58,11 @@ describe("Input.TimeSpan", () => {
     return screen.getByRole<HTMLInputElement>("textbox");
   };
 
-  preloadTimeLanguage();
+  it("should name its dialog", () => {
+    const { container } = render(<Input.TimeSpan value={HOUR} onChange={vi.fn()} />);
+    const field = open(container);
+    expect(screen.getByRole("dialog", { name: "Edit time" })).toContainElement(field);
+  });
 
   it("should not commit an unedited value finer than a microsecond", () => {
     const onChange = vi.fn();
@@ -347,6 +350,13 @@ describe("Input.TimeSpan", () => {
         ["half an hour", TimeSpan.minutes(30)],
         ["2 hours and 30 minutes", TimeSpan.minutes(150)],
         ["five minutes", TimeSpan.minutes(5)],
+        ["twenty-five minutes", TimeSpan.minutes(25)],
+        ["three quarters of an hour", TimeSpan.minutes(45)],
+        ["1 week, 2 days, and 3 hours", TimeSpan.days(9).add(TimeSpan.hours(3))],
+        ["for a hundred seconds", TimeSpan.seconds(100)],
+        ["a couple of months", TimeSpan.days(60)],
+        ["a year and a half", TimeSpan.days(545)],
+        ["-1h -30min", TimeSpan.minutes(-90)],
       ];
       for (const [text, span] of phrases)
         expect(edit(text).committed, text).toBe(ns(span));

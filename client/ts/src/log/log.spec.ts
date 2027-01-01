@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -29,6 +30,16 @@ describe("Log", () => {
       expect(log.name).toEqual("Log");
       expect(log.key).not.toEqual(uuid.ZERO);
       expect(log.channels).toEqual([]);
+      expect(log.timestampPrecision).toEqual(3);
+    });
+    test("keep an explicit timestamp precision of 0", async () => {
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const { key } = await client.logs.create({
+        project: proj.key,
+        name: "Log",
+        timestampPrecision: 0,
+      });
+      expect((await client.logs.retrieve(key)).timestampPrecision).toEqual(0);
     });
   });
   describe("rename", () => {
@@ -58,7 +69,7 @@ describe("Log", () => {
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.batch.send(client.logs.setProjectRequest(v.key, dest.key));
       const res = await client.logs.retrieve([v.key]);
-      expect(res[0].project).toEqual(dest.key);
+      expect(mustAt(res, 0).project).toEqual(dest.key);
     });
 
     test("delete with its project", async () => {
@@ -105,10 +116,12 @@ describe("store", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    const [kept, dead] = await client.channels.create([
+    const channels = await client.channels.create([
       virtual(`log_${id.create()}`),
       virtual(`log_${id.create()}`),
     ]);
+    const kept = mustAt(channels, 0);
+    const dead = mustAt(channels, 1);
     const project = await client.projects.create({ name: `log-${id.create()}` });
     const log = await client.logs.create({
       project: project.key,

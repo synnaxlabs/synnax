@@ -37,9 +37,5 @@ export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
       }),
   });
   return (params = {}) =>
-    update({
-      name: "Log",
-      ...params,
-      project: params.project ?? getActiveProject(),
-    });
+    update({ name: "Log", ...params, project: params.project ?? getActiveProject() });
 };

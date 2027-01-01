@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { emit, TauriEvent } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { LogicalPosition } from "@tauri-apps/api/window";
@@ -101,6 +102,20 @@ describe("TauriRuntime", () => {
       await runtime.create("child", { position: { x: 1500, y: 100 } });
       expect(created).toMatchObject({ x: 0, y: 0 });
     });
+
+    it("should raise a tiny size and maximum size to the minimum", async () => {
+      const runtime = new TauriRuntime();
+      await runtime.create("child", {
+        size: { width: 10, height: 400 },
+        maxSize: { width: 300, height: 20 },
+      });
+      expect(created).toMatchObject({
+        width: 250,
+        height: 400,
+        maxWidth: 300,
+        maxHeight: 250,
+      });
+    });
   });
 
   describe("set size and position", () => {
@@ -173,7 +188,7 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
-      const { action } = listener.mock.calls[0][0];
+      const { action } = mustAt(listener.mock.calls, 0)[0];
       expect(action?.type).toEqual("drift/runtimeSetWindowProps");
       expect(action?.payload).toMatchObject({ label: "main", fullscreen: true });
     });
@@ -209,7 +224,7 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
-      const { action } = listener.mock.calls[0][0];
+      const { action } = mustAt(listener.mock.calls, 0)[0];
       expect(action?.type).toEqual("drift/runtimeSetWindowProps");
       expect(action?.payload).toMatchObject({ label: "main" });
     });

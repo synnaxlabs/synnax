@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { compare, deep, type record } from "@synnaxlabs/x";
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -153,6 +160,100 @@ describe("Form", () => {
         expect(result.current.get(path.age).value).toBe(43);
         expect(result.current.get(path.nested.ssn).value).toBe("123-45-6786");
         expect(result.current.get(path.array[0].name).value).toBe("Jane Doe");
+      });
+    });
+
+    describe("onChange", () => {
+      it("should report a write that fails validation as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report a write that passes validation as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "Jane Doe");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: true }),
+        );
+      });
+
+      it("should report a write that fails async validation as invalid", async () => {
+        const onChange = vi.fn();
+        const schema = z.object({
+          name: z.string().refine(async (v) => v !== "taken"),
+        });
+        const { result } = renderHook(() =>
+          Form.use({ values: { name: "free" }, schema, onChange }),
+        );
+        result.current.set(deep.path<z.infer<typeof schema>>().name, "taken");
+        await waitFor(() => expect(onChange).toHaveBeenCalled());
+        expect(onChange.mock.calls[0][0].valid).toBe(false);
+      });
+
+      it("should report a write as invalid when an untouched field fails", () => {
+        const onChange = vi.fn();
+        const { result } = renderHook(() =>
+          Form.use({
+            values: { ...deep.copy(initialFormValues), name: "" },
+            schema: basicFormSchema,
+            onChange,
+          }),
+        );
+        result.current.set(path.age, 43);
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "age", valid: false }),
+        );
+        expect(result.current.get(path.name).status.variant).not.toBe("error");
+      });
+
+      it("should report a write back to an invalid initial value as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderHook(() =>
+          Form.use({
+            values: { ...deep.copy(initialFormValues), name: "" },
+            schema: basicFormSchema,
+            onChange,
+          }),
+        );
+        result.current.set(path.name, "Jane");
+        result.current.set(path.name, "");
+        expect(onChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report an invalid write that does not mark touched as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "", { markTouched: false });
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: false }),
+        );
+      });
+
+      it("should report a write that only raises a warning as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "Billy Bob");
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "name", valid: true }),
+        );
+      });
+
+      it("should report each write of an invalid batch as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.batch(() => {
+          result.current.set(path.name, "");
+          result.current.set(path.age, 43);
+        });
+        expect(onChange).toHaveBeenCalledTimes(2);
+        onChange.mock.calls.forEach(([params]) => expect(params.valid).toBe(false));
       });
     });
 
@@ -1185,6 +1286,37 @@ describe("Form", () => {
       expect(calls.set).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["before", ["own", "twin", "twin"]],
+      ["after", ["twin", "twin", "own"]],
+      ["between", ["twin", "own", "twin"]],
+    ])(
+      "should keep the entry %s two entries that repeat a key when a store removes both at once",
+      (_, keys) => {
+        const store = createLocalStore({
+          array: keys.map((key, i) => ({
+            key,
+            name: key === "own" ? key : `${key} ${i}`,
+          })),
+        });
+        vi.spyOn(store, "remove").mockImplementation((at) => {
+          const { array } = store.get();
+          const { key } = array[Number(at.split(".")[1])];
+          store.set(
+            "array",
+            array.filter((e) => e.key !== key),
+          );
+        });
+        const { result } = renderHook(() =>
+          Form.fieldListUtils(Form.use({ store }), path.array),
+        );
+        act(() => {
+          result.current.remove("twin");
+        });
+        expect(store.get().array).toEqual([{ key: "own", name: "own" }]);
+      },
+    );
+
     it.each<[string, (utils: Form.FieldListUtils<record.KeyedNamed>) => void]>([
       ["remove", (utils) => utils.remove("1")],
       ["keepOnly", (utils) => utils.keepOnly("0")],
@@ -1475,6 +1607,39 @@ describe("Form", () => {
         result.current.reset();
 
         expect(onChange).toHaveBeenCalled();
+      });
+
+      it("should report a reset to values that fail validation as invalid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.reset({ ...deep.copy(initialFormValues), name: "" });
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ path: "", valid: false }),
+        );
+        expect(result.current.get(path.name).status.variant).not.toBe("error");
+      });
+
+      it("should report a reset to values that pass validation as valid", () => {
+        const onChange = vi.fn();
+        const { result } = renderBasicForm({ onChange });
+        result.current.set(path.name, "");
+        result.current.reset();
+        expect(onChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: "", valid: true }),
+        );
+      });
+
+      it("should report a reset that fails async validation as invalid", async () => {
+        const onChange = vi.fn();
+        const schema = z.object({
+          name: z.string().refine(async (v) => v !== "taken"),
+        });
+        const { result } = renderHook(() =>
+          Form.use({ values: { name: "free" }, schema, onChange }),
+        );
+        result.current.reset({ name: "taken" });
+        await waitFor(() => expect(onChange).toHaveBeenCalled());
+        expect(onChange.mock.calls[0][0].valid).toBe(false);
       });
 
       it("should call onHasTouched with false when resetting from touched state", () => {

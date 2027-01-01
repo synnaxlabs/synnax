@@ -50,6 +50,15 @@ T last(const x::telem::Frame &fr, const types::ChannelKey key) {
     return found->at<T>(static_cast<int>(found->size()) - 1);
 }
 
+/// @brief returns the spec of a u8 channel for each of names.
+std::vector<testutil::ChannelSpec> u8_channels(const std::vector<std::string> &names) {
+    std::vector<testutil::ChannelSpec> specs;
+    specs.reserve(names.size());
+    for (const auto &name: names)
+        specs.push_back({.name = name, .data_type = x::telem::UINT8_T});
+    return specs;
+}
+
 /// @brief compiles a sequence spec and runs it through the scheduler. Every declared
 /// channel is created under a generated name and substituted into the source, so
 /// repeated runs against one cluster never collide.
@@ -140,6 +149,12 @@ std::vector<T> collect(const x::telem::Frame &fr, const types::ChannelKey key) {
             out.push_back(std::move(v));
     }
     return out;
+}
+
+/// @brief flushes h and collects every value it wrote to the channel name, in order.
+template<typename T>
+std::vector<T> flushed(Sequence &h, const std::string &name) {
+    return collect<T>(h.flush(), h.key(name));
 }
 
 /// @brief returns how many samples on a channel equal want.
@@ -243,7 +258,7 @@ std::vector<std::uint8_t> run(const double speed) {
     auto h = new_h();
     h.trigger("start_cmd");
     h.push("speed", x::telem::Series(speed));
-    return collect<std::uint8_t>(h.flush(), h.key("passed"));
+    return flushed<std::uint8_t>(h, "passed");
 }
 }
 
@@ -343,7 +358,7 @@ run(const x::telem::DataType &dt, const std::vector<T> &values) {
     std::vector<std::uint8_t> out;
     for (const auto v: values) {
         h.push("x", x::telem::Series(v));
-        const auto written = collect<std::uint8_t>(h.flush(), h.key("out"));
+        const auto written = flushed<std::uint8_t>(h, "out");
         out.insert(out.end(), written.begin(), written.end());
     }
     return out;
@@ -416,6 +431,48 @@ TEST(AbsCallTest, ReturnsAnUnsignedInteger) {
     );
 }
 
+namespace float_remainder {
+/// @brief runs a remainder by divisor on each value in a function with a channel input.
+template<typename T>
+std::vector<T>
+run(const std::string &type,
+    const x::telem::DataType &dt,
+    const std::string &divisor,
+    const std::vector<T> &values) {
+    Sequence h(
+        "func rem(x chan " + type + ") " + type + " {\n    return x % " + divisor +
+            "\n}\nrem(%sensor%) -> %out%\n",
+        {{"sensor", dt}, {"out", dt}}
+    );
+    std::vector<T> out;
+    for (const auto v: values) {
+        h.push("sensor", x::telem::Series(v));
+        drain(h, "out", out);
+    }
+    return out;
+}
+}
+
+/// @brief it should give a remainder with the sign of the dividend for a float.
+TEST(FloatRemainderTest, KeepsTheSignOfTheDividend) {
+    EXPECT_EQ(
+        float_remainder::run<double>("f64", x::telem::FLOAT64_T, "2.0", {5.5, -5.5}),
+        (std::vector<double>{1.5, -1.5})
+    );
+    EXPECT_EQ(
+        float_remainder::run<float>("f32", x::telem::FLOAT32_T, "2.0", {5.5F, -5.5F}),
+        (std::vector<float>{1.5F, -1.5F})
+    );
+}
+
+/// @brief it should give NaN for a float remainder by zero.
+TEST(FloatRemainderTest, GivesNaNForAZeroDivisor) {
+    const auto
+        out = float_remainder::run<double>("f64", x::telem::FLOAT64_T, "0.0", {5.5});
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_TRUE(std::isnan(out[0]));
+}
+
 /// @brief it should pass the guarded transition when the value is NaN.
 TEST(FloatGuardTest, PassesATransitionOnNaN) {
     EXPECT_EQ(
@@ -450,7 +507,7 @@ bool run(const std::string &expr, const x::telem::DataType &dt) {
     const auto nan = std::numeric_limits<T>::quiet_NaN();
     h.ingest("right", x::telem::Series(nan));
     h.push("left", x::telem::Series(nan));
-    return collect<std::uint8_t>(h.flush(), h.key("out")).at(0) != 0;
+    return flushed<std::uint8_t>(h, "out").at(0) != 0;
 }
 }
 
@@ -681,12 +738,7 @@ const std::string SRC = R"(
 Sequence new_h() {
     return Sequence(
         SRC,
-        {{"start_cmd", x::telem::UINT8_T},
-         {"ch_init", x::telem::UINT8_T},
-         {"chc", x::telem::UINT8_T},
-         {"ra_out", x::telem::UINT8_T},
-         {"e_to_c", x::telem::UINT8_T},
-         {"c_to_a", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "ch_init", "chc", "ra_out", "e_to_c", "c_to_a"})
     );
 }
 
@@ -738,11 +790,7 @@ TEST(ChannelAliasReExpressionTest, WritesThroughAnAliasFromAnEarlierStageAfterAR
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"ch_init", x::telem::UINT8_T},
-         {"chc", x::telem::UINT8_T},
-         {"e_to_c", x::telem::UINT8_T},
-         {"c_to_a", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "ch_init", "chc", "e_to_c", "c_to_a"})
     );
 
     h.trigger("start_cmd");
@@ -774,14 +822,16 @@ TEST(ChannelAliasReExpressionTest, ReadsTheLatestOfTwoRebindsAcrossStagesBeforeA
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"ch_init", x::telem::UINT8_T},
-         {"chc", x::telem::UINT8_T},
-         {"chd", x::telem::UINT8_T},
-         {"ra_out", x::telem::UINT8_T},
-         {"e_to_c", x::telem::UINT8_T},
-         {"c_to_d", x::telem::UINT8_T},
-         {"d_to_a", x::telem::UINT8_T}}
+        u8_channels(
+            {"start_cmd",
+             "ch_init",
+             "chc",
+             "chd",
+             "ra_out",
+             "e_to_c",
+             "c_to_d",
+             "d_to_a"}
+        )
     );
 
     h.trigger("start_cmd");
@@ -1001,9 +1051,7 @@ TEST(StatefulFlowVariablesTest, FoldsAnUnwrittenStatefulsInitialValueIntoFlowRea
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"out2", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "out2"})
     );
 
     h.trigger("start_cmd");
@@ -1045,10 +1093,7 @@ TEST(StatefulFlowVariablesTest, PersistsAWrittenStatefulAcrossStageReEntries) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -1234,7 +1279,7 @@ TEST(VariableInitializationOnDeclarationTest, AdvancesPastSequenceScopedDeclarat
         2 -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1283,7 +1328,7 @@ TEST(ReactiveVariableReadsTest, ReEmitsRepeatedDerivationsOfTheSameValue) {
         x := %cpu% * 2
         x -> %out%
     })",
-        {{"cpu", x::telem::UINT8_T}, {"out", x::telem::UINT8_T}}
+        u8_channels({"cpu", "out"})
     );
 
     for (int i = 0; i < 4; i++)
@@ -1302,7 +1347,7 @@ TEST(ReactiveVariableReadsTest, ReFiresADerivationOnEveryFreshSample) {
         x := %cpu% * 2
         x -> %out%
     })",
-        {{"cpu", x::telem::UINT8_T}, {"out", x::telem::UINT8_T}}
+        u8_channels({"cpu", "out"})
     );
 
     std::vector<std::uint8_t> got;
@@ -1347,9 +1392,7 @@ TEST(ReactiveVariableReadsTest, DerivesAChannelReadVariableAndReadsIt) {
         x -> %out%
         x + 1 -> %out2%
     })",
-        {{"cpu", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"out2", x::telem::UINT8_T}}
+        u8_channels({"cpu", "out", "out2"})
     );
 
     h.push("cpu", x::telem::Series(std::uint8_t(5)));
@@ -1430,7 +1473,7 @@ TEST(
         counter -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1448,9 +1491,7 @@ TEST(VariableReassignmentTest, RedirectsWritesThroughAnAliasAcrossARebind) {
         u8(2) -> sink
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out_a", x::telem::UINT8_T},
-         {"out_b", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out_a", "out_b"})
     );
 
     h.trigger("start_cmd");
@@ -1468,10 +1509,7 @@ TEST(VariableReassignmentTest, ReadsThroughAnAliasThatFollowsARebind) {
         src -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor_a", x::telem::UINT8_T},
-         {"sensor_b", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor_a", "sensor_b", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1493,10 +1531,7 @@ TEST(VariableReassignmentTest, RebindsAnAliasInsideAStageBody) {
         }
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"trig", x::telem::UINT8_T},
-         {"out_a", x::telem::UINT8_T},
-         {"out_b", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "trig", "out_a", "out_b"})
     );
 
     h.trigger("start_cmd");
@@ -1519,11 +1554,7 @@ TEST(
         src -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor_a", x::telem::UINT8_T},
-         {"sensor_b", x::telem::UINT8_T},
-         {"sensor_c", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor_a", "sensor_b", "sensor_c", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1548,10 +1579,7 @@ TEST(
         u8(9) -> sink
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out_a", x::telem::UINT8_T},
-         {"out_b", x::telem::UINT8_T},
-         {"out_c", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out_a", "out_b", "out_c"})
     );
 
     h.trigger("start_cmd");
@@ -1571,9 +1599,7 @@ TEST(VariableReassignmentTest, RebindsAnAliasToTheSameChannelWithoutCrashing) {
         src -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1594,9 +1620,7 @@ TEST(
         src -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1615,7 +1639,7 @@ TEST(
         u8(1) -> sink
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T}, {"ghost", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "ghost"})
     );
 
     EXPECT_NO_THROW(h.trigger("start_cmd"));
@@ -1630,9 +1654,7 @@ TEST(VariableReassignmentTest, SwitchesAChannelReadVariablesExpressionOnReExpres
         r -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1652,9 +1674,7 @@ TEST(VariableReassignmentTest, AdvancesThroughMultipleReExpressionsToTheFinalFee
         r -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1674,9 +1694,7 @@ TEST(VariableReassignmentTest, ReGatesAReactiveReaderOnAFreshInputAfterReExpress
         r -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out"})
     );
 
     std::vector<std::uint8_t> got;
@@ -1704,9 +1722,7 @@ TEST(VariableReassignmentTest, ReFiresOnAnEqualInputValueAfterReExpression) {
         r -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1725,10 +1741,7 @@ TEST(VariableReassignmentTest, ComputesAnExpressionOverAReboundAlias) {
         src + u8(1) -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor_a", x::telem::UINT8_T},
-         {"sensor_b", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor_a", "sensor_b", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1749,11 +1762,7 @@ TEST(VariableReassignmentTest, ComputesAnExpressionMixingAStaticAndAReboundAlias
         a + b -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"sensor_a", x::telem::UINT8_T},
-         {"sensor_b", x::telem::UINT8_T},
-         {"sensor_c", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "sensor_a", "sensor_b", "sensor_c", "out"})
     );
 
     h.trigger("start_cmd");
@@ -1778,11 +1787,7 @@ TEST(VariableReassignmentTest, DoesNotReplayADerivationIntoAReEnteredStage) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out", "go2", "go1"})
     );
 
     std::vector<std::uint8_t> got;
@@ -1812,10 +1817,7 @@ TEST(VariableReassignmentTest, SwallowsADerivationValuePendingAtTheRePoint) {
         r -> %out%
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"gate", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "gate", "out"})
     );
 
     // Data lands on the same tick the sequence enters, so the pre-rebind derivation
@@ -1848,10 +1850,7 @@ TEST(VariableReassignmentTest, ReflectsAStageReassignmentOnReEnteringAReaderStag
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -1879,10 +1878,7 @@ TEST(VariableReassignmentTest, IncrementsAVariableOncePerStageEntry) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "go2", "go1"})
     );
 
     std::vector<std::uint8_t> got;
@@ -1913,10 +1909,7 @@ TEST(VariableReassignmentTest, EmitsOncePerReEntryOfAnIncrementLoop) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "go2", "go1"})
     );
 
     std::vector<std::uint8_t> got;
@@ -1944,11 +1937,7 @@ TEST(VariableReassignmentTest, RoutesAliasWritesToTheReboundChannelAcrossStages)
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out_a", x::telem::UINT8_T},
-         {"out_b", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out_a", "out_b", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -1976,12 +1965,7 @@ TEST(VariableReassignmentTest, RoutesAliasReadsToTheReboundChannelAcrossStages) 
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_a", x::telem::UINT8_T},
-         {"in_b", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_a", "in_b", "out", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -2016,12 +2000,7 @@ TEST(
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_a", x::telem::UINT8_T},
-         {"in_b", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_a", "in_b", "out", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -2047,9 +2026,7 @@ TEST(VariableReassignmentTest, RePointsAChannelReadVariableFromAnAnonymousSequen
             x = %cpu% * 3
         }
     })",
-        {{"cpu", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T}}
+        u8_channels({"cpu", "out", "go2"})
     );
 
     h.push("cpu", x::telem::Series(std::uint8_t(5)));
@@ -2374,9 +2351,7 @@ TEST(
         }
     }
     %start_cmd% => s())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"in_val", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "in_val", "out"})
     );
 
     h.trigger("start_cmd");
@@ -2917,7 +2892,7 @@ TEST(TimerBraceInputsTest, AdoptsTheReassignedIntervalPeriodAtTheNextFire) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"tick_ch", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "tick_ch"})
     );
 
     // Stage entry: the interval fires immediately.
@@ -2962,7 +2937,7 @@ TEST(TimerBraceInputsTest, FiresTheWaitEarlierWhenItsDurationIsShortenedMidWait)
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"done_ch", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "done_ch"})
     );
 
     h.trigger("start_cmd");
@@ -2992,7 +2967,7 @@ TEST(TimerBraceInputsTest, HoldsTheWaitLongerWhenItsDurationIsLengthenedMidWait)
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"done_ch", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "done_ch"})
     );
 
     h.trigger("start_cmd");
@@ -3070,7 +3045,7 @@ void expect_live_value_at_each_fire(const std::string &decl) {
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"out_ch", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out_ch"})
     );
     h.trigger("start_cmd");
     auto out = h.flush();
@@ -3108,9 +3083,7 @@ TEST(
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"slow_out", x::telem::UINT8_T},
-         {"live_out", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "slow_out", "live_out"})
     );
 
     // Entry: the interval fires once and reads the initial.
@@ -3533,10 +3506,7 @@ TEST(
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should read a computed stateful's initial value in flow reads.
@@ -3551,9 +3521,7 @@ TEST(ComputedStatefulInitializersTest, ReadsAComputedStatefulsInitialValueInFlow
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"out2", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "out2"})
     );
 
     h.trigger("start_cmd");
@@ -3600,10 +3568,7 @@ TEST(
         }
     }
     %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::UINT8_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
+        u8_channels({"start_cmd", "out", "go2", "go1"})
     );
 
     h.trigger("start_cmd");
@@ -3645,14 +3610,14 @@ TEST(
     const auto before_entry = h.now().nanoseconds();
     h.trigger("start_cmd");
     h.trigger("rd");
-    const auto first = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto first = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(first.size(), 1u);
     EXPECT_GT(first[0], before_entry)
         << "the initializer runs on the first entry, not at program start";
     h.trigger("go2");
     h.trigger("go1");
     h.trigger("rd");
-    EXPECT_EQ(collect<std::int64_t>(h.flush(), h.key("out")), first)
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), first)
         << "re-entry must keep the first value";
 }
 
@@ -3675,10 +3640,7 @@ TEST(
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should read a sequence variable in a stage stateful initializer.
@@ -3700,10 +3662,7 @@ TEST(
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should keep a written stage stateful across stage re-entries.
@@ -3730,16 +3689,12 @@ TEST(ComputedStatefulInitializersTest, KeepsAWrittenStageStatefulAcrossStageReEn
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6, 7})
-    ) << "the reader sees the initial value, then the write";
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6, 7}))
+        << "the reader sees the initial value, then the write";
     h.trigger("go2");
     h.trigger("go1");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{8})
-    ) << "re-entry must keep the written value, not re-run the initializer";
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{8}))
+        << "re-entry must keep the written value, not re-run the initializer";
 }
 
 /// @brief it should read a sequence stateful in a stage stateful initializer.
@@ -3761,10 +3716,7 @@ TEST(
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should read a computed bool stateful's initial value in flow reads.
@@ -3838,7 +3790,7 @@ TEST(
     );
 
     scope_entry_variable_reset::loop(h);
-    const auto got = collect<std::string>(h.flush(), h.key("log"));
+    const auto got = flushed<std::string>(h, "log");
     ASSERT_EQ(got.size(), 4u);
     const auto first = std::stoll(got[0]);
     EXPECT_GT(first, 0);
@@ -3862,12 +3814,12 @@ TEST(ComputedCallInputsTest, PassesTheTriggerTimestampToAFunctionInput) {
     h.advance(x::telem::MILLISECOND);
     const auto started_at = h.now().nanoseconds();
     h.trigger("trig");
-    const auto first = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto first = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(first.size(), 1u);
     EXPECT_GT(first[0], started_at)
         << "the input must be computed when the trigger fires, not at start";
     h.trigger("trig");
-    const auto second = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto second = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(second.size(), 1u);
     EXPECT_GT(second[0], first[0]);
 }
@@ -3885,10 +3837,7 @@ TEST(ComputedCallInputsTest, SamplesAComputedVariableInsideAFunctionInput) {
     );
 
     h.trigger("trig");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should pass a bare call result to a function input.
@@ -3906,10 +3855,7 @@ TEST(ComputedCallInputsTest, PassesABareCallResultToAFunctionInput) {
     );
 
     h.trigger("trig");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{1})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{1}));
 }
 
 /// @brief it should trigger an untriggered call from its computed input.
@@ -3924,16 +3870,12 @@ TEST(ComputedCallInputsTest, TriggersAnUntriggeredCallFromItsComputedInput) {
     );
 
     h.advance(x::telem::MILLISECOND);
-    EXPECT_TRUE(collect<std::int64_t>(h.flush(), h.key("out")).empty())
-        << "no sample yet, no call";
+    EXPECT_TRUE(flushed<std::int64_t>(h, "out").empty()) << "no sample yet, no call";
     h.ingest("count", x::telem::Series(std::int64_t(5)));
     h.settle();
     h.ingest("count", x::telem::Series(std::int64_t(7)));
     h.settle();
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{10, 14})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{10, 14}));
 }
 
 /// @brief it should keep a triggered call on its trigger alone.
@@ -3951,13 +3893,10 @@ TEST(ComputedCallInputsTest, KeepsATriggeredCallOnItsTriggerAlone) {
 
     h.ingest("count", x::telem::Series(std::int64_t(5)));
     h.settle();
-    EXPECT_TRUE(collect<std::int64_t>(h.flush(), h.key("out")).empty())
+    EXPECT_TRUE(flushed<std::int64_t>(h, "out").empty())
         << "count alone must not fire f";
     h.trigger("trig");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{10})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{10}));
 }
 
 /// @brief it should advance past a bare call step with a computed input.
@@ -3977,10 +3916,7 @@ TEST(ComputedCallInputsTest, AdvancesPastABareCallStepWithAComputedInput) {
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{7})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{7}));
 }
 
 /// @brief it should pass a computed input to a routed call.
@@ -4000,7 +3936,7 @@ TEST(ComputedCallInputsTest, PassesAComputedInputToARoutedCall) {
     h.advance(x::telem::MILLISECOND);
     const auto started_at = h.now().nanoseconds();
     h.push("flag", x::telem::Series(true));
-    const auto got = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto got = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(got.size(), 1u);
     EXPECT_GT(got[0], started_at);
 }
@@ -4013,7 +3949,7 @@ ingest_each(Sequence &h, const std::vector<std::int64_t> &values) {
     for (const auto v: values) {
         h.ingest("raw", x::telem::Series(v));
         h.settle();
-        const auto part = collect<std::int64_t>(h.flush(), h.key("out"));
+        const auto part = flushed<std::int64_t>(h, "out");
         got.insert(got.end(), part.begin(), part.end());
     }
     return got;
@@ -4022,14 +3958,10 @@ ingest_each(Sequence &h, const std::vector<std::int64_t> &values) {
 void expect_wait_of_20ms(Sequence &h) {
     h.advance(x::telem::MILLISECOND);
     h.advance(12 * x::telem::MILLISECOND);
-    EXPECT_TRUE(collect<std::string>(h.flush(), h.key("log")).empty())
-        << "13 ms is short of 20 ms";
+    EXPECT_TRUE(flushed<std::string>(h, "log").empty()) << "13 ms is short of 20 ms";
     h.advance(30 * x::telem::MILLISECOND);
     h.advance(30 * x::telem::MILLISECOND);
-    EXPECT_EQ(
-        collect<std::string>(h.flush(), h.key("log")),
-        (std::vector<std::string>{"done"})
-    );
+    EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"done"}));
 }
 }
 
@@ -4127,20 +4059,13 @@ TEST(LateReactiveLocalsTest, FollowsAChannelReadThroughALaterDeclaredFunction) {
 
     h.ingest("raw", x::telem::Series(std::int64_t(1)));
     h.settle();
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{3})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{3}));
     for (int i = 0; i < 5; i++)
         h.advance(x::telem::MILLISECOND);
-    EXPECT_TRUE(collect<std::int64_t>(h.flush(), h.key("out")).empty())
-        << "no new data, no new write";
+    EXPECT_TRUE(flushed<std::int64_t>(h, "out").empty()) << "no new data, no new write";
     h.ingest("raw", x::telem::Series(std::int64_t(2)));
     h.settle();
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{5})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{5}));
 }
 
 /// @brief it should derive a reactive local from another without an entry value.
@@ -4154,14 +4079,10 @@ TEST(LateReactiveLocalsTest, DerivesAReactiveLocalFromAnotherWithoutAnEntryValue
     );
 
     h.advance(x::telem::MILLISECOND);
-    EXPECT_TRUE(collect<std::int64_t>(h.flush(), h.key("out")).empty())
-        << "no sample yet, no write";
+    EXPECT_TRUE(flushed<std::int64_t>(h, "out").empty()) << "no sample yet, no write";
     h.ingest("raw", x::telem::Series(std::int64_t(1)));
     h.settle();
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{3})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{3}));
 }
 
 /// @brief it should compute a top-level variable at program start.
@@ -4216,10 +4137,7 @@ TEST(ComputedInitializersTest, ComputesATopLevelVariableFromABareCall) {
     );
 
     h.trigger("trig");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{2})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{2}));
 }
 
 /// @brief it should compute a top-level variable from a builtin call.
@@ -4232,10 +4150,7 @@ TEST(ComputedInitializersTest, ComputesATopLevelVariableFromABuiltinCall) {
     );
 
     h.trigger("trig");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{6})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{6}));
 }
 
 /// @brief it should compute a sequence variable once per entry.
@@ -4259,14 +4174,14 @@ TEST(ComputedInitializersTest, ComputesASequenceVariableOncePerEntry) {
     );
 
     h.trigger("start_cmd");
-    const auto first = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto first = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(first.size(), 1u) << "entry must fire the initializer once";
     EXPECT_GT(first[0], 0);
     h.advance(10 * x::telem::MILLISECOND);
-    EXPECT_TRUE(collect<std::int64_t>(h.flush(), h.key("out")).empty())
+    EXPECT_TRUE(flushed<std::int64_t>(h, "out").empty())
         << "idle cycles must not re-fire the initializer";
     h.trigger("go1");
-    const auto second = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto second = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(second.size(), 1u);
     EXPECT_GT(second[0], first[0]) << "re-entry must recompute the initializer";
 }
@@ -4294,11 +4209,11 @@ TEST(ComputedInitializersTest, ComputesAStageVariableOncePerEntry) {
     );
 
     h.trigger("start_cmd");
-    const auto first = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto first = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(first.size(), 1u) << "entry must fire the initializer once";
     h.trigger("go2");
     h.trigger("go1");
-    const auto second = collect<std::int64_t>(h.flush(), h.key("out"));
+    const auto second = flushed<std::int64_t>(h, "out");
     ASSERT_EQ(second.size(), 1u);
     EXPECT_GT(second[0], first[0]) << "re-entry must recompute the initializer";
 }
@@ -4317,10 +4232,7 @@ TEST(ComputedInitializersTest, SamplesAComputedVariableInALaterInitializer) {
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{4})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{4}));
 }
 
 /// @brief it should copy a computed variable into a later declaration.
@@ -4337,10 +4249,7 @@ TEST(ComputedInitializersTest, CopiesAComputedVariableIntoALaterDeclaration) {
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{3})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{3}));
 }
 
 /// @brief it should let a reassignment replace a computed initializer.
@@ -4357,10 +4266,7 @@ TEST(ComputedInitializersTest, LetsAReassignmentReplaceAComputedInitializer) {
     );
 
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::int64_t>(h.flush(), h.key("out")),
-        (std::vector<std::int64_t>{10})
-    );
+    EXPECT_EQ(flushed<std::int64_t>(h, "out"), (std::vector<std::int64_t>{10}));
 }
 
 // A stage sees only samples taken after it was entered. A batch sampled before entry
@@ -4414,7 +4320,7 @@ TEST(StageEntrySamplesTest, DropsABatchTakenEntirelyBeforeEntry) {
          pre - 14 * x::telem::MILLISECOND},
         {289.6f, 289.6f, 289.6f}
     );
-    EXPECT_TRUE(collect<float>(h.flush(), h.key("pt_seen")).empty());
+    EXPECT_TRUE(flushed<float>(h, "pt_seen").empty());
 }
 
 TEST(StageEntrySamplesTest, EmitsOnlyTheSamplesTakenAtOrAfterEntry) {
@@ -4429,10 +4335,7 @@ TEST(StageEntrySamplesTest, EmitsOnlyTheSamplesTakenAtOrAfterEntry) {
         {pre - 10 * x::telem::MILLISECOND, pre, post, post + x::telem::MILLISECOND},
         {1.0f, 2.0f, 3.0f, 4.0f}
     );
-    EXPECT_EQ(
-        collect<float>(h.flush(), h.key("pt_seen")),
-        (std::vector<float>{3.0f, 4.0f})
-    );
+    EXPECT_EQ(flushed<float>(h, "pt_seen"), (std::vector<float>{3.0f, 4.0f}));
 }
 
 // Each direct call of a sequence or stage with parameters is its own instance.
@@ -4571,7 +4474,7 @@ void stops(const Form &form, const std::string &line) {
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_b")), 1);
 
     level(h, 5);
-    EXPECT_TRUE(collect<float>(h.flush(), h.key("out_a")).empty());
+    EXPECT_TRUE(flushed<float>(h, "out_a").empty());
 }
 
 const std::string SET_220 = R"(
@@ -5215,7 +5118,7 @@ TEST(ParametersTest, ShowsAValueParameterInAFormatString) {
     h.trigger("start_a");
     h.trigger("start_b");
     EXPECT_EQ(
-        collect<std::string>(h.flush(), h.key("log")),
+        flushed<std::string>(h, "log"),
         (std::vector<std::string>{"limit 10", "limit 20"})
     );
 }
@@ -5371,7 +5274,7 @@ TEST(ParametersTest, EndsTheStageOfALineThatGoesToItsParameter) {
         EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), first);
 
         level(h, 15);
-        EXPECT_TRUE(collect<float>(h.flush(), h.key("out_a")).empty());
+        EXPECT_TRUE(flushed<float>(h, "out_a").empty());
     }
 }
 
@@ -5527,7 +5430,7 @@ TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
         EXPECT_EQ(last<float>(h.flush(), h.key("out_a")), 10.0f);
 
         h.trigger("gate");
-        EXPECT_TRUE(collect<float>(h.flush(), h.key("out_a")).empty());
+        EXPECT_TRUE(flushed<float>(h, "out_a").empty());
     }
 }
 
@@ -5686,15 +5589,30 @@ TEST(NextCompletionTest, AdvancesTheParentOfANestedSequence) {
     }
     %start_cmd% => main())");
     h.trigger("start_cmd");
-    EXPECT_EQ(
-        collect<std::string>(h.flush(), h.key("log")),
-        (std::vector<std::string>{"inner"})
-    );
+    EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"inner"}));
     h.trigger("done_cmd");
-    EXPECT_EQ(
-        collect<std::string>(h.flush(), h.key("log")),
-        (std::vector<std::string>{"after"})
+    EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"after"}));
+}
+
+/// @brief it should not return a stateful variable to its initial value after a flow
+/// from another variable wrote it.
+TEST(VariableWriteTest, KeepsTheNewestWrite) {
+    auto h = Sequence(
+        R"(
+    sequence main() {
+        n f64 := 0.0
+        total f64 $= 1.0
+        stage s {
+            5.0 -> n
+            n -> total
+            total -> %out%
+        }
+    }
+    %start_cmd% => main())",
+        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::FLOAT64_T}}
     );
+    h.trigger("start_cmd");
+    EXPECT_EQ(flushed<double>(h, "out"), (std::vector<double>{0, 5}));
 }
 
 /// @brief it should keep a stage active when the sequence declared inside it ends.
@@ -5739,6 +5657,6 @@ TEST(NextCompletionTest, FlushesTheWritesOfTheLastStage) {
     h.push("src", x::telem::Series(10.0f));
     EXPECT_EQ(last<float>(h.flush(), h.key("dst")), 10.0f);
     h.push("src", x::telem::Series(20.0f));
-    EXPECT_TRUE(collect<float>(h.flush(), h.key("dst")).empty());
+    EXPECT_TRUE(flushed<float>(h, "dst").empty());
 }
 }

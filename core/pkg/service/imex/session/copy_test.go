@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -36,9 +36,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -130,7 +132,6 @@ var _ = Describe("Copier", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		on.write(ctx, func(tx gorp.Tx) error {
 			return on.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -189,9 +190,9 @@ var _ = Describe("Copier", func() {
 			if err := w.Create(ctx, &a); err != nil {
 				return err
 			}
-			root := *a.Base().Directory
-			d := directory.Directory{Name: "Feed", Project: &p.Key}
-			if err := w.CreateDirectory(ctx, &d, root); err != nil {
+			root := *a.Base().Folder
+			d := folder.Folder{Name: "Feed", Project: &p.Key}
+			if err := w.CreateFolder(ctx, &d, root); err != nil {
 				return err
 			}
 			if err := w.Move(ctx, root, d.Key, a.ResourceID()); err != nil {
@@ -441,6 +442,33 @@ var _ = Describe("Copier", func() {
 	})
 
 	Describe("CreateProject", func() {
+		It("Should copy each scale of the project and no global one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			line := curve.Curve{Variant: curve.LinearCurve{Slope: 125}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+					{Name: "TC-12", Curve: line},
+					{
+						Name:       "PT-104",
+						Curve:      line,
+						Calibrated: new(telem.TimeStamp(20454 * telem.Day)),
+						Project:    &p.Key,
+					},
+				})
+			})
+			files := export(ctx, c, p.Key)
+			Expect(slices.Sorted(maps.Keys(files))).To(Equal([]string{
+				"projects/stand 3/project.json",
+				"projects/stand 3/scales/pt-104.json",
+				"synnax.json",
+			}))
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
 		It("Should make each record on an empty Core, with every link", func(
 			ctx SpecContext,
 		) {
@@ -616,6 +644,52 @@ var _ = Describe("Copier", func() {
 			}}))
 		})
 
+		It("Should list a link once for a schematic that also opens another", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			detail := schematic.Schematic{Name: "Detail", Project: &p.Key}
+			site := schematic.Schematic{Name: "Site"}
+			overview := schematic.Schematic{Name: "Overview", Project: &p.Key}
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Schematic.NewWriter(tx)
+				for _, s := range []*schematic.Schematic{&detail, &site} {
+					if err := w.Create(ctx, s); err != nil {
+						return err
+					}
+					ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+					ref.Page = schematic.Page{
+						Type: schematic.PageTypeSchematic, Key: s.Key.String(),
+					}
+					overview.Nodes = append(overview.Nodes, schematic.Node{
+						Key: s.Name, Config: schematic.NodeConfig{Variant: ref},
+					})
+				}
+				if err := w.Create(ctx, &overview); err != nil {
+					return err
+				}
+				_, err := w.Apply(ctx, overview.Key, schematic.NewRemoveAction(
+					schematic.RemovePayload{Key: "project"},
+				))
+				return err
+			})
+			createPanel(ctx, p.Key, overview.ResourceID())
+			next := openCore(ctx)
+			made := MustSucceed(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			Expect(made.Unmatched).To(Equal([]session.Unmatched{{
+				File: "schematics/overview.json",
+				Path: []string{"nodes", "0", "config", "page"},
+				Type: resource.TypeSchematic,
+				Name: "Detail",
+			}}))
+			Expect(export(ctx, next, made.Project.Key)).To(HaveKeyWithValue(
+				"projects/stand 3/schematics/overview.json",
+				ContainSubstring(`"key":"Site"`),
+			))
+		})
+
 		It("Should give a folder and a record a free name when a global one holds it, "+
 			"and keep each link",
 			func(ctx SpecContext) {
@@ -683,7 +757,7 @@ var _ = Describe("Copier", func() {
 			})...))
 		})
 
-		It("Should refuse an Arc directory whose name a global Arc holds", func(
+		It("Should refuse an Arc folder whose name a global Arc holds", func(
 			ctx SpecContext,
 		) {
 			p, _ := createStand(ctx)
@@ -1206,7 +1280,7 @@ var _ = Describe("Copier", func() {
 			}, `project.json: type: must be "project"`),
 			Entry("a project file at a newer version", func() {
 				files[root+"project.json"] = `{"version":99,"type":"project","name":"A"}`
-			}, "project version 99 is newer than this Core supports"),
+			}, "and the file has version 99"),
 			Entry("a project with no name", func() {
 				files[root+"project.json"] = `{"version":4,"type":"project"}`
 			}, "project.json: name: required"),

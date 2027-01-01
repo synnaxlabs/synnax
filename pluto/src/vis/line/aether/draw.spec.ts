@@ -17,6 +17,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -451,6 +452,13 @@ describe("bridgeVertices", () => {
     const a = op(f32(0, 1, 2, 3), new Series(new Uint8Array([0, 1, 1, 0])), 2, 1);
     const b = op(f32(4, 5, 6), new Series(new Uint8Array([1, 0, 0])), 2, 1);
     expect(vertices([a, b])).toEqual([2, 1, 5, 0]);
+  });
+
+  it("should join stretches in two units in the unit of the axis", () => {
+    const conversion = unit.Conversion.between("bar", "kPa");
+    const a = { ...op(f32(0, 1), f32(2, 3), 2), conversion };
+    const b = op(f32(5, 6), f32(700, 400), 2);
+    expect(vertices([a, b])).toEqual([1, 300, 5, 700]);
   });
 
   it("should leave out a bridge with a non-finite end", () => {

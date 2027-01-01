@@ -378,7 +378,7 @@ describe("render.Element", () => {
       const e = entries(over, low);
       expect(render.findHit(PASSES, e, xy.ZERO)).toBe(e[0]);
       expect(log).toEqual(["hit low top", "hit over above"]);
-      e.forEach((en) => en.afterDraw());
+      for (const en of e) en.afterDraw();
       expect(low.afterHit).toBeNull();
     });
 
@@ -388,7 +388,7 @@ describe("render.Element", () => {
       const missed = new Stub("missed", [ABOVE], log, { hits: true });
       const e = entries(missed, hit);
       render.findHit(PASSES, e, xy.ZERO);
-      e.forEach((en) => en.afterDraw());
+      for (const en of e) en.afterDraw();
       expect(hit.afterHit).toBe("hit");
       expect(missed.afterHit).toBeNull();
     });

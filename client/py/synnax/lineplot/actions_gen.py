@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, color as color_, ranger
+from synnax import channel as channel_, color as color_, ranger, text
 from synnax.lineplot.types_gen import (
     Aggregation,
     AxisKey,
@@ -27,7 +27,7 @@ from synnax.lineplot.types_gen import (
     XAxisKind,
     YAxisKey,
 )
-from x import patch, spatial, telem, text
+from x import patch, spatial, telem
 
 
 class CreatePayload(BaseModel):
@@ -44,10 +44,18 @@ class SetTitleVisiblePayload(BaseModel):
     visible: bool
 
 
-class SetTitleLevelPayload(BaseModel):
-    """Sets the typography level of the plot title."""
+class SetTitleStylePayload(BaseModel):
+    """Sets the size and weight of the plot title."""
 
-    level: text.Level
+    text_style: text.Ref
+
+
+class SetTitleColorPayload(BaseModel):
+    """Sets the color of the plot title to a named or a fixed color. Null gives the
+    title the color of its text style, or else the text color of the theme.
+    """
+
+    text_color: color_.Ref | None = None
 
 
 class SetLegendHiddenPayload(BaseModel):
@@ -165,11 +173,29 @@ class SetAxisLabelDirectionPayload(BaseModel):
     label_direction: spatial.Direction
 
 
-class SetAxisLabelLevelPayload(BaseModel):
-    """Sets the typography level of the axis label."""
+class SetAxisLabelStylePayload(BaseModel):
+    """Sets the size and weight of the axis label."""
 
     key: AxisKey
-    label_level: text.Level
+    label_style: text.Ref
+
+
+class SetAxisLabelColorPayload(BaseModel):
+    """Sets the color of the axis label to a named or a fixed color. Null gives the
+    label the color of its text style, or else the text color of the theme.
+    """
+
+    key: AxisKey
+    label_color: color_.Ref | None = None
+
+
+class SetAxisUnitsPayload(BaseModel):
+    """Sets the unit that the axis identified by key draws in. It changes no bound and
+    no rule, so send their values in the new unit in the same write.
+    """
+
+    key: AxisKey
+    units: str
 
 
 class SetAxisBoundsPayload(BaseModel):
@@ -330,9 +356,14 @@ class SetTitleVisibleAction(BaseModel):
     set_title_visible: SetTitleVisiblePayload
 
 
-class SetTitleLevelAction(BaseModel):
-    type: Literal["set_title_level"] = "set_title_level"
-    set_title_level: SetTitleLevelPayload
+class SetTitleStyleAction(BaseModel):
+    type: Literal["set_title_style"] = "set_title_style"
+    set_title_style: SetTitleStylePayload
+
+
+class SetTitleColorAction(BaseModel):
+    type: Literal["set_title_color"] = "set_title_color"
+    set_title_color: SetTitleColorPayload
 
 
 class SetLegendHiddenAction(BaseModel):
@@ -400,9 +431,19 @@ class SetAxisLabelDirectionAction(BaseModel):
     set_axis_label_direction: SetAxisLabelDirectionPayload
 
 
-class SetAxisLabelLevelAction(BaseModel):
-    type: Literal["set_axis_label_level"] = "set_axis_label_level"
-    set_axis_label_level: SetAxisLabelLevelPayload
+class SetAxisLabelStyleAction(BaseModel):
+    type: Literal["set_axis_label_style"] = "set_axis_label_style"
+    set_axis_label_style: SetAxisLabelStylePayload
+
+
+class SetAxisLabelColorAction(BaseModel):
+    type: Literal["set_axis_label_color"] = "set_axis_label_color"
+    set_axis_label_color: SetAxisLabelColorPayload
+
+
+class SetAxisUnitsAction(BaseModel):
+    type: Literal["set_axis_units"] = "set_axis_units"
+    set_axis_units: SetAxisUnitsPayload
 
 
 class SetAxisBoundsAction(BaseModel):
@@ -514,7 +555,8 @@ class MoveAction(BaseModel):
 Action = Annotated[
     CreateAction
     | SetTitleVisibleAction
-    | SetTitleLevelAction
+    | SetTitleStyleAction
+    | SetTitleColorAction
     | SetLegendHiddenAction
     | SetLegendPositionAction
     | AddChannelAction
@@ -528,7 +570,9 @@ Action = Annotated[
     | SetRangeColorAction
     | SetAxisLabelAction
     | SetAxisLabelDirectionAction
-    | SetAxisLabelLevelAction
+    | SetAxisLabelStyleAction
+    | SetAxisLabelColorAction
+    | SetAxisUnitsAction
     | SetAxisBoundsAction
     | SetAxisTickSpacingAction
     | SetLineLabelAction
@@ -562,8 +606,12 @@ def set_title_visible(payload: SetTitleVisiblePayload) -> SetTitleVisibleAction:
     return SetTitleVisibleAction(set_title_visible=payload)
 
 
-def set_title_level(payload: SetTitleLevelPayload) -> SetTitleLevelAction:
-    return SetTitleLevelAction(set_title_level=payload)
+def set_title_style(payload: SetTitleStylePayload) -> SetTitleStyleAction:
+    return SetTitleStyleAction(set_title_style=payload)
+
+
+def set_title_color(payload: SetTitleColorPayload) -> SetTitleColorAction:
+    return SetTitleColorAction(set_title_color=payload)
 
 
 def set_legend_hidden(payload: SetLegendHiddenPayload) -> SetLegendHiddenAction:
@@ -620,8 +668,16 @@ def set_axis_label_direction(
     return SetAxisLabelDirectionAction(set_axis_label_direction=payload)
 
 
-def set_axis_label_level(payload: SetAxisLabelLevelPayload) -> SetAxisLabelLevelAction:
-    return SetAxisLabelLevelAction(set_axis_label_level=payload)
+def set_axis_label_style(payload: SetAxisLabelStylePayload) -> SetAxisLabelStyleAction:
+    return SetAxisLabelStyleAction(set_axis_label_style=payload)
+
+
+def set_axis_label_color(payload: SetAxisLabelColorPayload) -> SetAxisLabelColorAction:
+    return SetAxisLabelColorAction(set_axis_label_color=payload)
+
+
+def set_axis_units(payload: SetAxisUnitsPayload) -> SetAxisUnitsAction:
+    return SetAxisUnitsAction(set_axis_units=payload)
 
 
 def set_axis_bounds(payload: SetAxisBoundsPayload) -> SetAxisBoundsAction:

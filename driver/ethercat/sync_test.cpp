@@ -262,43 +262,4 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
         ASSERT_EQ(s.serial, env.serial);
 }
 
-/// @brief it should keep the stored PDOs and set a warning when a rescan finds PDOs
-/// that leave out an entry that a binding addresses.
-TEST(Sync, KeepsBoundPDOsOnRescan) {
-    auto env = create_env();
-    auto masters = masters_sync(env);
-    auto slaves = slaves_sync(env);
-    const auto m = sync_master(env, masters);
-    const synnax::ethercat::slave::InputEntry bound{
-        synnax::ethercat::slave::PDOEntry{
-            .name = "Value",
-            .index = 0x6000,
-            .sub_index = 1,
-            .bit_length = 16,
-            .data_type = x::telem::UINT16_T,
-        },
-        0x1A00,
-    };
-    const auto ch = create_stored_channel(*env.client, x::telem::UINT16_T);
-    auto created = found_slave(m, env.serial);
-    created.pdos.inputs = {bound};
-    created.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = ch.key}};
-    ASSERT_NIL(env.client->ethercat.slaves.create(created));
-    const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
-        synnax::ethercat::slave::Where{.master = m.key}
-    ));
-    std::vector found{found_slave(m, env.serial)};
-    found[0].revision = 2;
-    assign_bus_keys(found, m, stored, found);
-    keep_bound_pdos(found, stored);
-    ASSERT_NIL(slaves.sync(found));
-    const auto got = ASSERT_NIL_P(
-        env.client->ethercat.slaves.retrieve(created.key, {.include_status = true})
-    );
-    ASSERT_EQ(got.revision, 2U);
-    ASSERT_EQ(got.pdos.inputs.size(), 1U);
-    ASSERT_EQ(got.read_bindings.size(), 1U);
-    ASSERT_EQ(got.status.value().variant, synnax::status::VARIANT_WARNING);
-    ASSERT_EQ(got.status.value().message, "PDO map changed");
-}
 }

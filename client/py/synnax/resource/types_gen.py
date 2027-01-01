@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 TYPE_ARC: Literal["arc"] = "arc"
 
@@ -75,8 +75,6 @@ TYPE_NI_DEVICE: Literal["ni_device"] = "ni_device"
 
 TYPE_OPCUA_SERVER: Literal["opcua_server"] = "opcua_server"
 
-TYPE_ARC_DIRECTORY: Literal["arc_directory"] = "arc_directory"
-
 TYPE_SECRET: Literal["secret"] = "secret"
 
 TYPE_CERTIFICATE: Literal["certificate"] = "certificate"
@@ -117,7 +115,11 @@ TYPE_SCALE: Literal["scale"] = "scale"
 
 TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
 
-TYPE_CLEANUP_RULE: Literal["cleanup_rule"] = "cleanup_rule"
+TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
+
+TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
+
+TYPE_ARC_FOLDER: Literal["arc_folder"] = "arc_folder"
 
 
 Type = Literal[
@@ -152,7 +154,6 @@ Type = Literal[
     "ni_chassis",
     "ni_device",
     "opcua_server",
-    "arc_directory",
     "secret",
     "certificate",
     "color",
@@ -173,5 +174,9 @@ Type = Literal[
     "commit",
     "scale",
     "git_remote",
-    "cleanup_rule",
+    "retention_rule",
+    "text_style",
+    "arc_folder",
 ]
+
+Name: TypeAlias = str

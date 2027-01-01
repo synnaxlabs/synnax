@@ -674,9 +674,8 @@ export const Fields = ({ path, encoding }: FieldsProps): ReactElement => {
   const handleChange = (next: Input.TableCell[][]) => {
     const updated = fieldsFromRows(encoding, columns, own, rows, next);
     const entries = deep.widen<unknown>(path);
-    own.forEach((field, i) =>
-      writeField(ctx, entries[field.key], field, followName(field, updated[i])),
-    );
+    for (const [i, field] of own.entries())
+      writeField(ctx, entries[field.key], field, followName(field, updated[i]));
     if (updated.length <= own.length) return;
     const added = updated.slice(own.length);
     setCreated((prev) => [...prev, ...added.map(({ key }) => key)]);
@@ -781,7 +780,7 @@ interface ConversionProps {
   commanded?: boolean;
 }
 
-const WRITE_CONVERSION = "The task sends (value − offset) ÷ scale.";
+const WRITE_CONVERSION = "The task sends (value − offset) ÷ scale";
 
 /** The scale with the offset beside it, then the units. */
 const Conversion = ({ path, commanded = false }: ConversionProps): ReactElement => (

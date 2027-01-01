@@ -20,24 +20,30 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb";
 
 // Chassis is an NI chassis that holds device modules.
 message Chassis {
-  reserved 9;
+  reserved 11;
   // key uniquely identifies the chassis.
   string key = 1;
+  // handle names the chassis in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack the chassis is connected to.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the chassis.
-  string name = 3;
+  string name = 4;
   // serial is the serial number of the chassis. Empty on simulated hardware.
-  string serial = 4;
+  string serial = 5;
   // resource_name is the NI-MAX resource name of the chassis, a GUID that survives
   // renames.
-  string resource_name = 5;
+  string resource_name = 6;
+  // alias is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
+  // every scan, so it follows a rename. Empty when NI MAX has none.
+  string alias = 7;
   // model is the product name of the chassis.
-  string model = 6;
+  string model = 8;
   // status is the current operational status of the chassis.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 9;
   // group is the group the chassis sits in, if any.
-  optional string group = 8;
+  optional string group = 10;
 }
 message WhereList {
   repeated Where values = 1;
@@ -72,7 +78,7 @@ message GroupKeyList {
 
 // Where is a filter that selects NI chassis.
 message Where {
-  reserved 12;
+  reserved 14;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -81,20 +87,24 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // serial selects by serial.
-  optional .x.filter.pb.String serial = 6;
+  optional .x.filter.pb.String serial = 7;
   // resource_name selects by resource_name.
-  optional .x.filter.pb.String resource_name = 7;
+  optional .x.filter.pb.String resource_name = 8;
+  // alias selects by alias.
+  optional .x.filter.pb.String alias = 9;
   // model selects by model.
-  optional .x.filter.pb.String model = 8;
+  optional .x.filter.pb.String model = 10;
   // rack selects by rack.
-  optional RackKeySet rack = 9;
+  optional RackKeySet rack = 11;
   // groups matches the chassis in any of the given groups.
-  GroupKeyList groups = 10;
+  GroupKeyList groups = 12;
   // grouped matches the chassis in a group, or in no group when false.
-  optional bool grouped = 11;
+  optional bool grouped = 13;
 }
 
 // StatusDetails identifies the chassis and rack that a status pertains to.
@@ -114,6 +124,8 @@ message Identity {
   // resource_name is the NI-MAX resource name of the chassis, a GUID that survives
   // renames.
   string resource_name = 3;
+  // alias is the NI-MAX alias of the chassis, such as cDAQ1.
+  string alias = 4;
   // model is the product name of the chassis.
-  string model = 4;
+  string model = 5;
 }

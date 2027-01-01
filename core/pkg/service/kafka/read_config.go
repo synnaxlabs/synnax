@@ -85,25 +85,19 @@ func (r readResolver) resolve(
 }
 
 // hash writes to h the payload of each ICD message that an enabled record of cfg reads,
-// and the data type of each channel that it binds, so an edit to the format of one or a
-// change to the data type of a channel changes the config hash of the task.
+// so an edit to the format of one changes the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	reads := readsOf(cfg)
-	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
-		return err
-	}
-	return r.reads.HashChannels(ctx, snap, h, reads)
+	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 
 // checkReferences checks each enabled record of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the record binds a field, and that each scale takes the unit of
-// its field.
+// that each message of the record binds a field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -113,6 +107,16 @@ func (r readResolver) checkReferences(
 		return err
 	}
 	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the records of cfg each binding of a field that its
@@ -200,5 +204,7 @@ func readOf(t, i int, topic string, rec ReadRecord) read.Read {
 		Name:     strings.Join(names, ": "),
 		ICD:      rec.ICD,
 		Messages: rec.Messages,
+		// The values of several records can stream to one virtual channel.
+		VirtualShared: true,
 	}
 }

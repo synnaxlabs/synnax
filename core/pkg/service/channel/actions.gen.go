@@ -29,6 +29,10 @@ const (
 	ActionTypeMove = "move"
 	// ActionTypeRename is the Type of an Action that carries RenamePayload.
 	ActionTypeRename = "rename"
+	// ActionTypeSetUnit is the Type of an Action that carries SetUnitPayload.
+	ActionTypeSetUnit = "set_unit"
+	// ActionTypeLabelUnit is the Type of an Action that carries LabelUnitPayload.
+	ActionTypeLabelUnit = "label_unit"
 )
 
 // CreatePayload replaces the channel with the given created state. Emitted by the Core
@@ -56,16 +60,31 @@ type RenamePayload struct {
 	Name Name `json:"name" msgpack:"name"`
 }
 
+// SetUnitPayload changes the unit of the new samples of the channel. The samples that
+// it has keep theirs. Each program, screen, and limit that uses the channel keeps the
+// unit that its numbers are in. To correct a wrong unit, use LabelUnit.
+type SetUnitPayload struct {
+	Unit string `json:"unit" msgpack:"unit"`
+}
+
+// LabelUnitPayload corrects the text of a unit of the channel. No sample changes.
+type LabelUnitPayload struct {
+	Key  UnitKey `json:"key" msgpack:"key"`
+	Unit string  `json:"unit" msgpack:"unit"`
+}
+
 // Action is a discriminated union for all Channel mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
-	Rename *RenamePayload `json:"rename,omitzero" msgpack:"rename,omitempty"`
+	Type      string            `json:"type" msgpack:"type"`
+	Create    *CreatePayload    `json:"create,omitzero" msgpack:"create,omitempty"`
+	Set       *SetPayload       `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove    *RemovePayload    `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert    *InsertPayload    `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move      *MovePayload      `json:"move,omitzero" msgpack:"move,omitempty"`
+	Rename    *RenamePayload    `json:"rename,omitzero" msgpack:"rename,omitempty"`
+	SetUnit   *SetUnitPayload   `json:"set_unit,omitzero" msgpack:"set_unit,omitempty"`
+	LabelUnit *LabelUnitPayload `json:"label_unit,omitzero" msgpack:"label_unit,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -106,6 +125,16 @@ func Reduce(state Channel, actions ...Action) (Channel, error) {
 				return Channel{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Rename.Handle(state)
+		case ActionTypeSetUnit:
+			if a.SetUnit == nil {
+				return Channel{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetUnit.Handle(state)
+		case ActionTypeLabelUnit:
+			if a.LabelUnit == nil {
+				return Channel{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.LabelUnit.Handle(state)
 		default:
 			return Channel{}, union.UnknownVariant(a.Type)
 		}
@@ -144,4 +173,14 @@ func NewMoveAction(p MovePayload) Action {
 // NewRenameAction wraps a RenamePayload in an Action envelope.
 func NewRenameAction(p RenamePayload) Action {
 	return Action{Type: ActionTypeRename, Rename: &p}
+}
+
+// NewSetUnitAction wraps a SetUnitPayload in an Action envelope.
+func NewSetUnitAction(p SetUnitPayload) Action {
+	return Action{Type: ActionTypeSetUnit, SetUnit: &p}
+}
+
+// NewLabelUnitAction wraps a LabelUnitPayload in an Action envelope.
+func NewLabelUnitAction(p LabelUnitPayload) Action {
+	return Action{Type: ActionTypeLabelUnit, LabelUnit: &p}
 }

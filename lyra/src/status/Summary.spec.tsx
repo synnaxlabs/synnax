@@ -91,7 +91,7 @@ describe("Summary", () => {
           description="Run `synnax start` again."
         />,
       );
-      const code = c.getByText("synnax start");
+      const code = c.getByRole("code");
       expect(code.tagName).toBe("CODE");
       const description = code.parentElement;
       expect(description?.textContent).toBe("Run synnax start again.");

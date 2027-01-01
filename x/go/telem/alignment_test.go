@@ -52,24 +52,24 @@ var _ = Describe("Alignment", func() {
 	Describe("MarshalJSONTo", func() {
 		It("Should marshal the alignment as a JSON string", func() {
 			a := telem.NewAlignment(2, 1)
-			marshalled := MustSucceed(json.Marshal(a))
-			Expect(string(marshalled)).To(Equal(fmt.Sprintf(`"%v"`, uint64(a))))
+			marshaled := MustSucceed(json.Marshal(a))
+			Expect(string(marshaled)).To(Equal(fmt.Sprintf(`"%v"`, uint64(a))))
 		})
 	})
 
 	Describe("UnmarshalJSONFrom", func() {
 		It("Should unmarshal the alignment from a JSON string", func() {
 			a := telem.NewAlignment(2, 1)
-			marshalled := MustSucceed(json.Marshal(a))
-			var unmarshalled telem.Alignment
-			Expect(json.Unmarshal(marshalled, &unmarshalled)).To(Succeed())
-			Expect(unmarshalled).To(Equal(a))
+			marshaled := MustSucceed(json.Marshal(a))
+			var unmarshaled telem.Alignment
+			Expect(json.Unmarshal(marshaled, &unmarshaled)).To(Succeed())
+			Expect(unmarshaled).To(Equal(a))
 		})
 
 		It("Should unmarshal the alignment from a number", func() {
-			var unmarshalled telem.Alignment
-			Expect(json.Unmarshal([]byte("123"), &unmarshalled)).To(Succeed())
-			Expect(unmarshalled).To(Equal(telem.Alignment(123)))
+			var unmarshaled telem.Alignment
+			Expect(json.Unmarshal([]byte("123"), &unmarshaled)).To(Succeed())
+			Expect(unmarshaled).To(Equal(telem.Alignment(123)))
 		})
 
 		It(

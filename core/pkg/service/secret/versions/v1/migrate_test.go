@@ -41,8 +41,15 @@ var _ = Describe("NewMigration", func() {
 		).
 			To(Succeed())
 		Expect(got).To(ConsistOf(
-			v1.Secret{Variant: v1.FileSecret{Base: file, Filename: "k.pem", Rack: 7}},
-			v1.Secret{Variant: v1.StoredSecret{Base: stored, Value: []byte{1, 2}}},
+			v1.Secret{Variant: v1.FileSecret{
+				Base:     v1.Base{Key: file.Key, Name: file.Name},
+				Filename: "k.pem",
+				Rack:     7,
+			}},
+			v1.Secret{Variant: v1.StoredSecret{
+				Base:  v1.Base{Key: stored.Key, Name: "Password"},
+				Value: []byte{1, 2},
+			}},
 		))
 	})
 })

@@ -35,136 +35,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Read binds a tag to the channel that holds its samples.
-type Read struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-	// or Temps[3].
-	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	// channel is the channel that holds the samples of the tag.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Read) Reset() {
-	*x = Read{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Read) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Read) ProtoMessage() {}
-
-func (x *Read) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Read.ProtoReflect.Descriptor instead.
-func (*Read) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *Read) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Read) GetTag() string {
-	if x != nil {
-		return x.Tag
-	}
-	return ""
-}
-
-func (x *Read) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
-// Write binds a tag to the channel that commands it.
-type Write struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-	// or Temps[3].
-	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	// channel is the channel that commands the tag.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Write) Reset() {
-	*x = Write{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Write) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Write) ProtoMessage() {}
-
-func (x *Write) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Write.ProtoReflect.Descriptor instead.
-func (*Write) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *Write) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Write) GetTag() string {
-	if x != nil {
-		return x.Tag
-	}
-	return ""
-}
-
-func (x *Write) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
 // StatusDetails identifies the controller and rack that a status pertains to.
 type StatusDetails struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -180,7 +50,7 @@ type StatusDetails struct {
 
 func (x *StatusDetails) Reset() {
 	*x = StatusDetails{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[2]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -192,7 +62,7 @@ func (x *StatusDetails) String() string {
 func (*StatusDetails) ProtoMessage() {}
 
 func (x *StatusDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[2]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -205,7 +75,7 @@ func (x *StatusDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusDetails.ProtoReflect.Descriptor instead.
 func (*StatusDetails) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *StatusDetails) GetRack() uint32 {
@@ -235,31 +105,30 @@ type Controller struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the controller.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the controller in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver connects to the controller.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the controller.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// address is the address of the controller, or of the Ethernet module in its chassis.
 	// An absent port takes 44818.
-	Address *pb.Address `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
+	Address *pb.Address `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`
 	// path is the CIP path from the address to the controller, as pairs of a port and an
 	// address. 1,0 is the backplane and slot 0.
-	Path string `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
-	// reads bind the tags that read tasks sample to channels.
-	Reads []*Read `protobuf:"bytes,6,rep,name=reads,proto3" json:"reads,omitempty"`
-	// writes bind the tags that write tasks command to channels.
-	Writes []*Write `protobuf:"bytes,7,rep,name=writes,proto3" json:"writes,omitempty"`
+	Path string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
 	// status is the current connection status of the controller.
-	Status *pb1.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb1.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the controller sits in, if any.
-	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Controller) Reset() {
 	*x = Controller{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[3]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -271,7 +140,7 @@ func (x *Controller) String() string {
 func (*Controller) ProtoMessage() {}
 
 func (x *Controller) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[3]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -284,12 +153,19 @@ func (x *Controller) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Controller.ProtoReflect.Descriptor instead.
 func (*Controller) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Controller) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Controller) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -322,20 +198,6 @@ func (x *Controller) GetPath() string {
 	return ""
 }
 
-func (x *Controller) GetReads() []*Read {
-	if x != nil {
-		return x.Reads
-	}
-	return nil
-}
-
-func (x *Controller) GetWrites() []*Write {
-	if x != nil {
-		return x.Writes
-	}
-	return nil
-}
-
 func (x *Controller) GetStatus() *pb1.Status {
 	if x != nil {
 		return x.Status
@@ -359,7 +221,7 @@ type WhereList struct {
 
 func (x *WhereList) Reset() {
 	*x = WhereList{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[4]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -371,7 +233,7 @@ func (x *WhereList) String() string {
 func (*WhereList) ProtoMessage() {}
 
 func (x *WhereList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[4]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -384,7 +246,7 @@ func (x *WhereList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhereList.ProtoReflect.Descriptor instead.
 func (*WhereList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *WhereList) GetValues() []*Where {
@@ -403,7 +265,7 @@ type UuidList struct {
 
 func (x *UuidList) Reset() {
 	*x = UuidList{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[5]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -415,7 +277,7 @@ func (x *UuidList) String() string {
 func (*UuidList) ProtoMessage() {}
 
 func (x *UuidList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[5]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -428,7 +290,7 @@ func (x *UuidList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidList.ProtoReflect.Descriptor instead.
 func (*UuidList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *UuidList) GetValues() []string {
@@ -452,7 +314,7 @@ type UuidSet struct {
 
 func (x *UuidSet) Reset() {
 	*x = UuidSet{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[6]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -464,7 +326,7 @@ func (x *UuidSet) String() string {
 func (*UuidSet) ProtoMessage() {}
 
 func (x *UuidSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[6]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -477,7 +339,7 @@ func (x *UuidSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidSet.ProtoReflect.Descriptor instead.
 func (*UuidSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *UuidSet) GetEq() string {
@@ -503,7 +365,7 @@ type RackKeyList struct {
 
 func (x *RackKeyList) Reset() {
 	*x = RackKeyList{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[7]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +377,7 @@ func (x *RackKeyList) String() string {
 func (*RackKeyList) ProtoMessage() {}
 
 func (x *RackKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[7]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +390,7 @@ func (x *RackKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeyList.ProtoReflect.Descriptor instead.
 func (*RackKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RackKeyList) GetValues() []uint32 {
@@ -552,7 +414,7 @@ type RackKeySet struct {
 
 func (x *RackKeySet) Reset() {
 	*x = RackKeySet{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[8]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +426,7 @@ func (x *RackKeySet) String() string {
 func (*RackKeySet) ProtoMessage() {}
 
 func (x *RackKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[8]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +439,7 @@ func (x *RackKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeySet.ProtoReflect.Descriptor instead.
 func (*RackKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RackKeySet) GetEq() uint32 {
@@ -603,7 +465,7 @@ type GroupKeyList struct {
 
 func (x *GroupKeyList) Reset() {
 	*x = GroupKeyList{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[9]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -615,7 +477,7 @@ func (x *GroupKeyList) String() string {
 func (*GroupKeyList) ProtoMessage() {}
 
 func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[9]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -628,7 +490,7 @@ func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
 func (*GroupKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{9}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GroupKeyList) GetValues() []string {
@@ -649,21 +511,23 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb2.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb2.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the controllers in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the controllers in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[10]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +539,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[10]
+	mi := &file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +552,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{10}
+	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -715,6 +579,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb2.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -751,35 +622,26 @@ var File_core_pkg_service_logix_controller_pb_logix_controller_proto protoreflec
 
 const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc = "" +
 	"\n" +
-	";core/pkg/service/logix/controller/pb/logix_controller.proto\x12\x1bservice.logix_controller.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\"D\n" +
-	"\x04Read\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x10\n" +
-	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"E\n" +
-	"\x05Write\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x10\n" +
-	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"a\n" +
+	";core/pkg/service/logix/controller/pb/logix_controller.proto\x12\x1bservice.logix_controller.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\"a\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1e\n" +
 	"\n" +
 	"controller\x18\x02 \x01(\tR\n" +
 	"controller\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x8d\x02\n" +
 	"\n" +
 	"Controller\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12+\n" +
-	"\aaddress\x18\x04 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x12\n" +
-	"\x04path\x18\x05 \x01(\tR\x04path\x127\n" +
-	"\x05reads\x18\x06 \x03(\v2!.service.logix_controller.pb.ReadR\x05reads\x12:\n" +
-	"\x06writes\x18\a \x03(\v2\".service.logix_controller.pb.WriteR\x06writes\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12+\n" +
+	"\aaddress\x18\x05 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x12\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\x126\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\n" +
-	"\x10\v\"G\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"G\n" +
 	"\tWhereList\x12:\n" +
 	"\x06values\x18\x01 \x03(\v2\".service.logix_controller.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -796,23 +658,25 @@ const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc =
 	"\x02in\x18\x02 \x01(\v2(.service.logix_controller.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xf7\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xb4\x04\n" +
 	"\x05Where\x128\n" +
 	"\x03and\x18\x01 \x01(\v2&.service.logix_controller.pb.WhereListR\x03and\x126\n" +
 	"\x02or\x18\x02 \x01(\v2&.service.logix_controller.pb.WhereListR\x02or\x129\n" +
 	"\x03not\x18\x03 \x01(\v2\".service.logix_controller.pb.WhereH\x00R\x03not\x88\x01\x01\x12;\n" +
-	"\x03key\x18\x04 \x01(\v2$.service.logix_controller.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12@\n" +
-	"\x04rack\x18\x06 \x01(\v2'.service.logix_controller.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12A\n" +
-	"\x06groups\x18\a \x01(\v2).service.logix_controller.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2$.service.logix_controller.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12@\n" +
+	"\x04rack\x18\a \x01(\v2'.service.logix_controller.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12A\n" +
+	"\x06groups\x18\b \x01(\v2).service.logix_controller.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\t\x10\n" +
-	"B\xff\x01\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\vB\xff\x01\n" +
 	"\x1fcom.service.logix_controller.pbB\x14LogixControllerProtoP\x01Z<github.com/synnaxlabs/synnax/pkg/service/logix/controller/pb\xa2\x02\x03SLP\xaa\x02\x1aService.LogixController.Pb\xca\x02\x1aService\\LogixController\\Pb\xe2\x02&Service\\LogixController\\Pb\\GPBMetadata\xea\x02\x1cService::LogixController::Pbb\x06proto3"
 
 var (
@@ -827,43 +691,40 @@ func file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescGZI
 	return file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDescData
 }
 
-var file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_core_pkg_service_logix_controller_pb_logix_controller_proto_goTypes = []any{
-	(*Read)(nil),          // 0: service.logix_controller.pb.Read
-	(*Write)(nil),         // 1: service.logix_controller.pb.Write
-	(*StatusDetails)(nil), // 2: service.logix_controller.pb.StatusDetails
-	(*Controller)(nil),    // 3: service.logix_controller.pb.Controller
-	(*WhereList)(nil),     // 4: service.logix_controller.pb.WhereList
-	(*UuidList)(nil),      // 5: service.logix_controller.pb.UuidList
-	(*UuidSet)(nil),       // 6: service.logix_controller.pb.UuidSet
-	(*RackKeyList)(nil),   // 7: service.logix_controller.pb.RackKeyList
-	(*RackKeySet)(nil),    // 8: service.logix_controller.pb.RackKeySet
-	(*GroupKeyList)(nil),  // 9: service.logix_controller.pb.GroupKeyList
-	(*Where)(nil),         // 10: service.logix_controller.pb.Where
-	(*pb.Address)(nil),    // 11: x.net.pb.Address
-	(*pb1.Status)(nil),    // 12: service.status.pb.Status
-	(*pb2.String)(nil),    // 13: x.filter.pb.String
+	(*StatusDetails)(nil), // 0: service.logix_controller.pb.StatusDetails
+	(*Controller)(nil),    // 1: service.logix_controller.pb.Controller
+	(*WhereList)(nil),     // 2: service.logix_controller.pb.WhereList
+	(*UuidList)(nil),      // 3: service.logix_controller.pb.UuidList
+	(*UuidSet)(nil),       // 4: service.logix_controller.pb.UuidSet
+	(*RackKeyList)(nil),   // 5: service.logix_controller.pb.RackKeyList
+	(*RackKeySet)(nil),    // 6: service.logix_controller.pb.RackKeySet
+	(*GroupKeyList)(nil),  // 7: service.logix_controller.pb.GroupKeyList
+	(*Where)(nil),         // 8: service.logix_controller.pb.Where
+	(*pb.Address)(nil),    // 9: x.net.pb.Address
+	(*pb1.Status)(nil),    // 10: service.status.pb.Status
+	(*pb2.String)(nil),    // 11: x.filter.pb.String
 }
 var file_core_pkg_service_logix_controller_pb_logix_controller_proto_depIdxs = []int32{
-	11, // 0: service.logix_controller.pb.Controller.address:type_name -> x.net.pb.Address
-	0,  // 1: service.logix_controller.pb.Controller.reads:type_name -> service.logix_controller.pb.Read
-	1,  // 2: service.logix_controller.pb.Controller.writes:type_name -> service.logix_controller.pb.Write
-	12, // 3: service.logix_controller.pb.Controller.status:type_name -> service.status.pb.Status
-	10, // 4: service.logix_controller.pb.WhereList.values:type_name -> service.logix_controller.pb.Where
-	5,  // 5: service.logix_controller.pb.UuidSet.in:type_name -> service.logix_controller.pb.UuidList
-	7,  // 6: service.logix_controller.pb.RackKeySet.in:type_name -> service.logix_controller.pb.RackKeyList
-	4,  // 7: service.logix_controller.pb.Where.and:type_name -> service.logix_controller.pb.WhereList
-	4,  // 8: service.logix_controller.pb.Where.or:type_name -> service.logix_controller.pb.WhereList
-	10, // 9: service.logix_controller.pb.Where.not:type_name -> service.logix_controller.pb.Where
-	6,  // 10: service.logix_controller.pb.Where.key:type_name -> service.logix_controller.pb.UuidSet
-	13, // 11: service.logix_controller.pb.Where.name:type_name -> x.filter.pb.String
-	8,  // 12: service.logix_controller.pb.Where.rack:type_name -> service.logix_controller.pb.RackKeySet
-	9,  // 13: service.logix_controller.pb.Where.groups:type_name -> service.logix_controller.pb.GroupKeyList
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	9,  // 0: service.logix_controller.pb.Controller.address:type_name -> x.net.pb.Address
+	10, // 1: service.logix_controller.pb.Controller.status:type_name -> service.status.pb.Status
+	8,  // 2: service.logix_controller.pb.WhereList.values:type_name -> service.logix_controller.pb.Where
+	3,  // 3: service.logix_controller.pb.UuidSet.in:type_name -> service.logix_controller.pb.UuidList
+	5,  // 4: service.logix_controller.pb.RackKeySet.in:type_name -> service.logix_controller.pb.RackKeyList
+	2,  // 5: service.logix_controller.pb.Where.and:type_name -> service.logix_controller.pb.WhereList
+	2,  // 6: service.logix_controller.pb.Where.or:type_name -> service.logix_controller.pb.WhereList
+	8,  // 7: service.logix_controller.pb.Where.not:type_name -> service.logix_controller.pb.Where
+	4,  // 8: service.logix_controller.pb.Where.key:type_name -> service.logix_controller.pb.UuidSet
+	11, // 9: service.logix_controller.pb.Where.handle:type_name -> x.filter.pb.String
+	11, // 10: service.logix_controller.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 11: service.logix_controller.pb.Where.rack:type_name -> service.logix_controller.pb.RackKeySet
+	7,  // 12: service.logix_controller.pb.Where.groups:type_name -> service.logix_controller.pb.GroupKeyList
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_logix_controller_pb_logix_controller_proto_init() }
@@ -871,17 +732,17 @@ func file_core_pkg_service_logix_controller_pb_logix_controller_proto_init() {
 	if File_core_pkg_service_logix_controller_pb_logix_controller_proto != nil {
 		return
 	}
-	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[3].OneofWrappers = []any{}
+	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[1].OneofWrappers = []any{}
+	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[4].OneofWrappers = []any{}
 	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[8].OneofWrappers = []any{}
-	file_core_pkg_service_logix_controller_pb_logix_controller_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc), len(file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

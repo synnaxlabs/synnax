@@ -33,11 +33,13 @@ import type { ReactElement, ReactNode } from "react";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Export } from "@/platform/export";
+import { Handle } from "@/platform/handle";
 import { Import } from "@/platform/import";
 import { LinePlot } from "@/platform/lineplot";
 import { Link } from "@/platform/link";
 import { Log } from "@/platform/log";
 import { Modals } from "@/platform/modals";
+import { Retention } from "@/platform/retention";
 import { Schematic } from "@/platform/schematic";
 import { Table } from "@/platform/table";
 import { Tree } from "@/platform/tree";
@@ -111,7 +113,10 @@ export const ContextMenu = ({
       {primaryMenuItems}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Handle.ChangeMenuItem id={project.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {single != null && (
@@ -189,6 +194,12 @@ export const ContextMenu = ({
         </>
       )}
       {extraMenuItems}
+      {single != null && (
+        <Retention.RuleMenuItem
+          id={project.resourceID(single.key)}
+          name={single.name}
+        />
+      )}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={() => handleDelete(keys)} />}
       <Menu.Divider />

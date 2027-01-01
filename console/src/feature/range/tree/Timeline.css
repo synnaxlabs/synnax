@@ -30,8 +30,8 @@
     min-height: 5rem;
 
     /* Spans the list's side padding, so its columns line up with the lanes. */
-    margin: 0 -1rem;
-    padding: 0 3rem 0 2rem;
+    margin: 0 calc(var(--pluto-scrollbar-width) - 1rem) 0 -1rem;
+    padding: 0 calc(3rem - var(--pluto-scrollbar-width)) 0 2rem;
     border-bottom: var(--pluto-border-width) solid var(--pluto-gray-l6);
     background: var(--console-range-timeline-bg);
 }
@@ -42,8 +42,9 @@
     display: flex;
     flex-shrink: 0;
     height: 1rem;
-    margin: 0 -1rem;
-    padding: 0 3rem 0 calc(2rem + var(--console-range-timeline-label));
+    margin: 0 calc(var(--pluto-scrollbar-width) - 1rem) 0 -1rem;
+    padding: 0 calc(3rem - var(--pluto-scrollbar-width)) 0
+        calc(2rem + var(--console-range-timeline-label));
 }
 
 .console-range-timeline__label {
@@ -142,7 +143,7 @@
 }
 
 .console-range-timeline__bar {
-    --console-range-bar: var(--console-range-color, var(--pluto-gray-l8));
+    --console-range-bar: var(--console-range-color, var(--pluto-gray-l9));
     --console-range-bar-from: calc(
         var(--console-range-bar-start) - var(--console-range-timeline-start)
     );
@@ -182,15 +183,6 @@
 
     &:hover {
         background: color-mix(in srgb, var(--console-range-bar) 38%, transparent);
-    }
-}
-
-.console-range-timeline__bar--plain {
-    border-color: var(--pluto-gray-l8);
-    background: var(--pluto-gray-l5);
-
-    &:hover {
-        background: var(--pluto-gray-l6);
     }
 }
 

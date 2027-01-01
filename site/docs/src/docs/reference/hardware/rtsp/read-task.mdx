@@ -8,7 +8,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An RTSP read task reads one stream of a camera into a video channel. Before you start,
@@ -36,13 +36,9 @@ An RTSP read task reads one stream of a camera into a video channel. Before you 
    the camera lists the path of each stream.
 3. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for the stream and names it after the camera, such as
-`Test_stand_camera_video`. **Channel** shows the name. The camera keeps the channel of
-each path, so a new task on the same path writes to the same channel. To let go of a
-channel that you no longer need, right-click the camera, select **Edit connection**, and
-remove its stream. You can then delete the channel. The Console asks first when a task
-reads that stream, because the task cannot start again until you click **Deploy and
-start** in its form.
+The Core creates a channel for the stream and names it after the camera, such as
+`Test_stand_camera_video`. The task keeps the channel, also when you change the path. To
+write to a video channel that exists, select it in **Channel**.
 
 Do not put a password in the path, because everyone who can see the task can read it.
 Set the login on the camera.
@@ -50,11 +46,8 @@ Set the login on the camera.
   </Fragment>
   <Fragment slot="python">
 
-Create the channel, and give it to the task with the path of the stream. The camera
-keeps the channel of each path, so a later task on the same path needs no channel. A
-task with another channel moves every task on that path to it. A task that runs keeps
-its channel until you
-[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
+Create the channel, and give it to the task with the path of the stream. Without a
+channel, each new task on the path gets a channel of its own.
 
 ```python
 from synnax import rtsp
@@ -78,7 +71,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-Create the channel, and bind it to the path of the stream on the camera.
+Create the channel, and give it to the task with the path of the stream.
 
 ```typescript
 import { rtsp } from "@synnaxlabs/client";
@@ -90,20 +83,16 @@ const video = await client.channels.create({
   name: "test_stand_camera_video",
   dataType: "video",
 });
-const path = "/Streaming/Channels/101";
-await client.rtsp.cameras.dispatch(
-  camera.key,
-  rtsp.camera.insert({
-    path: ["reads"],
-    value: { key: crypto.randomUUID(), path, channel: video.key },
-  }),
-);
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Test stand camera",
   rack: camera.rack,
   type: "rtsp_read",
-  config: rtsp.readConfigZ.parse({ device: camera.key, path }),
+  config: rtsp.readConfigZ.parse({
+    device: camera.key,
+    path: "/Streaming/Channels/101",
+    channel: video.key,
+  }),
 });
 await task.start();
 ```
@@ -118,7 +107,8 @@ await task.start();
 | Field                  | Default | Notes                                                                                        |
 | ---------------------- | ------- | -------------------------------------------------------------------------------------------- |
 | `device`               |         | The key of the camera.                                                                       |
-| `path`                 |         | The path of the stream. The camera must bind it to a video channel that is not virtual.      |
+| `path`                 |         | The path of the stream.                                                                      |
+| `channel`              |         | The key of the video channel that takes the stream. It cannot be virtual.                    |
 | `data_saving_disabled` | `false` | Streams the video and stores none. See [Data saving](/reference/hardware/tasks#data-saving). |
 | `auto_start`           | `false` | Starts the task each time the Core starts.                                                   |
 
@@ -152,7 +142,7 @@ which one. The task keeps trying.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["The camera needs a login", "The camera refused the user name or the password"]}>
+<Problem.Item message={["The camera needs a login", "The camera refused the username or the password"]}>
 <Problem.Cause>
 
 The camera has no login in Synnax, or its username or password is wrong.

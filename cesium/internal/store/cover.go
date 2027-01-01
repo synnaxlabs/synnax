@@ -12,6 +12,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -364,11 +365,10 @@ func (e *Engine) unlink(dead []state.Dead) ([]channel.Key, error) {
 // can start until the orphan pass ends. A failed scan leaves the files of each key
 // it could not count, or all old files when files is nil.
 func (e *Engine) countOldFiles(files map[OldFile]int, unread set.Set[channel.Key]) {
-	for f := range files {
-		if unread.Contains(f.Key) {
-			delete(files, f)
-		}
-	}
+	maps.DeleteFunc(
+		files,
+		func(f OldFile, _ int) bool { return unread.Contains(f.Key) },
+	)
 	e.Cover.Lock()
 	if files == nil {
 		files = make(map[OldFile]int)

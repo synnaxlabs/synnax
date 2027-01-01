@@ -45,7 +45,7 @@ var _ = Describe("OpenService", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(res).To(Equal(view.View{Variant: view.StatusView{
 			Base: view.Base{Key: key, Name: "Old"},
-			Sort: view.StatusSortNewest,
+			Sort: view.StatusSortSeverity,
 		}}))
 	})
 })

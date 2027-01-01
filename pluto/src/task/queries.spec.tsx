@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, status, task } from "@synnaxlabs/client";
+import { rack, status, task } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { deep, id, map } from "@synnaxlabs/x";
+import { deep, id, map, TimeStamp } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -661,6 +661,39 @@ describe("queries", () => {
         expect(result.current.status.message).toEqual("Sent task commands");
         expect(result.current.data).toHaveLength(1);
       });
+    });
+
+    it("should report no failure for a start that a stop replaces", async () => {
+      const r = await client.racks.create({ name: `starting ${id.create()}` });
+      const t = await r.createTask({
+        name: `test ${id.create()}`,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      await client.statuses.set({
+        owner: rack.resourceID(r.key),
+        name: "Rack Status",
+        variant: "loading",
+        message: "Driver is starting",
+        time: TimeStamp.now(),
+        details: { running: false },
+      });
+      await client.tasks.retrieve({ key: t.key, includeStatus: true });
+      const { result } = renderHook(() => Task.useCommand(), { wrapper });
+      let start: Promise<boolean> | undefined;
+      act(() => {
+        start = result.current.updateAsync({ task: t.key, type: "start" });
+      });
+      await waitFor(() =>
+        expect(client.statuses.ownedBy(task.resourceID(t.key))?.message).toBe(
+          "Waiting for the Driver to start",
+        ),
+      );
+      await act(async () => {
+        await client.tasks.executeCommand({ task: t.key, type: "stop" });
+        expect(await start).toBe(false);
+      });
+      expect(result.current.variant).toBe("success");
     });
   });
 });

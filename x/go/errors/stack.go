@@ -10,12 +10,11 @@
 package errors
 
 import (
+	"cmp"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/cockroachdb/errors"
-	"github.com/samber/lo"
 )
 
 // GetStackTrace attempts to pull the stack trace from the given error. If the stack
@@ -34,47 +33,26 @@ func (s *StackTrace) String() string {
 	return b.String()
 }
 
-func mustPrintf(w io.Writer, format string, a ...any) {
-	lo.Must1(fmt.Fprintf(w, format, a...))
-}
-
 func (s *StackTrace) StringBuilder(b *strings.Builder) {
 	if s == nil || s.ReportableStackTrace == nil {
 		return
 	}
 	for _, f := range s.Frames {
-		funcName := f.Function
-		if funcName == "" {
-			funcName = f.Symbol
-		}
-		if funcName == "" {
-			funcName = "<unknown>"
-		}
-		mustPrintf(b, "%s", funcName)
-
+		b.WriteString(cmp.Or(f.Function, f.Symbol, "<unknown>"))
 		if f.Module != "" {
-			mustPrintf(b, " [%s]", f.Module)
+			fmt.Fprintf(b, " [%s]", f.Module)
 		}
-		mustPrintf(b, "\n\t")
-
-		switch {
-		case f.Filename != "":
-			mustPrintf(b, "%s", f.Filename)
-		case f.AbsPath != "":
-			mustPrintf(b, "%s", f.AbsPath)
-		default:
-			mustPrintf(b, "<unknown file>")
-		}
-
+		b.WriteString("\n\t")
+		b.WriteString(cmp.Or(f.Filename, f.AbsPath, "<unknown file>"))
 		if f.Lineno > 0 {
-			mustPrintf(b, ":%d", f.Lineno)
+			fmt.Fprintf(b, ":%d", f.Lineno)
 			if f.Colno > 0 {
-				mustPrintf(b, ":%d", f.Colno)
+				fmt.Fprintf(b, ":%d", f.Colno)
 			}
 		}
-		lo.Must(fmt.Fprintln(b))
+		b.WriteByte('\n')
 		if f.InstructionAddr != "" || f.SymbolAddr != "" {
-			mustPrintf(
+			fmt.Fprintf(
 				b,
 				"\t@ %s (symbol: %s, image: %s)\n",
 				f.InstructionAddr,

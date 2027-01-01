@@ -29,9 +29,9 @@ func newSupportFileCmd() *cobra.Command {
 		Long: "Saves one .zip file with what helps to find a problem of the Core: its " +
 			"version, the state of the service, the last 10 MB of the log, the crash " +
 			"log, the backups that updates made, the free disk space, and the config " +
-			"file with each secret removed. Run the command as an administrator. The " +
-			"file goes to the current folder unless you give a path. The command " +
-			"replaces no file, and it sends nothing.",
+			"file with each secret removed." + supportFileNote + " The file goes to the " +
+			"current folder unless you give a path. The command replaces no file, and " +
+			"it sends nothing.",
 		Example: "synnax service support-file support.zip",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -58,26 +58,15 @@ func newSupportFileCmd() *cobra.Command {
 // supportFile returns the support file of the Core service. It also works when the Core
 // does not run.
 func supportFile() ([]byte, error) {
-	if err := requireAdministrator(); err != nil {
+	info, statusErr := status()
+	sources, err := supportSources(info)
+	if err != nil {
 		return nil, err
 	}
-	info, statusErr := status()
-	cfg := installation.SupportFileConfig{
-		ConfigPath: info.ConfigPath,
-		ReadLog: func(limit int) ([]byte, error) {
-			return readLog(info.LogFile, limit)
-		},
+	files, err := installation.SupportFile(sources, installation.SupportFileConfig{
 		StateDir: StateDir(),
-		Data:     info.DataDir,
 		Describe: func() (string, error) { return describe(info), statusErr },
-	}
-	if info.LogFile != "" {
-		cfg.CrashLogPath = filepath.Join(
-			filepath.Dir(info.LogFile),
-			installation.CrashLogFile,
-		)
-	}
-	files, err := installation.SupportFile(cfg)
+	})
 	if err != nil {
 		return nil, err
 	}

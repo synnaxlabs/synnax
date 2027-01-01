@@ -29,9 +29,10 @@ const Latest = v1.Version
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "kafka.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
@@ -56,14 +57,18 @@ func decodeScanConfig(
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "kafka.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "kafka_cluster"},
 		{Path: "topics.*.records.*.icd", Type: "icd"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.channel", Type: "channel"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.scale", Type: "scale"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
@@ -94,8 +99,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "kafka.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "kafka_cluster"},
 		{Path: "targets.*.icd", Type: "icd"},
@@ -103,6 +109,12 @@ var WriteConfigLadder = imex.Ladder[WriteConfig]{
 			Path:     "targets.*.message.bindings.*.channel",
 			Type:     "channel",
 			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
 			Variants: []string{"channel"},
 		},
 	},

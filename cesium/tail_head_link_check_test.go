@@ -11,8 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"os"
-	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -78,15 +76,7 @@ var _ = Describe("Check: a torn key in a clock segment that the head names", fun
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		dir := MustSucceed(cp.Sub(channelKeyToPath(late)))
-		var names []string
-		for _, info := range MustSucceed(dir.List("")) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				names = append(names, info.Name())
-			}
-		}
-		Expect(names).To(HaveLen(1))
-		f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+		f := openSegment(cp, late)
 		Expect(MustSucceed(f.Stat()).Size()).To(Equal(int64(1600)))
 		Expect(f.Truncate(0)).To(Succeed())
 		Expect(f.Close()).To(Succeed())

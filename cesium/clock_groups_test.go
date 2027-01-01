@@ -73,7 +73,9 @@ var _ = Describe("ClockGroups", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		lease = &clockLease{}
 		start(ctx)
@@ -268,6 +270,52 @@ var _ = Describe("ClockGroups", func() {
 			disk.SetOptions()
 			Expect(db.LatestClockGroups(ctx, keys(d1, d2, d3))).
 				To(Equal([][]cesium.ChannelKey{{d1, d3}, {d2}}))
+		})
+	})
+
+	Describe("End", func() {
+		BeforeEach(func(ctx SpecContext) {
+			shut(ctx, wrote(ctx, 10, d1))
+			shut(ctx, wrote(ctx, 50, d1))
+			switchTwice(clock, taken)
+		})
+
+		It("Should tell which samples the DB reports as late after a delete in a part",
+			func(ctx SpecContext) {
+				// What is left ends at the second 10. What goes begins at 30.
+				Expect(db.DeleteTimeRange(
+					ctx, keys(d1), nil, (30 * telem.SecondTS).Range(60*telem.SecondTS),
+				)).To(Succeed())
+				Expect(db.End(d1)).To(Equal(10*telem.SecondTS + 1))
+				var late []telem.TimeRange
+				DeferCleanup(db.OnHistoryChange(func(
+					_ context.Context, c cesium.HistoryChange,
+				) {
+					if c.Key == d1 && c.Kind == cesium.HistoryAdded {
+						late = append(late, c.TimeRange)
+					}
+				}))
+				shut(ctx, wrote(ctx, 20, d1))
+				Expect(late).To(BeEmpty())
+				Expect(db.End(d1)).To(Equal(20*telem.SecondTS + 1))
+				shut(ctx, wrote(ctx, 15, d1))
+				Expect(late).To(Equal([]telem.TimeRange{
+					(15 * telem.SecondTS).Range(15*telem.SecondTS + 1),
+				}))
+			})
+
+		It("Should report a part that it cannot read", func(ctx SpecContext) {
+			// The DB keeps the parts that it wrote in memory, and a new one reads them.
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx)
+			disk.SetOptions(WithFailReadAt(partNames(disk)...))
+			Expect(db.End(d1)).To(Equal(50*telem.SecondTS + 1))
+			Eventually(faults).Should(Receive(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring("newest sample of channel")),
+			)))
+			disk.SetOptions()
 		})
 	})
 

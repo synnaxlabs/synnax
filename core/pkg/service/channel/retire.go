@@ -266,7 +266,7 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 		DataType:    telem.TimestampT,
 		Virtual:     index.Virtual,
 	}}
-	if err = w.create(ctx, &created, createOptions{replacesCounted: true}); err != nil {
+	if err = w.create(ctx, created, createOptions{replacesCounted: true}); err != nil {
 		return Channel{}, err
 	}
 	return created[0], nil

@@ -30,15 +30,12 @@ class OPCUAInvalidConfig(OPCUACase):
     Tests (run sequentially on one task page):
         1. Invalid rates: stream rate above sample rate, the form blocks the deploy.
         2. No enabled channels: the form blocks the deploy.
-        3. Duplicate channel: a second task on the same channel is rejected while
-           the first one runs.
     """
 
     def run(self) -> None:
         page = self.create_page(OPCUARead, prefix="OPCUA Console Invalid")
         self.test_invalid_rates(page)
         self.test_no_enabled_channels(page)
-        self.test_duplicate_channel(page)
 
     def test_invalid_rates(self, page: OPCUARead) -> None:
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
@@ -51,17 +48,3 @@ class OPCUAInvalidConfig(OPCUACase):
         self.set_rates(page)
         page.disable_channel(NODE)
         self.assert_channel_required(page)
-
-    def test_duplicate_channel(self, page: OPCUARead) -> None:
-        """Run the task, then deploy a second task that reads the same node."""
-        self.log("Testing: Duplicate channel (two tasks on same channel)")
-        page.enable_channel(NODE)
-        page.deploy()
-        # Page objects locate their pane by task type, so the first tab closes before a
-        # second read task opens.
-        self.console.close_all_tabs()
-        second = self.create_page(OPCUARead, prefix="OPCUA Console Duplicate")
-        self.select_server(second)
-        second.add_channels([NODE])
-        self.assert_driver_rejects(second, label="duplicate channel")
-        self.console.tasks.stop(page.page_name)

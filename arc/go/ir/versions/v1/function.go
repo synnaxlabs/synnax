@@ -76,7 +76,7 @@ func (f *Function) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err = xmsgpack.Unmarshal(raw, (*alias)(f)); err != nil {
 		return err
 	}
-	if len(f.Key) == 0 {
+	if f.Key == "" {
 		var legacy struct {
 			Key      string
 			Body     Body

@@ -302,7 +302,7 @@ var _ = Describe("Check", func() {
 			},
 			problem{
 				Path:    "messages.0.payload.identifier.id",
-				Message: "id 0x800 exceeds the maximum 0x7FF",
+				Message: "ID 0x800 exceeds the maximum 0x7FF",
 			},
 			problem{
 				Path:    "messages.1.name",

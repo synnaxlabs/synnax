@@ -37,7 +37,12 @@ export {
   type UntrustedCertificateOptions,
 } from "@/errors";
 export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
-export { HTTPClient, type HTTPClientConfig, REQUEST_SIZE_LIMIT } from "@/http";
+export {
+  HTTPClient,
+  type HTTPClientConfig,
+  REQUEST_SIZE_LIMIT,
+  RESPONSE_SIZE_LIMIT,
+} from "@/http";
 export type { Context, Middleware, Next } from "@/middleware";
 export type { Stream, StreamClient } from "@/stream";
 export { lost, type Replayable, type UnaryClient, unaryWithBreaker } from "@/unary";

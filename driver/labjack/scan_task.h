@@ -31,7 +31,7 @@
 #include "driver/common/sync.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/ljm/LJM_Utilities.h"
+#include "driver/labjack/ljm/LabJackM.h"
 #include "driver/labjack/store.h"
 
 namespace driver::labjack {
@@ -47,18 +47,17 @@ struct ScanTaskConfig : ::synnax::labjack::ScanConfig {
         ::synnax::labjack::ScanConfig(::synnax::labjack::ScanConfig::parse(cfg)) {}
 };
 
-/// @brief returns the typed model and empty ports of an LJM device type, or nothing
-/// when Synnax does not support the type.
-inline std::optional<std::pair<std::string, synnax::labjack::device::Ports>>
-typed_model(const int device_type) {
+/// @brief returns the typed model of an LJM device type, or nothing when Synnax does
+/// not support the type.
+inline std::optional<std::string> typed_model(const int device_type) {
     namespace lj = synnax::labjack::device;
     switch (device_type) {
         case LJM_dtT4:
-            return std::pair{std::string(lj::MODEL_T_4), lj::Ports{lj::T4Ports{}}};
+            return lj::MODEL_T_4;
         case LJM_dtT7:
-            return std::pair{std::string(lj::MODEL_T_7), lj::Ports{lj::T7Ports{}}};
+            return lj::MODEL_T_7;
         case LJM_dtT8:
-            return std::pair{std::string(lj::MODEL_T_8), lj::Ports{lj::T8Ports{}}};
+            return lj::MODEL_T_8;
         default:
             return std::nullopt;
     }
@@ -151,7 +150,7 @@ class Scanner final : public common::Scanner {
                 continue;
             }
             const auto serial_str = std::to_string(serial);
-            auto name = model->first;
+            auto name = *model;
             std::ranges::transform(name, name.begin(), ::toupper);
             name += "-" +
                     serial_str.substr(
@@ -162,8 +161,7 @@ class Scanner final : public common::Scanner {
                 .name = std::move(name),
                 .serial = serial,
                 .connection = std::move(*connection),
-                .model = std::move(model->first),
-                .ports = std::move(model->second),
+                .model = std::move(*model),
             });
         }
         return x::errors::NIL;

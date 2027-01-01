@@ -13,7 +13,10 @@
       "config": {
         "variant": "readout",
         "label": {
-          "level": "h5",
+          "text_style": {
+            "type": "named",
+            "key": "Label"
+          },
           "direction": "x",
           "max_inline_size": 150,
           "align": "center",
@@ -38,7 +41,10 @@
           "type": "named",
           "key": "Alarms.Alarm red"
         },
-        "level": "h4"
+        "text_style": {
+          "type": "named",
+          "key": "Readout"
+        }
       },
       "locked": false,
       "name": ""
@@ -53,7 +59,10 @@
       "config": {
         "variant": "symbol",
         "label": {
-          "level": "h5",
+          "text_style": {
+            "type": "named",
+            "key": "Label"
+          },
           "direction": "x",
           "max_inline_size": 150,
           "align": "center",

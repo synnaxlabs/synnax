@@ -13,6 +13,7 @@ import {
   type rack,
   rtsp,
   serial,
+  sift,
   task,
   tcp,
   udp,
@@ -29,11 +30,17 @@ import { createCalculation } from "@/feature/channel/testutil";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { TCP } from "@/feature/tcp";
+import { createServer } from "@/feature/tcp/testutil";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -157,6 +164,26 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(await reply(shown))).toBeTruthy();
   });
 
+  // A scanner notifies its replies only once its rack has a device.
+  const createController = async (rack: rack.Key) =>
+    await client.logix.controllers.create({
+      rack,
+      name: uniqueName("controller"),
+      address: { host: "plc.local" },
+    });
+  const createModbusServer = async (rack: rack.Key) =>
+    await client.modbus.servers.create({
+      rack,
+      name: uniqueName("modbus_server"),
+      connection: { transport: "tcp", address: { host: "plc.local" } },
+    });
+  const createOPCUAServer = async (rack: rack.Key) =>
+    await client.opcua.servers.create({
+      rack,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://plc.local:4840" },
+    });
+
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
     ["CAN", can.SCAN_TYPE, async () => {}],
@@ -180,12 +207,20 @@ describe("Notifications.useForward", () => {
           brokers: [{ host: "localhost", port: 9092 }],
         }),
     ],
+    ["Allen-Bradley", Logix.Controller.SCANNER.scanType, createController],
+    ["Modbus", Modbus.Device.SCAN_TYPE, createModbusServer],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["OPC UA", OPCUA.Device.SCAN_TYPE, createOPCUAServer],
+    ["RTSP", RTSP.Camera.SCANNER.scanType, async () => {}],
     ["Serial", serial.SCAN_TYPE, async () => {}],
+    ["Sift", sift.SCAN_TYPE, async () => {}],
+    ["TCP", TCP.Server.SCAN_TYPE, async () => {}],
+    ["UDP", UDP.Socket.SCAN_TYPE, async () => {}],
+    ["WebSocket", WebSocket.Server.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),
-      integrations: ["kafka"],
+      integrations: ["kafka", "logix"],
     });
     await connect(r.key);
     const create = async (type: string, internal: boolean): Promise<task.Task> =>
@@ -238,7 +273,7 @@ describe("Notifications.useForward", () => {
     });
     await renderForward();
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const s = await createTCPServer(client, r.key);
+    const s = await createServer(client, r.key);
     await settleWrites(client);
     const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
     await settleWrites(client);
@@ -304,7 +339,6 @@ describe("Notifications.useForward", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "dev1",
     });
     await settleWrites(client);

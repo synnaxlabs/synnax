@@ -6,9 +6,9 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import Image from "@/components/media/Image.astro";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A panel is one arrangement of tabs in a [project](/reference/visualize/projects). Each
@@ -21,7 +21,8 @@ top bar of the Console shows the panels of the project.
 ## Create and switch panels
 
 To create a panel, click <Icon.Add /> at the right of the panel selector. The Console
-opens a new panel named **New panel**.
+opens a new panel named **New panel**. When a panel of the project has that name, the
+new panel gets a number, such as **New panel (1)**.
 
 To switch panels, click the name of a panel in the panel selector. To change the order
 of the panels, drag a name to a new position. To create a panel and its tabs from a
@@ -35,7 +36,9 @@ Python or TypeScript script, see
 ## Rename and delete panels
 
 To rename a panel, double-click its name in the panel selector. Type the new name, then
-press **Enter**.
+press **Enter**. Two panels in a project cannot have the same name. When the name is
+taken, the panel keeps its old name, and the reason shows below it. Only a draft panel,
+whose name has a dashed border, can share its name.
 
 To delete a panel:
 
@@ -139,12 +142,12 @@ clears the selection.
 
 ## Keyboard shortcuts
 
-Press **Ctrl+/** (**Cmd+/** on macOS) to show the shortcuts that work now in the focused
-area and window. To change them, open the **Keyboard shortcuts** page of Settings. Click
-the keys of a command, then press the new keys. Click <Icon.Reset /> to get the default
-keys back, or **Reset all** for every command. Turn off **Single-key shortcuts**, such
-as **R** to rotate a symbol, when they get in the way of a screen reader or voice
-control.
+Press **Ctrl+/** (**Cmd+/** on macOS) to show the shortcuts that work now, grouped by
+what they do. To change them, click **Edit shortcuts**, which opens the **Keyboard
+shortcuts** page of Settings. Click the keys of a command, then press the new keys.
+Click <Icon.Reset /> to get the default keys back, or **Reset all** for every command.
+Turn off **Single-key shortcuts**, such as **R** to rotate a symbol, when they get in
+the way of a screen reader or voice control.
 
 On macOS, use **Cmd** where the table shows **Ctrl**.
 

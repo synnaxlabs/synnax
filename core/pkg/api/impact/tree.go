@@ -11,6 +11,8 @@ package impact
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
@@ -29,6 +31,23 @@ func (r TreeExportRequest) Named() []resource.ID {
 		ids[i] = project.ResourceID(key)
 	}
 	return ids
+}
+
+// TreeSchema returns the JSON Schema of the files that ExportTree writes, as
+// session.Schema makes it. It holds no record, so each user can read it.
+func (s *Service) TreeSchema(
+	context.Context,
+	struct{},
+) (TreeSchemaResponse, error) {
+	schema, err := session.Schema(s.cfg.ImEx)
+	if err != nil {
+		return TreeSchemaResponse{}, err
+	}
+	encoded, err := json.Marshal(schema, jsontext.WithIndent("  "))
+	if err != nil {
+		return TreeSchemaResponse{}, err
+	}
+	return TreeSchemaResponse{Text: string(encoded) + "\n"}, nil
 }
 
 // ExportTree returns the files of the units of req, as session.Applier.Export writes

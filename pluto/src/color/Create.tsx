@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, group } from "@synnaxlabs/client";
+import { color, group, UnexpectedError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Color } from "@synnaxlabs/lyra/color";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color as xcolor, uuid } from "@synnaxlabs/x";
@@ -29,36 +28,43 @@ import {
 
 import { Access } from "@/access";
 import { NO_PALETTE, usePalettes } from "@/color/library";
-import { createFormSchema, useCreate, useCreatePalette } from "@/color/queries";
+import {
+  createFormSchema,
+  createPaletteFormPath,
+  type createPaletteFormSchema,
+  useCreate,
+  useCreatePaletteForm,
+} from "@/color/queries";
 import { Fields } from "@/color/View";
 
-interface NameEntryProps {
-  placeholder: string;
-  /** Called with the trimmed name. */
-  onSave: (name: string) => Promise<void>;
+interface PaletteEntryProps {
+  onCreated: (key: group.Key) => void;
   onCancel: () => void;
-  /** If true, the create is saving, and nothing cancels it. */
-  saving: boolean;
 }
 
-/** Asks for a name in place. Enter saves, Escape cancels, and a blank name cancels. */
-const NameEntry = ({
-  placeholder,
-  onSave,
-  onCancel,
-  saving,
-}: NameEntryProps): ReactElement => {
-  const [name, setName] = useState("");
-  const save = (): void => {
+/**
+ * Asks for the name of a new palette in place. Enter saves, Escape cancels, and a blank
+ * name cancels. Nothing cancels a create that is saving.
+ */
+const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement => {
+  const { form, save, variant } = useCreatePaletteForm({
+    query: null,
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Palette key is null");
+      onCreated(key);
+    },
+  });
+  const saving = variant === "loading";
+  const handleSave = (): void => {
     if (saving) return;
-    const trimmed = name.trim();
-    if (trimmed === "") return onCancel();
-    void onSave(trimmed);
+    if (form.value().name.trim() === "") return onCancel();
+    save();
   };
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "Enter") {
       e.preventDefault();
-      save();
+      handleSave();
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -66,17 +72,27 @@ const NameEntry = ({
     }
   };
   return (
-    <Flex.Box x align="center" gap="small">
-      <Input.Text
-        value={name}
-        onChange={setName}
-        placeholder={placeholder}
-        aria-label={placeholder}
-        autoFocus
-        full="x"
-        size="small"
-        onKeyDown={handleKeyDown}
-      />
+    <Flex.Box x align="start" gap="small">
+      <Form.Form<typeof createPaletteFormSchema> {...form}>
+        <Form.Field
+          path={createPaletteFormPath.name}
+          showLabel={false}
+          padHelpText={false}
+          grow
+        >
+          {(p) => (
+            <Input.Text
+              placeholder="Name"
+              aria-label="Palette name"
+              autoFocus
+              full="x"
+              size="small"
+              onKeyDown={handleKeyDown}
+              {...p}
+            />
+          )}
+        </Form.Field>
+      </Form.Form>
       <Button.Button
         variant="filled"
         size="small"
@@ -84,7 +100,7 @@ const NameEntry = ({
         tooltip="Create"
         aria-label="Create"
         status={saving ? "loading" : undefined}
-        onClick={save}
+        onClick={handleSave}
       >
         <Icon.Check />
       </Button.Button>
@@ -130,6 +146,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
   const methods = Form.use<typeof createFormSchema>({
     schema: createFormSchema,
     values: {
+      handle: "",
       name: "",
       light: xcolor.construct(linked?.light ?? value),
       dark: !dark
@@ -149,7 +166,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
     const key = uuid.create();
     void create({
       key,
-      name: name.trim(),
+      name,
       light,
       dark: darkValue,
       ...(palette === NO_PALETTE ? {} : { group: palette }),
@@ -170,13 +187,10 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
             triggerProps={{ size: "small" }}
             grow
             footer={
-              <>
-                <Menu.Divider />
-                <Select.Item<group.Key> itemKey={NO_PALETTE} textValue="No palette">
-                  <Icon.None />
-                  No palette
-                </Select.Item>
-              </>
+              <Select.Item<group.Key> itemKey={NO_PALETTE} textValue="No palette">
+                <Icon.None />
+                No palette
+              </Select.Item>
             }
           >
             {palettes.map(({ key, name }) => (
@@ -218,7 +232,7 @@ const Add = (): ReactElement => {
       tooltip="Create color"
       aria-label={`Create a color in ${palette.name}`}
       onClick={(e) =>
-        open("New color", <CreateView palette={palette.key} />, e.currentTarget)
+        open("Create color", <CreateView palette={palette.key} />, e.currentTarget)
       }
     >
       <Icon.Add />
@@ -252,7 +266,7 @@ export const SaveToLibrary = (): ReactElement => {
   return (
     <Button.CreateListItem
       size="small"
-      onClick={(e) => open("New color", <CreateView />, e.currentTarget)}
+      onClick={(e) => open("Create color", <CreateView />, e.currentTarget)}
     >
       Save to library
     </Button.CreateListItem>
@@ -272,21 +286,15 @@ export const CreatePalette = (): ReactElement => {
   const extendable = Access.useUpdateGranted(group.TYPE_RESOURCE_ID);
   const [naming, setNaming] = useState(false);
   const [focused, setFocused] = useState(false);
-  const { updateAsync: create, variant } = useCreatePalette();
-  const handleSave = async (name: string): Promise<void> => {
-    const key = uuid.create();
-    const created = await create({ key, name });
-    if (!created) return;
+  const handleCreated = (key: group.Key): void => {
     setNaming(false);
     clearSearch();
     if (extendable) focusPalette(key);
     else setFocused(true);
   };
   return naming ? (
-    <NameEntry
-      placeholder="Palette name"
-      onSave={handleSave}
-      saving={variant === "loading"}
+    <PaletteEntry
+      onCreated={handleCreated}
       onCancel={() => {
         setFocused(true);
         setNaming(false);

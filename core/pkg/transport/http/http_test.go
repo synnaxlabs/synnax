@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
@@ -198,6 +199,7 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
+			Entry("unary task provision", http.MethodPost, "/api/v1/task/provision"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
 				"unary NI device create",
@@ -583,14 +585,14 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
-				"unary range KV create",
+				"unary range metadata create",
 				http.MethodPost,
-				"/api/v1/range/kv/create",
+				"/api/v1/range/metadata/create",
 			),
 			Entry(
-				"unary range KV retrieve",
+				"unary range metadata retrieve",
 				http.MethodPost,
-				"/api/v1/range/kv/retrieve",
+				"/api/v1/range/metadata/retrieve",
 			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry(
@@ -605,19 +607,19 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/certificate/create",
 			),
 			Entry(
-				"unary cleanup rule create",
+				"unary retention rule create",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/create",
+				"/api/v1/retention/rule/create",
 			),
 			Entry(
-				"unary cleanup rule preview",
+				"unary retention rule preview",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/preview",
+				"/api/v1/retention/rule/preview",
 			),
 			Entry(
-				"unary cleanup rule applied",
+				"unary retention rule applied",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/applied",
+				"/api/v1/retention/rule/applied",
 			),
 		)
 
@@ -655,10 +657,18 @@ var _ = Describe("HTTP", func() {
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),
 			Entry("view rename", "/view/rename"),
+			Entry("arc directory create", "/arc/directory/create"),
+			Entry("arc directory retrieve", "/arc/directory/retrieve"),
+			Entry("arc directory dispatch", "/arc/directory/dispatch"),
+			Entry("arc directory delete", "/arc/directory/delete"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("range KV create", "/range/kv/create"),
+			Entry("range KV retrieve", "/range/kv/retrieve"),
+			Entry("range KV delete", "/range/kv/delete"),
+			Entry("range KV dispatch", "/range/kv/dispatch"),
 			Entry("status rename", "/status/rename"),
 			Entry("label set", "/label/set"),
 			Entry("label remove", "/label/remove"),
@@ -686,7 +696,7 @@ var _ = Describe("HTTP", func() {
 			app    *fhttp.Router
 			signer svctestutil.Signer
 		)
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			signer = svctestutil.NewSigner()
@@ -774,8 +784,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/oidc/invite/redeem-password",
 				"",
 				apioidc.RedeemInviteWithPasswordRequest{
-					Token:       "syi_wrong",
-					Credentials: auth.Credentials{Username: "u", Password: "p"},
+					Token: "syi_wrong",
+					Credentials: auth.Credentials{
+						Username: "u",
+						Password: "synnax-password",
+					},
 				},
 			)
 			Expect(string(body)).To(ContainSubstring("invalid credentials"))
@@ -828,7 +841,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				func() any {
 					return apipassword.SetRequest{
-						Password:        "another",
+						Password:        "another-password",
 						CurrentPassword: creds.Password,
 					}
 				},
@@ -859,7 +872,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				"",
 				apipassword.SetRequest{
-					Password:        "another",
+					Password:        "another-password",
 					CurrentPassword: creds.Password,
 				},
 			)
@@ -910,7 +923,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Session cookie", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
@@ -1178,6 +1191,18 @@ var _ = Describe("HTTP", func() {
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
 		})
+		It("Should refuse a session token in the URL", func() {
+			token := url.QueryEscape(
+				"Bearer " + loginWithCookie("localhost:9090").Value,
+			)
+			res := post(
+				"/api/v1/auth/session/renew?freighterctxAuthorization="+token,
+				nil,
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(res.Body).To(ContainSubstring("sy.auth.missing_credentials"))
+		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"
 			bare := post("/api/v1/auth/session/renew", nil, struct{}{})
@@ -1292,7 +1317,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Credentials", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		call := func(path, token string, body, res any) int {
 			GinkgoHelper()
@@ -1339,6 +1364,78 @@ var _ = Describe("HTTP", func() {
 			Expect(paths).ToNot(ContainElement("/connectivity/check"))
 			Expect(paths).ToNot(ContainElement("/calculation/create"))
 			Expect(paths).ToNot(ContainElement("/impact/apply"))
+		})
+
+		It("Should list the document dispatches as the large routes", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			paths := lo.Map(res.LargeRoutes, func(r bind.LargeRoute, _ int) string {
+				Expect(r.SizeLimit).To(Equal(int64(32 << 20)))
+				return r.Path
+			})
+			Expect(paths).To(ConsistOf(
+				"/arc/dispatch",
+				"/lineplot/dispatch",
+				"/log/dispatch",
+				"/panel/dispatch",
+				"/schematic/dispatch",
+				"/table/dispatch",
+				"/video/dispatch",
+			))
+		})
+
+		DescribeTable("Should limit the body of a request",
+			func(path string, size, status int) {
+				token := logIn(
+					auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				)
+				req := httptest.NewRequest(
+					http.MethodPost,
+					path,
+					strings.NewReader(strings.Repeat(" ", size)),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+token)
+				Expect(httptestutil.Serve(app, req).StatusCode).To(Equal(status))
+			},
+			Entry(
+				"past the limit of a document",
+				"/api/v1/table/dispatch",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of a document, which holds no JSON",
+				"/api/v1/table/dispatch",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of another route",
+				"/api/v1/channel/dispatch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"past the limit of a batch",
+				"/api/v1/batch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+		)
+
+		It("Should not decode a large request with no login", func() {
+			// The body holds no JSON, so a decode would answer with another error.
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/table/dispatch",
+				strings.NewReader(strings.Repeat(" ", 5<<20)),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			res := httptestutil.Serve(app, req)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(string(res.Body)).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 
 		It("Should leave out the routes for a client that holds their hash", func() {
@@ -1419,7 +1516,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/create",
 				token,
-				apipassword.CreateRequest{Username: "other", Password: "new"},
+				apipassword.CreateRequest{
+					Username: "other",
+					Password: "the-new-password",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 		})
@@ -1428,7 +1528,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/set",
 				token,
-				apipassword.SetRequest{Password: "new", CurrentPassword: "wrong"},
+				apipassword.SetRequest{
+					Password:        "the-new-password",
+					CurrentPassword: "wrong",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 			var set apipassword.SetResponse
@@ -1436,7 +1539,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				token,
 				apipassword.SetRequest{
-					Password:        "new",
+					Password:        "the-new-password",
 					CurrentPassword: creds.Password,
 				},
 				&set,
@@ -1447,7 +1550,7 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusOK))
 			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: creds.Username,
-				Password: "new",
+				Password: "the-new-password",
 			}}})
 		})
 		It("Should delete a rack's keys and end their sessions with the rack", func() {

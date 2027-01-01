@@ -132,7 +132,12 @@ ReadConfig struct extends PersistConfig {
         @validate max 1000MHz
     }
     stream_rate telem.Rate = 5Hz {
-        @doc value    "is the rate at which samples are streamed to Synnax, in Hertz."
+        @doc value    """
+            is the rate at which samples are streamed to Synnax, in Hertz. It must be at
+            most the sample rate. When only one of the two rates is set, the default of
+            the other one moves to fit it.
+        """
+        @validate lte sample_rate
         @validate max 1000MHz
         @validate min 0Hz
     }

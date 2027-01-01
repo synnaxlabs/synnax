@@ -13,8 +13,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -172,6 +174,15 @@ func (s *Service) Format(envelope Envelope) (Format, error) {
 	return importer.Format(envelope.Type), nil
 }
 
+// Formats returns the Importer.Format of each type that has an Importer, by the type.
+func (s *Service) Formats() map[string]Format {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return lo.MapValues(s.importers, func(i Importer, typ string) Format {
+		return i.Format(typ)
+	})
+}
+
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
 // when envelope has none.
 func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
@@ -189,10 +200,10 @@ func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
 }
 
 // Decode routes envelope to its Importer, which decodes and migrates it with no
-// transaction, and returns the Write that persists it. A nameless envelope takes the
-// extension-stripped base of file as its name. It returns a validation error scoped
-// to "type" when nothing is registered, and to "name" when the envelope is still
-// nameless after the fallback.
+// transaction, and returns the Write that persists it. It removes the whitespace at the
+// ends of the name. A nameless envelope takes the extension-stripped base of file as
+// its name. It returns a validation error scoped to "type" when nothing is registered,
+// and to "name" when the envelope is still nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
 	envelope Envelope,
@@ -203,9 +214,10 @@ func (s *Service) Decode(
 		return nil, err
 	}
 	envelope.Type = typ
-	if envelope.Name == "" {
-		envelope.Name = filename.Stem(file)
-	}
+	envelope.Name = lo.CoalesceOrEmpty(
+		strings.TrimSpace(envelope.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	if envelope.Name == "" {
 		return nil, newFieldError("name", "name must be a non-empty string")
 	}

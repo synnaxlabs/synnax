@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -30,6 +31,9 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// ScanTaskType is the type of the task that tests the connection to a TCP server.
+const ScanTaskType = "tcp_scan"
 
 // ServiceConfig is the configuration for opening the TCP service.
 type ServiceConfig struct {
@@ -89,7 +93,9 @@ type Service struct {
 	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Servers stores TCP servers.
 	Servers *server.Service
-	closer  xio.MultiCloser
+	// Scan stores tcp_scan task configuration records.
+	Scan   *config.Service[ScanConfig, *ScanConfig]
+	closer xio.MultiCloser
 }
 
 // OpenService opens the TCP service with the provided configuration. If error is nil,
@@ -127,6 +133,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
 			DeviceID:        server.ResourceID,
+			DeviceName: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key server.Key,
+			) (string, error) {
+				var d server.Server
+				err := s.Servers.NewRetrieve().
+					Where(server.MatchKeys(key)).
+					Entry(&d).
+					Exec(ctx, snap)
+				return d.Name, err
+			},
 			HashDevice:      s.Servers.Hash,
 			DeviceTables:    server.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
@@ -137,7 +155,25 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	) {
 		return nil, err
 	}
+	if s.Scan, err = config.OpenService(
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+			Type:            ScanTaskType,
+			Ladder:          versions.ScanConfigLadder,
+			SetEntryKey:     (*ScanConfig).SetKey,
+			PatchEntry:      (*ScanConfig).Patch,
+			HashEntry:       (*ScanConfig).HashContent,
+		},
+	); !ok(err, s.Scan) {
+		return nil, err
+	}
 	return s, nil
+}
+
+// Stores returns the config stores the service owns, for registry assembly.
+func (s *Service) Stores() []config.Store {
+	return append(s.Service.Stores(), s.Scan)
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

@@ -631,17 +631,25 @@ var _ = Describe("Data at the stamps of a source", func() {
 			expectSeconds(ctx, s.db.DB, keyB, seconds)
 		},
 		Entry(
-			"through the shared writer, at each commit",
+			"a source that streams, at each commit",
 			writer.ModePersistStream,
 			false,
 		),
-		Entry("through its own writer, at each commit", writer.ModePersistOnly, false),
 		Entry(
-			"through the shared writer, at the close",
+			"a source that only persists, at each commit",
+			writer.ModePersistOnly,
+			false,
+		),
+		Entry(
+			"a source that streams, at the close",
 			writer.ModePersistStream,
 			true,
 		),
-		Entry("through its own writer, at the close", writer.ModePersistOnly, true),
+		Entry(
+			"a source that only persists, at the close",
+			writer.ModePersistOnly,
+			true,
+		),
 	)
 
 	DescribeTable(

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -16,11 +17,19 @@
 
 #include "open62541/types.h"
 
+#include "client/cpp/opcua/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/series.h"
 
 namespace driver::opcua::types {
+/// @returns the browse name of the node of a channel with its ID, or only its ID when
+/// it has no name.
+inline std::string display_name(const ::synnax::opcua::BaseChannel &channel) {
+    if (channel.node_name.empty()) return channel.node_id;
+    return std::format("{} ({})", channel.node_name, channel.node_id);
+}
+
 // NOLINTBEGIN(misc-explicit-constructor): each wrapper converts to the open62541 type
 // it holds.
 struct Node {

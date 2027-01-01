@@ -10,14 +10,19 @@
  */
 
 /* The surface of a context menu. Props set the border and the corners. A highlight
-   follows the pointer with no fade. */
+   follows the pointer with no fade. Set --pluto-menu-min-width to make a menu narrower
+   than the usual 32rem. */
 .lyra-dialog__dialog.lyra-menu-dialog {
     --pluto-btn-transition: none;
+    --pluto-status-inset: 0rem;
 
     padding: 1rem;
 
     &:not(.lyra--modal) {
-        min-width: min(32rem, var(--pluto-dialog-available-width, 100vw));
+        min-width: min(
+            var(--pluto-menu-min-width, 32rem),
+            var(--pluto-dialog-available-width, 100vw)
+        );
     }
 }
 
@@ -39,6 +44,12 @@
         padding: 0 2rem;
         border-radius: var(--pluto-border-radius-tiny);
     }
+}
+
+/* The scroll bar takes its room from the panel's padding. */
+.lyra-dialog__dialog.lyra-menu-dialog .lyra-list__scroll {
+    width: calc(100% + var(--pluto-scrollbar-width, 0px));
+    margin-right: calc(-1 * var(--pluto-scrollbar-width, 0px));
 }
 
 @keyframes lyra-menu-dialog-fade-in {

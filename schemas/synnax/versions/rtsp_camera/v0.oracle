@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v2"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
 
 Key = uuid {
@@ -41,24 +42,6 @@ Auth union on type {
     @go marshal
 }
 
-Read struct {
-    key     string = create {
-        @doc value "uniquely identifies the binding within the camera."
-    }
-    path    string      {
-        @doc value """
-            is the path of one stream of the camera, with its query, such as
-            /Streaming/Channels/101.
-        """
-    }
-    channel channel.Key {
-        @doc value "is the channel that holds the frames of the stream."
-    }
-
-    @doc value  "binds a stream of a camera to a channel."
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the camera belongs to."
@@ -82,11 +65,18 @@ Camera struct {
         @doc value "uniquely identifies the camera."
         @key
     }
+    handle    handle.Handle = "" {
+        @doc value """
+            names the camera in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
     rack      rack.Key      {
         @doc value "is the key of the rack that connects to the camera."
     }
-    name      string        {
-        @doc value "is a human-readable name for the camera."
+    name      resource.Name {
+        @doc value           "is a human-readable name for the camera."
+        @validate min_length 1
     }
     address   net.Address   {
         @doc value """
@@ -99,9 +89,6 @@ Camera struct {
     }
     auth      Auth = none {
         @doc value "holds the credentials that the Core connects to the camera with."
-    }
-    reads     Read[] = [] {
-        @doc value "bind the streams that read tasks receive to channels."
     }
     status    Status?       {
         @doc value  "is the current connection status of the camera."

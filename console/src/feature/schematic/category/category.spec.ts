@@ -20,6 +20,12 @@ const BLUE: color.Ref = { type: "fixed", value: [0, 0, 255, 255] };
 const readoutOf = (config: Schematic.ElementConfig) =>
   "readout" in config ? config.readout : undefined;
 
+/** The look of the label of the valve. */
+const LOOK = {
+  textStyle: { type: "fixed" as const, size: 21, weight: 700 },
+  textColor: RED,
+};
+
 const createValve = (): Schematic.ElementConfig => ({
   ...Schematic.Node.createConfig({
     variant: "symbol",
@@ -30,7 +36,7 @@ const createValve = (): Schematic.ElementConfig => ({
   label: {
     text: "V-1",
     hidden: false,
-    level: "h3",
+    ...LOOK,
     direction: "x",
     maxInlineSize: 120,
     align: "center",
@@ -41,7 +47,7 @@ const createValve = (): Schematic.ElementConfig => ({
 const createPipe = (): Schematic.ElementConfig =>
   schematic.elementConfigZ.parse({
     variant: "pipe",
-    label: { text: "N2", level: "small", positions: [] },
+    label: { text: "N2", positions: [] },
   });
 
 const createReadout = (precision: number): Schematic.ElementConfig => ({
@@ -93,6 +99,7 @@ describe("Category", () => {
       expect(
         Category.paste(source, target, ["telemetry", "style"], false, {
           dataTypeOf: () => DataType.FLOAT32,
+          unitOf: () => "",
           specOf: () => undefined,
         }),
       ).toMatchObject({
@@ -103,13 +110,16 @@ describe("Category", () => {
 
     describe("nominal rate of a line", () => {
       const RATE = 1;
+      const RATE_KG = 5;
       const TYPES = new Map([
         [RATE, DataType.FLOAT32],
+        [RATE_KG, DataType.FLOAT32],
         [2, DataType.BOOLEAN],
         [3, DataType.UINT8],
       ]);
       const lookup: Category.Lookup = {
         dataTypeOf: (key) => TYPES.get(key),
+        unitOf: (key) => ({ [RATE]: "g/s", [RATE_KG]: "kg/s" })[key] ?? "",
         specOf: () => undefined,
       };
       const lineOn = (key: number, upper: number) =>
@@ -134,6 +144,14 @@ describe("Category", () => {
       ])("does not paste %s %s", (_, __, source, target) => {
         expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
           target,
+        );
+      });
+
+      it("converts between the units of the two channels", () => {
+        const source = lineOn(RATE, 2000);
+        const target = lineOn(RATE_KG, 100);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          lineOn(RATE_KG, 2),
         );
       });
 
@@ -456,6 +474,7 @@ describe("Category", () => {
       const LAMP = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a02";
       const lookup: Category.Lookup = {
         dataTypeOf: () => undefined,
+        unitOf: () => "",
         specOf: (key) =>
           key === VALVE
             ? Schematic.Node.BUILTINS.get("valve")
@@ -537,7 +556,7 @@ describe("Category", () => {
         label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { text: "P-1", level: "h3", maxInlineSize: 120 },
+        label: { text: "P-1", ...LOOK, maxInlineSize: 120 },
         places: { items: [{ item: "label", side: "bottom" }] },
       });
     });
@@ -576,9 +595,9 @@ describe("Category", () => {
       }
     });
 
-    it("should paste only the size of a label onto a line", () => {
+    it("should paste only the text style and color of a label onto a line", () => {
       expect(Category.paste(createValve(), createPipe(), ["label"])).toMatchObject({
-        label: { text: "N2", level: "h3", positions: [] },
+        label: { text: "N2", ...LOOK, positions: [] },
       });
     });
 

@@ -300,7 +300,6 @@ var _ = Describe("Tree", func() {
 				Serial:     serial,
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)

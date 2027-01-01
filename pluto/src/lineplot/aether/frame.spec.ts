@@ -84,19 +84,32 @@ describe("lineplot.frame", () => {
       expect(plot).toEqual(box.construct({ x: 59, y: 20 }, 351, 255));
     });
 
-    it("should keep a tick size that shrinks by 7 pixels or fewer", () => {
+    const resize = (
+      from: lineplot.frame.Axis,
+      ticks: number,
+    ): lineplot.frame.Tracks[string] => {
       const { tracks: prev } = frame.place({
-        axes: [y1],
+        axes: [from],
         container: CONTAINER,
         prev: {},
       });
-      const { tracks } = frame.place({
-        axes: [{ ...y1, ticks: 24 }],
-        container: CONTAINER,
-        prev,
-      });
-      expect(tracks["y-1"].ticks).toBe(30);
-      expect(tracks["y-1"].size).toBe(49);
+      const axes = [{ ...from, ticks }];
+      return frame.place({ axes, container: CONTAINER, prev }).tracks[from.key];
+    };
+
+    it("should keep a y tick size that shrinks by three characters or fewer", () => {
+      const { ticks, size } = resize({ ...y1, ticks: 60 }, 60 - 3 * 7.2);
+      expect(ticks).toBe(60);
+      expect(size).toBe(79);
+    });
+
+    it("should shrink a y tick size past three characters", () => {
+      expect(resize({ ...y1, ticks: 60 }, 60 - 4 * 7.2).ticks).toBeCloseTo(31.2);
+    });
+
+    it("should shrink an x tick size past 7 pixels", () => {
+      expect(resize({ ...x1, ticks: 30 }, 23).ticks).toBe(30);
+      expect(resize({ ...x1, ticks: 30 }, 22).ticks).toBe(22);
     });
 
     it("should keep an x axis label size that shrinks by 7 pixels or fewer", () => {

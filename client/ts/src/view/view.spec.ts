@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, id, uuid, zod } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type channel, NotFoundError, PathError, type Synnax } from "@/index";
@@ -40,14 +41,18 @@ describe("View", () => {
       expect(retrieved).toMatchObject({ type: "status", where });
     });
 
-    it("should sort a status view newest first by default", async () => {
+    it("should sort a status view by severity by default", async () => {
       const client = createTestClient();
-      const [plain, sorted] = await client.views.create([
+      const views = await client.views.create([
         { name: "Plain", type: "status" },
         { name: "Sorted", type: "status", sort: "name" },
       ]);
+      const plain = mustAt(views, 0);
+      const sorted = mustAt(views, 1);
       const reader = createTestClient();
-      expect(await reader.views.retrieve(plain.key)).toMatchObject({ sort: "newest" });
+      expect(await reader.views.retrieve(plain.key)).toMatchObject({
+        sort: "severity",
+      });
       expect(await reader.views.retrieve(sorted.key)).toMatchObject({ sort: "name" });
     });
 

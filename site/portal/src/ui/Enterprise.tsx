@@ -28,7 +28,7 @@ export const Enterprise = (): ReactElement => (
     className="portal-enterprise"
   >
     <Flex.Box y gap="tiny" className="portal-enterprise__text">
-      <Text.Text level="h5" weight={500} color={11}>
+      <Text.Text level="h5" el="h2" weight={500} color={11}>
         Synnax Enterprise
       </Text.Text>
       <Text.Text level="p" color={9}>

@@ -62,6 +62,16 @@ describe("setpoint/aether/Setpoint", () => {
       expect(h.state.value).toBe(0);
     });
 
+    it("should be null while the unit of the source does not convert", () => {
+      const { h, source } = setup(12);
+      source.setShown({ unit: "°C", mismatched: true });
+      source.setValue(15);
+      expect(h.state.value).toBeNull();
+      source.setShown({ unit: "psi", mismatched: false });
+      source.setValue(16);
+      expect(h.state.value).toBe(16);
+    });
+
     it("should not command the sink when the source changes", () => {
       const { sink, source } = setup(12);
       source.setValue(15);

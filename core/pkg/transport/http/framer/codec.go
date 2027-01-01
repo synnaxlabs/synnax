@@ -203,7 +203,7 @@ func (c *Codec) decodeWriteRequest(
 			return nil
 		}
 		if v.Payload.Command == framer.WriterCommandOpen {
-			c.frame.UpdateDecodeOnly(v.Payload.Config.Keys)
+			return c.frame.UpdateDecodeOnly(v.Payload.Config.Keys)
 		}
 		return nil
 	}

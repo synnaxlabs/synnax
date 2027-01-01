@@ -85,12 +85,12 @@ interface ExpectedStatus {
 const importedStatus = (name: string): ExpectedStatus => ({
   variant: "success",
   name,
-  message: "Imported symbol group",
+  message: "Imported symbol folder",
 });
 
 const FAILED: ExpectedStatus = {
   variant: "error",
-  message: "Failed to import symbol group",
+  message: "Failed to import symbol folder",
 };
 
 const awaitStatus = async (

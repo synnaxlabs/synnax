@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -205,162 +206,6 @@ RequestPolicy struct {
     @go marshal
 }
 
-Number struct {
-    data_type     telem.NumericDataType = uint16 {
-        @doc value "is the type of the value in the registers."
-    }
-    bytes_swapped bool?                 {
-        @doc value "overrides the bytes_swapped of the connection for the value."
-    }
-    words_swapped bool?                 {
-        @doc value "overrides the words_swapped of the connection for the value."
-    }
-
-    @doc value  "is a number that fills one or more registers."
-    @go marshal
-}
-
-RegisterBit struct {
-    bit uint8 = 0 {
-        @doc value    "is the bit of the register, from 0 to 15."
-        @validate max 15
-    }
-
-    @doc value  "is one bit of a register."
-    @go marshal
-}
-
-Value union on type {
-    whole extends Number {
-        @doc value "is a number that fills one or more registers."
-    }
-    bit extends RegisterBit {
-        @doc value "is one bit of a register."
-    }
-    string {
-        length        uint16 {
-            @doc value    "is the number of characters, two to each register."
-            @validate max 250
-            @validate min 1
-        }
-        bytes_swapped bool?  {
-            @doc value "overrides the bytes_swapped of the connection for the value."
-        }
-
-        @doc value "is a fixed-length string that read tasks read."
-    }
-
-    @doc value  "is how one or more registers hold a value."
-    @go marshal
-}
-
-BaseLocation struct {
-    address uint16 = 0 {
-        @doc value "is the address of the coil, discrete input, or first register."
-    }
-
-    @doc value  "carries the address that every location has."
-    @go marshal
-}
-
-Location union on table extends BaseLocation {
-    coil {
-        @doc value "is a coil, which tasks can read and write."
-    }
-    discrete_input {
-        @doc value "is a discrete input, which tasks can only read."
-    }
-    holding_register {
-        value Value {
-            @doc value "is how the registers hold the value."
-        }
-
-        @doc value "is a holding register value, which tasks can read and write."
-    }
-    input_register {
-        value Value {
-            @doc value "is how the registers hold the value."
-        }
-
-        @doc value "is an input register value, which tasks can only read."
-    }
-
-    @doc value  "identifies a value by its Modbus table and address."
-    @go marshal
-}
-
-WriteValue union on type {
-    whole extends Number {
-        @doc value "is a number that fills one or more registers."
-    }
-    bit extends RegisterBit {
-        @doc value "is one bit of a register."
-    }
-
-    @doc value  "is how a holding register holds a value that write tasks write."
-    @go marshal
-}
-
-WriteLocation union on table extends BaseLocation {
-    coil {
-        @doc value "is a coil."
-    }
-    holding_register {
-        value WriteValue {
-            @doc value "is how the registers hold the value."
-        }
-
-        @doc value "is a holding register value."
-    }
-
-    @doc value  """
-        identifies a value that write tasks write, by its Modbus table and address.
-    """
-    @go marshal
-}
-
-Read struct {
-    key      string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    location Location    {
-        @doc value "is the value that the channel holds."
-    }
-    channel  channel.Key {
-        @doc value         "is the channel that holds the samples of the value."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  "binds a value that read tasks read to its channel."
-    @go marshal
-}
-
-Write struct {
-    key      string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    location WriteLocation {
-        @doc value "is the value that the channel commands."
-    }
-    channel  channel.Key   {
-        @doc value         """
-            is the channel whose commands write tasks send to the value.
-        """
-        @ref direction     read
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  "binds a value that write tasks write to its command channel."
-    @go marshal
-}
-
 Stats struct {
     requests      uint64 = 0 {
         @doc value "is the number of requests tried, retries included."
@@ -416,21 +261,30 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
+    handle         handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack           rack.Key      {
         @doc value     "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name           string        {
-        @doc value         "is a human-readable name for the server."
+    name           resource.Name {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     connection     Connection    {
         @doc value "holds the settings that the Driver connects with."
@@ -438,14 +292,6 @@ Server struct {
     }
     request_policy RequestPolicy = {} {
         @doc value "limits and paces the requests that the Driver sends."
-        @patch
-    }
-    reads          Read[] = [] {
-        @doc value "bind the values that read tasks read to their channels."
-        @patch
-    }
-    writes         Write[] = [] {
-        @doc value "bind the values that write tasks write to their command channels."
         @patch
     }
     status         Status?       {
@@ -502,6 +348,7 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

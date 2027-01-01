@@ -10,7 +10,7 @@
 import { Button as Base } from "@synnaxlabs/lyra/button";
 import type { ReactElement } from "react";
 
-import { Lock } from "@/change/Lock";
+import { Shield } from "@/change/Shield";
 import { Core } from "@/core";
 import { Native } from "@/native";
 
@@ -47,8 +47,8 @@ export const Button = ({
       }}
       {...rest}
     >
+      {Core.needsAdministrator(change, core) && <Shield />}
       {children}
-      {Core.needsAdministrator(change, core) && <Lock />}
     </Base.Button>
   );
 };

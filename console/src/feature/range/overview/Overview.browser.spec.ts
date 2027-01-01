@@ -13,19 +13,28 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { Range } from "@/feature/range";
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
-import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
 import {
+  createTestRange,
+  createTestRangeName,
+  rangeColorBeside,
+} from "@/platform/range/testutil";
+import {
+  centerOf,
   createTestClientWithGrants,
   findTagCloseButton,
+  getCaret,
   type Grants,
+  openSubmenu,
   pickOption,
   queryIconButton,
   resolveFocusedTab,
+  textLeftOf,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -36,12 +45,6 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 
 const createChild = async (parent: ranger.Range): Promise<ranger.Range> =>
   await createTestRange(client, { name: uniqueName("child"), parent: parent.key });
-
-/** @returns the text of the tooltip that a hover on the element shows. */
-const hoverTip = async (el: HTMLElement): Promise<string> => {
-  fireEvent.pointerOver(el, { pointerType: "mouse" });
-  return (await screen.findByRole("tooltip")).textContent;
-};
 
 /** Creates a range under the parent that starts at the start and runs one second. */
 const createChildAt = async (
@@ -66,6 +69,15 @@ describe("range/overview", () => {
       await waitFor(async () =>
         expect((await client.ranges.retrieve(rng.key)).name).toBe(renamed),
       );
+    });
+
+    it("should keep the name when the edit leaves only spaces", async () => {
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key);
+      const name = await screen.findByDisplayValue(rng.name);
+      fireEvent.change(name, { target: { value: "   " } });
+      fireEvent.blur(name);
+      expect(name).toHaveProperty("value", rng.name);
     });
 
     it("should add a picked label to the range", async () => {
@@ -137,81 +149,154 @@ describe("range/overview", () => {
       await waitFor(() => expect(rangeColorBeside(crumb)).toBe("#123456"));
     });
 
-    it("should copy Python and TypeScript code that retrieves the range", async () => {
-      const writeText = stubClipboardWriteText();
+    it("should open the range menu from its button and close it on a pick", async () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
-      fireEvent.click(await screen.findByRole("button", { name: "Copy Python code" }));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenLastCalledWith(
-          `rng = client.ranges.retrieve(key="${rng.key}")`,
-        ),
+      fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      const menu = await screen.findByRole("dialog", { name: "Range actions" });
+      fireEvent.click(
+        await within(menu).findByRole("menuitem", { name: "Download data" }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Copy TypeScript code" }));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenLastCalledWith(
-          `const rng = await client.ranges.retrieve("${rng.key}");`,
-        ),
-      );
+      const dialog = await findDownloadDialog();
+      await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
+      expect(screen.queryByRole("menuitem")).toBeNull();
     });
 
-    it("should copy a link to the range", async () => {
-      const writeText = stubClipboardWriteText();
-      const rng = await createTestRange(client);
-      await renderOverview(rng.key);
-      fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenLastCalledWith(
-          expect.stringContaining(`?type=range&key=${rng.key}`),
-        ),
-      );
-    });
-
-    it("should open the download for the range", async () => {
-      const rng = await createTestRange(client);
-      await renderOverview(rng.key);
-      fireEvent.click(await screen.findByRole("button", { name: "Download data" }));
-      await screen.findByText(`Download data for ${rng.name}`);
-    });
-
-    it("should offer the exports in the more menu and close it on a pick", async () => {
-      const writeText = stubClipboardWriteText();
-      const rng = await createTestRange(client);
-      // The exports fold into the More menu in a pane narrower than 56rem.
-      const { statuses } = await renderOverview(rng.key, client, { width: "40rem" });
-      const expectToast = async (message: string): Promise<void> =>
-        await waitFor(() =>
-          expect(statuses()).toContainEqual(
-            expect.objectContaining({ variant: "success", name: rng.name, message }),
-          ),
-        );
-      const pick = async (name: string): Promise<void> => {
-        fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        fireEvent.click(await screen.findByRole("menuitem", { name }));
+    it.each(["the button", "a right click"])(
+      "should select the name for Rename from %s",
+      async (from) => {
+        const rng = await createTestRange(client);
+        await renderOverview(rng.key);
+        if (from === "the button")
+          fireEvent.click(await screen.findByRole("button", { name: "More" }));
+        else
+          fireEvent.contextMenu(
+            await screen.findByRole("button", { name: "Metadata" }),
+          );
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
         await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
-      };
-      await pick("Copy Python code");
-      await waitFor(() =>
-        expect(writeText).toHaveBeenLastCalledWith(
-          `rng = client.ranges.retrieve(key="${rng.key}")`,
-        ),
-      );
-      await expectToast("Copied Python code to clipboard");
-      await pick("Copy TypeScript code");
-      await waitFor(() =>
-        expect(writeText).toHaveBeenLastCalledWith(
-          `const rng = await client.ranges.retrieve("${rng.key}");`,
-        ),
-      );
-      await expectToast("Copied TypeScript code to clipboard");
-      await pick("Copy link");
+        const input = screen.getByDisplayValue<HTMLInputElement>(rng.name);
+        expect(input).toHaveFocus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(rng.name.length);
+      },
+    );
+
+    it("should rename a parent through a dialog", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: top.name }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      expect(await screen.findByDisplayValue(top.name)).toHaveFocus();
+      screen.getByRole("button", { name: "Save" });
+    });
+
+    it("should copy a link to the range from the submenu of its button", async () => {
+      const writeText = stubClipboardWriteText();
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key);
+      fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      fireEvent.click(within(await openSubmenu("Copy")).getByText("Link"));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
           expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
-      await pick("Download data");
-      await screen.findByText(`Download data for ${rng.name}`);
+      await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    });
+
+    it("should open the range menu on a right click, less what the header shows", async () => {
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: "Metadata" }));
+      await screen.findByRole("menuitem", { name: "Download data" });
+      expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Plot" })).toBeNull();
+    });
+
+    it("should open only the menu of a child on a right click on the child", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByText(child.name));
+      await screen.findByRole("menuitem", { name: "Open" });
+      expect(screen.getAllByRole("menuitem", { name: "Download data" })).toHaveLength(
+        1,
+      );
+    });
+
+    it("should open the menu of a parent on a right click on its crumb", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      const { store } = await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: top.name }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open" }));
+      await resolveFocusedTab(
+        store,
+        client,
+        (t) => t.variant === "resource" && t.resource.key === top.key,
+      );
+    });
+
+    it("should change the parent beside its crumb", async () => {
+      const [top, next] = await Promise.all([
+        createTestRange(client),
+        createTestRange(client),
+      ]);
+      const rng = await createChild(top);
+      await renderOverview(rng.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Set parent" }));
+      await pickOption(next.name, "Set parent...");
+      await screen.findByRole("button", { name: next.name });
+      expect(screen.queryByRole("button", { name: top.name })).toBeNull();
+      await waitFor(async () =>
+        expect((await client.ranges.retrieve(rng.key)).parent).toBe(next.key),
+      );
+    });
+
+    it("should read the ranges nested in the range only once the picker opens", async () => {
+      const watch = vi.spyOn(client.ranges, "watch");
+      const readsNested = (): boolean =>
+        watch.mock.calls.some(([query]) => JSON.stringify(query).includes("ancestors"));
+      const rng = await createTestRange(client);
+      await renderOverview(rng.key, client);
+      const trigger = await screen.findByRole("button", { name: "Parent" });
+      expect(watch).toHaveBeenCalled();
+      expect(readsNested()).toBe(false);
+      fireEvent.click(trigger);
+      await screen.findByPlaceholderText("Set parent...");
+      expect(readsNested()).toBe(true);
+    });
+
+    it("should set a parent on a range that has none", async () => {
+      const [rng, top] = await Promise.all([
+        createTestRange(client),
+        createTestRange(client),
+      ]);
+      await renderOverview(rng.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Parent" }));
+      await pickOption(top.name, "Set parent...");
+      await waitFor(async () =>
+        expect((await client.ranges.retrieve(rng.key)).parent).toBe(top.key),
+      );
+    });
+
+    it("should keep the space of the caret that changes the parent while it hides", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      await renderOverview(rng.key);
+      const caret = await screen.findByRole("button", { name: "Set parent" });
+      const crumb = screen.getByRole("button", { name: top.name });
+      const opacity = (): string => getComputedStyle(caret).opacity;
+      const hidden = caret.getBoundingClientRect();
+      const name = crumb.getBoundingClientRect();
+      expect(opacity()).toBe("0");
+      expect(hidden.width).toBeGreaterThan(0);
+      fireEvent.click(caret);
+      await waitFor(() => expect(opacity()).toBe("1"));
+      expect(caret.getBoundingClientRect()).toEqual(hidden);
+      expect(crumb.getBoundingClientRect()).toEqual(name);
     });
 
     it("should set the color of the range from its swatch", async () => {
@@ -249,7 +334,7 @@ describe("range/overview", () => {
       await waitFor(() => expect(screen.queryByPlaceholderText("Key")).toBeNull());
       expect(screen.getByText("operator")).toBeTruthy();
       expect(screen.getByDisplayValue("ada")).toBeTruthy();
-      expect(await rng.kv.get("operator")).toBe("ada");
+      expect(await rng.metadata.get("operator")).toBe("ada");
     });
 
     it("should mark a blank key and keep the draft open on Enter", async () => {
@@ -260,39 +345,73 @@ describe("range/overview", () => {
       fireEvent.change(value, { target: { value: "ada" } });
       fireEvent.keyDown(value, { key: "Enter" });
       const key = screen.getByPlaceholderText("Key");
-      await waitFor(() => expect(key.getAttribute("aria-invalid")).toBe("true"));
-      expect(await hoverTip(key)).toBe("Key is required");
-      expect(await rng.kv.list()).toEqual({});
+      await screen.findByText("Key is required");
+      expect(key.getAttribute("aria-invalid")).toBe("true");
+      expect(await rng.metadata.list()).toEqual({});
+    });
+
+    it("should say under the key that it exists until it changes", async () => {
+      const rng = await createTestRange(client);
+      await rng.metadata.create("operator", "ada");
+      await renderOverview(rng.key);
+      await screen.findByDisplayValue("ada");
+      fireEvent.click(screen.getByRole("button", { name: "Add metadata" }));
+      const key = await screen.findByPlaceholderText("Key");
+      const controls = [
+        key,
+        ...screen.getAllByPlaceholderText("Value").slice(-1),
+        screen.getByRole("button", { name: "Save" }),
+      ];
+      const centers = (): number[] =>
+        controls.map((el) => {
+          const { top, height } = el.getBoundingClientRect();
+          return top + height / 2;
+        });
+      const before = centers();
+      for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+      fireEvent.change(key, { target: { value: "operator" } });
+      fireEvent.keyDown(key, { key: "Enter" });
+      const text = "operator already exists";
+      const help = await screen.findByText(text);
+      expect(key.getAttribute("aria-invalid")).toBe("true");
+      expect(key.getAttribute("aria-describedby")).toBe(help.id);
+      expect(help.closest("[aria-live=polite]")).not.toBeNull();
+      expect(centers()).toEqual(before);
+      expect(await rng.metadata.list()).toEqual({ operator: "ada" });
+      fireEvent.change(key, { target: { value: "pilot" } });
+      expect(screen.queryByText(text)).toBeNull();
     });
 
     it("should save an edited value", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.change(input, { target: { value: "grace" } });
       fireEvent.blur(input);
-      await waitFor(async () => expect(await rng.kv.get("operator")).toBe("grace"));
+      await waitFor(async () =>
+        expect(await rng.metadata.get("operator")).toBe("grace"),
+      );
     });
 
     it("should keep a value that another client sets while the value has focus", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.focus(input);
-      await rng.kv.set("operator", "grace");
+      await rng.metadata.set("operator", "grace");
       // The changes land in order, so the second pair shows that the first landed.
-      await rng.kv.create("shift", "night");
+      await rng.metadata.create("shift", "night");
       await screen.findByDisplayValue("night");
       fireEvent.blur(input);
       await screen.findByDisplayValue("grace");
-      expect(await rng.kv.get("operator")).toBe("grace");
+      expect(await rng.metadata.get("operator")).toBe("grace");
     });
 
     it("should collapse the section on its title and open it again on an action", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: /Metadata/, expanded: true }));
@@ -304,24 +423,24 @@ describe("range/overview", () => {
 
     it("should remove a pair", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       await waitFor(() => expect(screen.queryByDisplayValue("ada")).toBeNull());
-      await waitFor(async () => expect(await rng.kv.list()).toEqual({}));
+      await waitFor(async () => expect(await rng.metadata.list()).toEqual({}));
     });
 
     it("should drop a pair that another client deletes", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       const other = await createTestClient().ranges.retrieve(rng.key);
       // A pair created from another client shows that the stream is live.
-      await other.kv.create("shift", "night");
+      await other.metadata.create("shift", "night");
       await screen.findByDisplayValue("night");
-      await other.kv.delete("operator");
+      await other.metadata.delete("operator");
       await waitFor(() => expect(screen.queryByDisplayValue("ada")).toBeNull());
       expect(screen.getByDisplayValue("night")).toBeTruthy();
     });
@@ -331,7 +450,7 @@ describe("range/overview", () => {
       await renderOverview(rng.key);
       await screen.findByRole("button", { name: "Metadata" });
       const other = await createTestClient().ranges.retrieve(rng.key);
-      await other.kv.create("operator", "ada");
+      await other.metadata.create("operator", "ada");
       await screen.findByDisplayValue("ada");
     });
   });
@@ -341,6 +460,18 @@ describe("range/overview", () => {
       screen
         .getByRole("listitem", { name: child.name })
         .querySelector(".console-range-item__caret");
+
+    it("should put the caret of the box before its icon and title", async () => {
+      const rng = await createTestRange(client);
+      await createChild(rng);
+      await renderOverview(rng.key);
+      const box = await screen.findByRole("button", { name: "Child ranges" });
+      const [first, second] = box.querySelectorAll("svg");
+      expect(getCaret(box)).toBe(first);
+      expect(centerOf(second)).toBeLessThan(
+        textLeftOf(within(box).getByText("Child ranges")),
+      );
+    });
 
     it("should drop the caret space when no child range has children", async () => {
       const rng = await createTestRange(client);
@@ -372,6 +503,44 @@ describe("range/overview", () => {
       await renderOverview(parent.key, createTestClient());
       await screen.findByRole("listitem", { name: child.name });
       expect(screen.getByRole("button", { name: "Now" })).toBeTruthy();
+    });
+
+    it("should create the child of an ended range with the time of its parent", async () => {
+      const parent = await createTestRange(client);
+      await renderOverview(parent.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Child range" }));
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(parent.key);
+      expect(child.timeRange).toEqual(parent.timeRange);
+    });
+
+    it("should create the next child after the last child of an ended range", async () => {
+      const start = new TimeStamp(new Date(2026, 2, 2, 13));
+      const middle = start.add(TimeSpan.HOUR);
+      const timeRange = start.spanRange(TimeSpan.hours(2));
+      const { key } = await createTestRange(client, { timeRange });
+      await createTestRange(client, {
+        parent: key,
+        timeRange: new TimeRange(start, middle),
+      });
+      await renderOverview(key);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create child range" }),
+      );
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      await screen.findByRole("button", { name: /^Start, .*14:00$/ });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(key);
+      expect(child.timeRange).toEqual(new TimeRange(middle, timeRange.end));
     });
 
     it("should list the children of an open child newest first in the tree", async () => {
@@ -495,7 +664,7 @@ describe("range/overview", () => {
 
     it("should show metadata without edit controls to a subject who may not update the range", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.create("operator", "ada");
+      await rng.metadata.create("operator", "ada");
       const as = await createTestClientWithGrants(client, {
         create: [lineplot.TYPE_RESOURCE_ID],
         retrieve: READS,
@@ -507,6 +676,20 @@ describe("range/overview", () => {
       expect(screen.queryByDisplayValue("ada")).toBeNull();
       expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
       expect(queryIconButton(document.body, "add")).toBeNull();
+    });
+
+    it("should show the parent with no way to change it", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      const as = await createTestClientWithGrants(client, {
+        create: [lineplot.TYPE_RESOURCE_ID],
+        retrieve: READS,
+      });
+      await renderOverview(rng.key, as);
+      // Both grants answer from one policy read, so this button shows that it landed.
+      await screen.findByRole("button", { name: "Plot" });
+      await screen.findByRole("button", { name: top.name });
+      expect(screen.queryByRole("button", { name: "Set parent" })).toBeNull();
     });
 
     it("should offer a child range but no plot to a subject who may create only ranges", async () => {

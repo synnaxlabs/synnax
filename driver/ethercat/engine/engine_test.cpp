@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,6 +214,13 @@ protected:
         this->brk.stop();
     }
 
+    /// @brief replaces the engine with one that reads the host time from clock.
+    void use_clock(const x::loop::HostClock &clock) {
+        Config cfg;
+        cfg.host_clock = clock;
+        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    }
+
     /// @brief reads n samples of a single 16-bit entry and returns their times.
     x::telem::Series read_times(Engine::Reader &reader, const size_t n) {
         auto frame = frame_of({x::telem::INT16_T}, n);
@@ -296,9 +303,7 @@ protected:
     void SetUp() override {
         this->master = std::make_shared<testutil::Master>(this->clock);
         this->master->add_slave(io_slave(0));
-        Config cfg;
-        cfg.host_clock = this->clock;
-        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+        this->use_clock(this->clock);
         this->brk.start();
         this->cancel.start();
     }
@@ -1520,13 +1525,16 @@ const x::json::json SHARED_SETTINGS{
     {"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}
 };
 
-/// @brief it should write no settings to a slave that another program sets up when the
-/// bus starts, and say so with the count of its device and reader settings.
-TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
+/// @brief returns slave 1 as a 6xSTG in the mode in which DewesoftX sets it up.
+slave::Properties shared_slave() {
     auto shared = io_slave(1);
     shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
-    const auto cfg = saving({saved(
+    return shared;
+}
+
+/// @brief returns a config that saves one startup setting of slave 1.
+Config saving_a_setting() {
+    return saving({saved(
         io_slave(1),
         {.startup_parameters = {
              {.index = 0x8040,
@@ -1535,7 +1543,13 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
               .value = 3},
          }}
     )});
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+}
+
+/// @brief it should write no settings to a slave that another program sets up when the
+/// bus starts, and say so with the count of its device and reader settings.
+TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
+    this->master->add_slave(shared_slave());
+    this->engine = std::make_shared<Engine>("eth0", this->master, saving_a_setting());
     const auto reader = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 1)},
         x::telem::Rate(100),
@@ -1555,19 +1569,8 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
 /// running bus, and warn only the readers of that slave of its skipped settings, with
 /// a reader setting that replaces a device setting counted once.
 TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
-    auto shared = io_slave(1);
-    shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
-    const auto cfg = saving({saved(
-        io_slave(1),
-        {.startup_parameters = {
-             {.index = 0x8040,
-              .sub_index = 2,
-              .data_type = x::telem::UINT16_T,
-              .value = 3},
-         }}
-    )});
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->master->add_slave(shared_slave());
+    this->engine = std::make_shared<Engine>("eth0", this->master, saving_a_setting());
     const auto first = ASSERT_NIL_P(this->open_i16_reader());
     const auto second = ASSERT_NIL_P(this->open_i16_reader(1));
     const auto third = ASSERT_NIL_P(this->engine->open_reader(
@@ -1607,9 +1610,7 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
 /// @brief it should not check the settings of a slave that another program sets up
 /// against those of other readers.
 TEST_F(EngineTest, SharedSlaveSettingsDoNotConflict) {
-    auto shared = io_slave(1);
-    shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
+    this->master->add_slave(shared_slave());
     const auto entries = std::vector{on_slave(IN_I16, 1)};
     const auto first = ASSERT_NIL_P(this->engine->open_reader(
         entries,
@@ -3544,9 +3545,7 @@ TEST_F(EngineTest, FailedCycleWarningHoldsForTenSeconds) {
     const auto clock = x::loop::fake_clock();
     this->master = std::make_shared<testutil::Master>(clock);
     this->master->add_slave(io_slave(0));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EQ(this->read_times(*reader, 1).size(), 1);
     this->master->stall();
@@ -3578,9 +3577,7 @@ TEST_F(EngineTest, LostSlaveWarningHoldsForTenSeconds) {
     this->master = std::make_shared<testutil::Master>(clock);
     this->master->add_slave(io_slave(0));
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     ASSERT_EQ(this->read_times(*reader, 1).size(), 1);
     this->master->stall();
@@ -3974,9 +3971,7 @@ TEST_F(EngineTest, DiscoverRediscoversOnceWhenASlaveRestarts) {
 TEST_F(EngineTest, DiscoverGivesEachSlaveTheTimeOfItsLastRestart) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     auto slaves = ASSERT_NIL_P(this->engine->discover());
     ASSERT_EQ(slaves.size(), 2);
@@ -3999,9 +3994,7 @@ TEST_F(EngineTest, FailedSerialReadKeepsTheRestartTime) {
     auto read = io_slave(1);
     read.serial = 0x1234;
     this->master->add_slave(read);
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4025,9 +4018,7 @@ TEST_F(EngineTest, FirstFailedSerialReadKeepsTheRestartTime) {
     unread.serial = 0;
     this->master->add_slave(unread);
     this->master->fail_next_serial_read(1, "failed to read 0x1018:04: no response");
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     EXPECT_EQ(ASSERT_NIL_P(this->engine->discover())[1].restarted_at, first);
     clock.sleep(x::telem::SECOND);
@@ -4040,9 +4031,7 @@ TEST_F(EngineTest, FirstFailedSerialReadKeepsTheRestartTime) {
 TEST_F(EngineTest, RediscoverStampsASlaveThatRestartedSinceTheLastScan) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4058,9 +4047,7 @@ TEST_F(EngineTest, RediscoverStampsASlaveThatRestartedSinceTheLastScan) {
 TEST_F(EngineTest, StartStampsASlaveThatRestartedSinceTheLastScan) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4317,9 +4304,7 @@ TEST_F(EngineTest, RunningBusCountsASlaveInInitThatStillAnswersAsNotRestarted) {
 /// @brief it should count a slave that the last scan did not find as restarted.
 TEST_F(EngineTest, RediscoverCountsANewSlaveAsRestarted) {
     const auto clock = x::loop::fake_clock();
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4462,7 +4447,7 @@ TEST_F(EngineTest, ConfigureRefusesASlaveThatIsNotOnTheBus) {
     gone.serial = 9;
     const auto err = this->engine->configure(gone, standalone);
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
-    EXPECT_EQ(err.data(), "Slave0 is not on eth0. Check its power and cabling.");
+    EXPECT_EQ(err.data(), "Module Slave0 is not on eth0. Check its power and cabling.");
     EXPECT_EQ(this->master->call_count("write"), 0);
 }
 
@@ -4643,5 +4628,94 @@ TEST_F(PoolTest, SlaveSettingsLoaderGetsTheNameOfTheNetwork) {
             {NPF_INTERFACE, "Ethernet 2"},
         })
     );
+}
+
+/// @brief it should drop each engine of an interface that the manager does not list,
+/// and return the error of its scan.
+TEST_F(PoolTest, KeepsNoEngineForAnUnlistedInterface) {
+    auto master = std::make_shared<testutil::Master>();
+    master->inject_scan_error(
+        x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
+    );
+    auto manager = std::make_unique<testutil::Manager>();
+    constexpr int COUNT = 100;
+    for (int i = 0; i < COUNT; ++i) {
+        const auto key = "missing" + std::to_string(i);
+        manager->configure(key, master);
+        manager->unlist(key);
+    }
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const auto unused = master.use_count();
+    for (int i = 0; i < COUNT; ++i) {
+        const auto key = "missing" + std::to_string(i);
+        const auto err = pool.discover(key).second;
+        ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+        EXPECT_EQ(err.data(), "no interface");
+    }
+    // Each engine holds its master.
+    EXPECT_EQ(master.use_count(), unused);
+}
+
+/// @brief it should keep the engine of a listed interface when no caller holds it.
+TEST_F(PoolTest, KeepsTheEngineOfAListedInterface) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure("eth0", std::make_shared<testutil::Master>());
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const std::weak_ptr engine = ASSERT_NIL_P(pool.acquire("eth0"));
+    ASSERT_FALSE(engine.expired());
+    EXPECT_EQ(ASSERT_NIL_P(pool.acquire("eth0")), engine.lock());
+}
+
+/// @brief it should share the engine of an unlisted interface while a caller holds it.
+TEST_F(PoolTest, SharesTheEngineOfAnUnlistedInterface) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure("eth0", std::make_shared<testutil::Master>());
+    manager->configure("eth1", std::make_shared<testutil::Master>());
+    manager->unlist("eth0");
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const auto engine = ASSERT_NIL_P(pool.acquire("eth0"));
+    // A new engine makes the pool forget the engines that no caller holds.
+    ASSERT_NIL_P(pool.acquire("eth1"));
+    EXPECT_EQ(ASSERT_NIL_P(pool.acquire("eth0")), engine);
+}
+
+/// @brief it should keep the engine that a task holds once its interface comes back.
+TEST_F(PoolTest, KeepsTheEngineOfAnInterfaceThatComesBack) {
+    auto master = std::make_shared<testutil::Master>();
+    master->inject_scan_error(
+        x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
+    );
+    auto owned = std::make_unique<testutil::Manager>();
+    auto *manager = owned.get();
+    manager->configure("eth0", master);
+    manager->unlist("eth0");
+    Pool pool(std::move(owned), NO_SLAVE_CONFIGS);
+    auto held = ASSERT_NIL_P(pool.acquire("eth0"));
+    ASSERT_OCCURRED_AS_P(pool.discover("eth0"), errors::MASTER_INIT_ERROR);
+    master->clear_injected_errors();
+    master->add_slave(io_slave(0));
+    manager->configure("eth0", master);
+    EXPECT_EQ(ASSERT_NIL_P(pool.discover("eth0")).size(), 1);
+    const std::weak_ptr engine = held;
+    held.reset();
+    EXPECT_FALSE(engine.expired());
+}
+
+/// @brief it should keep the engine of an interface that goes away and comes back, with
+/// the restart times of its slaves.
+TEST_F(PoolTest, KeepsTheEngineOfAnInterfaceThatGoesAway) {
+    auto owned = std::make_unique<testutil::Manager>();
+    auto *manager = owned.get();
+    auto master = std::make_shared<testutil::Master>();
+    master->add_slave(io_slave(0));
+    manager->configure("eth0", master);
+    Pool pool(std::move(owned), NO_SLAVE_CONFIGS);
+    const auto before = ASSERT_NIL_P(pool.discover("eth0"));
+    manager->unlist("eth0");
+    ASSERT_NIL_P(pool.discover("eth0"));
+    manager->configure("eth0", master);
+    const auto after = ASSERT_NIL_P(pool.discover("eth0"));
+    ASSERT_EQ(after.size(), 1);
+    EXPECT_EQ(after[0].restarted_at, before[0].restarted_at);
 }
 }

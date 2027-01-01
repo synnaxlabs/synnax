@@ -19,7 +19,6 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { useSelector } from "react-redux";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
@@ -27,7 +26,7 @@ import { createSessionConsoleWrapper, renderHookWithConsole } from "@/testutil";
 
 const useProbe = () => ({
   dispatch: Session.useDispatch(),
-  selected: useSelector(Session.Core.selectSelectedKey),
+  selected: Session.Core.useSelectSelectedKey(),
   modals: Session.Modals.useStore("context-spec"),
 });
 

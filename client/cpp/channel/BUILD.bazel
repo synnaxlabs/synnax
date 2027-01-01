@@ -27,6 +27,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/node",
         "//client/cpp/project",
@@ -41,6 +42,7 @@ cc_library(
         "//x/cpp/pb",
         "//x/cpp/strings",
         "//x/cpp/telem",
+        "//x/cpp/unit",
     ],
 )
 

@@ -44,19 +44,19 @@ const place = (hits: Tree.Hit[], folders: Folder[], root: resource.ID) => {
   const byKey = new Map(folders.map((f) => [f.resource.key, f]));
   const used = new Map<string, Tree.Resource>();
   const paths: Record<string, resource.ID[][]> = {};
-  hits.forEach((hit) => {
+  for (const hit of hits) {
     const path: Tree.Resource[] = [];
-    let { parent } = hit;
-    while (!resource.idsEqual(parent, root)) {
+    let parent: resource.ID | undefined = hit.parent;
+    while (parent != null && !resource.idsEqual(parent, root)) {
       const folder = byKey.get(resource.idToString(parent));
-      // A match whose folders lead out of the root does not show.
-      if (folder == null) return;
-      path.unshift(folder.resource);
-      parent = folder.parent;
+      if (folder != null) path.unshift(folder.resource);
+      parent = folder?.parent;
     }
-    path.forEach((r) => used.set(r.key, r));
+    // A match whose folders lead out of the root does not show.
+    if (parent == null) continue;
+    for (const r of path) used.set(r.key, r);
     paths[hit.key] = [path.map(({ id }) => id)];
-  });
+  }
   return { resources: [...used.values()], paths };
 };
 
@@ -75,14 +75,12 @@ const usePlacement: Tree.UsePlacement = (query) => {
       return { variant: "error", description: result.status.description };
   if (rackResult.variant !== "success" || groupResult.variant !== "success")
     return { variant: "loading" };
-  const racks = rackResult.data;
-  const groups = groupResult.data;
   const folders: Folder[] = [
-    ...racks.map((r) => ({
+    ...rackResult.data.map((r) => ({
       resource: Tree.toResource("rack")(r.payload),
       parent: rackParent(r, root),
     })),
-    ...groups.map((g) => ({
+    ...groupResult.data.map((g) => ({
       resource: Tree.toResource("group")(g),
       parent: groupParent(g),
     })),

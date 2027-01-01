@@ -36,10 +36,9 @@ describe("zod", () => {
       { path: "array.0.0.0" },
       { path: "arrayOfObjects.0.a" },
     ];
-    spec.forEach(({ path }) =>
+    for (const { path } of spec)
       it(`should return not null for ${path}`, () =>
-        expect(zod.getFieldSchema(schema, path)).not.toBeNull()),
-    );
+        expect(zod.getFieldSchema(schema, path)).not.toBeNull());
     it("should return null for invalid path and optional is true", () => {
       expect(zod.getFieldSchema(schema, "a.b.c.d", { optional: true })).toBeNull();
     });
@@ -65,10 +64,9 @@ describe("zod", () => {
         ["k.l", z.ZodString],
         ["m.n", z.ZodNumber],
       ] as const;
-      spec.forEach(([path, type]) =>
+      for (const [path, type] of spec)
         it(`should descend through the wrapper on ${path}`, () =>
-          expect(zod.getFieldSchema(schema, path)).toBeInstanceOf(type)),
-      );
+          expect(zod.getFieldSchema(schema, path)).toBeInstanceOf(type));
     });
 
     describe("discriminated unions", () => {

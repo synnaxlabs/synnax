@@ -11,11 +11,9 @@ package cesium_test
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -54,54 +53,19 @@ func outside(all [4][]int, times []telem.TimeRange) [4][]int {
 	return all
 }
 
-// flushCountFS counts the flushes of the log files.
-type flushCountFS struct {
-	xfs.FS
-	count *atomic.Int64
-}
-
-func (f flushCountFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return flushCountFS{FS: sub, count: f.count}, nil
-}
-
-func (f flushCountFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return flushCountFile{File: file, count: f.count}, nil
-}
-
-type flushCountFile struct {
-	xfs.File
-	count *atomic.Int64
-}
-
-func (f flushCountFile) Sync() error {
-	f.count.Add(1)
-	return f.File.Sync()
-}
-
 var _ = Describe("A delete of many time ranges", func() {
 	var (
-		hold      *holdFS
-		flushes   atomic.Int64
+		disk      *fstestutil.Interceptor
 		r         *liveRecording
 		opts      []cesium.Option
 		changesMu sync.Mutex
 		changes   []cesium.HistoryChange
 	)
 	BeforeEach(func() {
-		hold, opts, changes = &holdFS{FS: xfs.NewMem()}, nil, nil
+		disk, opts, changes = fstestutil.Intercept(xfs.NewMem()), nil, nil
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		r = newLiveRecording(
-			mustOpenDBOnFS(ctx, flushCountFS{FS: hold, count: &flushes}, opts...),
-		)
+		r = newLiveRecording(mustOpenDBOnFS(ctx, disk, opts...))
 		DeferCleanup(r.db.OnHistoryChange(func(
 			_ context.Context,
 			c cesium.HistoryChange,
@@ -184,7 +148,7 @@ var _ = Describe("A delete of many time ranges", func() {
 			entries [][]cesium.ChannelKey
 			d       log.Decoder
 		)
-		b := MustSucceed(xfs.ReadFile(hold.FS, log.Name(1)))
+		b := MustSucceed(xfs.ReadFile(disk, log.Name(1)))
 		for _, entry := range logEntries(b)[1:] {
 			MustSucceed(d.Reset(entry))
 			var keys []cesium.ChannelKey
@@ -222,9 +186,10 @@ var _ = Describe("A delete of many time ranges", func() {
 			times[i] = telem.NewRangeSeconds(4*i+1, 4*i+3)
 		}
 		left := outside(all(ctx), times)
-		before := flushes.Load()
+		var flushes atomic.Int64
+		disk.After(logSync, func() { flushes.Add(1) })
 		Expect(r.db.DeleteTimeRange(ctx, r.keys(), nil, times...)).To(Succeed())
-		Expect(flushes.Load() - before).To(BeNumerically("<", 10))
+		Expect(flushes.Load()).To(BeNumerically("<", 10))
 		Expect(all(ctx)).To(Equal(left))
 	})
 
@@ -302,9 +267,21 @@ var _ = Describe("A delete of many time ranges", func() {
 			ctx, []cesium.ChannelKey{r.fast, r.text}, nil, times...,
 		)).To(Succeed())
 		Expect(changed()).To(ConsistOf(
-			cesium.HistoryChange{Key: r.fast, TimeRange: times[0]},
-			cesium.HistoryChange{Key: r.fast, TimeRange: times[1]},
-			cesium.HistoryChange{Key: r.text, TimeRange: times[0]},
+			cesium.HistoryChange{
+				Key:       r.fast,
+				TimeRange: times[0],
+				Kind:      cesium.HistoryDeleted,
+			},
+			cesium.HistoryChange{
+				Key:       r.fast,
+				TimeRange: times[1],
+				Kind:      cesium.HistoryDeleted,
+			},
+			cesium.HistoryChange{
+				Key:       r.text,
+				TimeRange: times[0],
+				Kind:      cesium.HistoryDeleted,
+			},
 		))
 	})
 
@@ -389,23 +366,15 @@ var _ = Describe("A delete of many time ranges", func() {
 		Expect(r.w.Close(ctx)).To(Succeed())
 	})
 
-	// marker holds the bytes of the Tombstone of tr in the log.
-	marker := func(tr telem.TimeRange) []byte {
-		return binary.LittleEndian.AppendUint64(
-			binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)), uint64(tr.End),
-		)
-	}
-
 	It("Should keep a writer out of each of them until they are gone, and let one "+
 		"between them open", func(ctx SpecContext) {
 		record(ctx, 0, 10)
 		record(ctx, 100, 110)
 		times := secondTimes(2, 60, 70, 105)
-		hold.hold(marker(times[1]))
-		DeferCleanup(hold.unhold)
+		held := disk.Hold(tombstoneWrite(times[1]))
 		deleted := make(chan error, 1)
 		go func() { deleted <- r.db.DeleteTimeRange(ctx, r.keys(), nil, times...) }()
-		Eventually(hold.waiting).Should(Receive())
+		Eventually(held.Held).Should(BeClosed())
 		Expect(bounded(ctx, 65).Close(ctx)).To(Succeed())
 		opened := make(chan *cesium.Writer, 1)
 		go func() {
@@ -413,7 +382,7 @@ var _ = Describe("A delete of many time ranges", func() {
 			opened <- bounded(ctx, 40)
 		}()
 		Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
-		hold.unhold()
+		held.Release()
 		Eventually(deleted).Should(Receive(Succeed()))
 		var w *cesium.Writer
 		Eventually(opened).Should(Receive(&w))
@@ -465,25 +434,23 @@ var _ = Describe("A delete of many time ranges", func() {
 		It("Should report what an entry took before the next one ends", func(
 			ctx SpecContext,
 		) {
-			hold.hold(marker(times[0]))
-			DeferCleanup(hold.unhold)
+			held := disk.Hold(tombstoneWrite(times[0]))
 			deleted := make(chan error, 1)
 			go func() {
 				deleted <- r.db.DeleteTimeRange(
 					ctx, []cesium.ChannelKey{r.fast}, nil, times...,
 				)
 			}()
-			Eventually(hold.waiting).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 			Expect(changed()).To(HaveLen(inEntry))
-			hold.unhold()
+			held.Release()
 			Eventually(deleted).Should(Receive(Succeed()))
 			Expect(changed()).To(HaveLen(len(times)))
 		})
 
 		It("Should stop after an entry once the context ends", func(ctx SpecContext) {
 			left := outside(all(ctx), times[older:])[1]
-			hold.hold(marker(times[len(times)-1]))
-			DeferCleanup(hold.unhold)
+			held := disk.Hold(tombstoneWrite(times[len(times)-1]))
 			ended, cancel := context.WithCancel(ctx)
 			defer cancel()
 			deleted := make(chan error, 1)
@@ -492,9 +459,9 @@ var _ = Describe("A delete of many time ranges", func() {
 					ended, []cesium.ChannelKey{r.fast}, nil, times...,
 				)
 			}()
-			Eventually(hold.waiting).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 			cancel()
-			hold.unhold()
+			held.Release()
 			Eventually(deleted).Should(Receive(MatchError(context.Canceled)))
 			Expect(all(ctx)[1]).To(Equal(left))
 			Expect(changed()).To(HaveLen(inEntry))
@@ -510,7 +477,7 @@ var _ = Describe("Check: a delete of many time ranges", func() {
 		) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			im := &partDelImages{disk: disk}
-			r := newLiveRecording(mustOpenDBOnFS(ctx, &partDelFS{FS: disk, im: im}))
+			r := newLiveRecording(mustOpenDBOnFS(ctx, im.over(disk)))
 			r.open(ctx, 0)
 			r.write(ctx, 15)
 			Expect(r.w.Close(ctx)).To(Succeed())

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { median } from "@synnaxlabs/bench/stats";
+
 /** A random number generator that returns values in [0, 1). */
 export type Random = () => number;
 
@@ -23,14 +25,6 @@ export const createRandom = (start: number): Random => {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-};
-
-/** @returns the median of the values, or NaN for no values. */
-export const median = (values: number[]): number => {
-  if (values.length === 0) return NaN;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
 /** @returns the value at the fraction q of the sorted values, between neighbors. */

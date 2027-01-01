@@ -140,23 +140,20 @@ export class Client extends actions.Retriever<
     const optimistic = array
       .toArray(videos)
       .map((v) => zod.parse(videoZ, v, { label: "video" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/video/create",
-              { dispatchKey, videos: optimistic, renameIfTaken: opts.renameIfTaken },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.videos);
-    return isMany ? res.videos : res.videos[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/video/create",
+            { dispatchKey, videos: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).videos,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

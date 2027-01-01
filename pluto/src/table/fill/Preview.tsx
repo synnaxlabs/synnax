@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { byName } from "@/table/fill/useFill";
+import { byName } from "@/table/names";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
@@ -20,8 +19,7 @@ import { sizesOf } from "@/table/sizing";
 export interface PreviewProps {
   extent: Extent;
   selected: string[];
-  /** Where the cells start in the space that holds the table. */
-  origin: xy.XY;
+  at: Base.At;
 }
 
 const NONE = new Map<string, never>();
@@ -35,7 +33,7 @@ const ahead = (count: number): number =>
 export const Preview = ({
   extent,
   selected,
-  origin,
+  at,
 }: PreviewProps): ReactElement | null => {
   const current = useCurrent();
   const { direction, count } = extent;
@@ -54,6 +52,6 @@ export const Preview = ({
     named: found == null ? NONE : byName(names, found),
   });
   if (held == null || plan == null) return null;
-  const { grown, cells } = plan;
-  return <Base.Cells cells={cells} sizes={sizesOf(grown)} origin={origin} />;
+  const { grown, merges, cells } = plan;
+  return <Base.Cells cells={cells} merges={merges} sizes={sizesOf(grown)} at={at} />;
 };

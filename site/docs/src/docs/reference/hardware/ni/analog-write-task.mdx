@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI analog write task writes the values of command channels to the analog outputs of
@@ -27,6 +27,10 @@ it runs while the task runs.
 
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
+
+One task at a time controls an output, from its start to its stop. A second task that
+uses the same output does not start. Two tasks can control different outputs of one
+device.
 
 Two tasks that write to the same channel cannot run at the same time. The second task
 stops right after it starts, with an error that names the running task.
@@ -50,8 +54,8 @@ stops right after it starts, with an error that names the running task.
    [channel reference](#channel-reference).
 6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
-the command channel `dev1_ao_0_cmd` and the state channel `dev1_ao_0_state`. The Console
+The Core creates the channels. For a device with the identifier `dev1`, port 0 gives the
+command channel `dev1_ao_0_cmd` and the state channel `dev1_ao_0_state`. The Core
 creates no channels for a function generator.
 
 <Video
@@ -62,7 +66,9 @@ creates no channels for a function generator.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
 
 ```python
 import synnax as sy
@@ -95,13 +101,15 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first, as in the Python example.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first, as in the Python example.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Valve setpoint",
   rack: dev.rack,
   type: "ni_analog_write",
@@ -155,11 +163,10 @@ all its outputs as one NI-DAQmx task.
 
 ## Channel reference
 
-Every channel has a `device`, the key of the NI device, a `port`, a `cmd_channel`, and a
-`state_channel`. Voltage and current channels also have a `scale`, the key of a
-[scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
-command is in the unit of the value, such as psi, and the task turns it into volts or
-amps.
+Every channel has a `device`, the key of the NI device, and a `port`. Voltage and
+current channels also have a `cmd_channel`, a `state_channel`, and a `scale`, the key of
+a [scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
+command is in the scaled unit, such as psi, and the task turns it into volts or amps.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
 The range is always in volts or amps, also when the channel has a scale. The Console
@@ -304,6 +311,21 @@ The port cannot write the channel type, such as a current output on a voltage mo
 <Problem.Fix>
 
 Select a **Channel type** that the port takes.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The task 'Valves' controls ao0 on 'cDAQ1Mod2'. Stop that task first."}>
+<Problem.Cause>
+
+Another task that runs controls the same port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or select a different output in one of the two tasks. To control
+the output from both places, send the commands of both to the command channel of one
+task.
 
 </Problem.Fix>
 </Problem.Item>

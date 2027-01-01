@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -91,7 +92,7 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
 				req := MustSucceed(http.NewRequest(
-					http.MethodGet, "http://"+addr.String()+"/", nil,
+					http.MethodGet, "http://"+addr.String()+"/", http.NoBody,
 				))
 				req.Close = true
 				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
@@ -501,14 +502,14 @@ var _ = Describe("Stream", Ordered, func() {
 			},
 		)
 
-		It("Should keep the query token when the subprotocol holds no token",
+		It("Should ignore a token in the query",
 			func(ctx SpecContext) {
 				query := "?freighterctxAuthorization=Bearer%20sys_q"
 				res := dial(ctx, query, "synnax.v1")
 				Expect(res.Header.Get("Sec-WebSocket-Protocol")).
 					To(Equal("synnax.v1"))
 				Eventually(params).Should(Receive(
-					HaveKeyWithValue("Authorization", "Bearer sys_q"),
+					Not(HaveKey("Authorization")),
 				))
 			},
 		)
@@ -922,6 +923,75 @@ var _ = Describe("Stream", func() {
 			Expect(json.Codec.Decode(data, &msg)).To(Succeed())
 			Expect(msg.Payload).To(Equal(long))
 		})
+	})
+
+	Describe("Failed encode", func() {
+		type floatResponse struct {
+			Message string  `json:"message"`
+			Value   float64 `json:"value"`
+		}
+
+		// next joins the parts of the next message and decodes it.
+		next := func(conn *ws.Conn) fhttp.WSMessage[floatResponse] {
+			GinkgoHelper()
+			var (
+				joined []byte
+				marked bool
+			)
+			for {
+				t, data := MustSucceed2(conn.ReadMessage())
+				if t == ws.TextMessage {
+					marked = string(data) == `{"type":"part"}`
+					continue
+				}
+				joined = append(joined, data...)
+				if !marked {
+					break
+				}
+				marked = false
+			}
+			var msg fhttp.WSMessage[floatResponse]
+			Expect(json.Codec.Decode(joined, &msg)).To(Succeed())
+			return msg
+		}
+
+		DescribeTable("Should send nothing of a message that fails to encode", func(
+			ctx SpecContext,
+			query string,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:         errorCodec(),
+				StreamPartSize: 256,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, floatResponse]("/")
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, floatResponse],
+			) error {
+				// JSON has no NaN, so the codec fails after it writes the message.
+				Expect(stream.Send(floatResponse{
+					Message: strings.Repeat("a", 4096),
+					Value:   math.NaN(),
+				})).To(MatchError(ContainSubstring("unsupported value: NaN")))
+				Expect(stream.Send(floatResponse{Message: "ok", Value: 1})).
+					To(Succeed())
+				_, err := stream.Receive()
+				return err
+			})
+			ownAddr := serveRouter(router)
+			headers := http.Header{}
+			headers.Set("Content-Type", "application/json")
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
+			))
+			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+			Expect(next(conn).Type).To(Equal(fhttp.WSMessageTypeOpen))
+			Expect(next(conn).Payload).
+				To(Equal(floatResponse{Message: "ok", Value: 1}))
+		},
+			Entry("in parts", "?freighterctxkeep_alive=1000000000"),
+			Entry("whole", ""),
+		)
 	})
 
 	Describe("Shutdown", func() {

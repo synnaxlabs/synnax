@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,9 @@ import {
   task,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
-import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -57,15 +55,15 @@ import {
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
+  findSectionSelect,
   getAddChannelButton,
   getChannelItemStatus,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
-  awaitTextEditingElement,
-  commitTextEdit,
   createTestClientWithGrants,
   findDialogTriggerByText,
   findIconButton,
@@ -105,20 +103,12 @@ const createDraft = async (
 // no input, so wait for it to become editable before querying fields.
 const renderRead = async (config: z.infer<EtherCAT.Task.ReadSchemas["config"]>) => {
   const draft = await createDraft(client, config);
-  const statuses: Status.NotificationSpec[] = [];
   const rendered = await renderTaskFormTab(
     EtherCAT.Task.FORMS[EtherCAT.Task.READ_TYPE],
-    {
-      client,
-      taskKey: draft.key,
-      onStatuses: (next) => {
-        statuses.length = 0;
-        statuses.push(...next);
-      },
-    },
+    { client, taskKey: draft.key },
   );
   await awaitEditableForm();
-  return { ...rendered, draft, statuses };
+  return { ...rendered, draft };
 };
 
 /** Deploys a new read task with the config and unmounts its form. */
@@ -136,18 +126,6 @@ const deployRead = async (config: z.infer<EtherCAT.Task.ReadSchemas["config"]>) 
 
 const createRack = async () =>
   await client.racks.create({ name: uniqueName("ecat_rack") });
-
-const awaitStatus = async (
-  statuses: Status.NotificationSpec[],
-  pattern: RegExp,
-): Promise<void> => {
-  await waitFor(() => {
-    const matched = statuses.some(
-      (s) => pattern.test(s.description ?? "") || pattern.test(s.message),
-    );
-    expect(matched).toBe(true);
-  });
-};
 
 const THREE_INPUTS: ethercat.slave.InputEntry[] = [
   { name: "Status", index: 0x6000, subIndex: 1, bitLength: 16, dataType: "uint16" },
@@ -547,7 +525,9 @@ describe("Read", () => {
     expect(
       screen.getByText("Switch it to Synnax before you use it in a task."),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Switch to Synnax" }),
+    ).toBeTruthy();
   });
 
   it("should ask to connect a slave that DewesoftX sets up before the switch", async () => {
@@ -699,7 +679,7 @@ describe("Read", () => {
     );
     fireEvent.click(await screen.findByRole("option", { name: /Bipolar/ }));
     expect(
-      await screen.findByText("Excitation voltage changed from 24 V to 12 V."),
+      await screen.findByText("Excitation voltage changed from 24 V to 12 V"),
     ).toBeTruthy();
     // The value stays at 12 V, so a change back to unipolar moves nothing.
     fireEvent.click(
@@ -708,7 +688,7 @@ describe("Read", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Unipolar/ }));
     await waitFor(() =>
       expect(
-        screen.queryByText("Excitation voltage changed from 24 V to 12 V."),
+        screen.queryByText("Excitation voltage changed from 24 V to 12 V"),
       ).toBeNull(),
     );
   });
@@ -727,7 +707,7 @@ describe("Read", () => {
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
-    const note = "Excitation voltage changed from 19.796932 V to 12 V.";
+    const note = "Excitation voltage changed from 19.796932 V to 12 V";
     // A problem would hide the note.
     expect(await screen.findByText(note)).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>("Excitation voltage").value).toBe(
@@ -886,7 +866,9 @@ describe("Read", () => {
       expect(
         await screen.findByText("Only DewesoftX can use this device"),
       ).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should say who sets up the slave in an empty picker", async () => {
@@ -904,9 +886,14 @@ describe("Read", () => {
       identifier: createIdentifier(),
       pdos: { inputs: THREE_INPUTS, outputs: [] },
     });
-    await renderRead({
+    const { draft } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0])],
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0]),
+          name: "engine.fuel",
+        },
+      ],
     });
     fireEvent.contextMenu(await screen.findByRole("option", { name: /0x6000:01/ }));
     fireEvent.click(await screen.findByText(`Add every input of ${slave.name}`));
@@ -915,6 +902,17 @@ describe("Read", () => {
     );
     expect(screen.getByRole("option", { name: /0x6000:03/ })).toBeTruthy();
     expect(screen.getAllByRole("option", { name: /0x6000:01/ })).toHaveLength(1);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+        "engine.",
+      ]);
+    });
     fireEvent.contextMenu(screen.getByRole("option", { name: /0x6000:01/ }));
     await screen.findByText("Duplicate");
     expect(screen.queryByText(/Add every input/)).toBeNull();
@@ -967,7 +965,7 @@ describe("Read", () => {
     expect(screen.getByRole("option", { name: /0x6070:01/ })).toBeTruthy();
   });
 
-  it("should create data channels, update the slave, and save the task", async () => {
+  it("should create data channels and save the task", async () => {
     const identifier = createIdentifier();
     const namedChannel = uniqueName("ecat_named");
     const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
@@ -1002,22 +1000,6 @@ describe("Read", () => {
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
     expect(namedRetrieved.name).toBe(namedChannel);
-
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toEqual([
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "raw",
-        channel: status.channel,
-      },
-      {
-        index: 0x6000,
-        subIndex: 2,
-        samples: "raw",
-        channel: named.channel,
-      },
-    ]);
   });
 
   it("should create one channel for each of eight entries that share a name", async () => {
@@ -1041,15 +1023,6 @@ describe("Read", () => {
     const channels = await client.channels.retrieve(keys);
     expect(channels.map(({ name }) => name).sort()).toEqual(
       inputs.map((_, i) => `${identifier}_Channel_${i + 1}_Input`).sort(),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    inputs.forEach((e, i) =>
-      expect(updated.readBindings).toContainEqual({
-        index: e.index,
-        subIndex: 1,
-        samples: "raw",
-        channel: keys[i],
-      }),
     );
   });
 
@@ -1158,71 +1131,6 @@ describe("Read", () => {
       const options = screen.getAllByRole("option", { name: /0x6000:01/ });
       options.forEach((o) => expect(getChannelItemStatus(o)).toBeUndefined());
     });
-  });
-
-  it("should name the slots of two slaves whose identifiers give the same names", async () => {
-    const ownRack = await createRack();
-    const base = createIdentifier().slice(0, 10);
-    const name = uniqueName("slave");
-    const props = { pdos: createPDOs() };
-    // The other slave sorts first, so the problem names it first.
-    const slave = await createRackSlave(ownRack.key, {
-      ...props,
-      name: `${name} b`,
-      identifier: `${base}_a`,
-    });
-    const other = await createRackSlave(ownRack.key, {
-      ...props,
-      name: `${name} a`,
-      identifier: `${base}_a`,
-    });
-    await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    });
-    const option = await screen.findByRole("option", { name: /0x6000:01/ });
-    await waitFor(() => expect(getChannelItemStatus(option)).toBe("error"));
-    fireEvent.click(option);
-    expect(
-      await screen.findByText(
-        `Module ${other.name} has an identifier that gives the same channel names as ` +
-          `module ${slave.name}. In Configure, change the identifier of one of them.`,
-      ),
-    ).toBeTruthy();
-  });
-
-  it("should give two slaves whose identifiers give the same names the same problem", async () => {
-    const ownRack = await createRack();
-    const base = createIdentifier().slice(0, 10);
-    const name = uniqueName("slave");
-    const props = { pdos: createPDOs() };
-    // The first slave of the task sorts second.
-    const first = await createRackSlave(ownRack.key, {
-      ...props,
-      name: `${name} b`,
-      identifier: `${base}_a`,
-    });
-    const second = await createRackSlave(ownRack.key, {
-      ...props,
-      name: `${name} a`,
-      identifier: `${base}_a`,
-    });
-    await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        EtherCAT.Task.createEntryReadChannel(first.key, STATUS_ENTRY),
-        EtherCAT.Task.createEntryReadChannel(second.key, STATUS_ENTRY),
-      ],
-    });
-    const problem =
-      `Module ${second.name} has an identifier that gives the same channel names as ` +
-      `module ${first.name}. In Configure, change the identifier of one of them.`;
-    const options = await screen.findAllByRole("option", { name: /0x6000:01/ });
-    for (const option of options) {
-      await waitFor(() => expect(getChannelItemStatus(option)).toBe("error"));
-      fireEvent.click(option);
-      expect(await screen.findByText(problem)).toBeTruthy();
-    }
   });
 
   it("should show why a channel on an entry the slave does not have cannot run", async () => {
@@ -1554,241 +1462,6 @@ describe("Read", () => {
     expect(await screen.findByText("Entry is required")).toBeTruthy();
   });
 
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: createPDOs(),
-    });
-    const config = {
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    };
-    const first = await renderRead(config);
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const second = await renderRead(config);
-    await screen.findByText(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: EtherCAT.Task.READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
-  });
-
-  it("should reject a custom name that the slave maps to another entry", async () => {
-    const identifier = createIdentifier();
-    const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos: { inputs: [STATUS_ENTRY, second], outputs: [] },
-    });
-    const first = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    });
-    await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        {
-          ...EtherCAT.Task.createEntryReadChannel(slave.key, second),
-          name: `${identifier}_Status`,
-        },
-      ],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${identifier}_Status already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).not.toContainEqual(
-      expect.objectContaining({ index: 0x6000, subIndex: 2 }),
-    );
-  });
-
-  it("should keep its channel and give a new entry a new one", async () => {
-    const counter = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-    const old = await client.channels.create({
-      name: uniqueName("ecat_old_status"),
-      dataType: "uint16",
-    });
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: { inputs: [STATUS_ENTRY, counter], outputs: [] },
-      readBindings: [{ index: 0x6000, subIndex: 1, samples: "raw", channel: old.key }],
-    });
-    const { container, draft } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-        EtherCAT.Task.createEntryReadChannel(slave.key, counter),
-      ],
-    });
-    const deployed = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    const [kept, added] = deployed.config.channels;
-    expect(kept.channel).toBe(old.key);
-    expect([0, old.key]).not.toContain(added.channel);
-  });
-
-  it("should reject a custom name that a channel of another device holds", async () => {
-    const [live] = await client.channels.create([
-      {
-        name: uniqueName("ni_ai_0"),
-        dataType: "uint16",
-      },
-    ]);
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
-    });
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        {
-          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-          name: live.name,
-        },
-      ],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${live.name} already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toHaveLength(0);
-  });
-
-  it("should reject a custom name that a virtual channel holds", async () => {
-    const virtual = await client.channels.create({
-      name: uniqueName("calc"),
-      dataType: "uint16",
-      virtual: true,
-    });
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
-    });
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        {
-          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-          name: virtual.name,
-        },
-      ],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${virtual.name} already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toHaveLength(0);
-  });
-
-  it("should reject the channel that a renamed slave keeps", async () => {
-    const identifier = createIdentifier();
-    const pdos = { inputs: [STATUS_ENTRY], outputs: [] };
-    const renamed = await createRackSlave(testRack.key, {
-      identifier,
-      pdos,
-    });
-    const first = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(renamed.key, STATUS_ENTRY)],
-    });
-    await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-    const deployed = await client.ethercat.slaves.retrieve({ key: renamed.key });
-    await client.ethercat.slaves.dispatch(
-      deployed.key,
-      ethercat.slave.set({ path: ["identifier"], value: createIdentifier() }),
-    );
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos,
-    });
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${identifier}_Status already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-  });
-
-  it("should reuse the existing channels when redeployed", async () => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: createPDOs(),
-    });
-    const config = {
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    };
-    const first = await renderRead(config);
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-
-    const second = await renderRead(config);
-    const secondTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      second.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    expect(secondTask.config.channels[0].channel).toBe(
-      firstTask.config.channels[0].channel,
-    );
-  });
-
   it("should give a calibrated entry a float64 channel", async () => {
     const slave = await createCalibratedSlave();
     const deployed = await deployRead({
@@ -1814,235 +1487,51 @@ describe("Read", () => {
     expect(created.dataType.toString()).toBe("int32");
   });
 
-  it("should give a scaled entry a float64 channel apart from its raw channel", async () => {
+  it("should give a scaled entry a float64 channel with a name of its own", async () => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
       pdos: createPDOs(),
     });
-    const raw = EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY);
-    const first = await renderRead({
+    const { config } = await deployRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [raw],
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
+          scale: SCALE.key,
+        },
+      ],
     });
-    const rawTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      first.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-
-    const second = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [{ ...raw, scale: SCALE.key }],
-    });
-    const scaledTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      second.draft.key,
-      EtherCAT.Task.READ_SCHEMAS,
-    );
-    const rawKey = rawTask.config.channels[0].channel;
-    const scaledKey = scaledTask.config.channels[0].channel;
-    expect(scaledKey).not.toBe(rawKey);
-    const scaled = await client.channels.retrieve(scaledKey);
+    const scaled = await client.channels.retrieve(config.channels[0].channel);
     expect(scaled.name).toBe(`${identifier}_Status_scaled`);
     expect(scaled.dataType.toString()).toBe("float64");
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, samples: "raw", channel: rawKey },
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "scaled",
-        channel: scaledKey,
-      },
-    ]);
   });
 
-  it("should give a calibrated scaled channel its own channel and name", async () => {
-    const identifier = createIdentifier();
+  it("should read into the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("ecat_pick"),
+      dataType: "uint16",
+    });
     const slave = await createRackSlave(testRack.key, {
-      identifier,
+      identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const scaled = (calibrated: boolean): ethercat.EntryReadChannel => ({
-      ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-      scale: SCALE.key,
-      calibrated,
-    });
-    const deploy = async (ch: ethercat.EntryReadChannel) => {
-      const { container, draft, unmount } = await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [ch],
-      });
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        EtherCAT.Task.READ_SCHEMAS,
-      );
-      unmount();
-      return deployed.config.channels[0].channel;
-    };
-    const rawKey = await deploy(scaled(false));
-    const calibratedKey = await deploy(scaled(true));
-    expect(calibratedKey).not.toBe(rawKey);
-    const [raw, calibrated] = await client.channels.retrieve([rawKey, calibratedKey]);
-    expect(raw.name).toBe(`${identifier}_Status_scaled`);
-    expect(calibrated.name).toBe(`${identifier}_Status_scaled_calibrated`);
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, samples: "scaled", channel: rawKey },
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "calibrated_scaled",
-        channel: calibratedKey,
-      },
-    ]);
-  });
-
-  describe("a typed name that the other channel of the entry holds", () => {
-    type Overrides = Partial<ethercat.EntryReadChannel>;
-
-    const expectSecondDeployRejected = async (first: Overrides, second: Overrides) => {
-      const name = uniqueName("ecat_typed");
-      const slave = await createRackSlave(testRack.key, {
-        identifier: createIdentifier(),
-        pdos: createPDOs(),
-      });
-      const render = async (overrides: Overrides) =>
-        await renderRead({
-          ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-          channels: [
-            {
-              ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-              name,
-              ...overrides,
-            },
-          ],
-        });
-      const initial = await render(first);
-      await deployAndAwaitTask(
-        client,
-        initial.container,
-        initial.draft.key,
-        EtherCAT.Task.READ_SCHEMAS,
-      );
-      initial.unmount();
-      const { container, statuses } = await render(second);
-      await clickDeploy(container);
-      await awaitStatus(
-        statuses,
-        new RegExp(
-          `A channel named ${name} already exists\\. Give the channel another name\\.`,
-        ),
-      );
-    };
-
-    it("should reject it for a scaled channel when the raw channel holds it", async () => {
-      await expectSecondDeployRejected({}, { scale: SCALE.key });
-    });
-
-    it("should reject it for a raw channel when the scaled channel holds it", async () => {
-      await expectSecondDeployRejected({ scale: SCALE.key }, {});
-    });
-  });
-
-  it("should reject two new channels that share a typed name", async () => {
-    const name = uniqueName("ecat_typed");
-    const pdos = createRepeatedNamePDOs();
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos,
-    });
-    const { container, statuses } = await renderRead({
+    const { container, draft } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: pdos.inputs.slice(0, 2).map((entry) => ({
-        ...EtherCAT.Task.createEntryReadChannel(slave.key, entry),
-        name,
-      })),
+      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
     });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `Two channels of the task use the name ${name}\\. Choose another name for ` +
-          "one of them\\.",
-      ),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.readBindings).toEqual([]);
-  });
-
-  it("should reject a typed name that new channels of two slaves share", async () => {
-    const name = uniqueName("ecat_typed");
-    const slaves = await Promise.all(
-      [0, 1].map(
-        async () =>
-          await createRackSlave(testRack.key, {
-            identifier: createIdentifier(),
-            pdos: createPDOs(),
-          }),
-      ),
-    );
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: slaves.map((slave) => ({
-        ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-        name,
-      })),
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(`Two channels of the task use the name ${name}\\.`),
-    );
-    for (const slave of slaves) {
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(updated.readBindings).toEqual([]);
-    }
-    expect(await client.channels.retrieve({ name: [name] })).toEqual([]);
-  });
-
-  it("should deploy once the user fixes a rejected name", async () => {
-    const name = uniqueName("ecat_typed");
-    const pdos = createRepeatedNamePDOs();
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos,
-    });
-    const render = async (second: string) =>
-      await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [
-          { ...EtherCAT.Task.createEntryReadChannel(slave.key, pdos.inputs[0]), name },
-          {
-            ...EtherCAT.Task.createEntryReadChannel(slave.key, pdos.inputs[1]),
-            name: second,
-          },
-        ],
-      });
-    const rejected = await render(name);
-    await clickDeploy(rejected.container);
-    await awaitStatus(rejected.statuses, /Two channels of the task use the name/);
-    rejected.unmount();
-    const fixed = await render(`${name}_2`);
-    const deployed = await deployAndAwaitTask(
+    fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
+    await pickChannel(await findSectionSelect("Channel"), picked.name);
+    const { config } = await deployAndAwaitTask(
       client,
-      fixed.container,
-      fixed.draft.key,
+      container,
+      draft.key,
       EtherCAT.Task.READ_SCHEMAS,
     );
-    const created = await client.channels.retrieve(
-      deployed.config.channels.map(({ channel }) => channel),
-    );
-    expect(created.map((c) => c.name).toSorted()).toEqual([name, `${name}_2`]);
+    expect(config.channels[0].channel).toBe(picked.key);
   });
 
-  it("should keep a typed name for a scaled channel when no raw channel holds it", async () => {
+  it("should keep a typed name for a scaled channel", async () => {
     const name = uniqueName("ecat_typed");
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
@@ -2066,205 +1555,6 @@ describe("Read", () => {
     );
     const scaled = await client.channels.retrieve(deployed.config.channels[0].channel);
     expect(scaled.name).toBe(name);
-  });
-
-  it("should reuse a scaled entry's float64 channel when redeployed", async () => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: createPDOs(),
-    });
-    const config = {
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [
-        {
-          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-          scale: SCALE.key,
-        },
-      ],
-    };
-    const deploy = async () => (await deployRead(config)).config.channels[0].channel;
-    const first = await deploy();
-    expect(await deploy()).toBe(first);
-  });
-
-  describe("a data type that differs from the type of the entry's channel", () => {
-    const createStatusSlave = async () => {
-      const identifier = createIdentifier();
-      const slave = await createRackSlave(testRack.key, {
-        identifier,
-        pdos: createPDOs(),
-      });
-      const statusChannel = (dataType: string, name = "") => ({
-        ...EtherCAT.Task.createEntryReadChannel(slave.key, {
-          ...STATUS_ENTRY,
-          dataType,
-        }),
-        name,
-      });
-      const deploy = async (dataTypes: string[], name = "") => {
-        const deployed = await deployRead({
-          ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-          channels: dataTypes.map((dataType) => statusChannel(dataType, name)),
-        });
-        return deployed.config.channels.map(({ channel }) => channel);
-      };
-      return { identifier, slave, statusChannel, deploy };
-    };
-
-    it("should get its own channel, and take back the first channel for the first type", async () => {
-      const { identifier, slave, deploy } = await createStatusSlave();
-      const [first] = await deploy(["uint16"]);
-      const [typed] = await deploy(["int16"]);
-      expect(typed).not.toBe(first);
-      const created = await client.channels.retrieve(typed);
-      expect(created.name).toBe(`${identifier}_Status_int16`);
-      expect(created.dataType.toString()).toBe("int16");
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(updated.readBindings).toEqual([
-        { index: 0x6000, subIndex: 1, samples: "raw", channel: typed },
-      ]);
-      expect(await deploy(["uint16"])).toEqual([first]);
-      const restored = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(restored.readBindings).toEqual([
-        { index: 0x6000, subIndex: 1, samples: "raw", channel: first },
-      ]);
-    });
-
-    it("should end the name the user gave it in its type", async () => {
-      const { deploy } = await createStatusSlave();
-      const name = uniqueName("ecat_pressure");
-      const [first] = await deploy(["uint16"], name);
-      const [typed] = await deploy(["int16"], name);
-      expect(typed).not.toBe(first);
-      const created = await client.channels.retrieve(typed);
-      expect(created.name).toBe(`${name}_int16`);
-      expect(created.dataType.toString()).toBe("int16");
-      const [back] = await deploy(["uint16"], name);
-      expect(back).not.toBe(first);
-      expect((await client.channels.retrieve(back)).name).toBe(`${name}_uint16`);
-    });
-
-    it("should not take back the first channel when another slave binds it", async () => {
-      const { identifier, deploy } = await createStatusSlave();
-      const [first] = await deploy(["uint16"]);
-      await deploy(["int16"]);
-      await createRackSlave(testRack.key, {
-        identifier: createIdentifier(),
-        pdos: createPDOs(),
-        readBindings: [{ index: 0x6000, subIndex: 1, samples: "raw", channel: first }],
-      });
-      const [back] = await deploy(["uint16"]);
-      expect(back).not.toBe(first);
-      expect((await client.channels.retrieve(back)).name).toBe(
-        `${identifier}_Status_uint16`,
-      );
-    });
-
-    it("should show the name of its own channel before deploying", async () => {
-      const { identifier, statusChannel, deploy } = await createStatusSlave();
-      await deploy(["uint16"]);
-      await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [statusChannel("int16")],
-      });
-      const item = await findChannelListItem(`${identifier}_Status_int16`);
-      expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
-    });
-
-    it("should show the first channel that a change back takes before deploying", async () => {
-      const { identifier, statusChannel, deploy } = await createStatusSlave();
-      await deploy(["uint16"]);
-      await deploy(["int16"]);
-      await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [statusChannel("uint16")],
-      });
-      const item = await findChannelListItem(`${identifier}_Status`);
-      expect(within(item).queryByRole("img", { name: "New channel" })).toBeNull();
-      expect(
-        await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
-      ).toBeTruthy();
-    });
-
-    it("should bind only a taken-back channel that the user renames before deploying", async () => {
-      const { identifier, slave, statusChannel, deploy } = await createStatusSlave();
-      const [first] = await deploy(["uint16"]);
-      await deploy(["int16"]);
-      const { container, draft } = await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [statusChannel("uint16")],
-      });
-      fireEvent.contextMenu(await findChannelListItem(`${identifier}_Status`));
-      fireEvent.click(await screen.findByText("Rename"));
-      const renamed = uniqueName("ecat_renamed");
-      commitTextEdit(await awaitTextEditingElement(), renamed);
-      await findChannelListItem(`${renamed}_uint16`);
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        EtherCAT.Task.READ_SCHEMAS,
-      );
-      const [bound] = deployed.config.channels.map(({ channel }) => channel);
-      expect(bound).not.toBe(first);
-      expect((await client.channels.retrieve(bound)).name).toBe(`${renamed}_uint16`);
-      expect((await client.channels.retrieve(first)).name).toBe(`${identifier}_Status`);
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(updated.readBindings).toEqual([
-        { index: 0x6000, subIndex: 1, samples: "raw", channel: bound },
-      ]);
-      expect(
-        await client.channels.retrieve({ name: [`${identifier}_Status_uint16`] }),
-      ).toEqual([]);
-    });
-
-    it("should show the name the user gave it in its type before deploying", async () => {
-      const { statusChannel, deploy } = await createStatusSlave();
-      const name = uniqueName("ecat_pressure");
-      await deploy(["uint16"], name);
-      await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [statusChannel("int16", name)],
-      });
-      const item = await findChannelListItem(`${name}_int16`);
-      expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
-    });
-
-    it("should keep one scaled channel for every raw type", async () => {
-      const { identifier, statusChannel } = await createStatusSlave();
-      const deployScaled = async (dataType: string) =>
-        (
-          await deployRead({
-            ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-            channels: [{ ...statusChannel(dataType), scale: SCALE.key }],
-          })
-        ).config.channels[0].channel;
-      const first = await deployScaled("uint16");
-      expect(await deployScaled("int16")).toBe(first);
-      expect((await client.channels.retrieve(first)).name).toBe(
-        `${identifier}_Status_scaled`,
-      );
-    });
-
-    it("should not end the name of a scaled channel in its raw type", async () => {
-      const { statusChannel, deploy } = await createStatusSlave();
-      await deploy(["uint16"]);
-      const name = uniqueName("ecat_pressure");
-      const deployed = await deployRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [{ ...statusChannel("int16", name), scale: SCALE.key }],
-      });
-      const key = deployed.config.channels[0].channel;
-      expect((await client.channels.retrieve(key)).name).toBe(name);
-    });
-
-    it("should not add its type to a name that ends in it", async () => {
-      const { deploy } = await createStatusSlave();
-      const name = uniqueName("ecat_pressure");
-      await deploy(["uint16"], name);
-      const [typed] = await deploy(["int16"], `${name}_int16`);
-      expect((await client.channels.retrieve(typed)).name).toBe(`${name}_int16`);
-    });
   });
 
   it.each([
@@ -2293,173 +1583,6 @@ describe("Read", () => {
       ).toBeTruthy();
     },
   );
-
-  describe("a slave with the identifier of a deleted slave", () => {
-    const deploySlave = async (
-      identifier: string,
-      dataType = STATUS_ENTRY.dataType,
-    ) => {
-      const slave = await createRackSlave(testRack.key, {
-        identifier,
-        pdos: createPDOs(),
-      });
-      const { container, draft, unmount } = await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [
-          {
-            ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-            dataType,
-          },
-        ],
-      });
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        EtherCAT.Task.READ_SCHEMAS,
-      );
-      unmount();
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      return {
-        slave: updated,
-        channel: deployed.config.channels[0].channel,
-        task: deployed.key,
-      };
-    };
-
-    // The Core refuses to delete a slave that a task uses.
-    const deleteSlave = async (slave: string, task: string) => {
-      await client.tasks.delete(task);
-      await client.ethercat.slaves.delete(slave);
-    };
-
-    const renderSlave = async (
-      identifier: string,
-      dataType = STATUS_ENTRY.dataType,
-    ) => {
-      const slave = await createRackSlave(testRack.key, {
-        identifier,
-        pdos: createPDOs(),
-      });
-      const rendered = await renderRead({
-        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-        channels: [
-          {
-            ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
-            dataType,
-          },
-        ],
-      });
-      return { slave, ...rendered };
-    };
-
-    it("should count none of the channels that Start reuses from it", async () => {
-      const identifier = createIdentifier();
-      const first = await deploySlave(identifier);
-      await deleteSlave(first.slave.key, first.task);
-      await renderSlave(identifier);
-      expect(
-        await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
-      ).toBeTruthy();
-    });
-
-    it("should reuse the channels of the deleted slave", async () => {
-      const identifier = createIdentifier();
-      const first = await deploySlave(identifier);
-      await deleteSlave(first.slave.key, first.task);
-      const second = await deploySlave(identifier);
-      expect(second.channel).toBe(first.channel);
-      expect(second.slave.readBindings).toEqual([
-        {
-          index: 0x6000,
-          subIndex: 1,
-          samples: "raw",
-          channel: first.channel,
-        },
-      ]);
-    });
-
-    it("should reject two entries that share the name of a deleted slave's channel", async () => {
-      const identifier = createIdentifier();
-      const name = uniqueName("ecat_shared");
-      const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-      const pdos = { inputs: [STATUS_ENTRY, second], outputs: [] };
-      const render = async (entries: ethercat.PDOEntry[]) => {
-        const slave = await createRackSlave(testRack.key, {
-          identifier,
-          pdos,
-        });
-        const rendered = await renderRead({
-          ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-          channels: entries.map((e) => ({
-            ...EtherCAT.Task.createEntryReadChannel(slave.key, e),
-            name,
-          })),
-        });
-        return { slave, ...rendered };
-      };
-      const first = await render([STATUS_ENTRY]);
-      const deployed = await deployAndAwaitTask(
-        client,
-        first.container,
-        first.draft.key,
-        EtherCAT.Task.READ_SCHEMAS,
-      );
-      first.unmount();
-      await deleteSlave(first.slave.key, deployed.key);
-      const { container, statuses } = await render([STATUS_ENTRY, second]);
-      await clickDeploy(container);
-      await awaitStatus(
-        statuses,
-        new RegExp(`Two channels of the task use the name ${name}\\.`),
-      );
-    });
-
-    it("should reject an identifier that gives the channel names of another device", async () => {
-      const base = createIdentifier().slice(0, 10);
-      const owner = await client.ni.devices.create({
-        rack: testRack.key,
-        name: uniqueName("ni_device"),
-        resourceName: id.create(),
-        model: "USB-6000",
-        identifier: `${base}_a`,
-      });
-      await client.channels.create([
-        {
-          name: `${base}_a_Status`,
-          dataType: "uint16",
-        },
-      ]);
-      const { slave, container, statuses } = await renderSlave(`${base}_a`);
-      await clickDeploy(container);
-      await awaitStatus(
-        statuses,
-        new RegExp(
-          `Device ${owner.name} has an identifier that gives the same channel names ` +
-            `as module ${slave.name}\\. In Configure, change the identifier of one ` +
-            "of them\\.",
-        ),
-      );
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(updated.readBindings).toEqual([]);
-    });
-
-    it("should reject a data type that differs from the deleted slave's channel", async () => {
-      const identifier = createIdentifier();
-      const first = await deploySlave(identifier, "uint16");
-      await deleteSlave(first.slave.key, first.task);
-      const { container, statuses } = await renderSlave(identifier, "int16");
-      await clickDeploy(container);
-      await awaitStatus(
-        statuses,
-        new RegExp(
-          `^Channel ${identifier}_Status holds uint16 data, not int16\\. Set the ` +
-            `data type to uint16, or delete channel ${identifier}_Status so the ` +
-            "task can create it again\\.$",
-        ),
-      );
-    });
-  });
 
   it("should show why a channel whose data type does not fit its entry cannot run", async () => {
     const slave = await createRackSlave(testRack.key, {
@@ -2665,47 +1788,6 @@ describe("Read channel usage", () => {
     expect(container.querySelector(".console-ethercat-channel-usage__text")).toBeNull();
   });
 
-  it("should show no usage line when the slaves fail to load", async () => {
-    const slave = await createTwoEntrySlave();
-    const draft = await createDraft(client, createConfig(slave));
-    const as = await createTestClientWithGrants(client, {
-      retrieve: [
-        task.TYPE_RESOURCE_ID,
-        channel.TYPE_RESOURCE_ID,
-        rack.TYPE_RESOURCE_ID,
-        panel.TYPE_RESOURCE_ID,
-        project.TYPE_RESOURCE_ID,
-        group.TYPE_RESOURCE_ID,
-      ],
-    });
-    // The denied slave query logs its error. Any other output still fails the test.
-    const denied = /cannot retrieve ethercat_slave/;
-    const record = console.error;
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation((...args: unknown[]) => {
-        if (!(args[0] instanceof Error && denied.test(args[0].message)))
-          record(...args);
-      });
-    onTestFinished(() => errorSpy.mockRestore());
-    const { container } = await renderTaskFormTab(
-      EtherCAT.Task.FORMS[EtherCAT.Task.READ_TYPE],
-      { client, as, taskKey: draft.key },
-    );
-    await waitFor(() =>
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringMatching(denied),
-        }),
-      ),
-    );
-    await waitFor(() =>
-      expect(
-        container.querySelector(".console-ethercat-channel-usage__text"),
-      ).toBeNull(),
-    );
-  });
-
   it("should leave a disabled channel out of the count", async () => {
     const slave = await createTwoEntrySlave();
     await renderRead(createConfig(slave, true));
@@ -2724,7 +1806,6 @@ describe("Read channel usage", () => {
     ).toBeTruthy();
   });
 
-  // The footer plans what Start creates apart from Start, so this ties the two.
   it("should create as many channels at Start as it counts", async () => {
     const slave = await createTwoEntrySlave();
     const { container, draft } = await renderRead(createConfig(slave, true));

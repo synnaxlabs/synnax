@@ -7,11 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { scheduler, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
-import { Profiler } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import {
+  cloneElement,
+  Profiler,
+  type ReactElement,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Color } from "@/color";
@@ -20,7 +27,14 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
-import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
+import {
+  computed,
+  height,
+  renderThemed,
+  resolve,
+  withMotionAsync,
+  withScrollbars,
+} from "@/styletest";
 
 const renderInput = async (
   props: Partial<Input.TextProps> = {},
@@ -39,6 +53,39 @@ const textStart = (input: Element): number =>
   input.getBoundingClientRect().left + parseFloat(computed(input, "padding-left"));
 
 describe("Input", () => {
+  it.each([false, true])(
+    "should keep the place of the text when a textarea starts to scroll, flush %s",
+    async (flush) => {
+      await withScrollbars(async () => {
+        const area = (value: string) => (
+          <Input.Text
+            area
+            flush={flush}
+            value={value}
+            onChange={() => {}}
+            style={{ height: 60 }}
+          />
+        );
+        const { getByRole, rerender } = await renderThemed(area("One line"));
+        const el = getByRole("textbox").element() as HTMLTextAreaElement;
+        // WebKit joins the lines of a textarea that does not wrap.
+        el.style.whiteSpace = "pre-wrap";
+        const measure = () => ({
+          left: parseFloat(computed(el, "padding-left")),
+          right:
+            el.offsetWidth - el.clientWidth + parseFloat(computed(el, "padding-right")),
+          scrolls: el.scrollHeight > el.clientHeight,
+        });
+        const short = measure();
+        expect(short.scrolls).toBe(false);
+        // Only WebKit shows a scroll bar here.
+        if (server.browser === "webkit") expect(short.right).toBe(short.left);
+        await rerender(area("Line\n".repeat(30)));
+        expect(measure()).toEqual({ ...short, scrolls: true });
+      });
+    },
+  );
+
   it("should paint from the outlined rest tokens", async () => {
     const { box } = await renderInput();
     expect(background(box)).toBe(resolve("var(--pluto-fill-rest)"));
@@ -72,6 +119,25 @@ describe("Input", () => {
     expect(background(box)).toBe(resolve("var(--pluto-fill-hover)"));
   });
 
+  it("should show the neighbors of a shadow input only on hover or focus", async () => {
+    const { getByRole } = await renderThemed(
+      <Input.Text value="" onChange={() => {}} variant="shadow">
+        <Button.Button>Copy</Button.Button>
+      </Input.Text>,
+    );
+    const copy = getByRole("button").element();
+    const input = getByRole("textbox").element();
+    const opacity = () => computed(copy, "opacity");
+    await userEvent.unhover(input);
+    await expect.poll(opacity).toBe("0");
+    await userEvent.hover(input);
+    await expect.poll(opacity).toBe("1");
+    await userEvent.unhover(input);
+    await expect.poll(opacity).toBe("0");
+    act(() => (input as HTMLInputElement).focus());
+    await expect.poll(opacity).toBe("1");
+  });
+
   it("should color its placeholder with the placeholder token", async () => {
     const { input } = await renderInput();
     expect(getComputedStyle(input, "::placeholder").color).toBe(
@@ -83,6 +149,71 @@ describe("Input", () => {
     const { input } = await renderInput({ disabled: true });
     expect(getComputedStyle(input, "::placeholder").color).toBe(
       resolve("var(--pluto-text-disabled)"),
+    );
+  });
+
+  describe.each(["error", "warning"] as const)("%s status", (status) => {
+    const VALUE = { value: "12", endContent: "Hz" };
+
+    it.each([
+      ["a text input", <Input.Text key="text" value="12" onChange={() => {}} />],
+      ["a textarea", <Input.Text key="area" area value="12" onChange={() => {}} />],
+      [
+        "a numeric input",
+        <Input.Numeric key="numeric" value={12} onChange={() => {}} />,
+      ],
+    ])("should show on the border of %s, not on its value", async (_, control) => {
+      const { getByRole } = await renderThemed(
+        <>
+          {control}
+          {cloneElement(control, { key: "marked", status })}
+        </>,
+      );
+      const inputs = getByRole("textbox").elements();
+      const plain = mustAt(inputs, 0);
+      const marked = mustAt(inputs, 1);
+      const border = (input: Element): string =>
+        computed(input.closest(`.${CSS.B("input")}`)!, "border-top-color");
+      expect(computed(marked, "color")).toBe(computed(plain, "color"));
+      expect(border(marked)).toBe(resolve(`var(--pluto-${status}-z)`));
+      expect(border(marked)).not.toBe(border(plain));
+    });
+
+    it("should show the focus of any input, and its status again after a blur", async () => {
+      const { input, box } = await renderInput({ ...VALUE, status });
+      const text = resolve("var(--pluto-text-color)");
+      await userEvent.hover(box);
+      expect(computed(input, "color")).toBe(text);
+      expect(computed(box, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-p1)`),
+      );
+      await userEvent.click(input);
+      expect(computed(input, "color")).toBe(text);
+      expect(computed(box, "border-top-color")).toBe(resolve("var(--pluto-primary-z)"));
+      await userEvent.unhover(box);
+      act(() => (input as HTMLInputElement).blur());
+      expect(computed(box, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
+    it("should keep the color of the unit", async () => {
+      const { box } = await renderInput({ ...VALUE, status });
+      const unit = box.querySelector(`.${CSS.BE("input", "end-content")}`)!;
+      expect(computed(unit, "color")).toBe(resolve("var(--pluto-gray-l9)"));
+    });
+
+    it("should dim the value of a disabled input", async () => {
+      const { input } = await renderInput({ ...VALUE, status, disabled: true });
+      expect(computed(input, "color")).toBe(resolve("var(--pluto-text-disabled)"));
+    });
+
+    it.each(["shadow", "text"] as const)(
+      "should color the value of a %s input, which has no border",
+      async (variant) => {
+        const { input } = await renderInput({ ...VALUE, status, variant });
+        expect(computed(input, "color")).not.toBe(resolve("var(--pluto-text-color)"));
+      },
     );
   });
 
@@ -242,6 +373,87 @@ describe("Input", () => {
     input.style.width = "4rem";
     await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(true);
     expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it("should not loop the observer when the mark of a cut value resizes an ancestor", async () => {
+    const loops: string[] = [];
+    const handleError = ({ message }: ErrorEvent): void => {
+      if (message.startsWith("ResizeObserver loop")) loops.push(message);
+    };
+    window.addEventListener("error", handleError);
+    onTestFinished(() => window.removeEventListener("error", handleError));
+    // As WebKit does when a restyle lays out the scrollbars of a modal again.
+    const grow = document.createElement("style");
+    const cut = `.grows:has(.${CSS.M("cut")})::after`;
+    grow.textContent = `${cut} { content: ""; display: block; height: 6px; }`;
+    document.head.appendChild(grow);
+    onTestFinished(() => grow.remove());
+    const { getByRole } = await renderThemed(
+      <div className="grows">
+        <Input.Text value="A long value" onChange={() => {}} />
+      </div>,
+    );
+    const input = getByRole("textbox").element();
+    const ancestor = input.closest(".grows");
+    assert(input instanceof HTMLElement && ancestor != null);
+    const observer = new ResizeObserver(() => {});
+    observer.observe(ancestor);
+    onTestFinished(() => observer.disconnect());
+    input.style.width = "40rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(false);
+    input.style.width = "4rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(true);
+    await scheduler.nextFrame();
+    expect(loops).toEqual([]);
+  });
+
+  it("should mark a cut value before the first paint", async () => {
+    let cut: boolean | undefined;
+    const Reader = (): ReactElement => {
+      const ref = useRef<HTMLInputElement>(null);
+      // A layout effect of a parent runs after the input's, and before the paint.
+      useLayoutEffect(() => {
+        cut = ref.current?.classList.contains(CSS.M("cut"));
+      }, []);
+      return (
+        <div style={{ width: "4rem" }}>
+          <Input.Text ref={ref} full="x" value="A long value" onChange={() => {}} />
+        </div>
+      );
+    };
+    await renderThemed(<Reader />);
+    expect(cut).toBe(true);
+  });
+
+  it("should cancel a pending mark when it unmounts", async () => {
+    const { getByRole, unmount } = await renderThemed(
+      <Input.Text value="A long value" onChange={() => {}} />,
+    );
+    const input = getByRole("textbox").element();
+    assert(input instanceof HTMLElement);
+    input.style.width = "4rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(true);
+    await scheduler.nextFrame();
+    let isResized = false;
+    const unmounted = new Promise<void>((resolve) => {
+      // This observer calls after the input's own, so the mark is pending.
+      const observer = new ResizeObserver(() => {
+        if (!isResized) return;
+        observer.disconnect();
+        void Promise.resolve(unmount()).then(resolve);
+      });
+      observer.observe(input);
+    });
+    await scheduler.nextFrame();
+    await scheduler.nextFrame();
+    isResized = true;
+    input.style.width = "5rem";
+    await unmounted;
+    await scheduler.nextFrame();
+    await scheduler.nextFrame();
+    // An element off the page measures as not cut, so a late mark removes the class.
+    expect(input.isConnected).toBe(false);
+    expect(input.classList.contains(CSS.M("cut"))).toBe(true);
   });
 
   it("should keep the fade of a cut value through a render", async () => {

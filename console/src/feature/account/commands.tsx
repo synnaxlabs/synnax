@@ -15,6 +15,7 @@ import { Command } from "@/platform/command";
 const OpenUsageDataCommand = Command.create({
   key: "usage_data_settings_open",
   name: "Change usage data settings",
+  aliases: ["analytics", "privacy", "tracking"],
   icon: <Icon.UsageData />,
   useOnSelect: useUsageDataModal,
 });

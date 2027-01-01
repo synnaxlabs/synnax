@@ -9,13 +9,13 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Header from "@/components/layout/Header.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
 
 const render = async (version: Version | null = null): Promise<Element[]> => {
@@ -90,13 +90,19 @@ describe("Header", () => {
   });
 
   it("should send the pages no version owns to the root", async () => {
-    expect(hrefs(await render(resolve("next", ["0.60"], null)), "Blog")).toEqual([
-      `${ROOT}/blog/`,
-      `${ROOT}/blog/`,
+    expect(hrefs(await render(resolve("next", ["0.60"], null)), "Releases")).toEqual([
+      `${ROOT}/releases/`,
+      `${ROOT}/releases/`,
     ]);
-    expect(hrefs(await render(resolve("0.60", ["0.60"], "0.60.1")), "Blog")).toEqual([
-      "/blog/",
-      "/blog/",
+    expect(
+      hrefs(await render(resolve("0.60", ["0.60"], "0.60.1")), "Releases"),
+    ).toEqual(["/releases/", "/releases/"]);
+  });
+
+  it("should link to the blog on the website", async () => {
+    expect(hrefs(await render(), "Blog")).toEqual([
+      "https://www.synnaxlabs.com/blog",
+      "https://www.synnaxlabs.com/blog",
     ]);
   });
 

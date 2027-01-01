@@ -19,38 +19,45 @@ import (
 
 // SearchStamps returns where stamp falls among the rising index stamps of size bytes in
 // r: the first position that holds stamp as both lower and upper, or the positions
-// before and after it. It reads one stamp at each step of a binary search.
+// before and after it.
 func SearchStamps(
 	r io.ReaderAt,
 	size telem.Size,
 	stamp telem.TimeStamp,
 ) (lower, upper int64, err error) {
-	var (
-		start int64
-		end   = telem.Bit64.SampleCount(size) - 1
-		buf   = make([]byte, telem.Bit64)
-		found bool
-	)
-	for start <= end {
-		mid := (start + end) / 2
+	at, found, err := FirstStamp(r, 0, telem.Bit64.SampleCount(size), stamp)
+	if err != nil || found {
+		return at, at, err
+	}
+	return at - 1, at, nil
+}
+
+// FirstStamp returns the first position in [lo, hi) of the rising index stamps in r
+// that holds stamp or a later one, or hi when none does, and whether it holds stamp. It
+// reads one stamp at each step of a binary search.
+func FirstStamp(
+	r io.ReaderAt,
+	lo, hi int64,
+	stamp telem.TimeStamp,
+) (at int64, found bool, err error) {
+	buf := make([]byte, telem.Bit64)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
 		n, err := r.ReadAt(buf, int64(telem.Bit64.Size(mid)))
 		if err != nil {
-			return 0, 0, err
+			return 0, false, err
 		}
 		if n != len(buf) {
-			return 0, 0, errors.Newf(
+			return 0, false, errors.Newf(
 				"read of a stamp at position %d returned %d bytes", mid, n,
 			)
 		}
 		if midTS := telem.TimeStamp(binary.LittleEndian.Uint64(buf)); midTS < stamp {
-			start = mid + 1
+			lo = mid + 1
 		} else {
 			found = found || midTS == stamp
-			end = mid - 1
+			hi = mid
 		}
 	}
-	if found {
-		return start, start, nil
-	}
-	return end, start, nil
+	return lo, found, nil
 }

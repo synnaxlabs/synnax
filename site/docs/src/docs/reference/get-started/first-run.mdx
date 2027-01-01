@@ -6,10 +6,10 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
-import { Video } from "@/components/media/Media";
-import Step from "@/components/text/Step.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This tutorial shows the main parts of Synnax without hardware. You create a channel,
@@ -86,8 +86,9 @@ The automation is now running. To stop it, select the stop <Icon.Stop /> button.
 ## <Step step={3} level="h2">Plot the data</Step>
 
 1. Run the "Create line plot" command.
-2. Select the component button in the bottom-left corner, or press **V**, to open the
-   component toolbar. The button shows the line plot <Icon.LinePlot /> icon.
+2. Select the component button in the bottom-left corner, or press **Alt+B**
+   (**Option+B** on macOS), to open the component toolbar. The button shows the line
+   plot <Icon.LinePlot /> icon.
 3. In **Y1**, select `ramp`.
 4. Check that **Ranges** shows a live **30s** tag. If it does not, select **Ranges**,
    then select **30s** next to **Live**.

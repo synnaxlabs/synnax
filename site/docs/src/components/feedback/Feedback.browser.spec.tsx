@@ -50,6 +50,11 @@ describe("feedback", () => {
   const disabled = (send: HTMLButtonElement): boolean =>
     send.getAttribute("aria-disabled") === "true";
 
+  it("names its dialog", () => {
+    open();
+    expect(screen.getByRole("dialog", { name: "Feedback" })).toBeDefined();
+  });
+
   it("disables send until every field is filled", () => {
     const send = open();
     expect(disabled(send)).toBe(true);

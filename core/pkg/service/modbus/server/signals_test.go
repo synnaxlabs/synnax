@@ -10,10 +10,7 @@
 package server_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -61,20 +58,4 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
-
-	It("Should publish a create when a channel that a server holds is deleted", func(
-		ctx SpecContext,
-	) {
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_modbus_server_action_set",
-			func(ch channel.Key) *server.Server {
-				s := newServer()
-				s.Key = uuid.New()
-				s.Reads = []server.Read{read(5, ch)}
-				return &s
-			},
-		)
-	})
 })

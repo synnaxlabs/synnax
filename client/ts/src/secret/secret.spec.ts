@@ -8,7 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  id,
+  observe,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -690,36 +699,34 @@ describe("Secret", () => {
         source: "stored",
         value: "abc",
       });
-      const q = { key: s.key, includeUses: true };
-      const off = client.secrets.watch(q).onChange(() => {});
-      try {
-        expect((await client.secrets.retrieve(q)).uses).toEqual([]);
-        const held = holdResponses(client, "/secret/retrieve");
-        const r = await client.racks.create({ name: "Ordered uses" });
-        const t = await r.createTask({
+      const r = await client.racks.create({ name: "Ordered uses" });
+      const createUser = async () =>
+        await r.createTask({
           name: `Alerts ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
+      const [first, last] = [await createUser(), await createUser()];
+      const q = { key: s.key, includeUses: true };
+      const watch = client.secrets.watch(q);
+      const off = watch.onChange(() => {});
+      try {
+        expect((await client.secrets.retrieve(q)).uses).toHaveLength(2);
+        // A change to any secret during that retrieve starts a refetch, so the held one
+        // may predate the delete. It reads a use either way.
+        const held = holdResponses(client, "/secret/retrieve");
+        await client.tasks.delete(first.key);
         await held.responded;
-        await client.tasks.delete(t.key);
+        await client.tasks.delete(last.key);
         await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        // The watch holds [] from before the task, so only [] after [task] shows that
-        // the refetch for the delete applied after the held one.
-        const watch = client.secrets.watch(q);
-        let used = false;
-        const ordered = observe.until(
+        held.release();
+        // Only a refetch after the last delete reads no uses.
+        await observe.until(
           watch,
           () => watch.getCached(),
-          (cached) => {
-            const uses = query.isLive(cached) ? cached.uses : undefined;
-            if (uses?.length === 1) used = true;
-            return used && uses?.length === 0;
-          },
+          (cached) => query.isLive(cached) && cached.uses?.length === 0,
         );
-        held.release();
-        await ordered;
       } finally {
         off();
       }
@@ -1067,10 +1074,7 @@ describe("Secret", () => {
 
     it("should run the command that a grant holds with its secrets", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({
-        embedded: true,
-        integrations: "kafka",
-      });
+      const r = await client.racks.retrieveEmbedded("kafka");
       const scan = await client.tasks.retrieve({
         type: "kafka_scan",
         rack: r.key,
@@ -1094,7 +1098,6 @@ describe("Secret", () => {
               rack: r.key,
               brokers: [{ host: "127.0.0.1", port: 1 }],
               auth: { mechanism: "plain", username: "user", password: s.key },
-              reads: [],
             },
           },
         },
@@ -1190,7 +1193,11 @@ describe("Secret", () => {
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await secrets.retrieve(q);
       // The fifth read trims once. The sixth trims again and drops the oldest uses.
-      for (const key of others) await secrets.retrieve({ key, includeUses: true });
+      // Each trim runs on the next task.
+      for (const key of others) {
+        await secrets.retrieve({ key, includeUses: true });
+        await scheduler.nextTask();
+      }
       push(
         new framer.Frame({
           [secret.ACTION_CHANNEL_NAME]: new Series([

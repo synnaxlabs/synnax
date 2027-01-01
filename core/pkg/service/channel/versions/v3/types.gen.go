@@ -12,10 +12,13 @@
 package v3
 
 import (
+	"strconv"
+
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -32,9 +35,6 @@ type LocalKey = v2.LocalKey
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
 type Name = v2.Name
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v2.CommandStatePair
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
@@ -54,6 +54,17 @@ type PendingDrop = v2.PendingDrop
 // users has a record.
 type RetiredClock = v2.RetiredClock
 
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = v2.UnitKey
+
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse struct {
+	// Channel is the channel.
+	Channel Key `json:"channel" msgpack:"channel"`
+	// Unit is the unit, as its key in the units of the channel.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+}
+
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel struct {
@@ -72,6 +83,14 @@ type Channel struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Unit is the entry of units that new samples are in and that reads return.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the channel has had, such as psi. The Core
+	// never deletes an entry, because stored samples point at it. Key 0 is for the
+	// samples from before the channel had a unit, and has no entry until a person
+	// labels them. Samples whose unit a repair lost have key 65535, which never has an
+	// entry.
+	Units map[UnitKey]string `json:"units" msgpack:"units"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -123,4 +142,30 @@ type Where struct {
 	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 	// Projects matches the channels in any of the given projects.
 	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
+	// Devices matches the channels that tasks read or write on any of the given
+	// devices. Tasks the caller cannot retrieve count. A device the caller cannot
+	// retrieve matches no channel.
+	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
+	// Global matches the channels in no project, or the channels in a project when
+	// false.
+	Global *bool `json:"global,omitzero" msgpack:"global,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Where) Validate() error {
+	v := validate.New()
+	for i := range w.And {
+		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
+	}
+	for i := range w.Or {
+		v.Exec(func() error { return validate.PathedError(w.Or[i].Validate(), "or", strconv.Itoa(i)) })
+	}
+	if w.Not != nil {
+		v.Exec(func() error { return validate.PathedError(w.Not.Validate(), "not") })
+	}
+	for i := range w.Devices {
+		v.Exec(func() error { return validate.PathedError(w.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }

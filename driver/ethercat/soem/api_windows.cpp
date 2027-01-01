@@ -100,6 +100,15 @@ x::errors::Error ProdAPI::check_socket(const char *) {
     return x::errors::NIL;
 }
 
+bool ProdAPI::interface_exists(const char *ifname) {
+    ec_adaptert *adapters = ec_find_adapters();
+    bool found = adapters == nullptr;
+    for (const auto *a = adapters; a != nullptr && !found; a = a->next)
+        found = std::string_view(a->name) == ifname;
+    ec_free_adapters(adapters);
+    return found;
+}
+
 bool ProdAPI::dewesoft_filter_bound(const char *ifname) {
     const auto guid = wide_adapter_guid(ifname);
     if (!guid) return false;

@@ -32,10 +32,7 @@ type Conn struct{ net.Conn }
 // standard input of the command. The caller must call Answer.
 func Open(id string, in io.Reader) (*Conn, error) {
 	if id != StdinID {
-		return nil, errors.Mark(
-			errors.Newf("the ID of the connection is %s", StdinID),
-			validate.ErrValidation,
-		)
+		return nil, validate.Errorf("the ID of the connection is %s", StdinID)
 	}
 	f, ok := in.(*os.File)
 	if !ok {

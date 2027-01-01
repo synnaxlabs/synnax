@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { scheduler } from "@/scheduler";
+import { TimeSpan } from "@/telem";
 
 describe("scheduler", () => {
   describe("nextMicrotask", () => {
@@ -32,6 +33,34 @@ describe("scheduler", () => {
       setTimeout(() => order.push(1), 0);
       await scheduler.nextMicrotask();
       expect(order).toEqual([]);
+    });
+  });
+
+  describe("Slicer", () => {
+    it("should not pause before the budget is used", () => {
+      expect(new scheduler.Slicer(TimeSpan.minutes(1)).pause()).toBeUndefined();
+    });
+
+    it("should run other tasks during a pause", async () => {
+      const slicer = new scheduler.Slicer(0);
+      const ran = vi.fn();
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ran;
+      port2.postMessage(null);
+      await slicer.pause();
+      expect(ran).toHaveBeenCalledOnce();
+      port1.close();
+    });
+
+    it("should start a new budget after a pause", async () => {
+      vi.useFakeTimers({ toFake: ["performance"] });
+      const slicer = new scheduler.Slicer(TimeSpan.milliseconds(10));
+      expect(slicer.pause()).toBeUndefined();
+      vi.advanceTimersByTime(10);
+      const pause = slicer.pause();
+      expect(pause).toBeInstanceOf(Promise);
+      await pause;
+      expect(slicer.pause()).toBeUndefined();
     });
   });
 
@@ -121,7 +150,7 @@ describe("scheduler", () => {
     const runFrame = (): void => {
       const callbacks = [...frames.values()];
       frames.clear();
-      callbacks.forEach((cb) => cb(0));
+      for (const cb of callbacks) cb(0);
     };
 
     it("should call once in the frame, with the latest arguments", () => {

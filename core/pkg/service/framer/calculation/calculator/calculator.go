@@ -218,6 +218,12 @@ type Config struct {
 		at, before telem.TimeStamp,
 		count int64,
 	) ([]stljoin.Part, error)
+	// Units converts the samples of each input into the unit that the calculation reads
+	// it in. A sample in a unit that does not convert to it is an error of the step,
+	// and the calculation does not get it.
+	//
+	// [OPTIONAL] - Defaults to nil, for inputs that need no conversion.
+	Units *framer.UnitReader
 	// History makes the calculator one of a history read.
 	//
 	// [OPTIONAL] - Defaults to nil, for a live calculator.
@@ -256,6 +262,7 @@ func (c Config) Override(other Config) Config {
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Elapsed = override.Nil(c.Elapsed, other.Elapsed)
 	c.Load = override.Nil(c.Load, other.Load)
+	c.Units = override.Nil(c.Units, other.Units)
 	c.History = override.Nil(c.History, other.History)
 	return c
 }
@@ -292,9 +299,11 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		timeKey uint32
 		groups  []stlchannels.Group
 		closers closers
+		// A panic leaves err nil, so done tells the defer what to close.
+		done bool
 	)
 	defer func() {
-		if err != nil {
+		if !done {
 			cfg.TimeKeys.free(timeKey)
 			err = errors.Join(err, closers.close(ctx))
 		}
@@ -331,7 +340,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		join:      js,
 	}
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(c.keepError))
-	closers = nil
+	done = true
 	return c, nil
 }
 
@@ -463,7 +472,10 @@ func loadOnce(cfg Config) func(
 		delete(read, key)
 		if !ok {
 			var err error
-			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err != nil {
+			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err == nil {
+				parts, err = convertParts(ctx, cfg.Units, key, parts)
+			}
+			if err != nil {
 				parts = nil
 			}
 			// The join loads the inputs in order, and never its primary.
@@ -486,6 +498,32 @@ func loadOnce(cfg Config) func(
 		}
 		return stamps, nil
 	}
+}
+
+// convertParts returns parts, stored samples of the channel with key whose stamps rise,
+// in the unit of r, and only those after the last one that does not convert to it.
+func convertParts(
+	ctx context.Context,
+	r *framer.UnitReader,
+	key channel.Key,
+	parts []stljoin.Part,
+) ([]stljoin.Part, error) {
+	if r == nil {
+		return parts, nil
+	}
+	kept := make([]stljoin.Part, 0, len(parts))
+	for _, p := range parts {
+		fr, mixed, err := r.ConvertStrict(ctx, frame.NewUnary(key, p.Data))
+		if err != nil {
+			return nil, err
+		}
+		if len(mixed) > 0 {
+			kept = kept[:0]
+			continue
+		}
+		kept = append(kept, stljoin.Part{Data: fr.RawSeriesAt(0), Time: p.Time})
+	}
+	return kept, nil
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
@@ -556,7 +594,7 @@ func openGuest(
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	if _, err = series.NewHost(ctx, hostRT, cs.series); err != nil {
+	if _, err = series.NewHost(ctx, hostRT, cs.series, cs.strings); err != nil {
 		return nil, runtime.Budget{}, err
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, hostRT, cs.strings, nil)
@@ -585,6 +623,7 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Series:        cs.series,
 		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
@@ -630,6 +669,10 @@ func (c *Calculator) Next(
 	input,
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
+	input, err := c.convertUnits(ctx, input)
+	if err != nil {
+		return framer.Frame{}, false, err
+	}
 	c.state.channel.Ingest(input.ToStorage())
 	c.followPrimary(input, output)
 	c.budget.Reset()
@@ -655,7 +698,7 @@ func (c *Calculator) Next(
 		var highest telem.TimeStamp
 		flushedFrom := len(ofr.RawKeys())
 		ofr, highest, currChanged = c.state.channel.Flush(ofr, cycle.Now)
-		c.stampClocks(ofr, flushedFrom)
+		c.stampOutput(ofr, flushedFrom)
 		c.clock.Advance(highest)
 		// Clear series and strings after every flush: each iteration can create new
 		// WASM handles, and stale handles would accumulate.
@@ -669,7 +712,7 @@ func (c *Calculator) Next(
 	// ClearReads runs even when nothing changed, or consumed series accumulate in
 	// channel.reads while a required input channel sends no data.
 	c.state.channel.ClearReads()
-	err := c.err
+	err = c.err
 	c.err = nil
 	if budgetErr := c.budget.Err(); budgetErr != nil {
 		return framer.Frame{}, false, budgetErr
@@ -681,6 +724,22 @@ func (c *Calculator) Next(
 		return output, false, nil
 	}
 	return frame.NewFromStorage(ofr), true, nil
+}
+
+// convertUnits returns fr with each input of the calculation in the unit that it reads
+// it in. It leaves out the samples that do not convert, and keeps their error.
+func (c *Calculator) convertUnits(
+	ctx context.Context,
+	fr framer.Frame,
+) (framer.Frame, error) {
+	if c.cfg.Units == nil {
+		return fr, nil
+	}
+	fr, mixed, err := c.cfg.Units.ConvertStrict(ctx, fr)
+	if len(mixed) > 0 {
+		c.keepError(ctx, "", mixed[0])
+	}
+	return fr, err
 }
 
 // wait returns the time until c has a step to do with no new input, and false when it
@@ -744,12 +803,17 @@ func (c *Calculator) moveTimeKey(graph framer.Frame) {
 	c.timeKey = keys.next(c.timeClock)
 }
 
-// stampClocks gives the series of fr from index from on, which the calculation wrote,
-// the key of their time as their clock.
-func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
+// stampOutput gives the series of fr from index from on, which the calculation wrote,
+// the key of their time as their clock, and the unit that the calculation writes its
+// output channel in.
+func (c *Calculator) stampOutput(fr telem.Frame[uint32], from int) {
+	output := c.cfg.Module.Channel.Key()
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
 		s.Clock = c.timeKey
+		if fr.RawKeyAt(i) == uint32(output) {
+			s.Unit = c.cfg.Module.Dependencies.Units[output]
+		}
 		fr.SetRawSeriesAt(i, s)
 	}
 }

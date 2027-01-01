@@ -10,6 +10,7 @@
 package gorp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -304,8 +305,10 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// entries with none, and an entry with no owner may hold only entries with none.
 	// Gorp checks each link when a write adds it, and the links that a change of owner
 	// affects when the transaction commits. A failed check returns an OwnerError. An
-	// owner can have an owner itself: the last one of the chain counts. A table has at
-	// most one Owner reference, which holds at most one target and has kind Place.
+	// owner can have an owner itself: the last one of the chain counts. A chain cannot
+	// return to its own table: a table whose Owner reference closes a loop of owners
+	// fails to open. A table has at most one Owner reference, which holds at most one
+	// target and has kind Place.
 	Owner bool
 	// Unique allows at most one entry to hold each target.
 	Unique bool
@@ -762,12 +765,15 @@ func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 	}
 }
 
-// FilterAs returns a Filter on entries of type F that matches the entries holding any
-// of targets. Use it when the reference's table stores entries of type F, such as a
-// Status[D] read from a table of Status[any]. It sees the changes staged in the
-// transaction it runs in. Unlike Filter, it leaves out the commits in flight.
+// FilterAs returns a Filter on entries of type F that matches the entries whose key
+// holds any of targets in the reference's table. Use it when the reference's table
+// stores entries of type F, such as a Status[D] read from a table of Status[any], or
+// when F's table shares its keys with the reference's table. It sees the changes staged
+// in the transaction it runs in. Unlike Filter, it leaves out the commits in flight.
 func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
-	captured := slices.Clone(targets)
+	captured := lo.Uniq(targets)
+	in := index.AnyOf(captured)
+	shared := bytes.Equal(key.Prefix[F](), key.Prefix[E]())
 	return Filter[K, F]{
 		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, F], error) {
 			if err := r.store.Wait(ctx); err != nil {
@@ -779,12 +785,35 @@ func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 			}
 			return resolved[K, F]{
 				keys: keyset.Hashed(keys),
-				eval: func(Context, F, []byte, []byte) (bool, error) {
-					return true, nil
+				// The index can lag a commit, so eval reads the targets from the
+				// stored entry.
+				eval: func(ctx Context, f F, _, value []byte) (bool, error) {
+					if !shared {
+						return r.heldIn(ctx, f.GorpKey(), in)
+					}
+					var e E
+					if err := decode(ctx.Snapshot, value, &e); err != nil {
+						return false, err
+					}
+					return r.holds(e, in), nil
 				},
 			}, nil
 		},
 	}
+}
+
+// heldIn reports whether the entry at k in the table of r holds a target that in
+// accepts. A missing entry holds none.
+func (r *reference[K, E, T]) heldIn(ctx Context, k K, in func(T) bool) (bool, error) {
+	reader := WrapReader[K, E](ctx.Snapshot)
+	e, err := reader.Get(ctx, k)
+	if errors.Is(err, query.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return r.holds(e, in), nil
 }
 
 // dependents implements registeredReference.
@@ -909,14 +938,19 @@ func (r *reference[K, E, T]) check(
 	}
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
-	var added []T
+	var (
+		added []T
+		// An entry can hold one target many times.
+		checked = make(set.Set[T])
+	)
 	for i, v := range held {
-		if current || (known && indexedAt(stored, i, v)) {
+		if current || (known && indexedAt(stored, i, v)) || checked.Contains(v) {
 			continue
 		}
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
+		checked.Add(v)
 		if checksOwner {
 			added = append(added, v)
 		}

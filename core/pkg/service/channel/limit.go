@@ -15,8 +15,10 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
+	"go.uber.org/zap"
 )
 
 // limitStatusKey is the key of the status that says the Core holds more channels than
@@ -43,7 +45,7 @@ func (s *Service) ReportLimit(ctx context.Context) error {
 			Description: "The Core holds more channels than its license allows. " +
 				"Existing channels still work, but the Core refuses new channels. " +
 				"Delete channels, or activate a license that allows more. " +
-				limitErr.Error(),
+				stringer.Sentence(limitErr.Error()),
 			Time: telem.Now(),
 		})
 	})
@@ -51,6 +53,29 @@ func (s *Service) ReportLimit(ctx context.Context) error {
 		s.overLimit.Store(limitErr != nil)
 	}
 	return err
+}
+
+// RecheckLimit makes Run call ReportLimit. Call it after the limit changes. It does not
+// wait for the report.
+func (s *Service) RecheckLimit() {
+	select {
+	case s.limitChanged <- struct{}{}:
+	default:
+	}
+}
+
+// reportLimits calls ReportLimit after each RecheckLimit until ctx ends.
+func (s *Service) reportLimits(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.limitChanged:
+		}
+		if err := s.ReportLimit(ctx); err != nil && ctx.Err() == nil {
+			s.cfg.L.Error("failed to report the channel limit", zap.Error(err))
+		}
+	}
 }
 
 // clearLimitStatus deletes the status of ReportLimit in the transaction of w when the

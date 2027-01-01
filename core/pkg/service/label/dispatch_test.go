@@ -82,9 +82,10 @@ var _ = Describe("Dispatch", func() {
 			set([]string{"color"}, map[string]any{"type": "fixed", "value": "#ff0000"}),
 		})).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(label.Label{
-			Key:   nominal.Key,
-			Name:  "Anomaly",
-			Color: fixed("#ff0000"),
+			Key:    nominal.Key,
+			Handle: nominal.Handle,
+			Name:   "Anomaly",
+			Color:  fixed("#ff0000"),
 		}))
 	})
 
@@ -115,6 +116,13 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(ctx, nominal.Key, "dk", []label.Action{
 			set([]string{"name"}, ""),
 		})).To(MatchError(ContainSubstring("name: required")))
+		Expect(retrieve(ctx)).To(Equal(nominal))
+	})
+
+	It("Should reject a name with a space at an end", func(ctx SpecContext) {
+		Expect(dispatch(ctx, nominal.Key, "dk", []label.Action{
+			set([]string{"name"}, "Anomaly "),
+		})).To(MatchError(ContainSubstring("name: " + nameRule)))
 		Expect(retrieve(ctx)).To(Equal(nominal))
 	})
 

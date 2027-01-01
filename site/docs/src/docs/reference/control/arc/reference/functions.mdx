@@ -5,7 +5,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A function declares inputs in parentheses, triggers in braces, and an optional output.
@@ -48,6 +48,9 @@ with defaults come last in their parentheses or braces. Otherwise the compiler f
 with
 `invalid parameter order: required input parameter b cannot follow optional input parameters`
 or `invalid parameter order: required parameter b cannot follow optional parameters`.
+
+A `chan` parameter takes the name of a channel. A number, such as the key of a channel,
+is an error.
 
 A body reads a `chan` parameter, or any channel by name, to get its latest value. It
 assigns to the channel to write it. See
@@ -93,7 +96,7 @@ A function with an unnamed output must return on all paths. A `return` at the en
 body counts, and so does an `if` with an `else` in which each branch returns. A `return`
 in a `for` does not count:
 
-```arc
+```arc error="E3007"
 func is_high() {v f64} u8 {
     if v > 500.0 {
         return 1
@@ -110,6 +113,9 @@ the body never assigns gives the warning
 `output never assigned: output 'low' is never assigned in function 'split'`. With a
 named output, `return result` fails with
 `invalid return: cannot return a value from a function with no return type`.
+
+A function can return a series to the next function of a flow. See
+[series in flows](/reference/control/arc/reference/flow#series-in-flows).
 
 <Divider.Divider x />
 
@@ -147,7 +153,7 @@ A function can call itself. The compiler finds some recursion that never ends, s
 A variable declared with `$=` keeps its value from one call to the next. Each call site
 in a flow keeps its own state:
 
-```arc channels="fast_count, slow_count" bodies="counter"
+```arc channels="fast_count, slow_count" bodies="counter" types="fast_count i64, slow_count i64"
 import time
 
 func counter() i64 {

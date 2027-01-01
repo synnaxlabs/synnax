@@ -36,6 +36,7 @@ import {
 } from "@/feature/ni/task/types";
 import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
 import { Scale } from "@/platform/scale";
+import { Task } from "@/platform/task";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -134,20 +135,39 @@ const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
 const deviceOf = (c: AOChannel) => c.device;
 
+/** The command and state channels of the output at path. A waveform has neither. */
+const Channels = ({ path }: Pick<AOChannelFormProps, "path">) => {
+  const output = Form.useFieldValue(path);
+  if (isGenerated(output)) return null;
+  const commanded = deep.variant(path, "type", output.type);
+  return (
+    <>
+      <Form.Section title="Command channel">
+        <Task.ChannelField
+          path={commanded.cmdChannel}
+          namePath={commanded.cmdChannelName}
+        />
+      </Form.Section>
+      <Form.Section title="State channel">
+        <Task.ChannelField
+          path={commanded.stateChannel}
+          namePath={commanded.stateChannelName}
+        />
+      </Form.Section>
+    </>
+  );
+};
+
 /** The scale of the output at path. A generated waveform follows no command. */
 const Scaling = ({ path, channelsPath }: Omit<AOChannelFormProps, "type">) => {
   const output = Form.useFieldValue(path);
   const scales = Scale.keysOf(Form.useFieldValue(channelsPath));
-  const device = useChannelDevice(path);
   if (isGenerated(output)) return null;
   return (
     <Scale.Section
       path={deep.variant(path, "type", output.type).scale}
-      channel={output.cmdChannel}
+      channelPath={deep.variant(path, "type", output.type).cmdChannel}
       stateChannel={output.stateChannel}
-      defaultName={
-        device == null ? output.cmdChannelName : ANALOG_OUTPUT.name(output, device)
-      }
       unit={aoRangeUnits(output).units}
       range={output.range}
       scales={scales}
@@ -180,6 +200,7 @@ export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
+      <Channels path={path} />
       <Scaling path={path} channelsPath={channelsPath} />
     </Form.Sections>
   );

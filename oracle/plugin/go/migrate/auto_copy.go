@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@
 package migrate
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -29,6 +28,7 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
@@ -81,11 +81,7 @@ func generateAutoCopy(
 	if aliases := naming.ImportAliases(paths, current); len(aliases) > 0 {
 		data = newCollector(aliases).collect(types)
 	}
-	var buf bytes.Buffer
-	if err := autoCopyTmpl.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(autoCopyTmpl, data)
 }
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
@@ -402,12 +398,16 @@ func (c *collector) collect(types []resolution.Type) fileData {
 	return fileData{Package: c.pkg, Imports: imps, Funcs: c.funcs}
 }
 
+// bodyNames are the names the template declares in a function body: the context
+// parameter, the error, and the variables of its loops and closures.
+var bodyNames = []string{"ctx", "err", "i", "k", "v", "nv"}
+
 // renameShadowingVars renames each preamble variable that takes the name of an
-// imported package, since the variable would shadow the package its own call reads.
-// The new name appends "Val" until it matches no import and no other variable of the
-// function.
+// imported package or a name the template declares, since the variable would shadow
+// the name or the name would shadow it. The new name appends "Val" until it matches no
+// such name and no other variable of the function.
 func (c *collector) renameShadowingVars() {
-	aliases := make(set.Set[string], len(c.imports))
+	aliases := set.New(bodyNames...)
 	for _, imp := range c.imports {
 		alias := imp.Alias
 		if alias == "" {
@@ -833,6 +833,11 @@ func (c *collector) structFuncFromForms(
 		) {
 			continue
 		}
+		if oldField.Optional == newField.Optional &&
+			c.aliasesPrimitive(oldField.Type, newField.Type) {
+			fn.Fields = append(fn.Fields, field{Name: name, Value: recv + "." + name})
+			continue
+		}
 		if !oldField.Optional && !newField.Optional &&
 			c.addKnownField(&fn, oldField.Type, newField.Type, recv+"."+name, name) {
 			continue
@@ -987,6 +992,17 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 		}
 	}
 	return false
+}
+
+// aliasesPrimitive reports whether one of a field's old and new types is a primitive
+// and the other is an alias of it, so the two are the same type in Go.
+func (c *collector) aliasesPrimitive(oldRef, newRef resolution.TypeRef) bool {
+	if resolution.IsPrimitive(oldRef.Name) == resolution.IsPrimitive(newRef.Name) {
+		return false
+	}
+	oldType, _, oldOk := resolution.Dealias(oldRef, c.oldTable)
+	newType, _, newOk := resolution.Dealias(newRef, c.newTable)
+	return oldOk && newOk && oldType.Name == newType.Name
 }
 
 // declarationMismatch reports whether a field's old and new types name different

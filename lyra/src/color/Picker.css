@@ -62,15 +62,18 @@
             }
         }
 
-        & > .lyra-color-picker__palettes {
-            flex-shrink: 1;
-            min-height: 0;
-            overflow-y: auto;
-        }
-
         & > .lyra-color-picker__palettes,
         & > .lyra-color-picker__custom {
             padding: var(--pluto-color-picker-inset);
+        }
+
+        & > .lyra-color-picker__palettes {
+            flex-shrink: 1;
+            min-height: 0;
+            overflow-y: var(--pluto-scrollbar-overflow, auto);
+            padding-right: calc(
+                var(--pluto-color-picker-inset) - var(--pluto-scrollbar-width, 0px)
+            );
         }
 
         /* A create item keeps its own margin from the sides and the bottom, so the

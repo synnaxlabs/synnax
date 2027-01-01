@@ -264,6 +264,54 @@ export const withBodySelectionOff = async <T,>(fn: () => Promise<T>): Promise<T>
   }
 };
 
+const SCROLLBAR_RULES = `
+  :root { --pluto-scrollbar-width: 1rem; --pluto-scrollbar-overflow: scroll; }
+  ::-webkit-scrollbar { width: 1rem; height: 1rem; }
+`;
+
+/**
+ * Runs fn with the scroll bars of the Console. The headless Chromium hides every scroll
+ * bar, so there a bar takes no room.
+ */
+export const withScrollbars = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const style = document.createElement("style");
+  style.textContent = SCROLLBAR_RULES;
+  document.head.appendChild(style);
+  try {
+    return await fn();
+  } finally {
+    style.remove();
+  }
+};
+
+/** @returns the room between the element and each side of the box that scrolls it. */
+export const sideGaps = (
+  el: Element,
+  box: Element,
+): { left: number; right: number } => {
+  const inner = el.getBoundingClientRect();
+  const outer = box.getBoundingClientRect();
+  return { left: inner.left - outer.left, right: outer.right - inner.right };
+};
+
+/**
+ * Sizes the box to show all of its content, then to scroll it.
+ * @returns the room beside the element in each case.
+ */
+export const scrollGaps = (
+  el: Element,
+  box: HTMLElement,
+): Record<"fits" | "scrolls", { left: number; right: number }> => {
+  box.style.flex = "none";
+  box.style.maxHeight = "none";
+  box.style.height = `${2 * box.scrollHeight}px`;
+  if (box.scrollHeight > box.clientHeight) throw new Error("the box does not fit");
+  const fits = sideGaps(el, box);
+  box.style.height = `${Math.floor(el.getBoundingClientRect().height / 2)}px`;
+  if (box.scrollHeight <= box.clientHeight) throw new Error("the box does not scroll");
+  return { fits, scrolls: sideGaps(el, box) };
+};
+
 /**
  * @returns the text that a triple click on the element selects while the body turns
  * selection off, as the Console does.

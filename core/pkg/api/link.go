@@ -11,12 +11,14 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -25,6 +27,66 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
+
+const (
+	crossedLinkType = "sy.validation.crossed_link"
+	globalLinkType  = crossedLinkType + ".global"
+)
+
+// linkErrorProvider encodes and decodes a gorp.OwnerError as type
+// sy.validation.crossed_link, or sy.validation.crossed_link.global when a global record
+// holds one of its links. It must come before the validation provider, which would
+// encode it as a plain validation error.
+func linkErrorProvider() errors.Provider {
+	return errors.Provider{
+		Encode: func(_ *errors.Codec, err error) (errors.Payload, bool) {
+			// The validation provider keeps the path of an error under one.
+			if _, ok := errors.AsType[validate.PathError](err); ok {
+				return errors.Payload{}, false
+			}
+			owner, ok := errors.AsType[gorp.OwnerError](err)
+			if !ok {
+				return errors.Payload{}, false
+			}
+			typ := crossedLinkType
+			decoded, _ := errors.AsType[describedOwnerError](err)
+			if decoded.global || lo.SomeBy(owner.Links, heldByGlobal) {
+				typ = globalLinkType
+			}
+			return errors.Payload{
+				Type: typ,
+				Data: errors.MessageWithout(err, validate.ErrValidation),
+			}, true
+		},
+		Decode: func(_ *errors.Codec, p errors.Payload) (error, bool) {
+			if p.Type != crossedLinkType && p.Type != globalLinkType {
+				return nil, false
+			}
+			return describedOwnerError{
+				msg:    p.Data,
+				global: p.Type == globalLinkType,
+			}, true
+		},
+	}
+}
+
+// heldByGlobal returns whether a record in no project holds l.
+func heldByGlobal(l gorp.CrossedLink) bool { return l.HolderOwner == (gorp.Target{}) }
+
+// describedOwnerError is a gorp.OwnerError with a message that names the records of its
+// links. A decoded one holds no links.
+type describedOwnerError struct {
+	owner gorp.OwnerError
+	msg   string
+	// global is true on a decoded error with a link that a global record holds.
+	global bool
+}
+
+// Error implements error.
+func (e describedOwnerError) Error() string { return e.msg }
+
+// Unwrap returns the gorp.OwnerError that e describes.
+func (e describedOwnerError) Unwrap() error { return e.owner }
 
 // linkMiddleware rewrites the error of a write that a link refuses, so it names the
 // records involved instead of their tables and keys: a delete that a restrict reference
@@ -60,9 +122,9 @@ type linkDescriber struct {
 	holders  *taskconfig.Holders
 }
 
-// describe rewrites the gorp.RestrictError or gorp.OwnerError in err, alone or under a
-// validate.PathError, to name the records involved. It returns nil when err holds
-// neither.
+// describe rewrites the gorp.RestrictError, gorp.OwnerError, or service.UnitTasksError
+// in err, alone or under a validate.PathError, to name the records involved. It returns
+// nil when err holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
 		described := d.describe(ctx, pathErr.Err)
@@ -78,7 +140,31 @@ func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if owner, ok := errors.AsType[gorp.OwnerError](err); ok {
 		return d.describeOwner(ctx, owner)
 	}
+	if tasks, ok := errors.AsType[service.UnitTasksError](err); ok {
+		return d.describeUnitTasks(ctx, tasks)
+	}
 	return nil
+}
+
+func (d linkDescriber) describeUnitTasks(
+	ctx context.Context,
+	err service.UnitTasksError,
+) error {
+	names, nameErr := d.names(
+		ctx, slices.Concat(err.Sources, err.Running, err.Outputs)...,
+	)
+	if nameErr != nil {
+		return nameErr
+	}
+	return errors.Wrap(
+		validate.ErrValidation,
+		err.Describe(func(id resource.ID) string {
+			if names.hidden.Contains(id) {
+				return "a task that is not visible to you"
+			}
+			return names.names[id]
+		}),
+	)
 }
 
 func (d linkDescriber) describeRestrict(
@@ -114,7 +200,7 @@ func (d linkDescriber) describeOwner(
 	for _, l := range owner.Links {
 		holder := d.holders.RecordOf(l.Holder)
 		ids = append(ids, holder, recordID(l.Target), recordID(l.TargetOwner))
-		if l.HolderOwner != (gorp.Target{}) {
+		if !heldByGlobal(l) {
 			ids = append(ids, recordID(l.HolderOwner))
 		}
 	}
@@ -133,13 +219,13 @@ func (d linkDescriber) describeOwner(
 			name = names.of(holder)
 		}
 		place := "is in Global"
-		if l.HolderOwner != (gorp.Target{}) {
+		if !heldByGlobal(l) {
 			place = "is in " + names.of(recordID(l.HolderOwner))
 		}
 		links[i] = name + " " + place + ", so it cannot use " +
 			names.of(recordID(l.Target)) + " of " + names.of(recordID(l.TargetOwner))
 	}
-	return errors.Wrap(validate.ErrValidation, strings.Join(links, "; "))
+	return describedOwnerError{owner: owner, msg: strings.Join(links, "; ")}
 }
 
 // recordID returns the ID of the record that target names.

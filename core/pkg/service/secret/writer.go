@@ -31,6 +31,7 @@ type Writer struct {
 	aead       cipher.AEAD
 	table      *gorp.Table[Key, *Secret]
 	named      group.NamedTable[Key, *Secret]
+	handled    group.HandledTable[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -56,6 +57,11 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // validate.ErrValidation when a secret with the key or the name exists. The commit
 // carries a create action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
+	if s.Variant != nil {
+		if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+	}
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}
@@ -90,7 +96,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Secret) error {
 		Where(gorp.MatchKeys[Key, *Secret](key)).
 		ChangeErr(func(_ gorp.Context, stored *Secret) (*Secret, error) {
 			base := s.Base()
-			base.Key, base.Updated = key, stored.Base().Updated
+			prior := stored.Base()
+			base.Key, base.Handle, base.Updated = key, prior.Handle, prior.Updated
 			switch prev := stored.Variant.(type) {
 			case StoredSecret:
 				next, ok := s.Variant.(StoredSecret)
@@ -161,6 +168,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				next Secret
 				err  error
 			)
+			prev := *s
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
@@ -178,6 +186,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return nil, err
 				}
 				*s = next
+			}
+			if err := w.handled.CheckChange(&prev, s); err != nil {
+				return nil, err
 			}
 			if err := s.Validate(); err != nil {
 				return nil, err
@@ -210,7 +221,7 @@ func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	if w.named.RenameIfTaken {
-		free, err := w.named.FreeName(ctx, w.tx, group.Sibling{Name: name})
+		free, err := w.named.FreeName(ctx, w.tx, key, group.Sibling{Name: name})
 		if err != nil {
 			return err
 		}

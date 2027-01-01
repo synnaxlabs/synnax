@@ -16,12 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
 // Key uniquely identifies a Logix controller.
 type Key = v0.Key
 
-// Read binds a tag to the channel that holds its samples.
-type Read = v0.Read
-
-// Write binds a tag to the channel that commands it.
-type Write = v0.Write
-
 // StatusDetails identifies the controller and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

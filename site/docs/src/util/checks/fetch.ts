@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { CDN } from "@synnaxlabs/site-common/media/cdn";
 import { map, sleep, TimeSpan } from "@synnaxlabs/x";
 
-import { CDN } from "@/components/media/cdn";
 import type { Context } from "@/util/checks/check";
 
 // Some hosts reject non-browser user agents outright.

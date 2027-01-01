@@ -19,11 +19,3 @@ class TestModbusServerActions:
         assert isinstance(action, sy.modbus.server.SetAction)
         assert action.set.path == ["name"]
         assert action.set.value == "Other PLC"
-
-    def test_builds_a_set_of_the_whole_read_list(self) -> None:
-        """Should build a set action that replaces every read binding."""
-        action = sy.modbus.server.set(
-            sy.modbus.server.SetPayload(path=["reads"], value=[])
-        )
-        assert action.set.path == ["reads"]
-        assert action.set.value == []

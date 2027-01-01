@@ -695,6 +695,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Formats", func() {
+		It("Should return the format of each importer by its type", func() {
+			Expect(svc.Formats()).To(HaveKeyWithValue(
+				string(resource.TypeChannel),
+				imex.Format{Type: resource.TypeChannel, Version: 3},
+			))
+		})
+	})
+
 	Describe("RequiresLinks", func() {
 		var s *imex.Service
 		BeforeEach(func() {
@@ -798,6 +807,18 @@ var _ = Describe("Service", func() {
 				Expect(MustSucceed(ts.Retrieve(ctx, "Decoded Log")).Key).
 					To(Equal(id.Key))
 			},
+		)
+
+		DescribeTable(
+			"Should remove the whitespace at the ends of the name",
+			func(ctx SpecContext, name, file, expected string) {
+				env := sampleEnvelope(name, resource.TypeChannel)
+				write := MustSucceed(svc.Decode(ctx, env, file))
+				id := MustSucceed(write(ctx, db, imex.ImportOptions{}))
+				Expect(MustSucceed(ts.Retrieve(ctx, expected)).Key).To(Equal(id.Key))
+			},
+			Entry("of the envelope", " Trimmed\u00A0", "", "Trimmed"),
+			Entry("of the filename", "\t ", "dir/ From file .json", "From file"),
 		)
 
 		It(

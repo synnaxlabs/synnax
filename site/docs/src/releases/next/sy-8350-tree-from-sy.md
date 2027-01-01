@@ -20,5 +20,7 @@ Three commands put the configuration of a Core in Git and bring it back.
   deploy it. A task whose file you deleted stops, and the plan says so first. A channel
   with recorded data goes only when a person picks its delete by name.
 
-Scripts do the same with `client.tree` in the Python and TypeScript clients. The files
-do not hold devices or secret values yet.
+An editor can check the files as you type, with the JSON Schema that `sy schema` writes.
+Scripts do the same work with `client.tree` in the Python and TypeScript clients. The
+files do not hold devices or secret values yet. See
+[configuration in Git](/reference/client/git).

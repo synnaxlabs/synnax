@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"math/rand/v2"
 	"path"
 	"time"
 
@@ -130,7 +131,13 @@ func (r *usageRoot) commit(
 				Data:     encodeVideo(1_000, frames...),
 			}
 		case usageInt, usageAlone, usageAlone2:
-			series[i] = telem.NewSeries(make([]int64, n))
+			// No method shrinks random samples.
+			random := rand.New(rand.NewPCG(uint64(first), uint64(n)))
+			samples := make([]int64, n)
+			for j := range samples {
+				samples[j] = int64(random.Uint64())
+			}
+			series[i] = telem.NewSeries(samples)
 		default:
 			stamps := make([]telem.TimeStamp, n)
 			for j := range stamps {
@@ -523,7 +530,7 @@ var _ = Describe("Disk usage", func() {
 		) {
 			var (
 				disk  = &unreadFS{FS: xfs.NewMem()}
-				start = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+				start = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
 				clock = timetestutil.NewClock(start)
 			)
 			watch, head := watchHeads()

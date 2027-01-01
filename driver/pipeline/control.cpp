@@ -153,12 +153,14 @@ void Control::stopped_with_err(const x::errors::Error &err) {
     this->sink->stopped_with_err(err);
 }
 
-x::errors::Error
-Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
+x::errors::Error Control::set_channels(
+    const std::vector<synnax::channel::Key> &channels,
+    const synnax::framer::Units &units
+) {
     std::lock_guard lock{this->streamer_mu};
     if (this->streamer != nullptr)
-        if (const auto err = this->streamer->set_channels(channels)) return err;
-    this->config.channels = channels;
+        if (const auto err = this->streamer->set_channels(channels, units)) return err;
+    this->config.set_channels(channels, units);
     return x::errors::NIL;
 }
 
@@ -181,8 +183,12 @@ bool Control::run_once() {
         std::lock_guard lock{this->streamer_mu};
         this->streamer = std::move(s);
         // A set_channels that ran during the open missed this streamer.
-        if (this->streamer != nullptr && this->config.channels != config.channels)
-            set_err = this->streamer->set_channels(this->config.channels);
+        if (this->streamer != nullptr && (this->config.channels != config.channels ||
+                                          this->config.units != config.units))
+            set_err = this->streamer->set_channels(
+                this->config.channels,
+                this->config.units
+            );
     }
     if (cancelled && open_err.matches(x::errors::CANCELLED)) return false;
     if (open_err) {
@@ -242,8 +248,7 @@ bool Control::run_once() {
         }
         this->sink->arrived(held.empty() ? ArrivalTimes{.at = cmd.at} : held.times());
         if (auto err = this->sink->write(cmd.frame)) {
-            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                breaker.wait(err.message())) {
+            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) && breaker.wait(err)) {
                 if (bounded && held.empty()) held.add(cmd);
                 continue;
             }
@@ -288,9 +293,11 @@ void SynnaxStreamer::close_send() {
     this->internal.close_send();
 }
 
-x::errors::Error
-SynnaxStreamer::set_channels(const std::vector<synnax::channel::Key> &channels) {
-    return this->internal.set_channels(channels);
+x::errors::Error SynnaxStreamer::set_channels(
+    const std::vector<synnax::channel::Key> &channels,
+    const synnax::framer::Units &units
+) {
+    return this->internal.set_channels(channels, units);
 }
 
 SynnaxStreamerFactory::SynnaxStreamerFactory(

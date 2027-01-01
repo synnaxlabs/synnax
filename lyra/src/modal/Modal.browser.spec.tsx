@@ -21,7 +21,7 @@ import { Modal } from "@/modal";
 import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 import { Status } from "@/status";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, sideGaps, withScrollbars } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 
 const renderModal = async (
@@ -51,6 +51,15 @@ const renderModal = async (
     .querySelector(`.${CSS.B("modal")}`);
   assert(surface != null);
   return surface;
+};
+
+const Growing = () => {
+  const [height, setHeight] = useState(100);
+  return (
+    <div data-testid="growing" style={{ height, flexShrink: 0 }}>
+      <button onClick={() => setHeight(3000)}>Grow</button>
+    </div>
+  );
 };
 
 const px = (el: Element, property: string): number =>
@@ -89,6 +98,20 @@ describe("Modal", () => {
     const body = part(modal, "modal", "body");
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(computed(body, "overflow-y")).toBe("auto");
+  });
+
+  it("should keep the place of its content when the body starts to scroll", async () => {
+    await withScrollbars(async () => {
+      const modal = await renderModal(<Growing />);
+      const body = part(modal, "modal", "body");
+      const content = page.getByTestId("growing").element();
+      const short = sideGaps(content, body);
+      expect(body.scrollHeight).toBe(body.clientHeight);
+      await page.getByRole("button", { name: "Grow" }).click();
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(sideGaps(content, body)).toEqual(short);
+      expect(body.scrollWidth).toBe(body.clientWidth);
+    });
   });
 
   it("should keep a section gap under a title in a field when an error shows", async () => {
@@ -157,6 +180,22 @@ describe("Modal", () => {
     expect(text.getBoundingClientRect().left).toBe(contentEdge);
   });
 
+  it("should keep a long status off the footer buttons", async () => {
+    const modal = await renderModal(
+      "Body",
+      undefined,
+      <Status.Summary
+        variant="error"
+        message="Upload failed"
+        description={"The server refused the file. ".repeat(20)}
+      />,
+    );
+    const summary = part(modal, "status", "summary").getBoundingClientRect();
+    const save = page.getByRole("button", { name: "Save" }).element();
+    const inset = px(part(modal, "modal", "footer"), "padding-bottom");
+    expect(save.getBoundingClientRect().left - summary.right).toBeCloseTo(inset);
+  });
+
   it("should keep the close button in the header when the badge is too wide", async () => {
     await page.viewport(400, 600);
     const badge = (
@@ -219,6 +258,20 @@ describe("Modal", () => {
   });
 
   describe("Frame", () => {
+    it.each([
+      ["the title in its header", {}, "Channel Create"],
+      ["the label it is given", { "aria-label": "New channel" }, "New channel"],
+      ["the element it points to", { "aria-labelledby": "question" }, "Which one?"],
+    ])("should take its name from %s", (_, props, name) => {
+      renderModal(
+        <Modal.Frame {...props}>
+          <Modal.Header>Channel.Create</Modal.Header>
+          <p id="question">Which one?</p>
+        </Modal.Frame>,
+      );
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    });
+
     it("should render children inside the modal element and forward className", () => {
       const { baseElement } = renderModal(
         <Modal.Frame className="extra">

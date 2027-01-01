@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { sideGaps, treatment } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server } from "vitest/browser";
@@ -59,6 +59,39 @@ describe("ICD.Picker.Values", () => {
     expect(treatment(screen.getByText("plant/oven"))).toBe("prose");
     expect(treatment(screen.getByText("temperature"))).toBe("prose");
     expect(treatment(screen.getByText("21.5"))).toBe("numeric");
+  });
+
+  it("should inset its values by the same room on both sides", async () => {
+    await renderWithConsole(
+      <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
+        <ICD.Picker.Root value="topics">
+          <ICD.Picker.Values
+            noun="Field"
+            groups={[
+              {
+                key: "oven",
+                values: [
+                  {
+                    key: "t",
+                    name: "temperature",
+                    sample: "21.5",
+                    dataType: "float64",
+                  },
+                ],
+              },
+            ]}
+            value={[]}
+            onChange={() => {}}
+          />
+        </ICD.Picker.Root>
+      </Dialog.Frame>,
+    );
+    const value = screen.getByText("temperature").closest(".lyra-list__item");
+    const list = value?.closest(".lyra-list__scroll");
+    if (value == null || list == null) throw new Error("the list shows no values");
+    const { left, right } = sideGaps(value, list);
+    expect(left).toBeGreaterThan(0);
+    expect(right).toBe(left);
   });
 
   it.each([

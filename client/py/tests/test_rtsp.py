@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -11,7 +11,7 @@ from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 
 import synnax as sy
 from x import net
@@ -26,13 +26,13 @@ def rtsp_rack(client: sy.Synnax) -> sy.Rack:
 @pytest.fixture
 def rtsp_camera(client: sy.Synnax, rtsp_rack: sy.Rack) -> sy.rtsp.camera.Camera:
     """Creates an RTSP camera on a rack that runs RTSP."""
-    return client.rtsp.cameras.create(_new_camera(rtsp_rack))
+    return client.rtsp.cameras.create(new_camera(rtsp_rack))
 
 
-def _new_camera(rack: sy.Rack) -> sy.rtsp.camera.Camera:
+def new_camera(rack: sy.Rack, name: str | None = None) -> sy.rtsp.camera.Camera:
     return sy.rtsp.camera.Camera(
         rack=rack.key,
-        name=f"Camera {uuid4()}",
+        name=name or f"Camera {uuid4()}",
         address=net.Address(host="camera.example.com"),
     )
 
@@ -41,33 +41,15 @@ def _new_video(client: sy.Synnax) -> sy.channel.Key:
     return client.channels.create(name=f"video_{uuid4().hex}", data_type="video").key
 
 
-def _reads(
-    client: sy.Synnax, camera: sy.rtsp.camera.Camera
-) -> list[tuple[str, sy.channel.Key]]:
-    stored = client.rtsp.cameras.retrieve(camera.key)
-    return [(r.path, r.channel) for r in stored.reads]
-
-
 @pytest.mark.rtsp
 class TestCameraClient:
     """Tests for the RTSP camera client."""
-
-    def test_create_retrieve_delete(
-        self, client: sy.Synnax, rtsp_rack: sy.Rack
-    ) -> None:
-        """Should create a camera, retrieve it by key and name, and delete it."""
-        created = client.rtsp.cameras.create(_new_camera(rtsp_rack))
-        assert client.rtsp.cameras.retrieve(created.key).name == created.name
-        assert client.rtsp.cameras.retrieve(name=created.name).key == created.key
-        client.rtsp.cameras.delete(created.key)
-        with pytest.raises(sy.NotFoundError):
-            client.rtsp.cameras.retrieve(created.key)
 
     def test_create_and_retrieve_a_list(
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should create a list of cameras and retrieve them as a list."""
-        created = client.rtsp.cameras.create([_new_camera(rtsp_rack) for _ in range(2)])
+        created = client.rtsp.cameras.create([new_camera(rtsp_rack) for _ in range(2)])
         keys = [c.key for c in created]
         got = client.rtsp.cameras.retrieve(key=keys)
         assert sorted(c.key for c in got) == sorted(keys)
@@ -77,7 +59,7 @@ class TestCameraClient:
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should store a login that names its password by secret."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         password = client.secrets.create(name=f"Camera {uuid4()}", value="abc").key
         camera.auth = sy.rtsp.camera.UsernameAuth(username="viewer", password=password)
         created = client.rtsp.cameras.create(camera)
@@ -85,7 +67,7 @@ class TestCameraClient:
 
     def test_create_missing_secret(self, client: sy.Synnax, rtsp_rack: sy.Rack) -> None:
         """Should refuse a login that names a secret the Core does not hold."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         camera.auth = sy.rtsp.camera.UsernameAuth(username="viewer", password=uuid4())
         with pytest.raises(sy.ValidationError, match=r"secret \S+ does not exist"):
             client.rtsp.cameras.create(camera)
@@ -94,7 +76,7 @@ class TestCameraClient:
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should refuse a user name that a camera cannot tell from its password."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         camera.auth = sy.rtsp.camera.UsernameAuth(username="a:b")
         with pytest.raises(
             sy.ValidationError, match="must not be empty or hold a colon"
@@ -107,7 +89,7 @@ class TestCameraClient:
         with pytest.raises(
             sy.ValidationError, match="does not run the rtsp integration"
         ):
-            client.rtsp.cameras.create(_new_camera(plain))
+            client.rtsp.cameras.create(new_camera(plain))
 
     def test_dispatch(
         self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
@@ -121,30 +103,6 @@ class TestCameraClient:
         stored = client.rtsp.cameras.retrieve(rtsp_camera.key)
         assert stored.name == name
         assert stored.address == rtsp_camera.address
-
-    def test_dispatch_duplicate_path(
-        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
-    ) -> None:
-        """Should refuse two reads of one path."""
-        reads: list[JsonValue] = [
-            {"key": "a", "path": "/live", "channel": 1},
-            {"key": "b", "path": "/live", "channel": 2},
-        ]
-        with pytest.raises(sy.ValidationError, match="duplicates the read of /live"):
-            client.rtsp.cameras.dispatch(
-                rtsp_camera.key,
-                sy.rtsp.camera.set(
-                    sy.rtsp.camera.SetPayload(path=["reads"], value=reads)
-                ),
-            )
-
-    def test_dispatch_to_a_missing_camera(self, client: sy.Synnax) -> None:
-        """Should raise a NotFoundError for a camera that does not exist."""
-        with pytest.raises(sy.NotFoundError):
-            client.rtsp.cameras.dispatch(
-                uuid4(),
-                sy.rtsp.camera.set(sy.rtsp.camera.SetPayload(path=["name"], value="X")),
-            )
 
 
 @pytest.mark.rtsp
@@ -160,12 +118,11 @@ class TestCamera:
     }
 
     def test_defaults(self) -> None:
-        """Should use plaintext, no login, and no reads by default."""
+        """Should use plaintext and no login by default."""
         camera = sy.rtsp.camera.Camera.model_validate(self.CAMERA)
         assert camera.address.port is None
         assert camera.transport == sy.tls.PlaintextTransport()
         assert camera.auth == sy.rtsp.camera.NoneAuth()
-        assert camera.reads == []
 
     @pytest.mark.parametrize(
         "change",
@@ -173,9 +130,6 @@ class TestCamera:
             {"name": ""},
             {"address": {"host": ""}},
             {"auth": {"type": "username", "username": "a", "password": "x"}},
-            {"reads": [{"path": "live", "channel": 1}]},
-            {"reads": [{"path": "/live 1", "channel": 1}]},
-            {"reads": [{"path": "/live", "channel": 0}]},
         ],
     )
     def test_invalid(self, change: dict[str, object]) -> None:
@@ -210,78 +164,59 @@ class TestReadTask:
         assert got.config.data_saving_disabled is True
         assert got.config.auto_start is False
 
-    def test_configure_binds_the_channel(
+    def test_configure_keeps_the_channel(
         self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
     ) -> None:
-        """Should bind the channel to the path once, however often it is configured."""
+        """Should store the channel that the task names."""
         channel = _new_video(client)
-        for _ in range(2):
-            client.tasks.configure(
-                sy.rtsp.ReadTask(
-                    name=f"Video {uuid4()}",
-                    device=rtsp_camera.key,
-                    path="/live",
-                    channel=channel,
-                )
-            )
-        assert _reads(client, rtsp_camera) == [("/live", channel)]
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}",
+            device=rtsp_camera.key,
+            path="/live",
+            channel=channel,
+        )
+        client.tasks.configure(task)
+        got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
+        assert got.config.channel == channel
 
-    def test_configure_replaces_the_bindings_of_its_path_and_channel(
+    def test_configure_a_channel_with_no_video(
         self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
     ) -> None:
-        """Should replace the binding of the same path and of the same channel, and keep
-        the others."""
-        old, moved, kept = (_new_video(client) for _ in range(3))
-        reads: list[JsonValue] = [
-            {"key": "a", "path": "/live", "channel": old},
-            {"key": "b", "path": "/other", "channel": moved},
-            {"key": "c", "path": "/kept", "channel": kept},
-        ]
-        client.rtsp.cameras.dispatch(
-            rtsp_camera.key,
-            sy.rtsp.camera.set(sy.rtsp.camera.SetPayload(path=["reads"], value=reads)),
+        """Should refuse a channel that holds no video."""
+        channel = client.channels.create(
+            name=f"value_{uuid4().hex}", data_type="float32", virtual=True
+        ).key
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}",
+            device=rtsp_camera.key,
+            path="/live",
+            channel=channel,
         )
-        client.tasks.configure(
-            sy.rtsp.ReadTask(
-                name=f"Video {uuid4()}",
-                device=rtsp_camera.key,
-                path="/live",
-                channel=moved,
-            )
-        )
-        assert sorted(_reads(client, rtsp_camera)) == [
-            ("/kept", kept),
-            ("/live", moved),
-        ]
-
-    def test_configure_with_no_channel_keeps_the_bindings(
-        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
-    ) -> None:
-        """Should leave the camera as it is when the task names no channel."""
-        channel = _new_video(client)
-        for ch in (channel, 0):
-            client.tasks.configure(
-                sy.rtsp.ReadTask(
-                    name=f"Video {uuid4()}",
-                    device=rtsp_camera.key,
-                    path="/live",
-                    channel=ch,
-                )
-            )
-        assert _reads(client, rtsp_camera) == [("/live", channel)]
-
-    def test_configure_a_channel_with_no_camera(self, client: sy.Synnax) -> None:
-        """Should refuse a channel when the task names no camera."""
-        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", path="/live", channel=1)
-        with pytest.raises(sy.ValidationError, match="Select a camera for the task"):
+        with pytest.raises(sy.ValidationError, match="a camera needs a video channel"):
             client.tasks.configure(task)
 
-    def test_configure_a_channel_with_a_missing_camera(self, client: sy.Synnax) -> None:
-        """Should refuse a channel when the camera does not exist."""
+    def test_configure_creates_the_channel(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should create the video channel of a task that names none."""
         task = sy.rtsp.ReadTask(
-            name=f"Video {uuid4()}", device=uuid4(), path="/live", channel=1
+            name=f"Video {uuid4()}", device=rtsp_camera.key, path="/live"
         )
-        with pytest.raises(sy.NotFoundError):
+        client.tasks.configure(task)
+        got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
+        channel = client.channels.retrieve(got.config.channel)
+        assert channel.data_type == sy.DataType.VIDEO
+
+    def test_configure_with_no_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a task that names no camera."""
+        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", path="/live")
+        with pytest.raises(sy.ValidationError, match="choose a camera"):
+            client.tasks.configure(task)
+
+    def test_configure_with_a_missing_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a task whose camera does not exist."""
+        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", device=uuid4(), path="/live")
+        with pytest.raises(sy.ValidationError, match="does not exist"):
             client.tasks.configure(task)
 
     def test_rejects_a_device_that_is_not_a_key(self) -> None:

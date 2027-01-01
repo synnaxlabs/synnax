@@ -52,7 +52,6 @@
 .pluto-lines__label,
 .pluto-diagram-edge__label {
     font-family: var(--pluto-font-family);
-    font-weight: 600;
     letter-spacing: 0.04em;
     text-anchor: middle;
 }
@@ -75,10 +74,4 @@
 .pluto-lines--drawing .react-flow__pane,
 .pluto-lines--drawing .react-flow__node {
     cursor: crosshair;
-}
-
-.pluto-lines__lost-data {
-    position: absolute;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
 }

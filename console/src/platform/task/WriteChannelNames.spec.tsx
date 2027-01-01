@@ -14,22 +14,26 @@ import { describe, expect, it } from "vitest";
 import { Task } from "@/platform/task";
 import { renderInTaskForm } from "@/platform/task/testutil";
 
-const path = deep.path<{ config: { cmdName: string; stateName: string } }>();
+const path = deep.path<{
+  config: { cmd: number; state: number; cmdName: string; stateName: string };
+}>();
 
 describe("WriteChannelNames", () => {
-  it("should show No channel for both channels while no name can be known", async () => {
+  it("should show New channel for both channels while no name can be known", async () => {
     await renderInTaskForm(
       <Task.WriteChannelNames
         cmdChannel={0}
         stateChannel={0}
+        cmdPath={path.config.cmd}
+        statePath={path.config.state}
         cmdNamePath={path.config.cmdName}
         stateNamePath={path.config.stateName}
         itemKey="chan1"
       />,
       { values: { config: { cmdName: "", stateName: "" } } },
     );
-    await waitFor(() => expect(screen.getAllByText("No channel")).toHaveLength(2));
-    expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
+    await waitFor(() => expect(screen.getAllByText("New channel")).toHaveLength(2));
+    expect(screen.getAllByRole("img", { name: "New channel" })).toHaveLength(2);
   });
 
   it("should render the form names when provided", async () => {
@@ -37,6 +41,8 @@ describe("WriteChannelNames", () => {
       <Task.WriteChannelNames
         cmdChannel={0}
         stateChannel={0}
+        cmdPath={path.config.cmd}
+        statePath={path.config.state}
         cmdNamePath={path.config.cmdName}
         stateNamePath={path.config.stateName}
         itemKey="chan1"

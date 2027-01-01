@@ -211,17 +211,14 @@ describe("sparkline", () => {
 
     it("should draw inside its box at every place of the number and size", () => {
       const { layout } = setup({ average: ramp() });
-      [10, 27, 60, 200].forEach((height) =>
-        [20, 100, 400].forEach((width) =>
-          [...location.Y_LOCATIONS, "center" as const].forEach((y) =>
-            [...location.X_LOCATIONS, "center" as const].forEach((x) => {
+      for (const height of [10, 27, 60, 200])
+        for (const width of [20, 100, 400])
+          for (const y of [...location.Y_LOCATIONS, "center" as const])
+            for (const x of [...location.X_LOCATIONS, "center" as const]) {
               const b = box.construct({ x: 5, y: 7 }, { width, height });
               const plot = layout({ box: b, location: { x, y } })?.plot;
               expect(plot == null || box.contains(b, plot)).toBe(true);
-            }),
-          ),
-        ),
-      );
+            }
     });
 
     it("should draw nothing in a box with no area", () => {
@@ -258,10 +255,23 @@ describe("sparkline", () => {
       const { line } = layoutOf({ average, extremes });
       const [stretch] = line ?? [];
       // The pixels of a value grow as the value falls.
-      stretch.forEach(({ low, mean, high }) => {
+      for (const { low, mean, high } of stretch) {
         expect(high).toBeLessThan(mean);
         expect(low).toBeGreaterThan(mean);
-      });
+      }
+    });
+
+    it("should draw one line through points that come as two series", () => {
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const whole = layoutOf({ average: createPoints(values) }).line;
+      const average = createPoints(values);
+      const split = ({ series: [s] }: MultiSeries): MultiSeries =>
+        new MultiSeries([s.slice(0, 4), s.slice(4)]);
+      const { source } = average;
+      source.time = split(source.time ?? new MultiSeries());
+      const [range, points] = source.value().data;
+      source.setValue([range, split(points)]);
+      expect(layoutOf({ average }).line).toEqual(whole);
     });
 
     it("should keep an average that rounds past its pair inside the band", () => {
@@ -399,18 +409,16 @@ describe("sparkline", () => {
 
     it("should center a flat line", () => {
       const { plot, line } = layoutOf({ average: createPoints([5, 5, 5, 5]) });
-      line?.flat().forEach(({ mean }) => expect(mean).toBeCloseTo(box.center(plot).y));
+      for (const { mean } of line?.flat() ?? [])
+        expect(mean).toBeCloseTo(box.center(plot).y);
     });
 
     it("should center a flat line whose value cannot hold the last digit", () => {
       const average = createPoints([101325, 101325, 101325]);
       const { plot, line } = layoutOf({ average }, { precision: 17 });
       const { y } = box.center(plot);
-      line
-        ?.flat()
-        .forEach(({ low, mean, high }) =>
-          [low, mean, high].forEach((v) => expect(v).toBeCloseTo(y)),
-        );
+      for (const { low, mean, high } of line?.flat() ?? [])
+        for (const v of [low, mean, high]) expect(v).toBeCloseTo(y);
     });
 
     it("should keep noise to a part of the height", () => {
@@ -429,6 +437,15 @@ describe("sparkline", () => {
       const average = createPoints(small);
       expect(
         heightOf(layoutOf({ average }, { precision: 2, notation: "scientific" })),
+      ).toBeCloseTo(1);
+    });
+
+    it("should take the last digit of an engineering number from its mantissa", () => {
+      // 12.00ᴇ3 to 12.05ᴇ3 moves by five of its last digits.
+      const thousands = Array.from({ length: 100 }, (_, i) => 12_000 + i * 0.5);
+      const average = createPoints(thousands);
+      expect(
+        heightOf(layoutOf({ average }, { precision: 2, notation: "engineering" })),
       ).toBeCloseTo(1);
     });
 
@@ -465,6 +482,26 @@ describe("sparkline", () => {
     it("should leave out a threshold far from the line", () => {
       const average = createPoints([1, 2, 3, 4]);
       expect(layoutOf({ average, state: { redline } }).bands).toHaveLength(0);
+    });
+
+    it.each([
+      ["to the bottom under a normal one", true],
+      ["from its threshold up with no normal one", false],
+    ])("should tint the lowest band %s", (_, normal) => {
+      const [low] = redline.bands;
+      const good = { ...low, key: "good", threshold: 170, normal };
+      const limits = { bands: [low, good], smooth: false };
+      const average = createPoints([140, 150, 160]);
+      const { bands, plot } = layoutOf({ average, state: { redline: limits } });
+      expect(bands[0].bottom >= box.bottom(plot)).toBe(normal);
+    });
+
+    it("should not reach the threshold of a band with no low end", () => {
+      const [high] = redline.bands;
+      const low = { ...high, key: "low", threshold: -50 };
+      const limits = { bands: [low, { ...high, normal: true }], smooth: false };
+      const { line, plot } = layoutOf({ average: ramp(), state: { redline: limits } });
+      expect(line?.[0][0].mean).toBeCloseTo(box.bottom(plot));
     });
 
     it("should blend the bands of a smooth redline from threshold to threshold", () => {
@@ -538,7 +575,7 @@ describe("sparkline", () => {
     const region = box.construct({ x: 100, y: 90 }, { width: 220, height: 60 });
 
     it("should fill its region from edge to edge, whatever the number", () => {
-      [location.TOP_LEFT, location.CENTER].forEach((at) => {
+      for (const at of [location.TOP_LEFT, location.CENTER]) {
         const { plot, base, behind, bleeds } = layoutOf(
           { average: ramp(), state: { region, filled: true } },
           { box: tall, location: at },
@@ -550,7 +587,7 @@ describe("sparkline", () => {
         expect(base).toBe(box.bottom(region));
         expect(behind).toBe(false);
         expect(bleeds).toBe(false);
-      });
+      }
     });
 
     it("should draw nothing in a region with no height", () => {

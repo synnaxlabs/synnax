@@ -18,6 +18,7 @@ import {
   type RenderHookResult,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -62,18 +63,11 @@ const createPanel = async (
     root: { variant: "leaf", tabs },
   });
 
-const createHarness = async (): Promise<Harness> => {
-  const { key: projectKey } = await client.projects.create({
-    name: uniqueName("project"),
+const openPicker = async (source: panel.Panel, tab: panel.Tab): Promise<TestStore> => {
+  const { wrapper, store } = await createPanelWrapper({
+    client,
+    project: source.project,
   });
-  const tab = createTab();
-  const source = await createPanel(projectKey, [tab]);
-  const destination = await createPanel(projectKey, [createTab()], {
-    icon: "valve",
-    color: { type: "fixed", value: "#dc136c" },
-  });
-  const other = await createPanel(projectKey, [createTab()]);
-  const { wrapper, store } = await createPanelWrapper({ client, project: projectKey });
   store.dispatch(Session.Panel.select({ key: source.key }));
 
   const Panels = wrapper;
@@ -91,6 +85,21 @@ const createHarness = async (): Promise<Harness> => {
     rendered.result.current({ origin: { panel: source.key, tab } });
   });
   await screen.findByText("Move to panel");
+  return store;
+};
+
+const createHarness = async (): Promise<Harness> => {
+  const { key: projectKey } = await client.projects.create({
+    name: uniqueName("project"),
+  });
+  const tab = createTab();
+  const source = await createPanel(projectKey, [tab]);
+  const destination = await createPanel(projectKey, [createTab()], {
+    icon: "valve",
+    color: { type: "fixed", value: "#dc136c" },
+  });
+  const other = await createPanel(projectKey, [createTab()]);
+  const store = await openPicker(source, tab);
   return { store, source, tab, destination, other };
 };
 
@@ -114,9 +123,14 @@ describe("MovePicker.use", () => {
     );
   });
 
-  it("should mint a panel holding the tab when New panel is picked", async () => {
+  it("should name its list", async () => {
+    await createHarness();
+    expect(await screen.findByRole("listbox", { name: "Panels" })).toBeTruthy();
+  });
+
+  it("should mint a panel holding the tab when Create panel is picked", async () => {
     const { store, source, tab } = await createHarness();
-    const item = await screen.findByText("New panel");
+    const item = await screen.findByText("Create panel");
     await act(async () => {
       fireEvent.click(item);
     });
@@ -147,11 +161,48 @@ describe("MovePicker.use", () => {
       store.dispatch(Session.Panel.reconcileOrder({ panels: order }));
       store.dispatch(Session.Panel.reorder({ key: destination.key, index: 0 }));
     });
-    expect(rowNames()).toEqual([destination.name, other.name, "New panel"]);
+    expect(rowNames()).toEqual([destination.name, other.name, "Create panel"]);
     act(() => {
       store.dispatch(Session.Panel.reorder({ key: other.key, index: 0 }));
     });
-    expect(rowNames()).toEqual([other.name, destination.name, "New panel"]);
+    expect(rowNames()).toEqual([other.name, destination.name, "Create panel"]);
+  });
+
+  it("should pin Create panel under a divider below the panels", async () => {
+    const { destination } = await createHarness();
+    await screen.findByText(destination.name);
+    const list = screen.getByRole("listbox");
+    const item = screen
+      .getByText("Create panel")
+      .closest<HTMLElement>('[role="option"]');
+    expect(list.contains(item)).toBe(false);
+    expect(item?.previousElementSibling?.classList).toContain("lyra-divider");
+    expect(item?.previousElementSibling?.previousElementSibling).toBe(list);
+  });
+
+  it("should draw no divider when the project has no other panel", async () => {
+    const { key: projectKey } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const tab = createTab();
+    await openPicker(await createPanel(projectKey, [tab]), tab);
+    const item = (await screen.findByText("Create panel")).closest('[role="option"]');
+    expect(item?.previousElementSibling).toBe(screen.getByRole("listbox"));
+  });
+
+  it("should line Create panel up with the panels above it", async () => {
+    await createHarness();
+    const pinned = (await screen.findByText("Create panel"))
+      .closest('[role="option"]')
+      ?.getBoundingClientRect();
+    const last = within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .at(-1)
+      ?.getBoundingClientRect();
+    if (pinned == null || last == null) throw new Error("no options");
+    expect(pinned.left).toBeCloseTo(last.left, 0);
+    expect(pinned.right).toBeCloseTo(last.right, 0);
+    expect(pinned.top - last.bottom).toBeLessThan(last.height);
   });
 
   it("should draw each panel's icon in its color", async () => {

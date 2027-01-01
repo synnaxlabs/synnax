@@ -210,6 +210,19 @@ describe("LostSignal", () => {
       expect(loss()).toBeCloseTo((20 / 28) * 100, 0);
     });
 
+    it("should not shrink the empty part when the first frame began before it", () => {
+      reducedMotion = false;
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+        setTimeout(() => callback(performance.now() - 300), 16),
+      );
+      open();
+      const before = loss();
+      vi.advanceTimersByTime(16);
+      expect(loss()).toBe(before);
+      vi.advanceTimersByTime(2000);
+      expect(loss()).toBeLessThan(before);
+    });
+
     it("should stop when the reader pauses it", () => {
       reducedMotion = false;
       open();

@@ -40,6 +40,7 @@ var typeFolders = map[resource.Type]string{
 	resource.TypePanel:           "panels",
 	resource.TypePolicy:          "policies",
 	resource.TypeRole:            "roles",
+	resource.TypeScale:           "scales",
 	resource.TypeSchematic:       "schematics",
 	resource.TypeSchematicSymbol: "symbols",
 	resource.TypeSecret:          "secrets",
@@ -153,7 +154,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		top := new(folder)
+		top := new(treeFolder)
 		for _, rec := range all {
 			if rec.project == t.recs.project &&
 				(t.only == nil || t.only.Contains(rec.ID)) {
@@ -284,23 +285,23 @@ func (t *Tree) root() (string, error) {
 	return "", errors.Wrapf(query.ErrNotFound, "%s", t.recs.project)
 }
 
-// folder is a folder of a tree with what it holds.
-type folder struct {
+// treeFolder is a folder of a tree with what it holds.
+type treeFolder struct {
 	records []resource.Resource
 	// folders are the folders in the folder. below holds the content of each one.
 	folders []resource.Resource
-	below   map[resource.ID]*folder
+	below   map[resource.ID]*treeFolder
 }
 
 // add puts rec in the folder below f that holds it.
-func (f *folder) add(rec record) {
+func (f *treeFolder) add(rec record) {
 	for _, in := range rec.folders {
 		next, ok := f.below[in.ID]
 		if !ok {
 			if f.below == nil {
-				f.below = make(map[resource.ID]*folder)
+				f.below = make(map[resource.ID]*treeFolder)
 			}
-			next = new(folder)
+			next = new(treeFolder)
 			f.below[in.ID] = next
 			f.folders = append(f.folders, in)
 		}
@@ -310,7 +311,7 @@ func (f *folder) add(rec record) {
 }
 
 // write returns the files of f and of each folder below it. at is the path of f.
-func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
+func (t *Tree) write(at string, f *treeFolder) ([]TreeFile, error) {
 	files, taken, err := t.writeRecords(at, f.records)
 	if err != nil {
 		return nil, err

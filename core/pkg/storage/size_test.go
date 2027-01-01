@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -56,7 +57,9 @@ var _ = Describe("Size of the telemetry", func() {
 		cfg    storage.LayerConfig
 	)
 	BeforeEach(func() {
-		clock = timetestutil.NewClock(time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.January, 2, 3, 0, 0, 0, time.UTC),
+		)
 		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.ErrorLevel)
@@ -106,6 +109,81 @@ var _ = Describe("Size of the telemetry", func() {
 		clock.Advance(1)
 		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_500)))
+	})
+
+	Describe("How the disk is used", func() {
+		type told struct {
+			telemetry telem.Size
+			disk      storage.DiskSpace
+		}
+		var (
+			space  *spaceFS
+			spaces chan told
+		)
+		BeforeEach(func() {
+			space = &spaceFS{
+				FS:    vfs.NewMem(),
+				free:  5 * telem.Gigabyte,
+				total: 40 * telem.Gigabyte,
+			}
+			spaces = make(chan told, 10)
+			cfg.KVFS = space
+			cfg.SpaceHandler = func(telemetry telem.Size, disk storage.DiskSpace) {
+				spaces <- told{telemetry: telemetry, disk: disk}
+			}
+		})
+
+		DescribeTable("Should tell it after each measure",
+			func(ctx SpecContext, set, want *telem.Size) {
+				cfg.DiskReserve = set
+				l := MustOpenContext(storage.OpenLayer(ctx, cfg))
+				addFile("first", 1_000)
+				StartRun(l.Run)
+				expectNext()
+				disk := storage.DiskSpace{
+					Size:    40 * telem.Gigabyte,
+					Free:    5 * telem.Gigabyte,
+					Reserve: *want,
+				}
+				Eventually(spaces).
+					Should(Receive(Equal(told{telemetry: 1_000, disk: disk})))
+				addFile("second", 500)
+				disk.Free = 4 * telem.Gigabyte
+				space.set(disk.Free, nil)
+				Eventually(clock.Deadlines).
+					Should(ContainElement(clock.Now().Add(time.Second)))
+				clock.Advance(time.Second)
+				Eventually(func() storage.DiskSpace { return MustBeOK(l.DiskSpace()) }).
+					Should(Equal(disk))
+				clock.Advance(time.Minute - time.Second)
+				Eventually(spaces).
+					Should(Receive(Equal(told{telemetry: 1_500, disk: disk})))
+			},
+			Entry("with the default reserve", nil, new(telem.Gigabyte)),
+			Entry("with a reserve", new(2*telem.Gigabyte), new(2*telem.Gigabyte)),
+			Entry("with no reserve", new(telem.Size), new(telem.Size)),
+		)
+
+		It("Should keep the size when it cannot read the disk", func(ctx SpecContext) {
+			space.set(0, errors.New("the disk is gone"))
+			l := MustOpenContext(storage.OpenLayer(ctx, cfg))
+			addFile("first", 1_000)
+			StartRun(l.Run)
+			expectNext()
+			Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_000)))
+			Expect(spaces).ToNot(Receive())
+		})
+
+		It("Should tell nothing for a Layer in memory", func(ctx SpecContext) {
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:     new(true),
+				Clock:        clock,
+				SpaceHandler: cfg.SpaceHandler,
+			}))
+			StartRun(l.Run)
+			expectNext()
+			Expect(spaces).ToNot(Receive())
+		})
 	})
 
 	It("Should wait 100 times as long as a slow measure took", func(ctx SpecContext) {

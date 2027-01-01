@@ -12,14 +12,6 @@ import { act } from "@testing-library/react";
 import { beforeAll } from "vitest";
 
 import { loadMath } from "@/input/math";
-import { loadLanguage } from "@/input/time/suggest";
-
-/**
- * Loads the time inputs' phrase parser before the tests of the calling suite. Otherwise
- * the load can finish during a test and update every mounted time input outside act.
- * Call it from a setup file or a describe block.
- */
-export const preloadTimeLanguage = (): void => beforeAll(loadLanguage);
 
 /**
  * Loads the mathjs instance of the number inputs before the tests of the calling suite.

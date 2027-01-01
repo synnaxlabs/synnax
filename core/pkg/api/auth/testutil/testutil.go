@@ -48,15 +48,23 @@ type Services struct {
 }
 
 // Open opens the Services of a new test Core, with a root user that logs in with
-// creds. Each service closes at the end of the current Ginkgo scope.
-func Open(ctx context.Context, creds auth.Credentials) Services {
+// creds. cfgs override the defaults of the password service. Each service closes at the
+// end of the current Ginkgo scope.
+func Open(
+	ctx context.Context,
+	creds auth.Credentials,
+	cfgs ...password.ServiceConfig,
+) Services {
 	ginkgo.GinkgoHelper()
 	s := Services{DB: disttestutil.NewNode(ctx).DB}
-	s.Password = testutil.MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		Cipher:     secrettestutil.NewCipher(),
-		DB:         s.DB,
-		WeakHashes: new(true),
-	}))
+	s.Password = testutil.MustOpen(password.OpenService(
+		ctx,
+		append([]password.ServiceConfig{{
+			Cipher:     secrettestutil.NewCipher(),
+			DB:         s.DB,
+			WeakHashes: new(true),
+		}}, cfgs...)...,
+	))
 	s.User = testutil.MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: s.DB}))
 	s.APIKey = testutil.MustOpen(
 		apikey.OpenService(ctx, apikey.ServiceConfig{DB: s.DB}),
@@ -91,6 +99,7 @@ func (s Services) OpenAuth(ctx context.Context, oidc auth.Authenticator) *auth.S
 			APIKey:   s.APIKey,
 			OIDC:     oidc,
 		},
+		Disabled: s.User.Disabled,
 	}))
 }
 
@@ -103,6 +112,8 @@ func (s Services) NewBinder() *bind.Service {
 		DB:                s.DB,
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
+		Credentials:       apiauth.CredentialTables(),
+		Mirrors:           apiauth.MirrorTables(),
 	}))
 }
 
@@ -121,7 +132,7 @@ func (s Services) CreateUser(ctx context.Context, username, pwd string) user.Use
 			ctx,
 			u.ResourceID(),
 			username,
-			testutil.MustSucceed(s.Password.Hash(pwd)),
+			testutil.MustSucceed(s.Password.Hash(ctx, pwd)),
 		)
 	})).To(gomega.Succeed())
 	return u

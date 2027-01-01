@@ -17,7 +17,7 @@ from check_glibc_floor import main, problems
 SYMBOLS = """
 0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.2.5) memcpy
 0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.34) pthread_create
-0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.35) __memcpy_chk
+0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.39) fn
 """
 
 HEADERS = """
@@ -31,18 +31,18 @@ class TestProblems:
     """Tests for finding why a binary cannot load on the glibc floor."""
 
     def test_should_accept_symbols_at_or_below_the_floor(self) -> None:
-        """Should pass a binary that needs glibc 2.35 at most and no libstdc++."""
+        """Should pass a binary that needs glibc 2.39 at most and no libstdc++."""
         assert problems(SYMBOLS, HEADERS) == []
 
     def test_should_reject_a_newer_glibc_symbol(self) -> None:
         """Should name each symbol version above the floor, numerically sorted."""
-        symbols = SYMBOLS + "(GLIBC_2.39) pidfd_spawnp\n(GLIBC_2.38) __isoc23_strtol\n"
+        symbols = SYMBOLS + "(GLIBC_2.43) fn\n(GLIBC_2.41) fn\n"
         assert problems(symbols, HEADERS) == [
-            "needs GLIBC_2.38, GLIBC_2.39, newer than the glibc 2.35 floor"
+            "needs GLIBC_2.41, GLIBC_2.43, newer than the glibc 2.39 floor"
         ]
 
     def test_should_compare_versions_as_numbers(self) -> None:
-        """Should treat 2.4 as older than 2.35, not as a newer string."""
+        """Should treat 2.4 as older than 2.39, not as a newer string."""
         assert problems("(GLIBC_2.4) fn\n(GLIBC_2.17) fn\n", HEADERS) == []
 
     def test_should_reject_shared_libstdcpp_and_libgcc(self) -> None:
@@ -79,8 +79,8 @@ class TestMain:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """Should exit 1 and name the binary and the problem on stderr."""
-        self.fake_objdump(monkeypatch, SYMBOLS + "(GLIBC_2.39) pidfd_spawnp\n")
+        self.fake_objdump(monkeypatch, SYMBOLS + "(GLIBC_2.41) fn\n")
         assert main("driver") == 1
         assert capsys.readouterr().err == (
-            "driver needs GLIBC_2.39, newer than the glibc 2.35 floor\n"
+            "driver needs GLIBC_2.41, newer than the glibc 2.39 floor\n"
         )

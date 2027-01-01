@@ -17,34 +17,16 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Secret, Synnax } from "@synnaxlabs/pluto";
-import { deep, primitive } from "@synnaxlabs/x";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import * as z from "zod";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 
-// The form holds the fields of both sources, so a switch keeps what was entered.
-const fieldsZ = z.object({
-  name: z.string().trim().min(1, "Name is required"),
-  value: z.string(),
-  filename: z.string(),
-});
-
-const formZ = z.discriminatedUnion("source", [
-  fieldsZ.extend({
-    source: z.literal("stored"),
-    value: z.string().min(1, "Value is required"),
-  }),
-  fieldsZ.extend({
-    source: z.literal("file"),
-    filename: z.string().min(1, "File is required"),
-  }),
-]);
-
 const valueFormZ = z.object({ value: z.string().min(1, "Value is required") });
 
-const path = deep.path<z.infer<typeof formZ>>();
+const path = Secret.createFormPath;
 
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   level: "h2",
@@ -133,27 +115,19 @@ interface CreateProps extends BodyProps {
 }
 
 const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement => {
-  const form = Form.use({
-    values: { name: initialName, source: "stored", value: "", filename: "" },
-    schema: formZ,
+  const { form, save, variant } = Secret.useCreateForm({
+    query: null,
+    initialValues: { ...Secret.ZERO_CREATE_FORM_VALUES, name: initialName, rack },
+    afterSave: ({ value }) => close(value().key),
   });
   const source = Form.useFieldValue<secret.Source>(path.source, { ctx: form });
-  const { update, variant } = Secret.useCreate({
-    afterSuccess: ({ data }) => close(data.key),
-  });
-  const handleSave = () => {
-    if (!form.validate()) return;
-    const { name, source, value, filename } = form.value();
-    if (source === "stored") update({ name: name.trim(), source, value });
-    else update({ name: name.trim(), source, filename, rack });
-  };
   // A given name moves focus to the value.
   const named = initialName.length > 0;
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Secret />}>Secret.Create</Modal.Header>
       <Modal.Body>
-        <Form.Form<typeof formZ> {...form}>
+        <Form.Form<typeof Secret.createFormSchema> {...form}>
           <Form.TextField
             path={path.name}
             showLabel={false}
@@ -199,7 +173,7 @@ const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement =
         label="Create"
         variant={variant}
         onCancel={() => close()}
-        onSave={handleSave}
+        onSave={() => save()}
       />
     </Modal.Frame>
   );

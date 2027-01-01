@@ -113,15 +113,15 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project, or a list of created projects when ``projects``
-            is a list.
+            is a list. Each project passed in names the created one from then on.
         """
         is_single = not isinstance(projects, list)
-        if projects is None:
-            projects = [Project(name=name)]
-        req = _CreateRequest(
-            projects=normalize(projects), rename_if_taken=rename_if_taken
-        )
+        records = normalize(Project(name=name) if projects is None else projects)
+        req = _CreateRequest(projects=records, rename_if_taken=rename_if_taken)
         res = self._client.send("/project/create", req, _CreateResponse)
+        # The Core keeps the key that each project made for itself.
+        for p in records:
+            p.model_fields_set.add("key")
         return res.projects[0] if is_single else res.projects
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -210,6 +210,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -224,6 +225,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -238,6 +240,22 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Project: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -253,6 +271,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -281,9 +300,11 @@ class Client:
         """Retrieves projects. With no arguments, retrieves every project.
 
         Each filter field takes a value, a list of values, or an operator, and a project
-        must match every field. A plain ``key`` or ``name`` returns one project.
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        project.
 
         :param key: Keeps projects with this key.
+        :param handle: Keeps projects with this handle.
         :param name: Keeps projects with this name.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
@@ -296,8 +317,9 @@ class Client:
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.
-        :returns: One project for a plain ``key`` or ``name``, or when ``one`` is set,
-            otherwise a list of projects. The list leaves out keys that do not exist.
+        :returns: One project for a plain ``key``, ``handle``, or ``name``, or when
+            ``one`` is set, otherwise a list of projects. The list leaves out keys that
+            do not exist.
         :raises NotFoundError: If one project is wanted and none matches.
         :raises MultipleFoundError: If one project is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one project is wanted

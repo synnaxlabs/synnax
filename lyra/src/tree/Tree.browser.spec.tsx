@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -15,7 +16,7 @@ import { Button } from "@/button";
 import { Icon } from "@/icon";
 import { List } from "@/list";
 import { Menu } from "@/menu";
-import { height, renderThemed, resolve } from "@/styletest";
+import { computed, height, renderThemed, resolve } from "@/styletest";
 import { Tree } from "@/tree";
 
 const NODES: Tree.Node[] = [
@@ -29,14 +30,14 @@ const getItem = List.createGetItem(
 );
 
 interface ComponentProps {
-  showRules?: boolean;
   selected?: string[];
+  useMargin?: boolean;
   onDoubleClick?: (key: string) => void;
 }
 
 const Component = ({
-  showRules,
   selected,
+  useMargin,
   onDoubleClick,
 }: ComponentProps): ReactElement => {
   const props = Tree.use({
@@ -45,9 +46,14 @@ const Component = ({
     selected,
   });
   return (
-    <Tree.Tree {...props} getItem={getItem} showRules={showRules}>
+    <Tree.Tree {...props} getItem={getItem}>
       {({ key, ...rest }) => (
-        <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+        <Tree.Item
+          key={key}
+          {...rest}
+          useMargin={useMargin}
+          onDoubleClick={() => onDoubleClick?.(key)}
+        >
           {key}
         </Tree.Item>
       )}
@@ -64,6 +70,24 @@ const LevelComponent = (): ReactElement => {
       {({ key, ...rest }) => (
         <Tree.Item key={key} {...rest} level={key === "small" ? "small" : "p"}>
           <Icon.Add />
+          {key}
+        </Tree.Item>
+      )}
+    </Tree.Tree>
+  );
+};
+
+const CARET_NODES: Tree.Node[] = [
+  { key: "p", children: [{ key: "a" }] },
+  { key: "small", children: [{ key: "b" }] },
+];
+
+const CaretComponent = (): ReactElement => {
+  const props = Tree.use({ nodes: CARET_NODES });
+  return (
+    <Tree.Tree {...props} getItem={getItem}>
+      {({ key, ...rest }) => (
+        <Tree.Item key={key} {...rest} level={key === "small" ? "small" : "p"}>
           {key}
         </Tree.Item>
       )}
@@ -91,6 +115,34 @@ const ButtonComponent = (): ReactElement => {
       <Button.Button size="tiny" variant="text">
         <Icon.Add id="outside-icon" />
       </Button.Button>
+    </>
+  );
+};
+
+interface KeyedItemProps extends Tree.ItemProps<string> {
+  field: boolean;
+}
+
+const KeyedItem = ({ itemKey, field, ...rest }: KeyedItemProps): ReactElement => {
+  const keyed = Tree.useKeyed(itemKey);
+  return (
+    <Tree.Item {...rest} itemKey={itemKey}>
+      {keyed ? `${itemKey} keyed` : itemKey}
+      {field && <input aria-label="Field" />}
+    </Tree.Item>
+  );
+};
+
+const KeyedComponent = ({ field = false }: { field?: boolean }): ReactElement => {
+  const props = Tree.use({ nodes: NODES, initialExpanded: ["parent", "child"] });
+  return (
+    <>
+      <Tree.Tree {...props} getItem={getItem}>
+        {({ key, ...rest }) => (
+          <KeyedItem key={key} {...rest} field={field && key === "sibling"} />
+        )}
+      </Tree.Tree>
+      <Button.Button>Outside</Button.Button>
     </>
   );
 };
@@ -125,8 +177,8 @@ describe("Tree", () => {
       document.getElementById(key)!.getBoundingClientRect(),
     );
     for (let i = 1; i < rows.length; i++) {
-      expect(rows[i].height).toBe(rows[0].height);
-      expect(rows[i].top).toBe(rows[i - 1].bottom);
+      expect(mustAt(rows, i).height).toBe(mustAt(rows, 0).height);
+      expect(mustAt(rows, i).top).toBe(mustAt(rows, i - 1).bottom);
     }
   });
 
@@ -145,26 +197,62 @@ describe("Tree", () => {
     expect(icon("row-icon")).toBeGreaterThan(icon("nested-icon"));
   });
 
-  it("should draw a rule under each ancestor's caret on hover", async () => {
-    const { container } = await renderThemed(<Component showRules />);
+  it("should keep the caret at one size and color at every text level", async () => {
+    await renderThemed(<CaretComponent />);
+    const caretOf = (key: string): Element =>
+      document.getElementById(key)!.querySelector(".lyra-caret-disclosure")!;
+    const p = caretOf("p");
+    const small = caretOf("small");
+    expect(computed(small, "width")).toBe(computed(p, "width"));
+    for (const caret of [p, small])
+      expect(computed(caret, "color")).toBe(resolve("var(--pluto-gray-l9)"));
+  });
+
+  describe("rules", () => {
     const row = (key: string): HTMLElement => document.getElementById(key)!;
     const caretCenter = (key: string): number => {
       const caret = row(key).querySelector(".lyra-tree__expansion-indicator")!;
       const { left, width } = caret.getBoundingClientRect();
       return left + width / 2;
     };
-    const rules = (key: string): { start: number; end: number; opacity: string } => {
-      const after = getComputedStyle(row(key), "::after");
-      const start = row(key).getBoundingClientRect().left + parseFloat(after.left);
-      return { start, end: start + parseFloat(after.width), opacity: after.opacity };
+    const rules = (key: string): HTMLElement =>
+      row(key).querySelector(".lyra-tree-rules")!;
+    // Where the first line of an item starts, and where its last step ends.
+    const span = (key: string): { first: number; end: number } => {
+      const { left, right } = rules(key).getBoundingClientRect();
+      const start = resolve(
+        `calc(${computed(rules(key), "--pluto-tree-rules-center")} - 0.5px)`,
+        "width",
+      );
+      return { first: left + parseFloat(start), end: right };
     };
-    expect(rules("grandchild").opacity).toBe("0");
-    await userEvent.hover(container.querySelector(".lyra-tree")!);
-    const grandchild = rules("grandchild");
-    expect(grandchild.opacity).toBe("1");
-    expect(grandchild.start + 0.5).toBe(caretCenter("parent"));
-    expect(grandchild.end).toBeGreaterThan(caretCenter("child"));
-    expect(rules("child").end).toBeLessThan(caretCenter("child"));
+
+    it("should draw one line under the caret of each ancestor", async () => {
+      await renderThemed(<Component />);
+      expect(rules("parent")).toBeNull();
+      const grandchild = span("grandchild");
+      expect(grandchild.first + 0.5).toBeCloseTo(caretCenter("parent"), 1);
+      expect(grandchild.end).toBeGreaterThan(caretCenter("child") - 1);
+      expect(span("child").end).toBeLessThan(caretCenter("child"));
+    });
+
+    it("should draw the lines at the same place for items with a margin", async () => {
+      await renderThemed(<Component useMargin />);
+      expect(span("grandchild").first + 0.5).toBeCloseTo(caretCenter("parent"), 1);
+    });
+
+    it("should show the lines only while the pointer is in the tree", async () => {
+      const { container } = await renderThemed(<Component />);
+      expect(computed(rules("grandchild"), "opacity")).toBe("0");
+      await userEvent.hover(container.querySelector(".lyra-tree")!);
+      expect(computed(rules("grandchild"), "opacity")).toBe("1");
+    });
+
+    it("should show the lines while the keyboard focus is in the tree", async () => {
+      await renderThemed(<Component />);
+      await userEvent.tab();
+      expect(computed(rules("grandchild"), "opacity")).toBe("1");
+    });
   });
 });
 
@@ -299,7 +387,9 @@ describe("Tree keys", () => {
   it("should ring a run of contiguous selected items as one box", async () => {
     await renderThemed(<Component selected={["parent", "child", "grandchild"]} />);
     await userEvent.tab();
-    const [first, middle, last] = ["parent", "child", "grandchild"].map(ring);
+    const first = ring("parent");
+    const middle = ring("child");
+    const last = ring("grandchild");
     await expect.poll(() => first.borderLeftStyle).toBe("solid");
     const side = parseFloat(first.borderLeftWidth);
     expect(side).toBeGreaterThan(0);
@@ -344,5 +434,69 @@ describe("Tree keys", () => {
     await expect.poll(() => selected("grandchild")).toBe(true);
     await userEvent.keyboard("{Enter}");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("grandchild");
+  });
+
+  describe("useKeyed", () => {
+    const keyed = (): string[] =>
+      Array.from(document.querySelectorAll("[role=treeitem]"))
+        .map((el) => el.textContent ?? "")
+        .filter((text) => text.endsWith(" keyed"));
+
+    it("should report the item that the keys move to, and no item a click selects", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      expect(keyed()).toEqual([]);
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+      await userEvent.click(getByText("parent", { exact: true }));
+      await expect.poll(keyed).toEqual([]);
+    });
+
+    it("should report the selection when a Tab moves focus into the tree", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("child", { exact: true }));
+      await userEvent.click(getByText("Outside"));
+      await userEvent.tab({ shift: true });
+      expect(document.activeElement).toBe(tree());
+      await expect.poll(keyed).toEqual(["child keyed"]);
+    });
+
+    it("should stop reporting the item when focus leaves the tree", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+      tree().blur();
+      await expect.poll(keyed).toEqual([]);
+    });
+
+    it("should report no item for a key that does not move the selection", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.keyboard("a");
+      expect(keyed()).toEqual([]);
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+    });
+
+    it("should report no item for keys typed into a field inside it", async () => {
+      const { getByRole } = await renderThemed(<KeyedComponent field />);
+      await userEvent.click(getByRole("textbox", { name: "Field" }));
+      await userEvent.keyboard("{ArrowUp}");
+      expect(selected("sibling")).toBe(true);
+      expect(keyed()).toEqual([]);
+    });
+
+    it("should report no item while several are selected", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.click(getByText("parent", { exact: true }), {
+        modifiers: ["Shift"],
+      });
+      await expect.poll(() => selected("child")).toBe(true);
+      await userEvent.keyboard("{Shift}");
+      expect(selected("sibling")).toBe(true);
+      expect(keyed()).toEqual([]);
+    });
   });
 });

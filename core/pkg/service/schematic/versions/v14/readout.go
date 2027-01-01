@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v3"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
@@ -61,7 +63,7 @@ func readoutNode(
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
 		n.InlineSize = new(contentSize(v.InlineSize))
-		n.Level = v.Level
+		n.TextStyle = servicetext.FromCanvasLevel(v.Level)
 	case v13.StateIndicatorNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
 		// The old node drew its handles as if it faced left.
@@ -69,16 +71,14 @@ func readoutNode(
 		n.Channel = v.Channel
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.InlineSize = new(contentSize(v.InlineSize))
-		if level, ok := levels[v.Size]; ok {
-			n.Level = level
-		}
+		n.TextStyle = servicetext.FromPageLevel(stateLevel(v.Size))
 	default:
 		return ReadoutNodeConfig{}, false, nil
 	}
 	if n.LabeledConfig, err = MigrateLabeledConfig(ctx, labeled); err != nil {
 		return ReadoutNodeConfig{}, false, err
 	}
-	n.StalenessTimeout = staleness.StalenessTimeout
+	n.StalenessTimeout = vis.MigrateStalenessTimeout(staleness.StalenessTimeout)
 	return n, true, nil
 }
 
@@ -88,12 +88,7 @@ func setValue(
 	n *ReadoutNodeConfig,
 	v v13.ValueNodeConfig,
 ) (err error) {
-	if n.NumericTelemConfig, err = autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
-		ctx,
-		v.NumericTelemConfig,
-	); err != nil {
-		return err
-	}
+	n.NumericTelemConfig = migrateNumeric(v.NumericTelemConfig)
 	if n.Redline, err = color.MigrateScale(ctx, v.Redline); err != nil {
 		return err
 	}
@@ -106,18 +101,26 @@ func setValue(
 	}
 	n.Units = v.Units
 	n.InlineSize = valueWidth(v)
-	n.Level = v.Level
+	n.TextStyle = servicetext.FromCanvasLevel(v.Level)
 	return nil
 }
 
-// levels maps each size of a state indicator to the level of text it drew, whose
-// readout has the same height above its strip.
-var levels = map[v13.ComponentSize]text.Level{
-	v13.ComponentSizeTiny:   text.LevelSmall,
-	v13.ComponentSizeSmall:  text.LevelH5,
-	v13.ComponentSizeMedium: text.LevelH4,
-	v13.ComponentSizeLarge:  text.LevelH3,
-	v13.ComponentSizeHuge:   text.LevelH2,
+// stateLevel returns the level of text that a state indicator of size s drew, whose
+// readout has the same height above its strip. A size that is not valid drew as medium.
+func stateLevel(s v13.ComponentSize) text.Level {
+	switch s {
+	case v13.ComponentSizeTiny:
+		return text.LevelSmall
+	case v13.ComponentSizeSmall:
+		return text.LevelH5
+	case v13.ComponentSizeLarge:
+		return text.LevelH3
+	case v13.ComponentSizeHuge:
+		return text.LevelH2
+	case v13.ComponentSizeMedium:
+	default:
+	}
+	return text.LevelH4
 }
 
 // contentSize takes the border out of an inline size, down to the smallest one that a

@@ -14,12 +14,20 @@ package v1
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a secret.
 type Key = v0.Key
@@ -33,7 +41,32 @@ const (
 )
 
 // Base carries the fields shared by every secret.
-type Base = v0.Base
+type Base struct {
+	// Key is the unique identifier for this secret.
+	Key Key `json:"key" msgpack:"key"`
+	// Handle names the secret in files, links, and scripts. It is unique in the Core.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
+	// Name is a human-readable name for the secret.
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Updated is when the value or file name of the secret last changed.
+	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	// Uses are the resources that use the secret and that the caller can read, filled
+	// only when a retrieve request asks for them.
+	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b Base) Validate() error {
+	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
+}
 
 // SecretVariant is implemented by every Secret variant.
 type SecretVariant interface {

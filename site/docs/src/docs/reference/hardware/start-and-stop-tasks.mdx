@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start a task to read from or write to hardware. Stop it to release the device. Synnax
@@ -33,13 +33,13 @@ Before you start, you need:
    the task did not use its current configuration and Driver, such as for a new or
    edited task or after a start that failed, the tooltip reads **Deploy and start**.
 
-The Console checks the configuration and creates the channels that the task needs. The
-status at the bottom of the tab changes to "Started task". If it shows a warning or an
-error, see [Troubleshoot hardware](/reference/hardware/troubleshooting).
+The Console checks the configuration, and the Core creates the channels that the task
+needs. The status at the bottom of the tab changes to "Started task". If it shows a
+warning or an error, see [Troubleshoot hardware](/reference/hardware/troubleshooting).
 
-To start a task that already ran, you can also click <Icon.Play /> next to the task in
-the tasks toolbar. This button does not create channels, so use the task tab after you
-add channels.
+You can also click <Icon.Play /> next to the task in the tasks toolbar. When the task
+has changes that the Driver does not run yet, and you can edit the task, the Console
+first checks the configuration, as the task tab does.
 
 <Video
   id="device-drivers/task/task-basic"
@@ -136,9 +136,13 @@ await task.stop();
 ## Apply edits to a running task
 
 The task tab saves your edits, but a running task keeps its old configuration. To apply
-the edits, click **Redeploy** in the task tab. The **Redeploy** item in the tasks
-toolbar menu does not create new channels. Changing data saving from the tasks toolbar
-restarts the task by itself.
+the edits, click **Redeploy** in the task tab, or right-click the task in the tasks
+toolbar and select **Redeploy**. Both create the new channels when you can edit the
+task. Changing data saving from the tasks toolbar restarts the task by itself.
+
+A new data type of a channel that the task reads or writes also needs a redeploy, and
+the task tab then shows **Redeploy**. A stopped task takes the new type when you start
+it.
 
 An edit to the connection of an Allen-Bradley controller, a CAN bus, a serial port, a
 UDP socket, an RTSP camera, or an HTTP, Modbus, TCP, or WebSocket server also needs a

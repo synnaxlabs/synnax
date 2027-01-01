@@ -54,11 +54,7 @@ func (g *opening) setClock(key channel.Key, continuing bool) {
 	g.w.clock, g.w.byKey[key] = key, lk
 	g.w.keys = slices.Insert(g.w.keys, 0, lk)
 	g.cfg.Clock, g.cfg.Continuing = key, continuing
-	g.cfg.Keys = slices.Insert(
-		g.cfg.Keys,
-		0,
-		state.WriterKey{Key: key, DataType: uint8(lk.code)},
-	)
+	g.cfg.Keys = slices.Insert(g.cfg.Keys, 0, lk.stateKey())
 }
 
 // dropClock takes back setClock.

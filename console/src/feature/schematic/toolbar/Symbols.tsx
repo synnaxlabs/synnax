@@ -94,7 +94,7 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
         <Icon.Add />
       </Flex.Box>
       <Text.Text level="small" justify="center">
-        New symbol
+        Create symbol
       </Text.Text>
     </Button.Button>
   );
@@ -165,12 +165,12 @@ const useRecentKeys = (): string[] => {
   const session = Session.Schematic.useSelectRecentSymbols();
   const configs = Schematic.useAllConfigs();
   const placed: string[] = [];
-  Object.values(configs).forEach((config) => {
+  for (const config of Object.values(configs)) {
     if (!Schematic.Node.isConfig(config) || Schematic.Node.GroupBox.isConfig(config))
-      return;
+      continue;
     const key = Schematic.Node.symbolKey(config);
     placed.push(Schematic.Node.ALIASES.get(key) ?? key);
-  });
+  }
   placed.reverse();
   return [...new Set([...session, ...placed])].filter(isListed);
 };
@@ -357,7 +357,7 @@ export const Symbols = ({
     handleError(async () => {
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
-    }, "Failed to create group");
+    }, "Failed to create folder");
   let list: ReactElement;
   if (searching)
     list = (
@@ -401,8 +401,12 @@ export const Symbols = ({
             </div>
           </Menu.ContextMenu>
           {canCreateGroup && (
-            <Button.CreateListItem size="small" onClick={handleCreateGroup}>
-              New group
+            <Button.CreateListItem
+              size="small"
+              className={CSS.BE("schematic", "symbols", "groups-create")}
+              onClick={handleCreateGroup}
+            >
+              Create folder
             </Button.CreateListItem>
           )}
         </Flex.Box>

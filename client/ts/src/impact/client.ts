@@ -24,6 +24,7 @@ import {
   importPlanParamsZ,
   type MoveChannelsChange,
   type MoveGroupsChange,
+  type MoveToTierChange,
   type Plan,
   planRequestZ,
   planZ,
@@ -288,6 +289,24 @@ export const moveGroups = (
   type: "move_groups",
   groups: keys,
   parent,
+});
+
+/**
+ * Returns the change that moves channels and channel folders, each folder with every
+ * channel and folder in it, to the top of project, or of the Global tier when project
+ * is absent, and heals each tombstone at a new path. Its apply throws a
+ * `CrossedLinkError` when the move leaves a link from one project to another, or from
+ * a global record to a record of a project.
+ */
+export const moveToTier = ({
+  channels = [],
+  groups = [],
+  project,
+}: Partial<Omit<MoveToTierChange, "type">>): MoveToTierChange => ({
+  type: "move_to_tier",
+  channels,
+  groups,
+  project,
 });
 
 /**

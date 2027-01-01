@@ -125,7 +125,8 @@ on:
         default: ""
       test_timeout: &test_timeout
         description:
-          Minutes the Test step can run, at most 95; an unsharded Console needs more
+          Minutes the Test step can run, at most 95; a Console shard gets 30, and a
+          Console with no shards needs more
         required: false
         type: number
         default: 20
@@ -276,10 +277,14 @@ jobs:
             node: ""
             lint: true
     runs-on: ${{ matrix.os }}
-    # An expression cannot add, so a raised step bound gets the larger job bound.
+    # An expression cannot add, so each range of step bounds gets its own job bound. A
+    # lost runner ends only at the job bound and holds the merge queue until then. The
+    # client takes up to 21 minutes around its WebKit and Firefox step.
     timeout-minutes:
-      ${{ inputs.test_timeout > 20 && 120 || matrix.os == 'windows-11-arm' && 75 || 45
-      }}
+      ${{ inputs.test_timeout > 30 && 120 || inputs.webkit && inputs.test_timeout > 20
+      && (matrix.os == 'windows-11-arm' && 110 || 85) || matrix.os == 'windows-11-arm'
+      && ((inputs.webkit || inputs.test_timeout > 20) && 85 || 75) || inputs.webkit &&
+      60 || inputs.test_timeout > 20 && 55 || 45 }}
     steps:
       # The matrix holds five shards, so a larger count would skip test files.
       - name: Check the shard count
@@ -536,11 +541,12 @@ jobs:
       # pages stall for seconds, so Firefox opens one there. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
       # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
-      # through emulation, and with a Core its two runs take about 15 and 20 minutes.
+      # through emulation, and with a Core its two runs take up to 19 and 27 minutes. A
+      # slow macOS or x64 Windows runner needs 25 minutes or more for both runs.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
-        timeout-minutes: ${{ matrix.os == 'windows-11-arm' && 50 || 25 }}
+        timeout-minutes: ${{ matrix.os == 'windows-11-arm' && 60 || 35 }}
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}
@@ -782,6 +788,14 @@ jobs:
             { timeout 30 sudo -n dmesg 2> /dev/null ||
               timeout 30 sudo -n journalctl -k --no-pager; } \
               | grep -iE 'oom|killed process|segfault|traps' | tail -50 || true
+            # The message ID matches every dump; without a match, info shows only the
+            # last one. A dump lists the stack of the thread that crashed first.
+            timeout 60 sudo -n coredumpctl info --no-pager \
+              MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 \
+              &> "$RUNNER_TEMP/diagnostics/core-dumps.txt" || true
+            echo "Core dumps:"
+            awk '/^ +Module / { next } /^ +PID: / { n = 0 } n++ < 60' \
+              "$RUNNER_TEMP/diagnostics/core-dumps.txt"
           fi
           if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
             tail -n 40 "$RUNNER_TEMP/diagnostics/webkit-memory.log"
@@ -826,7 +840,7 @@ jobs:
 
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && !matrix.node
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:

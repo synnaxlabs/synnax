@@ -13,3 +13,6 @@ export const MAKE = "tcp";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = rack.integrationZ.enum.tcp;
+
+/** The type of the task that tests the connection to a TCP server. */
+export const SCAN_TYPE = "tcp_scan";

@@ -586,6 +586,63 @@ var _ = Describe("Purge", func() {
 		Expect(os.ReadDir(kv)).To(BeEmpty())
 	})
 
+	It("Should compress no data of a channel that it keeps", func(ctx SpecContext) {
+		dir := createClocked(ctx)
+		// blockSamples is the number of 8-byte samples in a block of a segment file.
+		const blockSamples = 1 << 13
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:             dir,
+			Version:             "0.0.0",
+			LogFileSize:         LogFileSize,
+			CompressionDisabled: new(true),
+		}))
+		stop := StartRun(l.Run)
+		keys := []cesium.ChannelKey{14, 15}
+		write := func(start telem.TimeStamp, n int) {
+			GinkgoHelper()
+			w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					14: telem.TimestampT,
+					15: telem.Float64T,
+				},
+				Clock: 14,
+				Start: start,
+			}))
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = start.Add(telem.TimeSpan(i) * telem.Millisecond)
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps), telem.NewSeries(make([]float64, n)),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		write(telem.SecondTS, 3*blockSamples)
+		// A write a year later ends the files of the first one.
+		write(telem.SecondTS.Add(365*telem.Day), 1)
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+		segments := func() map[string]int64 {
+			GinkgoHelper()
+			sizes := make(map[string]int64)
+			for _, key := range []string{"14", "15"} {
+				for _, path := range MustSucceed(
+					filepath.Glob(filepath.Join(dir, "cesium", key, "*.seg")),
+				) {
+					sizes[path] = MustSucceed(os.Stat(path)).Size()
+				}
+			}
+			return sizes
+		}
+		before := segments()
+		Expect(before).To(HaveLen(4))
+		Expect(MustSucceed(runPurge(dir, "13"))).
+			To(Equal("Removed the data of channel 13.\n"))
+		Expect(segments()).To(Equal(before))
+	})
+
 	It("Should refuse an argument that is not a channel key", func() {
 		Expect(run("pump")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),

@@ -36,9 +36,7 @@ func getLiteral(text string) parser.ILiteralContext {
 // Helper to parse a numeric literal from text.
 func parseNumeric(text string, targetType types.Type) (literal.ParsedValue, error) {
 	GinkgoHelper()
-	lit := getLiteral(text)
-	numLit := lit.NumericLiteral()
-	return literal.ParseNumeric(numLit, targetType)
+	return literal.Parse(getLiteral(text), targetType)
 }
 
 var _ = Describe("Literal Parser", func() {
@@ -393,18 +391,18 @@ var _ = Describe("Literal Parser", func() {
 		})
 
 		Context(
-			"ParseNumeric Go-like constant semantics (error on fractional)",
+			"Parse Go-like constant semantics (error on fractional)",
 			func() {
 				It("Should error when converting non-exact value to i64", func() {
 					lit := getLiteral("100.5kg")
-					Expect(literal.ParseNumeric(lit.NumericLiteral(), types.I64())).
+					Expect(literal.Parse(lit, types.I64())).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
 
 				It("Should succeed when converting exact float literal to i32", func() {
 					lit := getLiteral("1.0km")
 					parsed := MustSucceed(
-						literal.ParseNumeric(lit.NumericLiteral(), types.I32()),
+						literal.Parse(lit, types.I32()),
 					)
 					Expect(parsed.Value).To(Equal(int32(1)))
 				})
@@ -812,6 +810,40 @@ var _ = Describe("Literal Parser", func() {
 			Expect(parseSigned("129", true, types.I8())).
 				Error().To(MatchError(ContainSubstring("out of range for i8")))
 		})
+
+		DescribeTable("Should reject a series, channel, string, or bool target",
+			func(text string, target types.Type, message string) {
+				Expect(parseSigned(text, false, target)).
+					Error().To(MatchError(ContainSubstring(message)))
+			},
+			Entry("integer into a series", "5", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("float into a series", "1.5", types.Series(types.F64()),
+				"cannot assign float to series f64"),
+			Entry("integer with a unit into a series", "5ms", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("integer into a channel", "5", types.Chan(types.I64()),
+				"cannot assign integer to chan i64"),
+			Entry("integer into a string", "5", types.String(),
+				"cannot assign integer to str"),
+			Entry("float into a string", "1.5", types.String(),
+				"cannot assign float to str"),
+			Entry("integer into a bool", "1", types.Bool(),
+				"cannot assign integer to bool"),
+			Entry("float into a bool", "0.5", types.Bool(),
+				"cannot assign float to bool"),
+			Entry("integer with a unit into a bool", "5ms", types.Bool(),
+				"cannot assign integer to bool"),
+		)
+
+		DescribeTable("Should accept a target that can hold a number",
+			func(target types.Type) {
+				Expect(MustSucceed(parseSigned("5", false, target)).Value).
+					To(Equal(int64(5)))
+			},
+			Entry("no target", types.Type{}),
+			Entry("a type variable", types.Variable("T", nil)),
+		)
 	})
 
 	Describe("IsExactInteger", func() {

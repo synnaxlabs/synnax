@@ -124,16 +124,28 @@ jobs:
         working-directory: manager
         run: pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-sign
 
+      # With no actool from Xcode 26 or later, Tauri leaves the layered icon out and
+      # still passes.
+      - name: Check the layered icon (macOS)
+        if: inputs.os == 'macos'
+        run: |
+          APP="$TARGET/bundle/macos/Synnax Core Manager.app"
+          if [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
+            echo "::error::The tool has no layered icon. Is Xcode 26 or later selected?"
+            xcodebuild -version || true
+            exit 1
+          fi
+
       - name: Build the tool (Windows)
         if: inputs.os == 'windows'
         working-directory: manager
         run:
           pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-bundle
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.os == 'windows' && inputs.sign_binaries
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Sign the tool (Windows)
         if: inputs.os == 'windows' && inputs.sign_binaries
@@ -145,7 +157,7 @@ jobs:
           SIGNER: ${{ steps.signer.outputs.path }}
         run: >-
           & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
-          -c CodeSigningCertificateProfile -d "Synnax Core"
+          -c CodeSigningCertificateProfile -d "Synnax Core Manager"
           "$env:TARGET/synnax-manager.exe"
 
       # The layout_*.go files of core/pkg/manager hold the paths in the archive. Without
@@ -161,7 +173,7 @@ jobs:
             cp "$TARGET/synnax-manager.exe" manager/src-tauri/version "$FOLDER"
             tar -czf "$ARCHIVE" -C "$FOLDER" .
           else
-            tar -czf "$ARCHIVE" -C "$TARGET/bundle/macos" "Synnax Core.app"
+            tar -czf "$ARCHIVE" -C "$TARGET/bundle/macos" "Synnax Core Manager.app"
           fi
           tar -tzf "$ARCHIVE"
 

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -532,9 +533,9 @@ describe("Editable", () => {
         </>,
       );
       act(() => Text.edit("tab-name"));
-      const [readOnly, editable] = c.getAllByText("Hello");
-      expect(editable.getAttribute("contenteditable")).toBe("true");
-      expect(readOnly.getAttribute("contenteditable")).toBeNull();
+      const copies = c.getAllByText("Hello");
+      expect(mustAt(copies, 1).getAttribute("contenteditable")).toBe("true");
+      expect(mustAt(copies, 0).getAttribute("contenteditable")).toBeNull();
     });
   });
 

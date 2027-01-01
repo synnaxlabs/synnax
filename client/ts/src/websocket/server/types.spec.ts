@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { websocket } from "@/websocket";
@@ -24,14 +25,13 @@ describe("serverZ", () => {
   it("should parse a server and apply the defaults", () => {
     expect(websocket.server.serverZ.parse(SERVER)).toEqual({
       ...SERVER,
+      handle: "",
       transport: { type: "tls", serverTrust: { type: "system_roots" } },
       path: "",
       query: [],
       auth: { type: "none" },
       headers: [],
       maxMessageSize: 16 * 1024 * 1024,
-      reads: {},
-      writes: {},
     });
   });
 
@@ -48,15 +48,6 @@ describe("serverZ", () => {
     expect(websocket.server.serverZ.parse({ ...SERVER, ...fields })).toMatchObject(
       fields,
     );
-  });
-
-  it("should keep the keys of the reads and writes as they are", () => {
-    const reads = { "a#m": { channels: { "/y": 4 } } };
-    const writes = { "t#f": { channel: 9 } };
-    expect(websocket.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
-      reads,
-      writes,
-    });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
@@ -114,25 +105,25 @@ describe("readConfigZ", () => {
   });
 
   it("should keep the start request of an entry", () => {
-    const subscribe = { message: SECRET, bindings: [] };
+    const subscribe = { message: SECRET, bindings: [], disabledBindings: [] };
     const config = websocket.readConfigZ.parse({
       device: SERVER.key,
       entries: [{ icd: SECRET, startRequest: subscribe, messages: [] }],
     });
-    expect(config.entries[0].startRequest).toEqual(subscribe);
+    expect(mustAt(config.entries, 0).startRequest).toEqual(subscribe);
   });
 
   it("should keep the requests of an entry", () => {
     const request = {
       key: "status",
-      message: { message: SECRET, bindings: [] },
+      message: { message: SECRET, bindings: [], disabledBindings: [] },
       rate: 5,
     };
     const config = websocket.readConfigZ.parse({
       device: SERVER.key,
       entries: [{ icd: SECRET, requests: [request], messages: [] }],
     });
-    expect(config.entries[0].requests).toEqual([request]);
+    expect(mustAt(config.entries, 0).requests).toEqual([request]);
   });
 });
 

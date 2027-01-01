@@ -13,9 +13,18 @@ syntax = "proto3";
 
 package service.channel.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
+
+// UnitUse is the unit that a program reads and writes a channel in.
+message UnitUse {
+  // channel is the channel.
+  uint32 channel = 1;
+  // unit is the unit, as its key in the units of the channel.
+  uint32 unit = 2;
+}
 
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
@@ -35,14 +44,13 @@ message Channel {
   optional string group = 6;
   // project is the project that holds the channel. Absent when global.
   optional string project = 7;
-}
-
-// CommandStatePair is the pair of channels that writes to one port.
-message CommandStatePair {
-  // command is the channel that commands the port.
-  uint32 command = 1;
-  // state is the channel that holds the state of the port.
-  optional uint32 state = 2;
+  // unit is the entry of units that new samples are in and that reads return.
+  uint32 unit = 8;
+  // units is the text of each unit that the channel has had, such as psi. The Core
+  // never deletes an entry, because stored samples point at it. Key 0 is for the
+  // samples from before the channel had a unit, and has no entry until a person labels
+  // them. Samples whose unit a repair lost have key 65535, which never has an entry.
+  map<uint32, string> units = 9;
 }
 message WhereList {
   repeated Where values = 1;
@@ -101,6 +109,9 @@ message GroupKeyList {
 message ProjectKeyList {
   repeated string values = 1;
 }
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // Where is a filter that selects channels.
 message Where {
@@ -139,4 +150,10 @@ message Where {
   optional .x.filter.pb.Bool used = 15;
   // projects matches the channels in any of the given projects.
   ProjectKeyList projects = 16;
+  // devices matches the channels that tasks read or write on any of the given devices.
+  // Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
+  // no channel.
+  ResourceIdList devices = 17;
+  // global matches the channels in no project, or the channels in a project when false.
+  optional bool global = 18;
 }

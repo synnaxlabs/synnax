@@ -16,7 +16,7 @@
 #include "x/cpp/errors/errors.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
+#include "driver/common/holders.h"
 #include "driver/serial/settings.h"
 #include "driver/transport/connection.h"
 
@@ -30,7 +30,7 @@ using Device = bus::Device<Settings>;
 class Ports {
     transport::Connections connections;
     /// @brief devices holds each open port for its device.
-    std::shared_ptr<bus::Holders> devices = std::make_shared<bus::Holders>();
+    std::shared_ptr<common::Holders> devices = std::make_shared<common::Holders>();
 
 public:
     /// @brief acquires the connection to the port of dev, and opens the port when no
@@ -43,5 +43,11 @@ public:
     /// them, and transport::CRITICAL_ERROR when reopening cannot fix the failure.
     std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
     acquire(const Device &dev, const transport::Report &report = nullptr);
+
+    /// @brief opens the port of dev once and closes it. A port that a task on dev has
+    /// open passes with no other open.
+    /// @returns the error of the open, or transport::CONFIG_ERROR naming the other
+    /// device that has the port open.
+    x::errors::Error test(const Device &dev);
 };
 }

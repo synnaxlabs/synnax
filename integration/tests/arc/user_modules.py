@@ -78,7 +78,7 @@ REACTIVE_SOURCE = """
 export func describe() str { return f"Data: {um_data}" }
 """
 
-# A chain of three modules, one directory level deeper each. Each one imports the
+# A chain of three modules, one folder level deeper each. Each one imports the
 # next by the path load_module gave it, binds the last segment, and adds one to
 # its value. The first one's stage reads the second one's channel-backed variable.
 CHAIN_A_SOURCE = Template("""
@@ -225,9 +225,9 @@ class UserModules(ArcCase):
 
     def run(self) -> None:
         self._retrieve_rack()
-        level1 = self.create_directory("level1")
-        level2 = self.create_directory("level2", parent=level1)
-        level3 = self.create_directory("level3", parent=level2)
+        level1 = self.create_folder("level1")
+        level2 = self.create_folder("level2", parent=level1)
+        level3 = self.create_folder("level3", parent=level2)
         chain_c = self.load_module(
             CHAIN_C_SOURCE, name_prefix="um_chain_c", parent=level3
         )

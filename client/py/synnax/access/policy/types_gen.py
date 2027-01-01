@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from synnax import resource
 from synnax.access import action, role as role_
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -44,11 +44,12 @@ class Order(BaseModel):
 
 class Policy(BaseModel):
     """Is an access control policy that defines which actions are permitted on which
-    resources. Each policy belongs to one role, and a subject holds the policies of each
-    role in its roles.
+    resources. Each policy belongs to one role, and a subject holds the policies of its
+    role.
 
     Attributes:
         key: Is the unique identifier for this policy.
+        handle: Names the policy in files, links, and scripts. It is unique in the Core.
         name: Is a human-readable name for the policy.
         objects: Is the list of resources this policy applies to.
         actions: Is the list of actions this policy permits.
@@ -57,7 +58,10 @@ class Policy(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
     objects: list[resource.ID] = Field(default_factory=list)
     actions: list[action.Action] = Field(default_factory=list)
     internal: bool = False
@@ -76,6 +80,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         internal: Selects by internal.
         subjects: Matches the policies of the roles that any of the given subjects hold.
         roles: Matches the policies of any of the given roles.
@@ -87,6 +92,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     internal: filter.Bool | None = None
     subjects: list[resource.ID] | None = None
     roles: list[role_.Key] | None = None
@@ -106,6 +112,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "internal": filter.BoolInput,
         "subjects": resource.ID | list[resource.ID],
         "roles": role_.Key | list[role_.Key],
@@ -123,7 +130,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

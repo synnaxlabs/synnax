@@ -298,6 +298,23 @@ func BenchmarkRetrieveByKey(b *testing.B) {
 	}
 }
 
+// BenchmarkRetrieveMissingKey measures a read of one key that has no entry, as when a
+// caller looks for a key in several tables.
+func BenchmarkRetrieveMissingKey(b *testing.B) {
+	t, db := openBenchTable[int32, *benchLargeEntry](b)
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		var out []benchLargeEntry
+		if err := gorp.BindValues(t.NewRetrieve(), &out).
+			Where(gorp.MatchKeys[int32, *benchLargeEntry](1)).
+			SkipMissingKeys().
+			Exec(ctx, db); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkRetrieveByFilter(b *testing.B) {
 	for _, size := range []int{100, 1000, 10000} {
 		b.Run(fmt.Sprintf("dbSize=%d", size), func(b *testing.B) {

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -114,8 +115,28 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// The handle of a slave starts with that of its master.
+func (s *Service) handled() group.HandledTable[Key, *Slave] {
+	t := s.indexes.handled(s.table)
+	t.SourceOf = handleSource
+	return t
+}
+
+// FillHandles gives each stored slave with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	places, err := busPlaces(ctx, tx)
+	if err != nil {
+		return err
+	}
+	t := s.handled()
+	t.OrderOf = func(sl *Slave) string { return places[sl.Key] }
+	return t.Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of EtherCAT slaves.

@@ -13,12 +13,12 @@ import {
   render,
   type RenderResult,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
+import { preloadMath, settleMath } from "@/testutil";
 
 describe("Input", () => {
   describe("Text", () => {
@@ -233,6 +233,24 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.focus(input);
         fireEvent.change(input, { target: { value: "" } });
+        fireEvent.blur(input);
+        expect(onChange).not.toHaveBeenCalled();
+        expect(input).toHaveProperty("value", "original");
+      });
+
+      it("should reset to the original value on blur if it holds only spaces", () => {
+        const onChange = vi.fn();
+        const c = render(
+          <Input.Text
+            value="original"
+            onChange={onChange}
+            resetOnBlurIfEmpty
+            onlyChangeOnBlur
+          />,
+        );
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        fireEvent.change(input, { target: { value: "   " } });
         fireEvent.blur(input);
         expect(onChange).not.toHaveBeenCalled();
         expect(input).toHaveProperty("value", "original");
@@ -486,6 +504,8 @@ describe("Input", () => {
     });
 
     describe("onChange behavior", () => {
+      preloadMath();
+
       it("should call onChange with parsed number", () => {
         const onChange = vi.fn();
         const c = render(<Input.Numeric value={0} onChange={onChange} />);
@@ -501,7 +521,8 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "2 + 3" } });
         fireEvent.blur(input);
-        await waitFor(() => expect(onChange).toHaveBeenCalledWith(5));
+        await settleMath();
+        expect(onChange).toHaveBeenCalledWith(5);
       });
 
       it("should reset to previous value on invalid input", async () => {
@@ -510,7 +531,8 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "invalid" } });
         fireEvent.blur(input);
-        await waitFor(() => expect((input as HTMLInputElement).value).toBe("42"));
+        await settleMath();
+        expect((input as HTMLInputElement).value).toBe("42");
         expect(onChange).not.toHaveBeenCalled();
       });
 

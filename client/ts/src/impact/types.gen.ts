@@ -207,6 +207,15 @@ export interface TreeExportRequestZ extends TreeExportRequestZSchema {}
  */
 export const treeExportRequestZ: TreeExportRequestZ = treeExportRequestZSchema;
 export interface TreeExportRequest extends z.infer<typeof treeExportRequestZ> {}
+const treeSchemaResponseZSchema = z.object({
+  /** text is the text of the JSON Schema. */
+  text: z.string(),
+});
+type TreeSchemaResponseZSchema = typeof treeSchemaResponseZSchema;
+export interface TreeSchemaResponseZ extends TreeSchemaResponseZSchema {}
+/** TreeSchemaResponse holds one JSON Schema for every JSON file of a tree. */
+export const treeSchemaResponseZ: TreeSchemaResponseZ = treeSchemaResponseZSchema;
+export interface TreeSchemaResponse extends z.infer<typeof treeSchemaResponseZ> {}
 const unitFindRequestZSchema = z.object({
   /** path is the folder of the unit in the tree, or empty for the Global tier. */
   path: z.string(),
@@ -359,6 +368,28 @@ export interface MoveGroupsChangeZ extends MoveGroupsChangeZSchema {}
 export const moveGroupsChangeZ: MoveGroupsChangeZ = moveGroupsChangeZSchema;
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
+const moveToTierChangeZSchema = z.object({
+  type: z.literal("move_to_tier"),
+  /** channels are the channels to move. */
+  channels: channel.keyZ.array().default(() => []),
+  /**
+   * groups are the channel folders to move, each with every channel and folder in it.
+   */
+  groups: group.keyZ.array().default(() => []),
+  /** project is the project to move them to. Absent moves them to the Global tier. */
+  project: project.keyZ.optional(),
+});
+type MoveToTierChangeZSchema = typeof moveToTierChangeZSchema;
+export interface MoveToTierChangeZ extends MoveToTierChangeZSchema {}
+/**
+ * MoveToTierChange moves channels and channel folders to the top of a project or of the
+ * Global tier, in one write, and heals each tombstone at a new path. A move that leaves
+ * a link from one project to another, or from a global record to a record of a project,
+ * fails.
+ */
+export const moveToTierChangeZ: MoveToTierChangeZ = moveToTierChangeZSchema;
+export interface MoveToTierChange extends z.infer<typeof moveToTierChangeZ> {}
+
 export const CHANGE_TYPES = [
   "delete",
   "delete_groups",
@@ -367,6 +398,7 @@ export const CHANGE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "move_to_tier",
 ] as const;
 const changeTypeZSchema = z.enum(CHANGE_TYPES);
 type ChangeTypeZSchema = typeof changeTypeZSchema;
@@ -382,6 +414,7 @@ const changeZSchema = z.discriminatedUnion("type", [
   renameChannelChangeZ,
   renameGroupChangeZ,
   moveGroupsChangeZ,
+  moveToTierChangeZ,
 ]);
 type ChangeZSchema = typeof changeZSchema;
 export interface ChangeZ extends ChangeZSchema {}
@@ -397,7 +430,8 @@ export type Change =
   | MoveChannelsChange
   | RenameChannelChange
   | RenameGroupChange
-  | MoveGroupsChange;
+  | MoveGroupsChange
+  | MoveToTierChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
@@ -409,6 +443,7 @@ export const CHANGE_SCHEMAS: {
   rename_channel: renameChannelChangeZ,
   rename_group: renameGroupChangeZ,
   move_groups: moveGroupsChangeZ,
+  move_to_tier: moveToTierChangeZ,
 };
 const planZSchema = z.object({
   /** entries are the records that the change touches, sorted by record. */
@@ -607,6 +642,17 @@ export interface MoveGroupsResponseZ extends MoveGroupsResponseZSchema {}
 export const moveGroupsResponseZ: MoveGroupsResponseZ = moveGroupsResponseZSchema;
 export interface MoveGroupsResponse extends z.infer<typeof moveGroupsResponseZ> {}
 
+const moveToTierResponseZSchema = z.object({
+  type: z.literal("move_to_tier"),
+  /** plan is the plan of the move. */
+  plan: planZ,
+});
+type MoveToTierResponseZSchema = typeof moveToTierResponseZSchema;
+export interface MoveToTierResponseZ extends MoveToTierResponseZSchema {}
+/** MoveToTierResponse answers a move to a project or to the Global tier. */
+export const moveToTierResponseZ: MoveToTierResponseZ = moveToTierResponseZSchema;
+export interface MoveToTierResponse extends z.infer<typeof moveToTierResponseZ> {}
+
 const importResponseZSchema = z.object({
   type: z.literal("import"),
   /** plan is the plan of the import. */
@@ -626,6 +672,7 @@ export const RESPONSE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "move_to_tier",
   "import",
 ] as const;
 const responseTypeZSchema = z.enum(RESPONSE_TYPES);
@@ -642,6 +689,7 @@ const responseZSchema = z.discriminatedUnion("type", [
   renameChannelResponseZ,
   renameGroupResponseZ,
   moveGroupsResponseZ,
+  moveToTierResponseZ,
   importResponseZ,
 ]);
 type ResponseZSchema = typeof responseZSchema;
@@ -656,6 +704,7 @@ export type Response =
   | RenameChannelResponse
   | RenameGroupResponse
   | MoveGroupsResponse
+  | MoveToTierResponse
   | ImportResponse;
 
 export const RESPONSE_SCHEMAS: {
@@ -668,6 +717,7 @@ export const RESPONSE_SCHEMAS: {
   rename_channel: renameChannelResponseZ,
   rename_group: renameGroupResponseZ,
   move_groups: moveGroupsResponseZ,
+  move_to_tier: moveToTierResponseZ,
   import: importResponseZ,
 };
 

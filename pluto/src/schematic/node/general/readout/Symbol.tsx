@@ -20,6 +20,7 @@ import { Number } from "@/schematic/node/general/readout/Number";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { Text as TextKind } from "@/schematic/node/general/readout/Text";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Text as PText } from "@/text";
 import { Readout } from "@/vis/readout";
 
 const KINDS: Record<Readout.Kind, FC<KindProps>> = {
@@ -30,39 +31,41 @@ const KINDS: Record<Readout.Kind, FC<KindProps>> = {
 
 /** Symbol shows the latest sample of any channel. */
 export const Symbol = (props: NodeProps<schematic.ReadoutNodeConfig>): ReactElement => {
+  const { textStyle, textColor } = props.config;
   const { kind, ...state } = Readout.useKind(props.config);
+  const look = PText.useLook(textStyle, textColor);
   const Kind = KINDS[kind];
-  return <Kind {...props} {...state} />;
+  return <Kind {...props} {...state} look={look} />;
 };
 
 /** Renders the symbol in the symbol list, with its colors resolved for the theme. */
 export const Preview = ({
   strokeColor,
   fillColor,
+  textStyle,
   textColor,
   orientation,
   units,
   inlineSize,
-  level,
 }: schematic.ReadoutNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
-  const fill = resolve(fillColor);
+  const look = PText.useLook(textStyle, textColor);
   // Text on no fill takes the color of the page, as a drag preview has no theme.
   const autoColor = fill && theme.textOn(t, t.colors.gray.l11, fill);
   return (
     <Primitive.Readout
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       orientation={orientation}
       units={units}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
-      level={level}
+      look={look}
     >
       <Text.Text
-        level={level}
+        {...PText.usePageProps(look)}
         variant="numeric"
-        color={resolve(textColor) ?? autoColor}
+        color={look.color ?? autoColor}
       >
         50.00
       </Text.Text>

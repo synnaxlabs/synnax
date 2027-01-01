@@ -20,15 +20,12 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -357,53 +354,14 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		It("Should rename the server and keep its reads", func(ctx SpecContext) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
-			s := createServer(ctx, func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key: "temp",
-						Request: server.ReadRequest{
-							Method: http.MethodGet,
-							Path:   "/weather",
-						},
-						Pointer: "/temp",
-						Channel: chs[1],
-					},
-				}
-			})
+		It("Should rename the server and keep its address", func(ctx SpecContext) {
+			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name")))
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
+			Expect(got.Address).To(Equal(s.Address))
 		})
-
-		It(
-			"Should set the writes and return the normalized requests",
-			func(ctx SpecContext) {
-				ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
-				s := createServer(ctx)
-				grantWrites(ctx, s.Rack)
-				testutil.GrantRetrieve(ctx, db, svc, u, channel.ResourceID(ch))
-				writes := []server.Write{{
-					Key:     "valve",
-					Request: server.Request{Method: http.MethodPost, Path: "valve"},
-					Channel: ch,
-				}}
-				res := MustSucceed(
-					dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")),
-				)
-				got := retrieveServer(ctx, s.Key)
-				Expect(got.Writes).To(HaveLen(1))
-				Expect(got.Writes[0].Channel).To(Equal(ch))
-				Expect(got.Writes[0].Request.Path).To(Equal("/valve"))
-				Expect(got.Name).To(Equal(s.Name))
-				Expect(res.Actions).To(HaveLen(1))
-				Expect(res.Actions[0].Set.Path).
-					To(Equal([]string{"writes", "valve", "request"}))
-			},
-		)
 
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,

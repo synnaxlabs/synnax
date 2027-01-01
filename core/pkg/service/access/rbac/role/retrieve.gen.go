@@ -16,7 +16,9 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -36,9 +38,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Role, string]
-	search  *gorp.SearchIndex[Key, *Role]
-	sibling *gorp.UniqueIndex[Key, *Role, group.Sibling]
+	name          *gorp.SortedIndex[Key, *Role, string]
+	search        *gorp.SearchIndex[Key, *Role]
+	sibling       *gorp.UniqueIndex[Key, *Role, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Role, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -53,10 +56,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Role](
 			"search",
 			func(e *Role) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), string(e.Name)}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -83,6 +87,27 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Role
+// records.
+func handleSiblingOf(e *Role) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Role],
+) group.HandledTable[Key, *Role] {
+	return group.HandledTable[Key, *Role]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Role) string { return e.Name },
+		SetHandle: func(e *Role, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Role] {
@@ -90,6 +115,7 @@ func (i indexes) all() []gorp.Index[Key, *Role] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -121,7 +147,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Role] {
@@ -184,10 +210,22 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
+// MatchHandles returns a filter for
+// roles whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Role] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Role) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
+	}
+}
+
 // MatchNames returns a filter for
 // roles whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Role] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {

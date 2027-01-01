@@ -23,19 +23,22 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
+#include "driver/bus/scan_task.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -234,7 +237,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
     const std::shared_ptr<task::Context> &ctx,
     const std::string &name,
     Acquire acquire,
-    ReadClaims &claims,
+    common::ReadClaims &claims,
     const std::string &device,
     const synnax::bus::ReadEntry &entry,
     const synnax::icd::ICD &ic,
@@ -352,5 +355,60 @@ inline void expect_missing_fields(
         ASSERT_EQ(statuses[0].message, "Failed to configure task");
         ASSERT_EQ(statuses[0].description, description);
     }
+}
+
+/// @brief configures a scan task of type with factory, and makes it run cmd.
+/// @returns the reply.
+[[nodiscard]] inline synnax::task::Status
+exec_scan(task::Factory &factory, const std::string &type, synnax::task::Command cmd) {
+    x::breaker::Breaker cancel;
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{
+        .key = x::uuid::create(),
+        .name = "Scanner",
+        .type = type,
+    };
+    const auto scan = configure(factory, ctx, cancel, task);
+    EXPECT_NE(scan, nullptr);
+    if (scan == nullptr) return synnax::task::Status{};
+    cmd.task = task.key;
+    cmd.key = "cmd";
+    scan->exec(cmd, cancel);
+    const auto statuses = ctx->snapshot();
+    EXPECT_EQ(statuses.size(), 1);
+    return statuses.empty() ? synnax::task::Status{} : statuses.back();
+}
+
+/// @brief makes a scan task of type that factory configures test the connection of
+/// device, the JSON of its record.
+/// @returns the reply.
+[[nodiscard]] inline synnax::task::Status test_connection(
+    task::Factory &factory,
+    const std::string &type,
+    const x::json::json &device
+) {
+    return exec_scan(
+        factory,
+        type,
+        synnax::task::Command{
+            .type = TEST_CONNECTION_CMD_TYPE,
+            .args = {{"device", device}},
+        }
+    );
+}
+
+/// @brief expects reply to say that a connection test passed.
+inline void expect_passed(const synnax::task::Status &reply) {
+    EXPECT_EQ(reply.variant, synnax::status::VARIANT_SUCCESS) << reply.description;
+    EXPECT_EQ(reply.message, "Connection test passed");
+}
+
+/// @brief expects reply to say that a connection test failed, with a description that
+/// starts with description.
+inline void
+expect_failed(const synnax::task::Status &reply, const std::string &description) {
+    EXPECT_EQ(reply.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(reply.message, "Connection test failed");
+    EXPECT_TRUE(reply.description.starts_with(description)) << reply.description;
 }
 }

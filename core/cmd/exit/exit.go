@@ -80,6 +80,8 @@ func causeVariant(err error) installation.CauseVariant {
 		return installation.DiskFullCause{BaseCause: base}
 	case errors.Is(err, storage.ErrRefused):
 		return installation.DataRefusedCause{BaseCause: base}
+	case errors.Is(err, installation.ErrDataMissing):
+		return installation.DataMissingCause{BaseCause: base}
 	case errors.Is(err, driver.ErrNotLoaded):
 		return installation.DriverUnavailableCause{BaseCause: base}
 	case errors.Is(err, storage.ErrLocked):

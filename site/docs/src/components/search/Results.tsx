@@ -16,12 +16,12 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Text as DocsText } from "@synnaxlabs/site-common/text";
 import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
 
 import { Nav } from "@/components/nav";
 import { APP_ID, ORIGIN } from "@/components/search/algolia";
 import { result } from "@/components/search/result";
-import { Text as DocsText } from "@/components/text";
 import { indexName } from "@/util/version";
 import { VERSION } from "@/version";
 
@@ -45,7 +45,6 @@ const ALGOLIA_HEADERS = {
 // Hardware.
 const ICONS: Record<string, Icon.ReactElement> = {
   ...Nav.SECTION_ICONS,
-  blog: <Icon.Guide />,
   releases: <Icon.Release />,
   "allen-bradley": <Icon.Logo.Rockwell />,
   ni: <Icon.Logo.NI />,
@@ -178,17 +177,24 @@ export const Results = (): ReactElement => {
   const { close, visible } = Dialog.useContext();
   const [value, setValue] = useState<string>("");
   const [data, setData] = useState<result.Result[]>([]);
+  const [searchVariant, setSearchVariant] = useState<Select.SearchVariant>("success");
   const latest = useRef("");
   const handleSearch = useCallback(
     (query: string) => {
       setValue(query);
       latest.current = query;
+      setSearchVariant(query.length === 0 ? "success" : "loading");
       if (query.length === 0) return;
       void search(query)
         .then((data) => {
-          if (query === latest.current) setData(data);
+          if (query !== latest.current) return;
+          setData(data);
+          setSearchVariant("success");
         })
-        .catch(console.error);
+        .catch((e: unknown) => {
+          console.error(e);
+          if (query === latest.current) setSearchVariant("error");
+        });
     },
     [visible],
   );
@@ -203,6 +209,8 @@ export const Results = (): ReactElement => {
       getItem={getItem}
       value=""
       initialHover={0}
+      searchText={value}
+      searchVariant={searchVariant}
       onChange={(k: string | null) => {
         if (k == null) return;
         document.getElementById(k)?.click();
@@ -211,6 +219,7 @@ export const Results = (): ReactElement => {
     >
       <Input.Text
         className="search-results__input"
+        aria-label="Search"
         placeholder={
           <>
             <Icon.Search />

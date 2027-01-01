@@ -21,7 +21,7 @@ use windows::core::{HSTRING, Interface};
 use super::Result;
 use crate::BACKGROUND;
 
-const NAME: &str = "Synnax Core";
+const NAME: &str = "Synnax Core Manager";
 /// The programs that Windows starts when a user logs in.
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 

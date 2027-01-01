@@ -7,13 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+/** @returns whether the operating system's Reduce motion setting is on. */
+export const prefersReducedMotion = (): boolean =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
  * Gives the behavior of a scroll that code starts: smooth, or instant under the
  * operating system's Reduce motion setting. Browsers do not apply that setting to a
  * smooth scroll that code asks for.
  */
 export const scrollBehavior = (): ScrollBehavior =>
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ? "instant"
-    : "smooth";
+  prefersReducedMotion() ? "instant" : "smooth";

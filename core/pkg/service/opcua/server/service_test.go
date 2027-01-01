@@ -11,12 +11,12 @@ package server_test
 
 import (
 	"context"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -27,9 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -117,6 +119,48 @@ var _ = Describe("Service", func() {
 		return s.Base().Key
 	}
 
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return e.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *server.Server) error {
+				return e.svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return e.svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = e.svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: e.svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
@@ -200,7 +244,7 @@ var _ = Describe("Service", func() {
 			Entry("no name", func(s *server.Server) { s.Name = "" }),
 			Entry("no endpoint", func(s *server.Server) { s.Connection.Endpoint = "" }),
 			Entry("a read node timeout of zero", func(s *server.Server) {
-				s.Connection.ReadNodeTimeout = new(telem.TimeSpan(0))
+				s.Connection.ReadNodeTimeout = 0
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
 			Entry("a missing password", func(s *server.Server) {
@@ -212,162 +256,21 @@ var _ = Describe("Service", func() {
 			Entry("a missing pinned certificate", func(s *server.Server) {
 				s.Connection.Security = signed(pinned(uuid.New()))
 			}),
-			Entry("a node named by its namespace index", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "ns=2;s=Temp", Channel: 2},
-				}
-			}),
-			Entry("a malformed node", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:plc;x=Valve", Channel: 2},
-				}
-			}),
-			Entry("a namespace URI that is not UTF-8", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:%FF;s=Valve", Channel: 2},
-				}
-			}),
-			Entry(
-				"a byte string node that is not canonical base64",
-				func(s *server.Server) {
-					s.Writes = []server.Write{
-						{Key: "2", Node: "nsu=urn:plc;b=AQI", Channel: 2},
-					}
-				},
-			),
-			Entry("two reads of one node, field, and index", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-					{Key: "3", Node: "NSU=urn:plc;S=Temp", Channel: 3},
-				}
-			}),
 			Entry("an IPv6 host that is not an address", func(s *server.Server) {
 				s.Connection.Endpoint = "opc.tcp://[:::]:4840"
 			}),
 			Entry("an IPv4 address in brackets", func(s *server.Server) {
 				s.Connection.Endpoint = "opc.tcp://[10.0.0.1]:4840"
 			}),
-			Entry("a field path with an empty name", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a..b",
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("a field path that ends in an escape", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a&",
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("two reads into one channel", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-					{Key: "2", Node: "nsu=urn:plc;s=Flow", Channel: 2},
-				}
-			}),
-			Entry("two writes from one channel", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "nsu=urn:plc;s=Valve", Channel: 2},
-					{Key: "2", Node: "nsu=urn:plc;s=Pump", Channel: 2},
-				}
-			}),
-			Entry("a node ID over 4096 bytes", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4083),
-						Channel: 2,
-					},
-				}
-			}),
-			Entry("a read whose key is not its channel", func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Key: "3", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-				}
-			}),
-			Entry("a write whose key is not its channel", func(s *server.Server) {
-				s.Writes = []server.Write{{Key: "", Node: "i=85", Channel: 2}}
-			}),
-			Entry("two writes to one node", func(s *server.Server) {
-				s.Writes = []server.Write{
-					{Key: "2", Node: "i=85", Channel: 2},
-					{Key: "3", Node: "ns=0;i=85", Channel: 3},
-				}
-			}),
 		)
 
-		It("Should store the node IDs in the form the Driver writes", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{
-				{Key: "2", Node: "NSU=urn:plc%3Bline;S=Temp", Channel: 2},
-				{
-					Key:     "3",
-					Node:    "nsu=urn:plc;s=Temp",
-					Field:   "a.b",
-					Channel: 3,
-				},
-				{Key: "4", Node: "ns=0;I=0085", Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;B=AQID", Channel: 6},
-			}
-			s.Writes = []server.Write{
-				{
-					Key:     "5",
-					Node:    "nsu=http://opcfoundation.org/UA/;g=0E4B8F4C-6D2E-4B5A-9A63-2F9D8C7B1A00",
-					Channel: 5,
-				},
-			}
-			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Reads).To(Equal([]server.Read{
-				{Key: "2", Node: "nsu=urn:plc%3Bline;s=Temp", Channel: 2},
-				{
-					Key:     "3",
-					Node:    "nsu=urn:plc;s=Temp",
-					Field:   "a.b",
-					Channel: 3,
-				},
-				{Key: "4", Node: "i=85", Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;b=AQID", Channel: 6},
-			}))
-			Expect(got.Writes[0].Node).
-				To(Equal("g=0e4b8f4c-6d2e-4b5a-9a63-2f9d8c7b1a00"))
-		})
-
 		It(
-			"Should store the edge cases that the Driver accepts",
+			"Should store an IPv6 host that holds an IPv4 address",
 			func(
 				ctx SpecContext,
 			) {
 				s := newServer()
 				s.Connection.Endpoint = "opc.tcp://[::ffff:192.168.1.10]:4840"
-				s.Reads = []server.Read{
-					{
-						Key:     "4",
-						Node:    "nsu=urn:HOST:CODESYS Control;s=Time",
-						Channel: 4,
-					},
-					{
-						Key:     "2",
-						Node:    "nsu=urn:plc;s=Temp",
-						Field:   "a&.b.c&&",
-						Channel: 2,
-					},
-					{
-						Key:     "3",
-						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4082),
-						Channel: 3,
-					},
-				}
 				Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			},
 		)
@@ -480,7 +383,9 @@ var _ = Describe("Service", func() {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)))
+			Expect(
+				e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)),
+			).To(Succeed())
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
 	})
@@ -492,9 +397,6 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			s := newServer()
 			s.Connection.Security = sec
-			s.Reads = []server.Read{
-				{Key: "5", Node: "nsu=urn:plc;s=Temp", Channel: 5},
-			}
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			return s
 		}
@@ -509,7 +411,7 @@ var _ = Describe("Service", func() {
 			ctx context.Context,
 			key server.Key,
 			p server.PinPayload,
-		) ([]server.Action, error) {
+		) error {
 			return e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
 		}
 
@@ -517,7 +419,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, secure func(server.Trust) server.Security) {
 				s := createSecured(ctx, secure(firstUse))
 				cert := createCertificate(ctx, false)
-				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+				Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
 				want := s
 				want.Connection.Security = secure(pinned(cert))
 				Expect(retrieve(ctx, s.Key)).To(Equal(want))
@@ -531,8 +433,8 @@ var _ = Describe("Service", func() {
 		) {
 			s := createSecured(ctx, encrypted(firstUse))
 			cert := createCertificate(ctx, false)
-			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
-			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Connection.Security).
 				To(Equal(encrypted(pinned(cert))))
 		})
@@ -547,7 +449,7 @@ var _ = Describe("Service", func() {
 				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
 				p := pinOf(s, createCertificate(ctx, false))
 				change(&p)
-				Expect(pin(ctx, s.Key, p)).Error().To(And(
+				Expect(pin(ctx, s.Key, p)).To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(msg)),
 				))
@@ -583,18 +485,18 @@ var _ = Describe("Service", func() {
 
 		It("Should refuse a connection without security", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
 				To(MatchError(ContainSubstring("is not secured")))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
 			s := createSecured(ctx, signed(firstUse))
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
 				To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(pin(ctx, uuid.New(), server.PinPayload{})).Error().
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).
 				To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -838,14 +740,7 @@ var _ = Describe("Service", func() {
 					}
 					return s.Key, s.Rack, nil
 				},
-				Apply: func(
-					ctx context.Context,
-					key server.Key,
-					acts ...server.Action,
-				) error {
-					_, err := e.svc.NewWriter(tx).Apply(ctx, key, acts...)
-					return err
-				},
+				Apply: e.svc.NewWriter(tx).Apply,
 				Set: func(path string, value any) server.Action {
 					return server.NewSetAction(
 						server.SetPayload{Path: []string{path}, Value: value},

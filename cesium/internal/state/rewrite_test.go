@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,7 +39,7 @@ var _ = Describe("Rewrite", func() {
 		GinkgoHelper()
 		done := make(chan error, 1)
 		go func() {
-			done <- s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))
+			done <- s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id }))
 		}()
 		Eventually(a.replaceEntries).Should(HaveLen(1))
 		return a.replaceEntries()[0], done
@@ -52,16 +52,16 @@ var _ = Describe("Rewrite", func() {
 		)
 	}
 
-	Describe("Candidates", func() {
+	Describe("Reclaimable", func() {
 		It("Should return each candidate with its key and durable record", func() {
-			Expect(s.Candidates()).To(Equal([]state.Candidate{
+			Expect(s.Reclaimable()).To(Equal([]state.Candidate{
 				{Key: 6, Segment: segments(s.Channel(6))[0], Reclaimable: true},
 			}))
 		})
 
 		It("Should leave out a segment whose key has a delete intent", func() {
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(s.Reclaimable()).To(BeEmpty())
 		})
 	})
 
@@ -98,7 +98,7 @@ var _ = Describe("Rewrite", func() {
 			Expect(segments(s.Channel(6))).To(HaveExactElements(
 				HaveField("ID", id),
 			))
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(s.Reclaimable()).To(BeEmpty())
 		})
 
 		It("Should return the error of the log that refused its entry", func() {
@@ -130,7 +130,9 @@ var _ = Describe("Rewrite", func() {
 				Expect(a.durable([]log.Record{&log.Tombstone{
 					Key: 6, Start: 25, End: 35,
 				}})).To(Succeed())
-				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(
+					s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id })),
+				).
 					To(stale("segment 3 changed after its copy"))
 				Expect(a.replaceEntries()).To(BeEmpty())
 			})
@@ -141,14 +143,16 @@ var _ = Describe("Rewrite", func() {
 				Expect(a.durable([]log.Record{&log.Tombstone{
 					Key: 6, Start: 0, End: 100,
 				}})).To(Succeed())
-				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(
+					s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id })),
+				).
 					To(stale("segment 3 changed after its copy"))
 			})
 
 		It("Should refuse as stale a segment whose key has a delete intent", func() {
 			id := MustSucceed(s.NewID())
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
-			Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+			Expect(s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id }))).
 				To(stale("key 6 of segment 3 has a delete intent"))
 		})
 
@@ -158,7 +162,9 @@ var _ = Describe("Rewrite", func() {
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
 				d := MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 100, 200))
-				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(
+					s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id })),
+				).
 					To(stale("a delete of key"))
 				Expect(d.Release()).To(Succeed())
 			},
@@ -168,7 +174,7 @@ var _ = Describe("Rewrite", func() {
 
 		It("Should refuse a segment that is no candidate", func() {
 			id := MustSucceed(s.NewID())
-			Expect(s.Replace(6, &log.Replace{
+			Expect(s.Replace(6, 1, &log.Replace{
 				Old: 2, New: id, Length: 24, TailCRC: 1,
 				Pointers: []log.Pointer{{
 					Length: 24, Samples: 3,
@@ -185,7 +191,9 @@ var _ = Describe("Rewrite", func() {
 		It("Should refuse a second Replace while one is in flight", func() {
 			id := MustSucceed(s.NewID())
 			records, done := replacing(id)
-			Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id + 1 }))).
+			Expect(
+				s.Replace(6, 1, replaceThree(func(r *log.Replace) { r.New = id + 1 })),
+			).
 				To(MatchError(ContainSubstring(
 					"replace of segment 3 while the replace of segment 3 is in flight",
 				)))
@@ -199,17 +207,7 @@ var _ = Describe("Rewrite", func() {
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
 				records, done := replacing(id)
-				began := make(chan *state.Delete, 1)
-				go func() {
-					defer GinkgoRecover()
-					began <- MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 0, 100))
-				}()
-				Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
-				Expect(a.durable(records)).To(Succeed())
-				Eventually(done).Should(Receive(Succeed()))
-				var d *state.Delete
-				Eventually(began).Should(Receive(&d))
-				Expect(d.Release()).To(Succeed())
+				expectDeleteWaits(a, key, records, done)
 			},
 			Entry("of its key", uint32(6)),
 			Entry("of its clock", uint32(5)),

@@ -43,6 +43,7 @@ const FOUND: line.FindResult = {
   value: { x: 1, y: 2 },
   color: color.construct("#ff0000"),
   label: "line",
+  units: "",
   bounds: { lower: 0, upper: 4 },
 };
 
@@ -170,6 +171,17 @@ describe("Tooltip", () => {
     });
     expect(texts(recorder)).toEqual(expect.arrayContaining(["a", "b", "c"]));
     expect(texts(recorder).some((t) => t.endsWith("more"))).toBe(false);
+  });
+
+  it("should show each value with the units of its line", () => {
+    const { recorder, component } = mount();
+    const results = [{ ...found("a", 1), units: "bar" }, found("b", 2)];
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => results,
+      region: REGION,
+    });
+    expect(texts(recorder)).toEqual(expect.arrayContaining(["1 bar", "2"]));
   });
 
   it("should end with the count of lines that do not fit in the plot", () => {
@@ -374,14 +386,18 @@ describe("Tooltip", () => {
         findByXDecimal: () => [FOUND],
         region: REGION,
       });
-      const start = new TimeStamp(HIDDEN.lower).toString("dateTime", "local");
+      const [from, to] = [HIDDEN.lower, HIDDEN.upper].map((n) => {
+        const t = new TimeStamp(n);
+        const [date, time] = [t.toString("date", "local"), t.toString("time", "local")];
+        return `${date}, ${t.localYear} ${time}`;
+      });
       expect(texts(recorder)).toEqual([
         "Hidden",
         "23h",
         "From",
-        start,
+        from,
         "To",
-        new TimeStamp(HIDDEN.upper).toString("dateTime", "local"),
+        to,
         "Click to show",
       ]);
       expect(arcs(recorder)).toBe(0);

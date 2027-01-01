@@ -117,6 +117,30 @@ A redesign starts with the approach (`design` section 1). Then:
    class can break Console specs and the helpers in `integration/console/`. Search both
    for the old text, and update them in the same PR.
 
+## Lay out a form
+
+Use these steps for a new form, and for each field you add to one. The rules they apply
+are in `docs/agents/ux/forms.md`.
+
+1. **List every field** with who sets it, how often, its default, and what fails when
+   nobody touches it.
+2. **Question each field.** Drop one that the product can find out or default. Keep one
+   name for one kind of field across all forms.
+3. **Decide what stays in view.** A field stays when the task might fail on a typical
+   case if nobody touches it. The rest goes in closed sections (`Form.OptionalSection`).
+4. **Group by topic, and name each group after what is in it.** "Advanced" and "Other"
+   name nothing.
+5. **Order the groups as the person meets the facts,** and the fields inside each group
+   from the one that decides the others. A field that a choice reveals comes right after
+   that choice, and moves nothing else.
+6. **Give each field its line.** Two fields share a line only when both are short and
+   are parts of one answer. Free space is no reason.
+7. **Check every state, not only the first.** Set each choice, fill each list, and force
+   each error, at 1280x800, 900x700, and 480x800, in light and dark. Nothing scrolls
+   sideways, no label is cut, and the fields above a choice do not move.
+8. **Compare it with its siblings.** Open the closest two forms beside it. The same
+   field has the same name, place, and width in all three.
+
 Scratch files (option switches, demo data writers, inspection pages) SHOULD NOT be
 committed. Remove them when the user locks an option (step 7), and before any commit;
 prove it with `git status`.

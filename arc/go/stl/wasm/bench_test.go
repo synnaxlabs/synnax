@@ -152,7 +152,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	if err != nil {
 		b.Fatalf("Failed to create stateful module: %v", err)
 	}
-	if _, err := series.NewHost(ctx, wasmRT, seriesState); err != nil {
+	if _, err := series.NewHost(ctx, wasmRT, seriesState, stringsState); err != nil {
 		b.Fatal(err)
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, wasmRT, stringsState, nil)
@@ -193,6 +193,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
+		Series:        seriesState,
 		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
@@ -269,12 +270,13 @@ func BenchmarkWASMNodeBatch(b *testing.B) {
 	}
 }
 
-// BenchmarkWASMNodeStringInput measures one cycle of a WASM node over a string input of
+// benchmarkString measures one cycle of a node that runs body over a string input of
 // 32,768 samples, the length of a joined history step.
-func BenchmarkWASMNodeStringInput(b *testing.B) {
+func benchmarkString(b *testing.B, key string, output types.Type, body string) {
+	b.Helper()
 	const count = 32768
 	ctx := context.Background()
-	g := stringInputGraph("length", types.I64(), `{ return len(s) }`, "s")
+	g := stringInputGraph(key, output, body, "s")
 	mod, err := arc.CompileGraph(ctx, g, NewRoot(nil))
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
@@ -289,8 +291,8 @@ func BenchmarkWASMNodeStringInput(b *testing.B) {
 	}
 	module := newBenchModule(ctx, b, mod.WASM)
 	n, err := module.Create(node.Config{
-		Node:    a.Nodes.Get("length"),
-		State:   s.Node("length"),
+		Node:    a.Nodes.Get(key),
+		State:   s.Node(key),
 		Program: mod,
 	})
 	if err != nil {
@@ -321,6 +323,16 @@ func BenchmarkWASMNodeStringInput(b *testing.B) {
 		float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
 		"ns/sample",
 	)
+}
+
+// BenchmarkWASMNodeStringInput measures a node that takes strings.
+func BenchmarkWASMNodeStringInput(b *testing.B) {
+	benchmarkString(b, "length", types.I64(), `{ return len(s) }`)
+}
+
+// BenchmarkWASMNodeStringOutput measures a node that takes strings and gives strings.
+func BenchmarkWASMNodeStringOutput(b *testing.B) {
+	benchmarkString(b, "same", types.String(), `{ return s }`)
 }
 
 // newSharedBench creates count affine nodes on one module, all fed by the same x, a,

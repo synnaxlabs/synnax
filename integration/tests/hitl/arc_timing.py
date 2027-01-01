@@ -24,6 +24,7 @@ from framework.utils import create_channel
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.hitl.host_load import HostLoad
 from tests.hitl.sched_trace import SchedTrace
 from tests.hitl.server2_case import Server2Case
 
@@ -51,6 +52,8 @@ _COUNT_PAUSES = (
     "sudo -n modprobe msr && sudo -n dd if=/dev/cpu/0/msr bs=8 count=1 skip=52 "
     "iflag=skip_bytes status=none | od -An -tu8"
 )
+MAX_LISTED_FIRES = 20
+"""The most late fires that a report lists one by one."""
 _LOG_WARNINGS = ("Failed to set SCHED_FIFO", "failed to keep cores out of deep idle")
 
 
@@ -91,6 +94,35 @@ class Bound:
         return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"
 
 
+def describe_late_fires(
+    bound: Bound, judged_us: np.ndarray, stored_us: np.ndarray, times: np.ndarray
+) -> str | None:
+    """Describes the fires whose spacing strays over the worst limit of bound, or
+    returns None if there are none. A late fire makes a long spacing, and often a short
+    one next.
+
+    :param judged_us: The spacings that the bound applies to.
+    :param stored_us: The spacings that the Core stored, which hold judged_us.
+    :param times: The time of each of stored_us, in nanoseconds.
+    """
+    late = judged_us[bound.strays(judged_us) > bound.max_us]
+    if len(late) == 0:
+        return None
+    period_us = float(bound.rate.period / sy.TimeSpan.MICROSECOND)
+    found = np.flatnonzero(np.isin(stored_us, late))
+    listed = ", ".join(
+        f"{str(np.datetime64(int(times[i]), 'ns'))[11:26]} "
+        f"({stored_us[i] - period_us:+.1f} µs)"
+        for i in found[:MAX_LISTED_FIRES]
+    )
+    if len(found) > MAX_LISTED_FIRES:
+        listed += f", and {len(found) - MAX_LISTED_FIRES} more"
+    return (
+        f"{len(late)} spacings strayed over {bound.max_us:g} µs. The fires that end "
+        f"them (UTC, stray): {listed or 'not in the stored data'}."
+    )
+
+
 def measure_past_pause(
     measure: Callable[[], str | None], pauses: Callable[[], int | None]
 ) -> str | None:
@@ -118,6 +150,8 @@ class _TimerSpacing(ArcCase):
     arc_name_prefix = "HITLArcTimer"
     start_cmd_channel = "hitl_arc_timer_start_cmd"
     subscribe_channels: list[str] = []
+    driver_is_local = False
+    """Whether the Driver runs on the machine that runs the test."""
 
     def setup(self) -> None:
         create_channel(self.client, SPACING, data_type=sy.DataType.FLOAT64)
@@ -161,6 +195,8 @@ class _TimerSpacing(ArcCase):
 
     def _measure(self, bound: Bound) -> str | None:
         period_us = int(bound.rate.period / sy.TimeSpan.MICROSECOND)
+        load = HostLoad() if self.driver_is_local else None
+        since = sy.Timestamp.now()
         name = self.load_arc(
             _SOURCE.format(period_us=period_us, channel=SPACING),
             name_prefix=f"{self.arc_name_prefix}_{bound.performance}",
@@ -170,7 +206,9 @@ class _TimerSpacing(ArcCase):
         count = warmup + int(bound.rate * _DURATION.seconds)
         spacing = self._collect(bound, warmup, count)
         self.stop_arc_task(self._arc(name).task)
-        strays = bound.strays(spacing[warmup:count])
+        busy = load.report() if load is not None else None
+        judged = spacing[warmup:count]
+        strays = bound.strays(judged)
         p99, p999 = np.percentile(strays, [99, 99.9])
         worst = strays.max()
         key = f"{bound.performance}_{int(bound.rate)}hz"
@@ -184,7 +222,29 @@ class _TimerSpacing(ArcCase):
             f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {p999:>8.1f} {worst:>8.1f}"
             + ("  over the bound" if failure else "")
         )
+        if worst > bound.max_us:
+            self._log_late_fires(bound, judged, since)
+        if busy is not None:
+            self.log(busy)
         return failure
+
+    def _log_late_fires(
+        self, bound: Bound, judged_us: np.ndarray, since: sy.Timestamp
+    ) -> None:
+        try:
+            frame = self.client.read(sy.TimeRange(since, sy.Timestamp.MAX), [SPACING])
+            report = describe_late_fires(
+                bound,
+                judged_us,
+                frame[SPACING].to_numpy(),
+                frame.time(SPACING).to_numpy().astype(np.int64),
+            )
+        except Exception as e:
+            # Only the bounds decide the result, so this must not fail the test.
+            self.log(f"Could not read the times of the late fires: {e}")
+            return
+        if report is not None:
+            self.log(report)
 
     def _collect(self, bound: Bound, warmup: int, count: int) -> np.ndarray:
         values: list[np.ndarray] = []
@@ -322,8 +382,10 @@ class Server2WaitSamples(Server2Case, _WaitSamples):
 
 
 class _OnEmbeddedDriver(ArcCase):
+    driver_is_local = True
+
     def _retrieve_rack(self) -> None:
-        self.rack = self.client.racks.retrieve_embedded_rack()
+        self.rack = self.client.racks.retrieve_embedded()
         self.log(f"Selecting rack: {self.rack.name} (key: {self.rack.key})")
 
 

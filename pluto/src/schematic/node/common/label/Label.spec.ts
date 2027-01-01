@@ -21,7 +21,7 @@ describe("Label.configZ", () => {
     const config = {
       text: "Tag-101",
       hidden: false,
-      level: "p",
+      textStyle: { type: "fixed", size: 13, weight: 400 },
       direction: "y",
       maxInlineSize: 250,
       align: "start",
@@ -59,7 +59,7 @@ describe("Label.labeledConfigZ", () => {
 
   it("should reject inner labels that violate configZ", () => {
     expect(() =>
-      Label.labeledConfigZ.parse({ label: { level: "not-a-level" } }),
+      Label.labeledConfigZ.parse({ label: { textStyle: { type: "fixed", size: 0 } } }),
     ).toThrow(z.ZodError);
   });
 

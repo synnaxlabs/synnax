@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,8 +43,8 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		server.DispatchRequest,
 		*DispatchRequest,
-		server.DispatchResponse,
-		*DispatchResponse,
+		struct{},
+		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
 		server.DeleteRequest,
@@ -55,19 +55,17 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	dispatchRequestTranslator  struct{}
-	dispatchResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]      = createRequestTranslator{}
-	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]     = createResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]  = dispatchRequestTranslator{}
-	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse] = dispatchResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]      = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]    = createResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -96,30 +94,11 @@ func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (server.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return server.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svcserver.Action](req.Actions)
-	if err != nil {
-		return server.DispatchRequest{}, err
-	}
-	return server.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
-}
-
-func (dispatchResponseTranslator) Forward(
-	_ context.Context,
-	res server.DispatchResponse,
-) (*DispatchResponse, error) {
-	acts, err := common.EncodeActions(res.Actions)
-	if err != nil {
-		return nil, err
-	}
-	return &DispatchResponse{Actions: acts}, nil
+	return common.DecodeDispatch[svcserver.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 func (deleteRequestTranslator) Backward(
@@ -160,7 +139,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.OPCUAServerRetrieve = retrieve
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: dispatchResponseTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
 		ServiceDesc:        &OPCUAServerDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

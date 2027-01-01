@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "absl/log/log.h"
@@ -28,6 +29,7 @@
 #include "driver/common/scaler.h"
 #include "driver/common/status.h"
 #include "driver/common/tare.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -37,6 +39,14 @@ namespace driver::common {
 /// @brief the most samples a read task reads at once, summed across its channels. It
 /// bounds the size of the buffers that the task allocates for each read.
 constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
+
+/// @brief the command that tares channels of a read task. Its argument "keys" names
+/// the channels, or is empty for all float channels.
+constexpr const char *TARE_CMD_TYPE = "tare";
+
+/// @brief the command that removes the tares of channels of a read task, with the
+/// argument of TARE_CMD_TYPE.
+constexpr const char *CLEAR_TARE_CMD_TYPE = "clear_tare";
 
 /// @brief returns a * b, or std::nullopt when the product does not fit in a size_t.
 inline std::optional<std::size_t>
@@ -65,11 +75,10 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
             return;
         if (this->stream_rate <= x::telem::Rate(0))
             cfg.field_err("stream_rate", "must be greater than 0");
-        else if (this->sample_rate < this->stream_rate)
-            cfg.field_err(
-                "sample_rate",
-                "must be greater than or equal to stream rate"
-            );
+        else if (this->stream_rate > this->sample_rate)
+            // The Core refuses such a pair on a save, but a task that an older Core
+            // stored can still hold one.
+            this->validate_save(cfg);
         else if (
             this->sample_rate.hz() / this->stream_rate.hz() >
             static_cast<double>(MAX_SAMPLES_PER_READ)
@@ -118,6 +127,12 @@ const Warning SKEW_WARNING{
 struct ReadResult {
     x::errors::Error error;
     Warning warning;
+    /// @brief a fact that needs no action, which shows in the status of a task with no
+    /// warning. Empty when there is none.
+    std::string note;
+    /// @brief the typed_name of each channel with no scale that dropped the fraction of
+    /// a value.
+    std::set<std::string> truncated;
 };
 
 /// @brief a source that can be used to read data from a hardware device.
@@ -164,14 +179,15 @@ class ReadTask final : public driver::task::Task {
     RawCopier raw;
     /// @brief scales the readings of the inputs that have a curve.
     Scaler scaler;
-    /// @brief tares the scaled values.
-    Tare tare;
     /// @brief orders a start against a stop, so a stop never stops the hardware of a
     /// start that came after it. Never held while the command thread starts or stops
     /// the pipeline, since either can wait for the pipeline thread, which takes it.
     std::mutex run_mu;
     /// @brief handles communicating the task state back to the cluster.
     StatusHandler state;
+    /// @brief tares the scaled values. After state, since its thread answers through
+    /// it.
+    Tare tare;
     /// @brief how long the task retries a Core error before it shows a warning.
     x::telem::TimeSpan core_warning_delay;
 
@@ -260,7 +276,8 @@ class ReadTask final : public driver::task::Task {
                 this->waiting_warned = false;
                 this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
-            auto [err, warning] = this->internal->read(breaker, fr);
+            auto [err, warning, note, truncated] = this->internal->read(breaker, fr);
+            if (this->p.scaler.add_truncated(truncated)) this->show_scaling();
             // Three cases.
             // 1. We have an error, but it's temporary, so we trigger the breaker
             // by returning the error and  send a warning to start retrying at
@@ -289,8 +306,11 @@ class ReadTask final : public driver::task::Task {
                                  << warning.description;
                 this->logged_warning = warning;
                 this->p.state.send_warning(warning.message, warning.description);
+                this->p.state.set_note(note);
             } else {
                 this->forget_warning();
+                // The status without the warning shows the note.
+                this->p.state.set_note(note);
                 this->p.state.clear_warning();
             }
             this->process(fr);
@@ -300,8 +320,11 @@ class ReadTask final : public driver::task::Task {
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
             const auto inputs = this->internal->inputs();
-            name_data_types(cfg, channels_of(inputs));
+            const auto channels = channels_of(inputs);
+            name_data_types(cfg, channels);
+            name_units(cfg, channels);
             add_raw_channels(cfg, inputs);
+            state_units(cfg.units, cfg.channels, this->p.state.task);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
@@ -321,6 +344,7 @@ class ReadTask final : public driver::task::Task {
         const std::string &cmd_key,
         const bool propagate_state
     ) {
+        this->tare.end_run();
         if (stopped)
             this->state.error(this->source->internal->stop(), "Failed to stop task");
         if (propagate_state) this->state.send_stop(cmd_key);
@@ -329,18 +353,20 @@ class ReadTask final : public driver::task::Task {
 
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
-    /// caller to stub cluster communication during tests.
+    /// caller to stub cluster communication during tests. status_window is the shortest
+    /// time between two statuses that answer no command.
     explicit ReadTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         const x::breaker::Config &breaker_cfg,
         std::unique_ptr<Source> source,
-        const std::shared_ptr<driver::pipeline::WriterFactory> &factory
+        const std::shared_ptr<driver::pipeline::WriterFactory> &factory,
+        const x::telem::TimeSpan status_window = x::telem::SECOND
     ):
         raw(source->inputs()),
         scaler(source->inputs()),
-        tare(channels_of(source->inputs())),
-        state(ctx, task),
+        state(ctx, task, status_window),
+        tare(ctx, source->inputs(), state),
         core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),
         pipe(
@@ -382,13 +408,22 @@ public:
             this->start(cmd.key, cancel);
         else if (cmd.type == synnax::task::STOP_CMD_TYPE)
             this->stop(cmd.key, true);
-        else if (cmd.type == "tare")
-            this->tare.tare(cmd.args);
+        else if (cmd.type == TARE_CMD_TYPE)
+            this->tare.tare(cmd.key, cmd.args);
+        else if (cmd.type == CLEAR_TARE_CMD_TYPE)
+            this->tare.clear(cmd.key, cmd.args);
     }
+
+    /// @brief implements driver::task::Task.
+    void installed(const bool replaced) override { this->tare.installed(replaced); }
 
     /// @brief stops the task.
     void stop(const bool will_reconfigure) override {
-        if (will_reconfigure) this->state.close();
+        if (will_reconfigure) {
+            // A closed state sends no answers.
+            this->tare.end_run();
+            this->state.close();
+        }
         this->stop("", !will_reconfigure);
     }
 
@@ -421,8 +456,10 @@ public:
             // first.
             this->state.send_start(cmd_key);
         }
-        if (start_ok) this->pipe.start();
-        return start_ok;
+        if (!start_ok) return false;
+        this->tare.begin_run();
+        this->pipe.start();
+        return true;
     }
 
     /// @brief implements driver::task::Task.

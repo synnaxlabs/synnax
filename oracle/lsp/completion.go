@@ -44,6 +44,11 @@ var (
 			),
 		},
 		{
+			Label:  "const",
+			Kind:   protocol.CompletionItemKindKeyword,
+			Detail: protocol.NewOptional("Declare a list of constant values"),
+		},
+		{
 			Label:  "import",
 			Kind:   protocol.CompletionItemKindKeyword,
 			Detail: protocol.NewOptional("Import another schema file"),
@@ -185,6 +190,11 @@ var (
 			Detail: protocol.NewOptional("Retrieve requests can search the field"),
 		},
 		{
+			Label:  "sensitive",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("The field holds a secret, which errors hide"),
+		},
+		{
 			Label:  "patch",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Path actions can edit the field"),
@@ -278,6 +288,13 @@ var (
 			Label:  "max_samples_per_read",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Most samples in one read of a read config"),
+		},
+		{
+			Label: "lte",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Refuse a number field above another field on a save",
+			),
 		},
 		{
 			Label:  "max_bytes",

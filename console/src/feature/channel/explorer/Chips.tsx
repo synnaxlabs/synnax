@@ -18,6 +18,7 @@ import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { unique } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { Address } from "@/feature/channel/Address";
 import type { Line, Place } from "@/feature/channel/explorer/groups";
 import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
@@ -91,9 +92,6 @@ export const Sources = ({ places, highlight }: SourcesProps): ReactElement | nul
   );
 };
 
-// A port, such as "port0/line31". A node ID or a topic is longer.
-const SHORT_ADDRESS = 14;
-
 const describe = ({ device, address, disabled }: Place): string => {
   const text = [device?.name, address].filter(Boolean).join(" ");
   return disabled ? `${text}, disabled in its task` : text;
@@ -105,7 +103,7 @@ interface PlacesProps extends HighlightProps, Pick<Line, "places"> {
 }
 
 /**
- * The device and the port of a channel, such as "DAQ left ai0". Several ports or
+ * The device and the port of a channel, such as "DAQ left ai0". Several addresses or
  * devices show as their count.
  */
 export const Places = ({
@@ -124,7 +122,7 @@ export const Places = ({
   const shown = short || devices.length > 1 ? undefined : first.device;
   let { address } = first;
   if (devices.length > 1) address = `${devices.length} devices`;
-  else if (known.length > 1) address = `${known.length} ports`;
+  else if (known.length > 1) address = `${known.length} addresses`;
   if (shown == null && address === "") return null;
   const disabled = places.every(({ disabled }) => disabled);
   return (
@@ -153,23 +151,7 @@ export const Places = ({
           </>
         )}
         {address !== "" && (
-          <span
-            className={CSS.cls(
-              CSS.BE(B, "address"),
-              address.length > SHORT_ADDRESS && CSS.BEM(B, "address", "long"),
-            )}
-          >
-            <Text.Text
-              el="bdi"
-              level="small"
-              color={11}
-              weight={500}
-              overflow="nowrap"
-              highlight={highlight}
-            >
-              {address}
-            </Text.Text>
-          </span>
+          <Address address={address} color={11} weight={500} highlight={highlight} />
         )}
       </span>
     </Tooltip.Dialog>

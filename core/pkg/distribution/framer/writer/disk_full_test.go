@@ -152,8 +152,10 @@ var _ = Describe("Writes on a full disk", func() {
 				transfers.Add(int64(len(u.Transfers)))
 			}))
 			seen := make(set.Set[telem.Alignment])
-			for second := telem.TimeStamp(10); second < 19; second++ {
-				db.full.Store(second >= 13 && second < 16)
+			for second := telem.TimeStamp(10); second < 22; second++ {
+				db.full.Store(
+					second >= 13 && second < 16 || second >= 18 && second < 20,
+				)
 				Expect(write(waiting, second)).To(BeFalse())
 				Expect(write(w, second)).To(BeTrue())
 				values, at := streamed(ctx)
@@ -166,7 +168,7 @@ var _ = Describe("Writes on a full disk", func() {
 				}
 			}
 			Expect(transfers.Load()).To(BeZero())
-			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 20, 21}))
 		},
 		Entry("with auto commit", func(cfg *writer.Config) {
 			cfg.EnableAutoCommit = new(true)

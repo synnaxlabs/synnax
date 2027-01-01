@@ -10,8 +10,6 @@
 export * from "@/feature/ethercat/device/hardware";
 export * as Identifier from "@/feature/ethercat/device/identifier";
 export * from "@/feature/ethercat/device/queries";
-export * from "@/feature/ethercat/device/replace";
-export * from "@/feature/ethercat/device/Replacements";
 export * from "@/feature/ethercat/device/SelectSlave";
 export * from "@/feature/ethercat/device/SettingInput";
 export * as Settings from "@/feature/ethercat/device/settings";

@@ -203,6 +203,25 @@ TEST(ModbusChannels, OutputRegisterResolvesDeviceOrder) {
     EXPECT_TRUE(overridden.words_swapped);
 }
 
+/// @brief it should read the commands of each output in the unit of its channel.
+TEST_F(ModbusWriteTest, testReadsCommandsInTheUnitsOfItsChannels) {
+    this->reg_ch.unit = "psi";
+    ASSERT_NO_FATAL_FAILURE(this->setup_task_config());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
+    const WriteTaskSink sink(this->devs, std::move(*this->cfg));
+    EXPECT_EQ(
+        sink.streamer_config().units,
+        (synnax::framer::Units{
+            {this->coil_ch.key, {}},
+            {this->reg_ch.key,
+             {.key = this->reg_ch.unit_key,
+              .text = "psi",
+              .first_key = this->reg_ch.unit_key,
+              .first_text = "psi"}},
+        })
+    );
+}
+
 /// @brief it should write coil and register values to Modbus device.
 TEST_F(ModbusWriteTest, testBasicWrite) {
     this->setup_task_config();
@@ -429,16 +448,16 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 42);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
 
     wt->stop("stop_cmd", true);
 
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -513,8 +532,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 /// one.
 TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg = write_config(
@@ -565,7 +583,7 @@ TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
     EXPECT_EQ(warning.message, "Failed to write commands");
     EXPECT_EQ(
         warning.description,
-        coil_ch.name +
+        "Channel " + coil_ch.name +
             " (coils 0): Slave device or server failure. Check the device, then send "
             "the command again."
     );
@@ -622,8 +640,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
 /// @brief it should split coil and register writes at the write limits of the server.
 TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
@@ -664,8 +681,7 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
 TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     this->reg_ch.data_type = x::telem::FLOAT32_T;
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
@@ -776,8 +792,7 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
 /// a register bit share to each of them, as the data type of each.
 TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg = write_config(
@@ -806,8 +821,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
 /// command as its own data type.
 TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto cmd_ch = create_virtual_channel(

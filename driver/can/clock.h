@@ -18,9 +18,9 @@
 namespace driver::can {
 /// @brief CLOCK_WINDOW is how often an AdapterClock fits its estimate again, and how
 /// long it takes to move onto the new one.
-const x::telem::TimeSpan CLOCK_WINDOW = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan CLOCK_WINDOW = x::telem::SECOND;
 /// @brief CLOCK_JUMP is the error past which the clock of an adapter jumped.
-const x::telem::TimeSpan CLOCK_JUMP = 100 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan CLOCK_JUMP = 100 * x::telem::MILLISECOND;
 
 /// @brief AdapterClock turns the times of the clock of an adapter into host times. It
 /// estimates the offset and the drift between the two clocks from the frames that

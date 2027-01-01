@@ -19,6 +19,8 @@ import { Access, Rack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/device";
+import { useDeleteModal } from "@/feature/rack/Delete";
+import { listDevices } from "@/feature/rack/devices";
 import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
@@ -64,14 +66,6 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
     </PTree.Item>
   );
 };
-
-const useDelete = Tree.createUseDelete({
-  type: "Driver",
-  plural: "Drivers",
-  icon: "Rack",
-  useUpdate: Rack.useDelete,
-  convertKey: Number,
-});
 
 /** Creating an automation on a Driver creates an Arc, a task, and a status. */
 const BOUND_ARC_TYPES = [
@@ -119,7 +113,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasDeviceCreatePermission = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
-  const handleDelete = useDelete(props);
+  const openDelete = useDeleteModal();
   const resources = Tree.useResources(state, ids);
   const first = resources[0];
   const rename = useRename();
@@ -169,7 +163,9 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
       )}
       <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
+      {hasDeletePermission && (
+        <ContextMenu.DeleteItem onClick={() => openDelete({ racks: resources })} />
+      )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
     </ContextMenu.Menu>
@@ -211,91 +207,7 @@ const TreeItem = Tree.createItem({
   typeName: "Driver",
   children: ({ client, id }) => [
     Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-    Tree.createSource(
-      client.ni.chassis,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("ni_chassis"),
-    ),
-    Tree.createSource(
-      client.ni.devices,
-      { where: { rack: { eq: Number(id.key) }, nested: false, grouped: false } },
-      Tree.toResource("ni_device"),
-    ),
-    Tree.createSource(
-      client.opcua.servers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("opcua_server"),
-    ),
-    Tree.createSource(
-      client.mqtt.brokers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("mqtt_broker"),
-    ),
-    Tree.createSource(
-      client.kafka.clusters,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("kafka_cluster"),
-    ),
-    Tree.createSource(
-      client.sift.environments,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("sift_environment"),
-    ),
-    Tree.createSource(
-      client.http.servers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("http_server"),
-    ),
-    Tree.createSource(
-      client.ethercat.masters,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("ethercat_master"),
-    ),
-    Tree.createSource(
-      client.labjack.devices,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("labjack_device"),
-    ),
-    Tree.createSource(
-      client.logix.controllers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("logix_controller"),
-    ),
-    Tree.createSource(
-      client.modbus.servers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("modbus_server"),
-    ),
-    Tree.createSource(
-      client.tcp.servers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("tcp_server"),
-    ),
-    Tree.createSource(
-      client.serial.ports,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("serial_port"),
-    ),
-    Tree.createSource(
-      client.udp.sockets,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("udp_socket"),
-    ),
-    Tree.createSource(
-      client.websocket.servers,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("websocket_server"),
-    ),
-    Tree.createSource(
-      client.rtsp.cameras,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
-      Tree.toResource("rtsp_camera"),
-    ),
-    Tree.createSource(
-      client.can.buses,
-      { where: { rack: { eq: Number(id.key) } } },
-      Tree.toResource("can_bus"),
-    ),
+    ...listDevices(client, { rack: { eq: Number(id.key) }, grouped: false }),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&
