@@ -213,6 +213,54 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		)
 
 		DescribeTable(
+			"Should report a value that the block knows",
+			func(
+				ctx SpecContext,
+				content string,
+				severity protocol.DiagnosticSeverity,
+				message string,
+			) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-known-value"),
+					content,
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).To(HaveLen(1))
+				Expect(diags[0].Severity).To(Equal(severity))
+				Expect(diags[0].Message).To(Equal(protocol.String(message)))
+			},
+			Entry(
+				"that does not fit in its unit",
+				"y i8 min := 3\nx i8 s := y\nreturn sensor * f32(x)",
+				protocol.DiagnosticSeverityWarning,
+				"unit precision loss: 3 min is 180 s, which overflows i8",
+			),
+			Entry(
+				"by a factor above the maximum of its type",
+				"y i8 K := 1\ny = 2\nx i8 pK := y\nreturn sensor * f32(x)",
+				protocol.DiagnosticSeverityWarning,
+				"unit precision loss: each value in K except 0 overflows i8 in pK",
+			),
+			Entry(
+				"that overflows its type",
+				"x i8 := 100 + 28\nreturn sensor * f32(x)",
+				protocol.DiagnosticSeverityError,
+				"constant overflow: 128 overflows i8",
+			),
+			Entry(
+				"that is the negative of an unsigned series",
+				"s series u8 := -[0, 1]\nreturn sensor * f32(s[0])",
+				protocol.DiagnosticSeverityError,
+				"invalid operand: operator - not supported for type series u8",
+			),
+		)
+
+		DescribeTable(
 			"Should place a parse error at the end of an unfinished last line",
 			func(ctx SpecContext, content string, end protocol.Position) {
 				client := &MockClient{}

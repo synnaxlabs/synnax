@@ -21,8 +21,8 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/analyzer"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
-	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -685,7 +685,7 @@ func (s *Server) analyzeFunctionBlock(
 	}
 	analyze := func(root *symbol.Symbol) (ir.IR, diagnostics.Diagnostics) {
 		aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
-		statement.AnalyzeFunctionBody(aCtx)
+		analyzer.AnalyzeFunctionBody(aCtx)
 		return ir.IR{Symbols: aCtx.Scope},
 			*parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	}
