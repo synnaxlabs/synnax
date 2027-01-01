@@ -150,7 +150,7 @@ const Filled = (props: VesselProps): ReactElement => {
   const wall = theme.symbolColor(t, stroke);
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
-  const { outer, covers, coverPath, below } = geometry;
+  const { outer, covers, coverPath } = geometry;
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = Level.use({
     aetherKey: nodeKey,
@@ -227,7 +227,7 @@ const Filled = (props: VesselProps): ReactElement => {
           notation={notation}
           redline={stripped ? redline : undefined}
           onOffNominalChange={setPastStrip}
-          layout={`${dims.width} ${dims.height} ${below} ${scale?.gap} ${scale?.width}`}
+          layout={`${dims.width} ${dims.height}`}
         />
       )}
       {scale != null && (

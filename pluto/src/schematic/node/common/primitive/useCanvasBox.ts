@@ -50,6 +50,21 @@ const measure = (el: HTMLElement, root: HTMLElement): box.Box => {
   );
 };
 
+// moversOf returns what can move el when it resizes: each element from el up to the
+// root, and what shares a holder with one of them. A holder kept open by its minimum
+// size, such as a slot, does not resize when an item in it grows.
+const moversOf = (el: HTMLElement, root: HTMLElement): Element[] => {
+  const movers: Element[] = [root];
+  let at: Element = el;
+  while (at !== root && at.parentElement != null) {
+    const holder: Element = at.parentElement;
+    if (holder === root) movers.push(at);
+    else movers.push(...holder.children);
+    at = holder;
+  }
+  return movers;
+};
+
 export interface UseCanvasBoxReturn<E extends HTMLElement> {
   /** ref takes the element to measure. */
   ref: RefCallback<E>;
@@ -60,8 +75,8 @@ export interface UseCanvasBoxReturn<E extends HTMLElement> {
 
 /**
  * useCanvasBox measures where an element sits in a symbol, so the worker can draw into
- * it. It measures again when the element, the symbol, or anything between them resizes,
- * and when layout changes.
+ * it. It measures again when the element, the symbol, or anything between or beside
+ * them resizes, and when layout changes.
  * @param position - The node's position. The symbol's root must sit at it.
  * @param layout - Names what places the element with no resize, such as the insets of
  * the body it sits beside.
@@ -73,12 +88,12 @@ export const useCanvasBox = <E extends HTMLElement>(
 ): UseCanvasBoxReturn<E> => {
   const [offset, setOffset] = useState<box.Box>(box.ZERO);
   const disconnectRef = useRef<(() => void) | null>(null);
-  const updateRef = useRef<(() => void) | null>(null);
+  const relayoutRef = useRef<(() => void) | null>(null);
   const layoutRef = useRef(layout);
   const ref = (el: E | null): void => {
     disconnectRef.current?.();
     disconnectRef.current = null;
-    updateRef.current = null;
+    relayoutRef.current = null;
     if (el == null) return;
     const root = rootOf(el);
     const update = (): void => {
@@ -86,13 +101,15 @@ export const useCanvasBox = <E extends HTMLElement>(
       setOffset((prev) => (box.equals(prev, next) ? prev : next));
     };
     const observer = new ResizeObserver(update);
-    // A sibling that grows moves the element without resizing it, but resizes what
-    // holds both, such as a slot or the root.
-    for (let at: HTMLElement | null = el; at != null; at = at.parentElement) {
-      observer.observe(at);
-      if (at === root) break;
-    }
-    updateRef.current = update;
+    const watch = (): void => {
+      observer.disconnect();
+      for (const mover of moversOf(el, root)) observer.observe(mover);
+    };
+    watch();
+    relayoutRef.current = () => {
+      watch();
+      update();
+    };
     disconnectRef.current = () => observer.disconnect();
   };
   useLayoutEffect(() => {
@@ -100,7 +117,7 @@ export const useCanvasBox = <E extends HTMLElement>(
     // would lay the page out once per symbol.
     if (layoutRef.current === layout) return;
     layoutRef.current = layout;
-    updateRef.current?.();
+    relayoutRef.current?.();
   }, [layout]);
   return { ref, box: box.translate(offset, position) };
 };

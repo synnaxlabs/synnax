@@ -651,7 +651,7 @@
   ticks, on the side of the numbers, and its arrow points at the bar. It takes no added
   room, and with no ticks it sits right beside the bar.
 - The scale leaves out a number that a pipe crosses. A person can turn all its numbers
-  off on a crowded schematic, which takes the scale from about 40 px to 12 px.
+  off on a crowded schematic, which takes the scale from about 40 px to 15 px.
 - The number is an item of the tank in the box of a readout. It starts in the center,
   with the scale on or off, or above a tank that is less than 100 px wide. It snaps as
   the readout of a symbol does, and also over and under the scale. With the scale off,

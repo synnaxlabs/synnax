@@ -552,7 +552,7 @@ describe("Schematic.Node.channelsOf", () => {
     ).toEqual([12]);
   });
 
-  it.each(["gauge", "scale"] as const)(
+  it.each(["gauge", "scale", "tank"] as const)(
     "should return the target of a %s after its value",
     (variant) => {
       const channelsOf = (targetChannel: number) =>

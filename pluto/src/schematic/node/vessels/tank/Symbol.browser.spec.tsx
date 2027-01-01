@@ -34,6 +34,7 @@ import { Node } from "@/schematic/node";
 import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { gauge } from "@/vis/gauge/aether";
 import { level } from "@/vis/level/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { value } from "@/vis/value/aether";
@@ -535,6 +536,7 @@ describe("Tank number", () => {
     };
     const registry = {
       ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
+      ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
       ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
         boxes.number = s.box;
       }),
@@ -634,6 +636,52 @@ describe("Tank number", () => {
     await expectLevel(container, boxes);
     const { top } = rectOf(container, READING);
     change.name("Liquid oxygen tank on the north side of the stand");
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).top).toBeGreaterThan(top + 4),
+    );
+    await expectLevel(container, boxes);
+  });
+
+  it("should follow its box when the scale leaves its side", async () => {
+    const { container, boxes, change } = await renderNumber({
+      scaleVisible: true,
+      scaleSide: "right",
+      places: {
+        items: [{ item: "readout", side: "right", nudge: xy.ZERO }],
+        sides: [],
+      },
+    });
+    const expectInBox = async (): Promise<void> =>
+      await vi.waitFor(() =>
+        expect(box.left(boxes.number)).toBeCloseTo(rectOf(container, READING).left, 1),
+      );
+    await expectInBox();
+    const { left } = rectOf(container, READING);
+    change.config({ scaleSide: "left" });
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).left).toBeLessThan(left - 4),
+    );
+    await expectInBox();
+  });
+
+  it("should follow its box when a name over it wraps beside the tank", async () => {
+    const { container, boxes, change } = await renderNumber({
+      redline: LIMITS,
+      label: { maxInlineSize: 60 },
+      places: {
+        items: [
+          { item: "label", side: "right", nudge: xy.ZERO },
+          { item: "readout", side: "right", nudge: xy.ZERO },
+        ],
+        sides: [{ side: "right", direction: "y" }],
+      },
+    });
+    // The name is at its full width, so more of it grows only its height. The slot is
+    // as tall as the tank, so it does not resize.
+    change.name("Liquid oxygen tank");
+    await expectLevel(container, boxes);
+    const { top } = rectOf(container, READING);
+    change.name("Liquid oxygen tank on the north side");
     await vi.waitFor(() =>
       expect(rectOf(container, READING).top).toBeGreaterThan(top + 4),
     );

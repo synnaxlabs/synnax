@@ -14,3 +14,6 @@ topic: Schematic symbols
     the numbers of the scale.
   - `redline` and `target_channel` hold the limits and the target of the scale.
   - `axis_color`, `text_color`, and `level` are gone.
+- Python: `synnax.schematic.ScaleIndicatorConfig` is removed.
+  `synnax.vis.BoundedTelemConfig` holds the fields that a tank, a gauge, and a scale
+  share.

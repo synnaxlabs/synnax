@@ -682,7 +682,7 @@ export const Grid: FC<GridProps> = ({
     scale,
     onChange: (next) => onPlacesChange?.({ places: next }),
   });
-  const slots = Places.layoutKey(sides);
+  const slots = `${bodyLayout}|${Places.layoutKey(sides)}`;
   const floats = items.filter(
     ({ floating, itemKey }) => floating === true && !Places.holds(sides, itemKey),
   );

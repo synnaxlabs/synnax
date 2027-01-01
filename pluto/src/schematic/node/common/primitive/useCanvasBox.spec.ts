@@ -209,6 +209,33 @@ describe("Primitive.useCanvasBox", () => {
     expect(result.current.box).toEqual(box.translate(CONTENT, by));
   });
 
+  // The minimum size of a slot keeps it open, so an item in it grows alone.
+  it.each([
+    ["sits beside it", false],
+    ["joins its slot later", true],
+  ])("should measure again when an item that %s grows", async (_, later) => {
+    const { el, slot, shift } = createSlotted();
+    const item = document.createElement("div");
+    define(item, { offsetWidth: WIDTH, offsetHeight: HEIGHT });
+    if (!later) slot.prepend(item);
+    const { result, rerender } = renderHook(
+      ({ layout }) => Primitive.useCanvasBox(undefined, layout),
+      { initialProps: { layout: "readout" } },
+    );
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    if (later) {
+      slot.prepend(item);
+      rerender({ layout: "label readout" });
+    }
+    const by = xy.construct(0, 20);
+    shift(by);
+    item.style.height = "90px";
+    await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
+  });
+
   it("should leave the first layout to the browser on mount", () => {
     const read = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
     onTestFinished(() => read.mockRestore());

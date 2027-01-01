@@ -512,6 +512,57 @@ describe("Tank units", () => {
   });
 });
 
+describe("Tank target", () => {
+  const client = createTestClient();
+
+  it.each([
+    ["say that its target is deleted while its scale shows", true, 1],
+    ["say nothing of a deleted target with its scale off", false, 0],
+  ])("should %s", async (_, scaleVisible, badges) => {
+    const [gone, kept] = await client.channels.create(
+      ["gone", "kept"].map((name) => ({
+        name: `${name}_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      })),
+    );
+    await client.channels.delete(gone.key);
+    const wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: REGISTRY,
+    });
+    const tank = (channel: channel.Key, scaleVisible: boolean): ReactElement => (
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="react-flow__node" data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                targetChannel: gone.key,
+                scaleVisible,
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>
+    );
+    const badge = { name: "Deleted channel" };
+    const { findByRole, queryAllByRole, rerender } = render(tank(gone.key, false), {
+      wrapper,
+    });
+    // The badge of its own deleted channel shows that the tank knows what is deleted.
+    await findByRole("img", badge);
+    rerender(tank(kept.key, scaleVisible));
+    await waitFor(() => expect(queryAllByRole("img", badge)).toHaveLength(badges));
+  });
+});
+
 describe("Tank.Preview", () => {
   const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
