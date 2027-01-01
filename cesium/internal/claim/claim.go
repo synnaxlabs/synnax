@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,17 +19,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrHeld marks the refusal of an open, a hold, or a resize that reaches a time range
-// another writer holds.
+// ErrHeld marks the refusal of a writer or a commit that reaches a time range that
+// another writer or a delete holds.
 var ErrHeld = errors.New("held by another writer")
 
-// HeldError refuses an open, a hold, or a resize that reaches a region or a hold. It
-// matches ErrHeld, and a refused resize also matches validate.ErrValidation.
+// HeldError refuses a writer or a commit that reaches the claim of another writer or of
+// a delete. It matches ErrHeld, and a refused commit also matches
+// validate.ErrValidation.
 type HeldError struct {
-	// TimeRange is the time range of the region or the hold.
+	// TimeRange is the time range that the claim holds.
 	TimeRange telem.TimeRange
-	// Holders holds the Config.Holder of each claim of the region, in no set order. It
-	// is empty for a hold.
+	// Holders holds the WriterConfig.Holder of the writer of the claim. It is empty for
+	// the claim of a delete.
 	Holders []any
 	// Reached is the part of the refused time range that TimeRange holds.
 	Reached telem.TimeRange
@@ -37,7 +38,8 @@ type HeldError struct {
 }
 
 // NewHeldError returns the refusal of refused, which a claim of timeRange with holders
-// reaches. The refusal of a resize also matches validate.ErrValidation.
+// reaches. With resize set, as for a commit, the refusal also matches
+// validate.ErrValidation.
 func NewHeldError(
 	timeRange, refused telem.TimeRange,
 	holders []any,

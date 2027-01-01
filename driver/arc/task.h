@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -331,8 +331,7 @@ class Task final : public task::Task {
     /// has no control state.
     std::unique_ptr<blocked::Tracker> blocked;
     std::unique_ptr<pipeline::Control> control;
-    /// @brief the keys of the channels that carry the changes that can change the
-    /// calculations.
+    /// @brief the channels that carry the changes that can change the calculations.
     struct Signals {
         synnax::channel::Channel channel_set;
         synnax::channel::Channel channel_delete;
