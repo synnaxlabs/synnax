@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,7 @@ type Conversion struct {
 	up, down float64
 	// from and to are the zeros of the two units, or 0 when the ratio alone converts.
 	from, to float64
-	// offset is how far apart the two zeros are, in the new unit.
+	// offset is what zero in the old unit is in the new unit.
 	offset float64
 }
 
@@ -42,7 +42,7 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	// with one zero convert by the ratio alone.
 	shift := to.Zero - from.Zero*c.up/c.down
 	if math.Abs(shift) > 1e-12*math.Abs(to.Zero) {
-		c.from, c.to, c.offset = from.Zero, to.Zero, math.Abs(shift)
+		c.from, c.to, c.offset = from.Zero, to.Zero, shift
 	}
 	return c, true
 }
@@ -62,35 +62,20 @@ func Converts(from, to string) bool {
 	return ok
 }
 
-// maxStray is how far stray digits can move an answer, as a share of its size. Over each
-// pair of units, they moved no round answer by more than 4e-16.
-const maxStray = 1e-15
+// As shares of a size: how far stray digits can move an answer, and half a step of a
+// float32 sample, within which the sample can stand for the exact value.
+const maxStray, halfStep32 = 1e-15, 0x1p-24
 
-// raw returns v in the new unit, with stray digits.
-func (c Conversion) raw(v float64) float64 {
-	return (v-c.from)*c.up/c.down + c.to
-}
-
-// value returns v in the new unit. An answer that is a whole number has no stray digits,
-// so 4.1 bar is 410 kPa, and not 409.99999999999994, which an integer cuts to 409.
-func (c Conversion) value(v float64) float64 {
-	next := c.raw(v)
+// value returns v in the new unit. halfStep is halfStep32 for a float32 sample, else 0.
+// A whole answer has no stray digits: 4.1 bar is 410 kPa, and not 409.99999999999994.
+func (c Conversion) value(v, halfStep float64) float64 {
+	next := (v-c.from)*c.up/c.down + c.to
 	whole := math.RoundToEven(next)
-	if math.Abs(next-whole) <= maxStray*(math.Abs(whole)+c.offset) {
+	stray := maxStray * (math.Abs(whole) + math.Abs(c.offset))
+	if math.Abs(next-whole) <= stray+halfStep*math.Abs(whole-c.offset) {
 		return whole
 	}
 	return next
-}
-
-// value32 does what value does for a float32 sample, which is only near a number such as
-// 4.2. The answer is the whole number when that one is the same sample in the old unit.
-func (c Conversion) value32(v float32) float32 {
-	next := c.raw(float64(v))
-	whole := math.RoundToEven(next)
-	if float32((whole-c.to)*c.down/c.up+c.from) == v {
-		return float32(whole)
-	}
-	return float32(next)
 }
 
 // Measures reports whether samples of dt can have a unit. Every number type can. Text,
@@ -151,13 +136,12 @@ func convert[S telem.NumericSample, T float32 | float64](
 	s.DataType = telem.InferDataType[T]()
 	s.Data = make([]byte, len(src)*int(s.DataType.Density()))
 	dst := unsafe.CastSlice[byte, T](s.Data)
-	isFloat32 := s.DataType == telem.Float32T
+	var halfStep float64
+	if s.DataType == telem.Float32T {
+		halfStep = halfStep32
+	}
 	for i, v := range src {
-		if isFloat32 {
-			dst[i] = T(c.value32(float32(v)))
-		} else {
-			dst[i] = T(c.value(float64(v)))
-		}
+		dst[i] = T(c.value(float64(v), halfStep))
 	}
 	return s
 }

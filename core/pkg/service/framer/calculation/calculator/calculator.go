@@ -473,7 +473,8 @@ func loadOnce(cfg Config) func(
 		if !ok {
 			var err error
 			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err == nil {
-				parts, err = convertParts(ctx, cfg, inputs[i], parts)
+				dt := channel.TypeOf(inputs[i], cfg.Module.Calculation.Units)
+				parts, err = convertParts(ctx, cfg.Units, key, dt, parts)
 			}
 			if err != nil {
 				parts = nil
@@ -500,23 +501,20 @@ func loadOnce(cfg Config) func(
 	}
 }
 
-// convertParts returns parts, stored samples of ch whose stamps rise, in the unit and
-// then the data type that the calculation reads ch in. It returns only those after the
-// last one that does not convert. Of a part that holds such a sample, it keeps the last
-// sample at most.
+// convertParts returns parts, stored samples of the channel with key whose stamps rise,
+// in the unit of r and then as dt, and only those after the last one that does not
+// convert. Of a part that holds a sample that is no dt, it keeps the last one at most.
 func convertParts(
 	ctx context.Context,
-	cfg Config,
-	ch channel.Channel,
+	r *framer.UnitReader,
+	key channel.Key,
+	dt telem.DataType,
 	parts []stljoin.Part,
 ) ([]stljoin.Part, error) {
-	dt := channel.TypeOf(ch, cfg.Module.Calculation.Units)
 	kept := make([]stljoin.Part, 0, len(parts))
 	for _, p := range parts {
-		if cfg.Units != nil {
-			fr, mixed, err := cfg.Units.ConvertStrict(
-				ctx, frame.NewUnary(ch.Key(), p.Data),
-			)
+		if r != nil {
+			fr, mixed, err := r.ConvertStrict(ctx, frame.NewUnary(key, p.Data))
 			if err != nil {
 				return nil, err
 			}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,9 +105,10 @@ export const differ = (a: string, b: string): boolean => {
   );
 };
 
-// How far stray digits can move an answer, as a share of its size. Over each pair of
-// units, they moved no round answer by more than 4e-16.
+// As shares of a size: how far stray digits can move an answer, and half a step of a
+// float32 sample, within which the sample can stand for the exact value.
 const MAX_STRAY = 1e-15;
+const HALF_STEP_32 = 2 ** -24;
 
 // The most digits that a person types in a setting, and how far a conversion there and
 // back can move it, as a share of its size.
@@ -183,13 +184,17 @@ export class Conversion {
   }
 
   /**
-   * @returns value in the new unit. An answer that is a whole number has no stray
-   * digits, so 4.1 bar is 410 kPa, and not 409.99999999999994.
+   * @param dataType - The data type that stored value, if one did.
+   * @returns value in the new unit. A whole answer has no stray digits: 4.1 bar is 410
+   * kPa, and not 409.99999999999994.
    */
-  value(value: number): number {
+  value(value: number, dataType?: DataType): number {
     const next = ((value - this.fromZero) * this.up) / this.down + this.toZero;
     const whole = Math.round(next);
-    const stray = MAX_STRAY * (Math.abs(whole) + Math.abs(this.offset));
+    const halfStep = dataType?.equals(DataType.FLOAT32) ? HALF_STEP_32 : 0;
+    const stray =
+      MAX_STRAY * (Math.abs(whole) + Math.abs(this.offset)) +
+      halfStep * Math.abs(whole - this.offset);
     return Math.abs(next - whole) <= stray ? whole : next;
   }
 

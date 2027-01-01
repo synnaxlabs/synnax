@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,10 +40,9 @@ Conversion::Conversion(
     const double up,
     const double down,
     const double from,
-    const double to,
-    const double offset
+    const double to
 ):
-    up(up), down(down), from(from), to(to), offset(offset) {}
+    up(up), down(down), from(from), to(to), offset(to - from * up / down) {}
 
 std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) {
     if (from.kind != to.kind) return std::nullopt;
@@ -54,8 +53,8 @@ std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) 
     // with one zero convert by the ratio alone.
     const auto shift = to.zero - from.zero * up / down;
     if (std::abs(shift) > 1e-12 * std::abs(to.zero))
-        return Conversion(up, down, from.zero, to.zero, std::abs(shift));
-    return Conversion(up, down, 0, 0, 0);
+        return Conversion(up, down, from.zero, to.zero);
+    return Conversion(up, down, 0, 0);
 }
 
 bool measures(const telem::DataType &dt) {
@@ -64,16 +63,14 @@ bool measures(const telem::DataType &dt) {
 
 telem::Series Conversion::series(const telem::Series &s) const {
     if (!measures(s.data_type())) return s.shallow_copy();
-    const auto is_float32 = s.data_type() == telem::FLOAT32_T;
     auto [out, err] = telem::convert(
         s,
-        is_float32 ? telem::FLOAT32_T : telem::FLOAT64_T
+        s.data_type() == telem::FLOAT32_T ? telem::FLOAT32_T : telem::FLOAT64_T
     );
     // A float holds every number, so the change of type cannot fail.
     if (err) throw std::runtime_error(err.message());
-    out.map_inplace([this, is_float32](const double v) {
-        return is_float32 ? this->value32(v) : this->value(v);
-    });
+    const auto half_step = out.data_type() == telem::FLOAT32_T ? HALF_STEP_32 : 0;
+    out.map_inplace([&](const double v) { return this->value(v, half_step); });
     return std::move(out);
 }
 }

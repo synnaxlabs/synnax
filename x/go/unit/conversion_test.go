@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -209,8 +209,10 @@ var _ = Describe("Conversion", func() {
 			Entry("below it", float32(4.2), "bar", "kPa", float32(420)),
 			Entry("above it", float32(4.3), "bar", "kPa", float32(430)),
 			Entry("with an offset", float32(33.8), "°F", "°C", float32(1)),
-			Entry("but keep the sample next to a whole number",
-				float32(1.9999999), "bar", "kPa", float32(199.99998)),
+			Entry("half a step of the sample from it",
+				float32(1.9999999), "bar", "kPa", float32(200)),
+			Entry("but keep a fraction that is further from it",
+				float32(118.149979), "K", "°F", float32(-247.000046)),
 		)
 
 		It("Should convert the zero of a temperature", func() {

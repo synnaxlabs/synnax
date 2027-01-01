@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,32 +38,26 @@ constexpr std::uint16_t NAMED_KEY = 65534;
 
 /// @brief turns values in one unit into another unit.
 class Conversion {
-    /// @brief how far stray digits can move an answer, as a share of its size. Over each
-    /// pair of units, they moved no round answer by more than 4e-16.
-    static constexpr double MAX_STRAY = 1e-15;
+    /// @brief as shares of a size: how far stray digits can move an answer, and half a
+    /// step of a float32 sample, within which the sample can stand for the exact value.
+    static constexpr double MAX_STRAY = 1e-15, HALF_STEP_32 = 0x1p-24;
     /// @brief the ratio of the two sizes. One number for both would add stray digits to
     /// a round answer, such as 3 ft in inches.
     double up, down;
     /// @brief the zeros of the two units, or 0 when the ratio alone converts.
     double from, to;
-    /// @brief how far apart the two zeros are, in the new unit.
+    /// @brief what zero in the old unit is in the new unit.
     double offset;
 
-    Conversion(double up, double down, double from, double to, double offset);
+    Conversion(double up, double down, double from, double to);
 
-    /// @returns v in the new unit, with stray digits.
-    [[nodiscard]] double raw(const double v) const {
-        return (v - this->from) * this->up / this->down + this->to;
-    }
-
-    /// @brief does what value does for a float32 sample, which is only near a number
-    /// such as 4.2. The answer is the whole number when that one is the same sample in
-    /// the old unit.
-    [[nodiscard]] double value32(const double v) const {
-        const auto next = this->raw(v);
+    /// @param half_step HALF_STEP_32 for a float32 sample, and 0 for any other.
+    [[nodiscard]] double value(const double v, const double half_step) const {
+        const auto next = (v - this->from) * this->up / this->down + this->to;
         const auto whole = std::nearbyint(next);
-        const auto back = (whole - this->to) * this->down / this->up + this->from;
-        return static_cast<float>(back) == static_cast<float>(v) ? whole : next;
+        const auto stray = MAX_STRAY * (std::abs(whole) + std::abs(this->offset)) +
+                           half_step * std::abs(whole - this->offset);
+        return std::abs(next - whole) <= stray ? whole : next;
     }
 
 public:
@@ -72,14 +66,9 @@ public:
     [[nodiscard]] static std::optional<Conversion>
     between(const Unit &from, const Unit &to);
 
-    /// @returns v in the new unit. An answer that is a whole number has no stray digits,
-    /// so 4.1 bar is 410 kPa, and not 409.99999999999994, which an integer cuts to 409.
-    [[nodiscard]] double value(const double v) const {
-        const auto next = this->raw(v);
-        const auto whole = std::nearbyint(next);
-        const auto stray = MAX_STRAY * (std::abs(whole) + this->offset);
-        return std::abs(next - whole) <= stray ? whole : next;
-    }
+    /// @returns v in the new unit. A whole answer has no stray digits: 4.1 bar is 410
+    /// kPa, and not 409.99999999999994.
+    [[nodiscard]] double value(const double v) const { return this->value(v, 0); }
 
     /// @returns s with its samples in the new unit, in a new buffer. A float32 series
     /// stays float32, and any other number type becomes float64, so no fraction is
