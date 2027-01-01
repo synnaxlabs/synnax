@@ -5047,6 +5047,72 @@ describe("actions.Controller", () => {
           expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
         });
 
+        it("runs only for the docs with a large frame in a batch", async () => {
+          const { docs, controller, listener } = setup();
+          prime(docs, "k", { a: 0 });
+          prime(docs, "other", { a: 0 });
+          const seen: unknown[] = [];
+          for (const key of ["k", "other"])
+            controller.onPrepare(async (next) => {
+              seen.push([key, next]);
+              await Promise.resolve();
+            }, key);
+          await listener.onChange([
+            { key: "other", dispatchKey: "r-1", seq: 1, actions: [set("a", 1)] },
+            { key: "k", dispatchKey: "r-2", seq: 2, actions: many(1) },
+            { key: "k", dispatchKey: "r-3", seq: 3, actions: [set("a", 2)] },
+          ]);
+          expect(seen).toEqual([["k", { values: { a: 2, ...values(1) } }]]);
+          expect(docs.get("k")).toBe((seen as [string, unknown][])[0][1]);
+          expect(docs.get("other")).toEqual({ values: { a: 1 } });
+        });
+
+        it("does not run while this client has an unconfirmed edit", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", [set("a", 5)]);
+          await receive(1, many(1));
+          expect(docs.get("k")).toEqual({ values: { ...values(1), a: 5 } });
+          expect(handler).not.toHaveBeenCalled();
+          calls[0].resolve();
+          await dispatched;
+          await receive(2, [set("a", 5)], calls[0].dispatchKey);
+          await receive(3, many(2));
+          expect(handler).toHaveBeenCalledOnce();
+        });
+
+        it("does not run for the echo of a large edit of this client", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", many(1));
+          calls[0].resolve();
+          await dispatched;
+          await receive(1, many(1), calls[0].dispatchKey);
+          expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+          expect(handler).not.toHaveBeenCalled();
+        });
+
+        it("does not run for an echo that comes after its edit settled", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, epochs, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", many(1));
+          epochs.notify(2);
+          calls[0].resolve();
+          await dispatched;
+          expect(controller.hasPending("k")).toBe(false);
+          await receive(1, many(1), calls[0].dispatchKey);
+          expect(handler).not.toHaveBeenCalled();
+        });
+
         it("does not run for a small frame, for another doc, or once removed", async () => {
           const { docs, controller, receive } = setup();
           prime(docs, "k", { a: 0 });

@@ -1858,9 +1858,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Calls handler with the doc that a large frame from the Core makes, before the store
-   * holds it. The frame waits for the handler once. When the doc changes in the
-   * meantime, the store holds a later one that the handler did not get.
+   * Calls handler with the doc that a large frame of another client makes, before the
+   * store holds it. The frame waits for the handler once. When the doc changes in the
+   * meantime, the store holds a later one that the handler did not get. A doc with a
+   * pending entry gets no call, since the store then makes the doc again with the
+   * entry.
    */
   onPrepare(handler: PrepareHandler<State>, key: Key): destructor.Destructor {
     const handlers = map.getOrInsert(this.preparers, key, () => new Set());
@@ -1877,13 +1879,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     slicer: scheduler.Slicer,
   ): Promise<void> {
     for (const [key, next] of docs)
-      for (const handler of [...(this.preparers.get(key) ?? [])])
+      for (const handler of [...(this.preparers.get(key) ?? [])]) {
+        if (this.rebases.has(key)) break;
         try {
           await handler(next, slicer);
         } catch (exc) {
           // The doc is right without the handler, so the frame still applies.
           this.params.onError(errors.fromUnknown(exc));
         }
+      }
   }
 
   private confirm(key: Key, dispatchKey: string): void {
@@ -1968,8 +1972,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       for (let done = false; !done;) {
         done = true;
         const bases = new Map<Key, State>();
+        // The docs that a large frame of another client changes.
+        const large = new Map<Key, State>();
         for (const [i, frame] of frames.entries()) {
-          const { key, seq } = frame;
+          const { key, seq, dispatchKey } = frame;
           if (!this.docs.has(key)) continue;
           if ("sample" in frame) {
             done = false;
@@ -1982,6 +1988,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             break;
           }
           if (seq !== 0 && seq <= this.docs.seqOf(key)) continue;
+          // An echo that comes after its edit settled does not apply.
+          if (this.unechoed.get(key)?.has(dispatchKey)) continue;
           const base =
             bases.get(key) ?? this.rebases.get(key)?.base ?? this.docs.get(key);
           if (base == null) continue;
@@ -1992,7 +2000,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             this.slices.push(slices);
           }
           try {
-            bases.set(key, slices.result().next);
+            const { next } = slices.result();
+            bases.set(key, next);
+            if (large.has(key) || frame.actions.length > SLICE_ACTIONS)
+              large.set(key, next);
           } catch {
             // The frame reports the error when it applies.
           }
@@ -2001,7 +2012,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         if (done && !paused) {
           paused = true;
           done = false;
-          await this.prepare(bases, slicer);
+          await this.prepare(large, slicer);
           await new scheduler.Slicer(0).pause();
         }
       }
