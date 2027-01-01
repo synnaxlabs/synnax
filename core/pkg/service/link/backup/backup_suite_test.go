@@ -120,7 +120,7 @@ func createUser(ctx context.Context, c openCore, name string) user.User {
 	))
 }
 
-// link stores a link of c with a secret of its own.
+// link stores a link of c with a secret of its own, which holds name as the API key.
 func (c openCore) link(ctx context.Context, name string, v link.RouteVariant) link.Key {
 	GinkgoHelper()
 	l := link.Link{Name: name, Route: link.Route{Variant: v}}
@@ -128,7 +128,7 @@ func (c openCore) link(ctx context.Context, name string, v link.RouteVariant) li
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: name},
 		}}
-		if err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte("key")); err != nil {
+		if err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte(name)); err != nil {
 			return err
 		}
 		l.Secret = s.Base().Key
@@ -151,8 +151,9 @@ func (c openCore) linkStatus(ctx context.Context, key link.Key) (link.Status, er
 type coreA struct {
 	openCore
 	server *httptest.Server
-	// user is the user that the Core that keeps the backups logs in as.
-	user user.User
+	// users holds the user that each API key logs in as. A Core takes only one
+	// connection of a user.
+	users map[string]user.User
 	// up ends when cut ends every connection to this Core for good.
 	up  context.Context
 	cut context.CancelFunc
@@ -173,7 +174,10 @@ type coreA struct {
 func openCoreA(ctx SpecContext) *coreA {
 	GinkgoHelper()
 	a := &coreA{openCore: open(ctx, "Core A")}
-	a.user = createUser(ctx, a.openCore, "Backup of Core B")
+	a.users = map[string]user.User{
+		"Core A":       createUser(ctx, a.openCore, "Backup of Core B"),
+		"Core A again": createUser(ctx, a.openCore, "Second backup of Core B"),
+	}
 	Expect(xfs.WriteFile(a.fs, "VERSION", []byte(release))).To(Succeed())
 	a.release.Store(new(version.Get()))
 	a.says.Store(&a.cluster)
@@ -221,10 +225,12 @@ func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Proof auth.Proof  `json:"proof"`
 		Scope *auth.Scope `json:"scope"`
 	}
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
-	token := "connection"
+	key := MustBeOK(req.Proof.Variant.(auth.APIKeyProof)).Key
+	token := key
 	if req.Scope == nil {
 		token = "session"
 		a.open.Add(1)
@@ -232,7 +238,7 @@ func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, map[string]any{
 		"token":   token,
 		"session": map[string]any{"key": uuid.New(), "scope": req.Scope},
-		"user":    a.user,
+		"user":    a.users[key],
 	})
 }
 
@@ -251,7 +257,8 @@ func (a *coreA) connect(w http.ResponseWriter, r *http.Request) {
 	ctx, end := context.WithCancel(r.Context())
 	defer end()
 	defer context.AfterFunc(a.up, end)()
-	if err := a.Link.Accept(w, r.WithContext(ctx), a.user.Key); err != nil {
+	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if err := a.Link.Accept(w, r.WithContext(ctx), a.users[key].Key); err != nil {
 		refuse(w, err)
 	}
 }
@@ -321,8 +328,7 @@ func (c openCore) writeFile(of uuid.UUID, name string, data []byte) {
 }
 
 // files returns the names of the files in the folder of the backups of the Core with
-// the
-// given cluster key.
+// the given cluster key.
 func (c openCore) files(of uuid.UUID) []string {
 	GinkgoHelper()
 	folder := MustSucceed(c.storage.Folder(path.Join("linked-backups", of.String())))
