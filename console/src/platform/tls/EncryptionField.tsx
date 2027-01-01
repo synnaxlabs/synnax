@@ -16,6 +16,7 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Certificate } from "@/platform/certificate";
+import { createTransport } from "@/platform/tls/transport";
 
 export interface EncryptionFieldProps {
   /** The path to the transport in the form values. */
@@ -25,8 +26,6 @@ export interface EncryptionFieldProps {
   /** The name of the device. A created certificate's name starts with it. */
   name: string;
 }
-
-const ZERO_TLS: tls.Transport = { type: "tls", serverTrust: { type: "system_roots" } };
 
 /**
  * Turns TLS on and off. With TLS, the servers to trust sit beside it, and the client
@@ -52,9 +51,7 @@ export const EncryptionField = ({
         <Form.Halves>
           <Select.Buttons<tls.TransportType>
             value={transport.type}
-            onChange={(type: tls.TransportType) =>
-              set(path, type === "tls" ? ZERO_TLS : { type })
-            }
+            onChange={(type: tls.TransportType) => set(path, createTransport(type))}
           >
             <Select.Item<tls.TransportType> itemKey="plaintext">None</Select.Item>
             <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
