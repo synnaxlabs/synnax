@@ -21,6 +21,7 @@ import {
   createItem,
   expectTagError,
 } from "@/feature/logix/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -95,8 +96,8 @@ describe("Logix write task form", () => {
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
     expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
-      [`${tag}_cmd`, "float32"],
-      [`${tag}_Open_cmd`, "boolean"],
+      [handleOf(`${tag}_cmd`), "float32"],
+      [handleOf(`${tag}_Open_cmd`), "boolean"],
     ]);
   });
 

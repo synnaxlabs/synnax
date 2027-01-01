@@ -14,7 +14,6 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { NI } from "@/feature/ni";
 import {
   createHardware,
@@ -22,6 +21,7 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitScaleOf,
   clickNewScale,

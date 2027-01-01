@@ -14,7 +14,6 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { OPCUA } from "@/feature/opcua";
 import {
   createMember,
@@ -23,6 +22,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,

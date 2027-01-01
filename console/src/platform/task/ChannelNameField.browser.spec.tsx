@@ -15,6 +15,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   planChannelNames,
@@ -60,14 +61,14 @@ describe("ChannelNameField", () => {
         virtual: true,
       });
 
-    /** Creates a program that names the channel. */
-    const createProgram = async (handle: string) =>
+    /** Creates a program that names the channel, so its rename opens the dialog. */
+    const createProgram = async (name: string) =>
       await client.arcs.create({
         name: uniqueName("program"),
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `func a() f64 {\n    return ${handle}\n}` },
+          text: { raw: `func a() f64 {\n    return ${name}\n}` },
         },
       });
 
@@ -107,18 +108,17 @@ describe("ChannelNameField", () => {
       await screen.findByDisplayValue(name);
     });
 
-    it("should keep the program that names the channel when its name changes", async () => {
+    it("should keep the old name when the user cancels the rename", async () => {
       const ch = await createChannel();
-      const { key, source } = await createProgram(ch.handle);
-      await renameIn(ch, "Tank pressure");
-      await waitFor(async () =>
-        expect(await client.channels.retrieve(ch.key)).toMatchObject({
-          name: "Tank pressure",
-          handle: ch.handle,
-        }),
-      );
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect((await client.arcs.retrieve(key)).source).toEqual(source);
+      const program = await createProgram(ch.name);
+      const name = uniqueName("renamed");
+      const input = await renameIn(ch, name);
+      await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      await screen.findByText(program.name);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(input).toHaveProperty("value", ch.name);
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
     it("should mark a missing channel, read only", async () => {

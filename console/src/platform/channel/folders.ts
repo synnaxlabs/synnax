@@ -76,7 +76,8 @@ export const isHandlePath = (path: string): boolean =>
 /**
  * @returns the folder of the path of a new channel that does not exist yet, if any.
  * planned is the path that the Core gives the channel. The Core finds a folder by its
- * handle, in any case. Undefined too while only the Core can tell, and has not answered.
+ * handle, in any case. Undefined too while only the Core can tell and has not
+ * answered.
  */
 export const newFolder = (
   folders: string[] | undefined,

@@ -20,7 +20,6 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { MQTT } from "@/feature/mqtt";
 import {
   createBroker,
@@ -29,6 +28,7 @@ import {
   type Scanner,
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,

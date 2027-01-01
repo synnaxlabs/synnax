@@ -14,13 +14,13 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { NI } from "@/feature/ni";
 import {
   createHardware,
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitScaleOf,
   clickNewScale,

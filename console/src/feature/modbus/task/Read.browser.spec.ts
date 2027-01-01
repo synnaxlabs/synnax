@@ -14,9 +14,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,

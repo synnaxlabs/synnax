@@ -20,7 +20,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { server, userEvent } from "vitest/browser";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { Kafka } from "@/feature/kafka";
 import {
   browseOf,
@@ -30,6 +29,7 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,

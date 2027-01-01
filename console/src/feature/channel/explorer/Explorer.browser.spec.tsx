@@ -1087,8 +1087,38 @@ describe("channel explorer", () => {
         .toBe(name);
     });
 
+    it("should ask before a rename edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(client, ch.name);
+      await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
+      const name = await renameLine(ch);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(`Rename channel ${ch.name} to ${name}`);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name);
+        expect(await readProgram(client, program)).toBe(programText(name));
+      });
+    });
+
+    it("should show the old name again when the user cancels a rename", async () => {
+      const ch = await createVirtualChannel(client);
+      await createProgram(client, ch.name);
+      await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
+      const name = await renameLine(ch);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      fireEvent.click(findLastButton("Cancel"));
+      const line = await screen.findByRole("listitem", { name: ch.name });
+      await waitFor(() => expect(within(line).queryByText(name)).toBeNull());
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    });
+
     it("should rename at once and keep a handle that a person set", async () => {
       const ch = await client.channels.create({
+        name: uniqueName("inlet"),
         handle: uniqueName("set"),
         dataType: "float64",
         virtual: true,

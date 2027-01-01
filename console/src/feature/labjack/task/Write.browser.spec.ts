@@ -14,13 +14,13 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { LabJack } from "@/feature/labjack";
 import {
   createAnalogWriteChannel,
   createDigitalWriteChannel,
   createLabJackDevice,
 } from "@/feature/labjack/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitEditableForm,

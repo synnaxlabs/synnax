@@ -13,9 +13,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack } from "@/feature/rtsp/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
@@ -193,6 +193,6 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key, { name });
     const t = await createRead({ device: camera.key, path: "/live" });
     await renderRead(t.key);
-    await screen.findByPlaceholderText(`${channel.escapeInvalidName(name)}_video`);
+    await screen.findByPlaceholderText(handleOf(`${name}_video`));
   });
 });

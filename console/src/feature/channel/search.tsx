@@ -9,7 +9,7 @@
 
 import "@/feature/channel/search.css";
 
-import { channel, type resource } from "@synnaxlabs/client";
+import type { channel, resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";

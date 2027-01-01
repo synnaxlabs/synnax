@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  channel,
+  type channel,
   DataType,
   type group,
   project,
@@ -39,9 +39,15 @@ export const createTestCalculatedChannel = async (
   return await client.channels.retrieve(output);
 };
 
-/** Returns the handle that the Core makes of the name of a new channel. */
+/**
+ * Returns the handle that the Core makes of the name of a new channel: lowercase, with
+ * one underscore for each stretch of other characters. Takes no reserved word.
+ */
 export const handleOf = (name: string): string =>
-  channel.escapeInvalidName(name).toLowerCase();
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
 
 /** Searches the open chooser for the text. */
 export const searchChooser = async (term: string): Promise<void> => {

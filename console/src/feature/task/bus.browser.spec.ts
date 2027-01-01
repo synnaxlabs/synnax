@@ -14,7 +14,6 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { Serial } from "@/feature/serial";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
@@ -24,6 +23,7 @@ import { createSocket } from "@/feature/udp/testutil";
 import { WebSocket } from "@/feature/websocket";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Bus } from "@/platform/bus";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createEntry,
   createICDReaderClient,

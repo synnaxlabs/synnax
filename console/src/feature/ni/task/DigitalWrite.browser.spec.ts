@@ -15,9 +15,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { NI } from "@/feature/ni";
 import { createNIDevice, renderNITaskForm } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { Task } from "@/platform/task";
 import {
   commitFieldInput,

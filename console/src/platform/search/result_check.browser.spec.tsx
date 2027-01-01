@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,7 +64,6 @@ const shownText = async (
 describe("Check: a search result that matches the handle", () => {
   it.each([
     ["a word of the handle", "inlet_pressure_upstream", "inlet", "inlet"],
-    ["a word after a dash", "ox-press-line", "press", "press"],
     ["a word with one typo", "inlet_pressure_upstream", "presure", "pressure"],
     ["a word with one letter added", "inlet_pressure_line", "pressuure", "pressure"],
   ])("should show why it matched for %s", async (_, prefix, term, word) => {

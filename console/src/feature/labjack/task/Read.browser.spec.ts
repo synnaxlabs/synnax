@@ -15,7 +15,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { z } from "zod";
 
-import { handleOf } from "@/platform/channel/testutil";
 import { LabJack } from "@/feature/labjack";
 import {
   createAnalogReadChannel,
@@ -24,6 +23,7 @@ import {
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
 import { createIntegerCopier } from "@/platform/arc/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitScaleOf,
   clickNewScale,
