@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -512,6 +512,99 @@ jobs:
       base: ${{ needs.go-bench-base.outputs.sha }}
       manifest: .github/bench-go-nightly.json
 
+  # Outside CI, so a script that a Console change breaks fails neither PRs nor a Release
+  # that reuses this run. Each break fails one run: studio_breaks.py tells how.
+  studio-rehearsal:
+    name: Rehearse the Studio scripts
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.integration_build_run_id != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 90
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The CAN scripts connect to this interface.
+      - name: Bring up the virtual CAN interface
+        run: |
+          if ! sudo modprobe vcan; then
+            .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+          fi
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 up
+
+      # The Core image of CI holds neither the Console nor the Driver. This Core holds
+      # both.
+      - name: Download the Core
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: synnax-core-linux
+          path: ${{ runner.temp }}/core
+          run-id: ${{ needs.ci.outputs.integration_build_run_id }}
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Build the packages of Studio
+        timeout-minutes: 15
+        run: pnpm turbo build --filter "@synnaxlabs/studio^..."
+
+      - name: Install browsers
+        uses: ./.github/actions/setup-browsers
+        timeout-minutes: 20
+        with:
+          package: studio
+
+      # The batch fails while any script is broken, so the next step judges the result.
+      # When no script played, the Core or the browser is at fault, not the scripts.
+      - name: Rehearse
+        id: rehearse
+        working-directory: studio
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: |
+          core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*')
+          chmod +x "$core"
+          pnpm run batch --rehearse --jobs 2 --core-bin "$core" \
+            || jq --exit-status '.played != []' out/rehearsal.json
+
+      - name: Find the scripts that broke
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/studio_breaks.py "$GITHUB_REPOSITORY" \
+            "$GITHUB_RUN_ID" studio/out/rehearsal.json
+
+      # The next scheduled run compares with this.
+      - name: Save the result
+        if: ${{ !cancelled() && steps.rehearse.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-rehearsal
+          path: studio/out/rehearsal.json
+          overwrite: true
+          retention-days: 90
+
+      - name: Save the screens where scripts stopped
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-rehearsal-screens
+          path: studio/out/**/waitfor-timeout.png
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
     name: Prune older caches
@@ -698,6 +791,7 @@ jobs:
       - newest-ts
       - newest-ts-freighter
       - newest-ts-client
+      - studio-rehearsal
       - prune
       - triage-prompt
       - triage

@@ -44,7 +44,8 @@ unchanged since their last successful production are skipped.
   --draft           fast review renders: higher crf + fast encoder preset
   --force           re-produce even when unchanged
   --rehearse        play the light theme of each entry without recording, changed or
-                    not, to check that its script still works
+                    not, to check that its script still works, and write the ids that
+                    played and failed to out/rehearsal.json
   --keep-frames     keep captured frames after a successful render (default:
                     pruned, since each theme's frames run to gigabytes)
   --list            print matching entries and exit
@@ -260,6 +261,11 @@ const main = async (): Promise<void> => {
       const outDir = paths(entry).rehearsalDir;
       await capture({ ...opts, entry, theme: "light", port, outDir, rehearsal: true });
     });
+    await mkdir(OUT_ROOT, { recursive: true });
+    await writeFile(
+      path.join(OUT_ROOT, "rehearsal.json"),
+      JSON.stringify({ played: finished, failed }, null, 2),
+    );
     finish(`${finished.length} played`, failed);
     return;
   }
