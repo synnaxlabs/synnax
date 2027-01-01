@@ -10,7 +10,13 @@
 import { array, type destructor, type record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { Controller, Domain, Options, Transaction } from "@/actions/controller";
+import type {
+  Controller,
+  Domain,
+  Options,
+  PrepareHandler,
+  Transaction,
+} from "@/actions/controller";
 import { query } from "@/query";
 
 /**
@@ -63,6 +69,16 @@ export abstract class Retriever<
    */
   async redo(key: K): Promise<boolean> {
     return await this.dispatcher.redo(key);
+  }
+
+  /**
+   * Calls handler with the record that a large edit from another client makes, before
+   * the cache holds it. A view can then do its slow reads of the record ahead of the
+   * change. Small edits do not call it. Returns a destructor that unsubscribes.
+   * @internal
+   */
+  onPrepare(handler: PrepareHandler<V>, key: K): destructor.Destructor {
+    return this.dispatcher.onPrepare(handler, key);
   }
 
   /** Whether the record has a live undo entry. */
