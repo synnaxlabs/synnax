@@ -18,6 +18,8 @@
 }
 
 .console-login__form {
+    --pluto-status-inset: 0rem;
+
     width: 100%;
     min-height: 0;
     padding: 7rem calc(8rem - var(--pluto-scrollbar-width)) 7rem 8rem;
