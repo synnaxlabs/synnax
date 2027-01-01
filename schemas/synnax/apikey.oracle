@@ -36,9 +36,8 @@ APIKey struct {
             the untagged SHA-256 hash that an earlier release stored.
         """
     }
-    name          string           {
-        @doc value         "is a label that tells the subject's keys apart."
-        @validate required
+    name          resource.Name    {
+        @doc value "is a label that tells the subject's keys apart."
     }
     created       telem.TimeStamp  {
         @doc value "is when the key was created."

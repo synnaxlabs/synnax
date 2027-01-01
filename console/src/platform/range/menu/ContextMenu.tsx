@@ -32,7 +32,7 @@ import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
 /** An item of the range menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "plot";
+export type MenuItemKey = "open" | "plot" | "rename";
 
 export interface ContextMenuProps {
   /** The keys of the ranges the menu acts on. */
@@ -41,8 +41,10 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
-  /** Edits the name of the range in place. Without it, Rename is absent. */
+  /** Edits the name of the range in place, in a surface with its own edit. */
   onRename?: (range: ranger.Range) => void;
+  /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
+  editName?: Menu.EditName;
   /** Starts a child of the range in place. Without it, the create form opens. */
   onStartChild?: (range: ranger.Range) => void;
   /** Stops a running range and starts the one after it. Without it, Next is absent. */
@@ -61,6 +63,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  editName,
   onStartChild,
   onNext,
   onDownload,
@@ -87,6 +90,8 @@ export const ContextMenu = ({
     description: "Deleting a range also deletes its child ranges.",
   });
   const { update: del } = Ranger.useDelete();
+  const { updateAsync: update } = Ranger.useRename();
+  const rename = Modals.useEditName("Range", editName);
   const now = useNow(() => null);
   const inStage = (stage: ranger.Stage) =>
     ranges.filter((r) => Ranger.getStage(r.timeRange, now) === stage);
@@ -98,6 +103,13 @@ export const ContextMenu = ({
       dispatch(Session.Range.remove({ keys }));
       del(keys);
     }, "Failed to delete range");
+  const handleRename = (range: ranger.Range) => {
+    if (onRename != null) return onRename(range);
+    handleError(
+      () => rename(range.name, (name) => update({ key: range.key, name })),
+      `Failed to rename ${range.name}`,
+    );
+  };
   const handleDownload = () => {
     if (onDownload != null) return onDownload(ranges);
     openDownload({
@@ -144,8 +156,8 @@ export const ContextMenu = ({
         </>
       )}
       <Menu.Divider />
-      {single != null && canUpdate && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+      {single != null && canUpdate && !replacedItems.includes("rename") && (
+        <Base.RenameItem onClick={() => handleRename(single)} />
       )}
       {canUpdate && (
         <>

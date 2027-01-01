@@ -58,7 +58,7 @@ const OFFSET = 6;
 
 /**
  * The positioned tooltip box in the top layer, following its anchor and content through
- * resizes.
+ * resizes and scrolls.
  */
 export const Frame = ({
   anchor,
@@ -106,6 +106,11 @@ export const Frame = ({
   useEffect(() => observeAnchor(anchor), [anchor, observeAnchor]);
   const resizeRef = useResize(reposition);
   useWindowResize(reposition);
+  useEffect(() => {
+    const handleScroll = (): void => reposition();
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [reposition]);
   const combinedRef = useCombinedRefs(ref, resizeRef);
   return createPortal(
     <div
