@@ -873,6 +873,28 @@ describe("Cell.Select", () => {
     await expect.poll(() => textOf("field")).toBe("Slow");
   });
 
+  it("should send and show an option in its own unit for a channel in another", async () => {
+    const { core, channel } = TelemTest.createBarCore(50);
+    const { key } = await createEnumeration(client, [
+      createEntry("Low", 20),
+      createEntry("High", 50),
+    ]);
+    const s = await setup(
+      {
+        variant: "select",
+        stateChannel: channel,
+        commandChannel: channel,
+        enumeration: key,
+        units: "psi",
+      },
+      { client, core },
+    );
+    const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
+    await expect.poll(() => textOf("control-state")).toBe("High");
+    await expect.poll(() => textOf("field")).toBe("High");
+    expect(s.commandUnits()).toBe("psi");
+  });
+
   it("should send the last commanded option again", async () => {
     const [commandChannel] = await createChannels(1);
     const { key } = await createEnumeration(client, [

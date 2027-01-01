@@ -74,6 +74,9 @@ var _ = Describe("Units", func() {
 				{"key":"setpoint","config":{
 					"variant":"setpoint","units":%[2]q,"state_channel":%[3]d
 				}},
+				{"key":"select","config":{
+					"variant":"select","units":%[2]q,"state_channel":%[3]d
+				}},
 				{"key":"pump","config":{
 					"variant":"symbol",
 					"spec":{"type":"builtin","name":"pump"},

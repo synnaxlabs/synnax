@@ -25,7 +25,7 @@ export interface FieldProps<S extends Settings> {
   settings: S;
   /** Called with the settings in another unit, each number at the same quantity. */
   onChange: (settings: S) => void;
-  /** Whether to leave the field out when neither the channel nor the config has a unit. */
+  /** Whether to hide the field while neither channel nor config has a unit. */
   optional?: boolean;
 }
 

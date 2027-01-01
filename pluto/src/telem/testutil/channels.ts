@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, MultiSeries } from "@synnaxlabs/x";
+import { SyntheticCore } from "@synnaxlabs/client/testutil";
+import {
+  bounds,
+  MultiSeries,
+  Rate,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  unit,
+} from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -21,6 +30,19 @@ const CHANNEL_POINTS_TYPE = telem.channelPoints({
   window: { variant: "dynamic" },
   aggregation: "average",
 }).type;
+
+/** @returns a core with a float32 channel in bar whose samples hold psi, converted. */
+export const createBarCore = (psi: number) => {
+  const now = TimeStamp.now();
+  const start = now.sub(TimeSpan.SECOND);
+  const core = new SyntheticCore({ rate: Rate.hz(10), start, now });
+  const [{ key: channel }] = core.data;
+  core.setUnit(channel, "bar");
+  const [newest] = core.readLatest([channel], 1).get(channel).series;
+  const bar = unit.Conversion.between("psi", "bar")?.value(psi) ?? NaN;
+  core.rewrite(channel, TimeRange.MAX, bar - Number(newest.at(-1)));
+  return { core, channel };
+};
 
 // A reader of a channel hears of the sample that the channel already has soon after it
 // subscribes.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,24 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import { DataType, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
   newVirtualChannel,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
-import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
 import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { control } from "@/telem/control/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
@@ -153,6 +156,68 @@ describe("Select.Symbol with a live state", () => {
       expect(await findByText("Primed")).toBeTruthy();
     },
   );
+
+  /** Renders a select of 20 and 50 psi, and returns the sink of its commands. */
+  const renderPressure = async (
+    factory: telem.Factory,
+    config: Partial<schematic.SelectNodeConfig>,
+  ) => {
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Low", 20),
+      createEntry("High", 50),
+    ]);
+    let sink: telem.Spec | undefined;
+    class Probe extends setpoint.Setpoint {
+      override afterUpdate(ctx: aether.Context): void {
+        super.afterUpdate(ctx);
+        sink = this.state.sink;
+      }
+    }
+    const PressureWrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: {
+        ...stateIndicator.REGISTRY,
+        [setpoint.Setpoint.TYPE]: Probe,
+      },
+      telemFactories: [factory],
+      controlled: true,
+      renderContext: canvasTest.record(),
+    });
+    const node = createNode(undefined, { stateChannel: 0, ...config, enumeration });
+    return { ...renderNode(PressureWrapper, node), sink: () => sink };
+  };
+
+  it.each(["commandChannel", "stateChannel"] as const)(
+    "should show the option of its own unit for a %s in another one",
+    async (field) => {
+      const { core, channel } = TelemTest.createBarCore(50);
+      const { findByText } = await renderPressure(telemTest.createRemoteFactory(core), {
+        [field]: channel,
+        units: "psi",
+      });
+      expect(await findByText("High")).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["its own unit", "psi", "psi"],
+    ["the unit of its channel when it names none", "", "bar"],
+    ["a unit that does not convert, which fails the command", "°C", "°C"],
+  ])("should send its command in %s", async (_, units, expected) => {
+    const { key: channel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "bar",
+    });
+    const { sink } = await renderPressure(new telemTest.TestFactory(), {
+      commandChannel: channel,
+      units,
+    });
+    await waitFor(() =>
+      expect(sink()).toEqual(control.setChannelValue({ channel, units: expected })),
+    );
+  });
 
   it.each([
     ["show", 3, 1],
