@@ -382,6 +382,20 @@ TEST_F(CanlibTest, RefusesModesThatAdapterLacks) {
     this->open();
 }
 
+/// @brief it should verify the modes of a bus with no handle on the channel.
+TEST_F(CanlibTest, VerifiesModesWithoutHandle) {
+    ASSERT_NIL(this->backend.verify(fd_props()));
+    this->fake.edit(this->leaf, [](auto &c) { c.capabilities = 0; });
+    const auto err = this->backend.verify(fd_props());
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "Interface " + NAME +
+            " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."
+    );
+    EXPECT_EQ(this->fake.handles(), 0U);
+}
+
 /// @brief it should make the controller of a listen-only bus silent, and make it normal
 /// again for another bus.
 TEST_F(CanlibTest, SetsListenOnlyMode) {

@@ -32,6 +32,7 @@
 #include "client/cpp/websocket/server/json.gen.h"
 #include "client/cpp/websocket/server/types.gen.h"
 #include "client/cpp/websocket/types.gen.h"
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/fs/fs.h"
@@ -40,6 +41,7 @@
 #include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
+#include "driver/bus/scan_task.h"
 #include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/secret/secret.h"
@@ -377,6 +379,70 @@ TEST_F(WebSocketConfigure, ReopenSendsLoginOfLastStart) {
     read->stop(false);
     write->stop(false);
     EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer new"}));
+}
+
+/// @brief it should log in with the secret of the grant that a connection test spends.
+TEST_F(WebSocketConfigure, TestSpendsGrant) {
+    const auto password = secret::testutil::create_secret(*this->client);
+    this->server.auth = http_auth::BasicAuth{.username = "user", .password = password};
+    this->serve();
+    synnax::task::Task task{
+        .name = make_unique_name("WebSocket Scanner"),
+        .type = SCAN_TASK_TYPE,
+    };
+    const auto rack = ASSERT_NIL_P(this->client->racks.retrieve(this->server.rack));
+    ASSERT_NIL(rack.tasks.create(task));
+    const auto grant = secret::testutil::create_grant(
+        rack.key,
+        synnax::task::Command{
+            .task = task.key,
+            .type = bus::TEST_CONNECTION_CMD_TYPE,
+            .key = "granted",
+            .args = {{"device", this->server.to_json()}},
+        },
+        {password}
+    );
+    const auto
+        scan = bus::testutil::configure(*this->factory, this->ctx, this->cancel, task);
+    ASSERT_NE(scan, nullptr);
+    synnax::task::Command carrier{
+        .task = task.key,
+        .type = bus::TEST_CONNECTION_CMD_TYPE,
+        .key = "carrier",
+        .args = {{"grant", grant.to_string()}},
+    };
+    scan->exec(carrier, this->cancel);
+    const auto reply = this->ctx->last_status();
+    bus::testutil::expect_passed(reply);
+    EXPECT_EQ(reply.details.cmd, "carrier");
+    const auto login = "user:" + std::string(x::x509::testutil::KEY);
+    EXPECT_EQ(
+        this->sent(1),
+        std::vector<std::string>{"Basic " + x::base64::encode(login)}
+    );
+}
+
+/// @brief it should test the connection of a server that a task has open with no second
+/// connection, and connect again for another path.
+TEST_F(WebSocketConfigure, TestsOpenServerWithoutSecondConnection) {
+    this->serve();
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    this->start(tsk);
+    ASSERT_EQ(this->sent(1).size(), 1);
+    const auto test = [this] {
+        return bus::testutil::test_connection(
+            *this->factory,
+            SCAN_TASK_TYPE,
+            this->server.to_json()
+        );
+    };
+    bus::testutil::expect_passed(test());
+    EXPECT_EQ(this->sent(1).size(), 1);
+    this->server.path = "/other";
+    bus::testutil::expect_failed(test(), "failed to connect to ws://127.0.0.1:");
+    tsk->stop(false);
 }
 
 /// @brief it should refuse a second read task on a WebSocket server and name the first,
