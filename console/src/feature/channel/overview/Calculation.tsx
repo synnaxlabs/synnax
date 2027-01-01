@@ -91,7 +91,7 @@ const EditedLines = (): ReactElement => {
           padHelpText={false}
           className={VALUE_CLASS}
         >
-          {(p) => <Channel.SelectOperation {...p} />}
+          {(p) => <Channel.SelectOperation {...p} wrap />}
         </Form.Field>
       </Part>
       {Channel.resets(type) && (

@@ -38,7 +38,9 @@ export const WINDOW_HELP =
 export const RESET_HELP =
   "Resets the calculation when this boolean channel is triggered";
 
-export const SelectOperation = (props: Input.Control<OperationType>): ReactElement => (
+export const SelectOperation = (
+  props: Input.Control<OperationType> & Pick<Select.ButtonsProps, "wrap">,
+): ReactElement => (
   <Select.Buttons {...props}>
     {Object.entries(OPERATION_NAMES).map(([key, name]) => (
       <Select.Item key={key} itemKey={key}>

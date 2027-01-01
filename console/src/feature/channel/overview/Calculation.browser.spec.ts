@@ -284,6 +284,22 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       );
     });
 
+    it("should keep the edit while its section is collapsed", async () => {
+      const ch = await createCalculated();
+      await renderEdit(ch);
+      await append(" + 1");
+      await press("Average");
+      await press("Calculation");
+      expect(queryEditor()).toBeNull();
+      await press("Calculation");
+      await waitFor(() => expect(editedText()).toBe("return 2 + 1"), {
+        timeout: MONACO_TIMEOUT,
+      });
+      await press("Save");
+      await waitForShown("return 2 + 1");
+      expect((await stored(ch)).operations).toMatchObject([{ type: "avg" }]);
+    });
+
     it("should end when the tab changes to another channel", async () => {
       const [a, b] = [await createCalculated(), await createCalculated("return 3")];
       const { setTabResource } = await renderEdit(a);
@@ -551,6 +567,22 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
           reset.input.top - reset.box.top,
           1,
         );
+      },
+    );
+
+    it.each([320, 260])(
+      "should keep each input inside a narrow section, at %i",
+      async (width) => {
+        await renderEdit(await createCalculated(), { width });
+        await press("Average");
+        const section = await findSection();
+        const [{ right }] = boxes(section);
+        for (const name of ["Operation", "Window", "Reset channel", "Primary input"]) {
+          const inputs = getLine(section, name).querySelectorAll("button, input");
+          expect(inputs.length).toBeGreaterThan(0);
+          for (const box of boxes(...inputs))
+            expect(box.right, name).toBeLessThanOrEqual(right);
+        }
       },
     );
 

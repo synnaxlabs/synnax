@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { calculation, channel, project } from "@synnaxlabs/client";
+import { type calculation, channel, type project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Arc } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -175,6 +175,23 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       await openEdit(calc);
       await pickPrimary(first.name, second.name);
       await replaceAtEnd(second.name, "1");
+      await findDialogTriggerByText(EMPTY);
+      expect((await save(calc)).primary).toBeUndefined();
+    });
+
+    it("should save none for that choice after another change resets the form", async () => {
+      const [first, second] = await createInputs(client);
+      const calc = await create(`return ${first.name} + ${second.name}`, first);
+      await openEdit(calc);
+      await pickPrimary(first.name, second.name);
+      await replaceAtEnd(second.name, "1");
+      await findDialogTriggerByText(EMPTY);
+      // The form takes the changed record, and keeps only what the user edited.
+      const description = uniqueName("description");
+      await createTestClient().channels.dispatch(calc.output, [
+        channel.set({ path: ["description"], value: description }),
+      ]);
+      await screen.findByDisplayValue(description);
       await findDialogTriggerByText(EMPTY);
       expect((await save(calc)).primary).toBeUndefined();
     });

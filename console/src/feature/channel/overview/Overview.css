@@ -176,4 +176,5 @@
 
 .console-channel-overview__channel {
     width: 48rem;
+    max-width: 100%;
 }
