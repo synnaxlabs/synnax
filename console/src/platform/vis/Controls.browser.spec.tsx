@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -61,5 +61,30 @@ describe("Vis.Controls", () => {
     await expect.poll(opacities).toEqual(["0", "0", "1"]);
     act(() => screen.getByLabelText("Field").focus());
     await expect.poll(opacities).toEqual(["1", "1", "1"]);
+  });
+
+  it("wraps its buttons to stay inside a narrow pane", async () => {
+    const names = ["First", "Second", "Third", "Fourth"];
+    await renderWithConsole(
+      <div className="lyra-tabs__content" style={{ width: 140, height: 200 }}>
+        <Vis.Controls x>
+          {names.map((name) => (
+            <button key={name} style={{ width: 60, flexShrink: 0 }}>
+              {name}
+            </button>
+          ))}
+        </Vis.Controls>
+      </div>,
+    );
+    const pane = screen.getByRole("toolbar").parentElement?.getBoundingClientRect();
+    if (pane == null) throw new Error("the controls have no pane");
+    const buttons = names.map((name) => screen.getByText(name).getBoundingClientRect());
+    buttons.forEach(({ left, right }) => {
+      expect(left).toBeGreaterThanOrEqual(pane.left);
+      expect(right).toBeLessThanOrEqual(pane.right);
+    });
+    // Each line ends at the same edge, so the last button keeps its place.
+    expect(buttons[3].right).toBe(buttons[0].right);
+    expect(buttons[3].top).toBeGreaterThan(buttons[0].top);
   });
 });
