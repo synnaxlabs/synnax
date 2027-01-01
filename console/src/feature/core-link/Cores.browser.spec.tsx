@@ -51,7 +51,7 @@ import {
 } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
-import { hideOtherProblems } from "@/feature/core-link/testutil";
+import { hideOtherProblems, showOwnLinks } from "@/feature/core-link/testutil";
 import { Task } from "@/feature/task";
 import { Core } from "@/platform/core";
 import {
@@ -119,6 +119,7 @@ const renderCores = async ({
         details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
       }
     : { ...connected, details: { ...connected.details, coreName } };
+  showOwnLinks(as, names);
   const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
   let statuses: Status.NotificationSpec[] = [];
   // The delete dialog lists the tasks that use a link as tree items.
@@ -143,6 +144,11 @@ const rename = async (name: string, id: string, next: string): Promise<void> => 
 };
 
 describe("CoreLink.Cores", () => {
+  /** What hideOtherProblems keeps. */
+  const shown: string[] = [];
+
+  beforeEach(() => hideOtherProblems(shown));
+
   beforeAll(async () => {
     // A Core with no name holds no link.
     await client.core.rename("Core B");
@@ -186,18 +192,20 @@ describe("CoreLink.Cores", () => {
   });
 
   it("should list a Core that is connected while the table shows", async () => {
+    const name = uniqueName("Central");
+    names.push(name);
     await renderCores();
     await findLine("Engine");
-    const { name } = await createLink();
+    await createLink(name);
     await findLine(name);
   });
 
   it("should rename a link", async () => {
     const { key, name } = await createLink();
-    await renderCores();
-    await findLine(name);
     const renamed = uniqueName("Renamed");
     names.push(renamed);
+    await renderCores();
+    await findLine(name);
     await rename(name, `${key}-name`, renamed);
     await waitFor(async () =>
       expect((await client.links.retrieve({ key })).name).toBe(renamed),
@@ -334,11 +342,7 @@ describe("CoreLink.Cores", () => {
 
   describe("state", () => {
     const problems: status.Key[] = [];
-    /** What hideOtherProblems keeps. */
-    const shown: string[] = [];
     const tasks: task.Key[] = [];
-
-    beforeEach(() => hideOtherProblems(shown));
 
     afterEach(async () => {
       // A link that a task uses cannot go.
@@ -388,8 +392,8 @@ describe("CoreLink.Cores", () => {
     });
 
     /** Waits until the Core knows that nothing answers behind the link. */
-    const createAway = async (prefix: string): Promise<string> => {
-      const { key, name } = await createLink(uniqueName(prefix));
+    const createAway = async (name: string): Promise<string> => {
+      const { key } = await createLink(name);
       await waitFor(async () => {
         const { status } = await client.links.retrieve({ key, includeStatus: true });
         expect(status?.details.state).toBe("disconnected");
@@ -403,16 +407,11 @@ describe("CoreLink.Cores", () => {
     it("should list Cores that are away before one with a problem, the oldest first", async () => {
       const { name } = await createLive();
       await setProblem("full", "Data is not being saved");
-      const older = await createAway("Z Core");
-      const newer = await createAway("Y Core");
+      const older = await createAway(uniqueName("Z Core"));
+      const newer = await createAway(uniqueName("Y Core"));
       await renderCores();
       await within(await findLine(name)).findByText("Data is not being saved");
-      await waitFor(() => {
-        const made = [older, newer, name];
-        const lines = listed();
-        expect(lines[0]).toBe("Engine");
-        expect(lines.filter((l) => l != null && made.includes(l))).toEqual(made);
-      });
+      await waitFor(() => expect(listed()).toEqual(["Engine", older, newer, name]));
     });
 
     it("should keep a long status away from the version", async () => {
@@ -429,8 +428,8 @@ describe("CoreLink.Cores", () => {
     });
 
     it("should list a Core of another release with the problems and say why", async () => {
-      const away = await createAway("Z Core");
-      const other = await createAway("Y Core");
+      const away = await createAway(uniqueName("Z Core"));
+      const other = await createAway(uniqueName("Y Core"));
       const { status, key } = await client.links.retrieve({
         name: other,
         includeStatus: true,
@@ -464,11 +463,13 @@ describe("CoreLink.Cores", () => {
 
     it("should move no line while details are open or the pointer is there", async () => {
       const { name } = await createLive();
+      const away = uniqueName("A Core");
+      names.push(away);
       await renderCores();
       await within(await findLine(name)).findByText("Connected");
       fireEvent.click(await findLine(name));
       await screen.findByLabelText(`${name} details`);
-      const away = await createAway("A Core");
+      await createAway(away);
       await within(await findLine(away)).findByText("Not connected");
       const isFirst = (): boolean => listed().indexOf(away) < listed().indexOf(name);
       expect(isFirst()).toBe(false);

@@ -30,7 +30,7 @@ import {
 } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
-import { hideOtherProblems } from "@/feature/core-link/testutil";
+import { hideOtherProblems, showOwnLinks } from "@/feature/core-link/testutil";
 import {
   createIdleLink,
   createLinkToItself,
@@ -122,19 +122,6 @@ const requestUpdate = (core: Scripted, version: string): Response => {
   return json({});
 };
 
-/** Hides the links that other spec files make on the test Core. */
-const showOwnLinks = async (): Promise<void> => {
-  const made = await client.links.retrieve({ where: { name: { in: names } } });
-  const key = { in: made.map(({ key }) => key) };
-  const { links } = client;
-  const retrieve = links.retrieve.bind(links) as (params: object) => Promise<never>;
-  const watch = links.watch.bind(links) as (params: object) => never;
-  const narrow = (params: object = {}): object =>
-    "key" in params || "name" in params ? params : { ...params, where: { key } };
-  vi.spyOn(links, "retrieve").mockImplementation((params) => retrieve(narrow(params)));
-  vi.spyOn(links, "watch").mockImplementation((params) => watch(narrow(params)));
-};
-
 /**
  * Links the test Core to itself, and answers for the service of each side. The linked
  * side names no cluster, so it counts as another Core.
@@ -153,7 +140,7 @@ const renderCores = async (
     const { status } = await client.links.retrieve({ key, includeStatus: true });
     expect(status?.details.state).toBe("connected");
   });
-  await showOwnLinks();
+  showOwnLinks(client, names);
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
