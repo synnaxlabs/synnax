@@ -1,0 +1,95 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* One fixed height, so Core and project surfaces match. The doubled class beats the
+   bordered and background variants. */
+.console-shell__list.console-shell__list {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: transparent;
+}
+
+/* Shrink guard: a long list would otherwise compress the header. */
+.console-shell__list .lyra-header {
+    padding: 2.5rem 3rem;
+    flex-shrink: 0;
+}
+
+.console-shell__list .console-shell__items {
+    min-height: 0;
+    padding: 1.5rem calc(1.5rem - var(--pluto-scrollbar-width)) 1.5rem 1.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
+}
+
+.console-shell__list .lyra-list__item {
+    min-height: 9rem;
+    padding: 2rem 3rem;
+    border-radius: var(--pluto-border-radius-medium);
+}
+
+/* The one frosted-glass recipe; shape stays with each surface that wears it. */
+.console-shell__frost {
+    background: color-mix(in srgb, var(--pluto-gray-l0) 45%, transparent);
+    -webkit-backdrop-filter: blur(3.5rem) saturate(140%);
+    backdrop-filter: blur(3.5rem) saturate(140%);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    box-shadow: var(--pluto-shadow-lift);
+}
+
+.console-shell__islands {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    padding: 2rem;
+    pointer-events: none;
+}
+
+.console-shell__island {
+    pointer-events: auto;
+    min-height: 6rem;
+    padding: 0 2rem;
+    border-radius: var(--pluto-border-radius-medium);
+
+    &.lyra--square {
+        width: 6rem;
+        padding: 0;
+    }
+}
+
+.console-shell__island:empty {
+    display: none;
+}
+
+/* The space around a button in the island is the same on each side. */
+.console-shell__actions:not(.lyra--square) {
+    padding: 0 calc((6rem - var(--pluto-height-medium)) / 2 - var(--pluto-border-width));
+}
+
+.console-shell__connection {
+    justify-content: center;
+    width: var(--pluto-height-medium);
+    height: var(--pluto-height-medium);
+    padding: 0;
+}
+
+/* The title bar buttons end the island. Their click areas reach across the islands'
+   2rem inset to the window's top edge and corner. */
+.console-shell__window-buttons {
+    padding: 0 round(0.3333rem, 1px);
+
+    --pluto-window-buttons-reach-top: calc(2rem + var(--pluto-border-width));
+    --pluto-window-buttons-reach-right: calc(
+        2rem + var(--pluto-border-width) + round(0.3333rem, 1px)
+    );
+}

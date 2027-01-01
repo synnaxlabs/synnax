@@ -1,0 +1,10 @@
+{
+  "version": 4,
+  "type": "arc",
+  "key": "11111111-2222-3333-4444-555555555555",
+  "name": "Bare stage",
+  "source": {
+    "mode": "text",
+    "text": { "raw": "stage hold {\n    1 -> out\n}\ntrig => hold" }
+  }
+}

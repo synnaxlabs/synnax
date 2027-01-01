@@ -1,0 +1,79 @@
+{
+  "name": "@synnaxlabs/freighter",
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Modular transport abstraction for Synnax",
+  "keywords": [
+    "synnax",
+    "transport",
+    "http",
+    "websocket",
+    "data acquisition",
+    "telemetry",
+    "control systems"
+  ],
+  "homepage": "https://github.com/synnaxlabs/synnax/tree/main/freighter/ts",
+  "bugs": {
+    "url": "https://github.com/synnaxlabs/synnax/issues"
+  },
+  "license": "BUSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/synnaxlabs/synnax.git",
+    "directory": "freighter/ts"
+  },
+  "engines": {
+    "node": "^22.20.0 || ^24.5.0 || >=26"
+  },
+  "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
+    "build": "vite build",
+    "check-types": "tsc --noEmit",
+    "watch": "vite build --watch",
+    "test": "vitest",
+    "cov": "vitest --coverage",
+    "lint": "eslint",
+    "fix": "eslint --fix"
+  },
+  "dependencies": {
+    "@synnaxlabs/x": "catalog:",
+    "undici": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@synnaxlabs/eslint-config": "catalog:",
+    "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "ws": "catalog:"
+  },
+  "files": [
+    "dist",
+    "licenses",
+    "src",
+    "!**/*.spec.*",
+    "!**/*.bench.*",
+    "!**/testutil/setup.*"
+  ],
+  "browser": {
+    "undici": false
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

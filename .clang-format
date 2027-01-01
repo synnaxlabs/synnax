@@ -1,0 +1,70 @@
+# Options that match the LLVM base are left out.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+AccessModifierOffset: -4
+AlignAfterOpenBracket: true
+BreakAfterOpenBracketBracedList: true
+BreakAfterOpenBracketFunction: true
+BreakAfterOpenBracketIf: true
+BreakBeforeCloseBracketBracedList: true
+BreakBeforeCloseBracketFunction: true
+BreakBeforeCloseBracketIf: true
+AlignOperands: AlignAfterOperator
+AlignTrailingComments:
+    Kind: Never
+BreakTemplateDeclarations: Yes
+BreakConstructorInitializers: AfterColon
+ColumnLimit: 88
+CompactNamespaces: true
+PackConstructorInitializers: NextLine
+IncludeBlocks: Regroup
+IncludeCategories:
+    # std - C++ standard library headers without extensions
+    - Regex: "^<[a-z_]+>$"
+      Priority: 1
+    # external - System C headers (with .h extension)
+    - Regex: "^<[a-z_]+\\.h>$"
+      Priority: 2
+    # external - Other angle bracket includes
+    - Regex: "^<.*>$"
+      Priority: 2
+    # external - Third-party libraries with quotes (from MODULE.bazel and vendor/)
+    - Regex: '^"(absl|asio|benchmark|gmock|google|grpc(pp)?)/'
+      Priority: 2
+    - Regex: '^"(gtest|libplctag|modbus|nlohmann|open62541|openssl|soem|vendor)/'
+      Priority: 2
+    # external - Third-party single-file and SDK headers with quotes
+    - Regex: '^"(httplib\.h|wasmtime(\.hh|/)|nisyscfg|LJM_|LabJackM)'
+      Priority: 2
+    # module - Synnax cross-component headers (x/cpp, client, freighter)
+    - Regex: '^"(x/cpp|client|freighter)/'
+      Priority: 3
+    # internal - Same-directory/module headers (includes protos)
+    - Regex: '^".*"$'
+      Priority: 4
+IncludeIsMainRegex: "$^"
+IndentCaseLabels: true
+IndentWidth: 4
+InsertNewlineAtEOF: true
+SpaceAfterCStyleCast: true
+SpaceAfterTemplateKeyword: false
+SpaceBeforeRangeBasedForLoopColon: false
+TabWidth: 4
+PackArguments:
+    BinPack: OnePerLine
+PackParameters:
+    BinPack: OnePerLine
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+PenaltyBreakAssignment: 10000
+PenaltyBreakBeforeFirstCallParameter: 1
+AllowShortFunctionsOnASingleLine:
+    Empty: true
+    Inline: true
+    Other: false
+AllowShortBlocksOnASingleLine: Always
+AllowShortIfStatementsOnASingleLine: WithoutElse
+SpaceBeforeCtorInitializerColon: false
+FixNamespaceComments: false
+BreakStringLiterals: false

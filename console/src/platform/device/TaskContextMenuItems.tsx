@@ -1,0 +1,50 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { FC } from "react";
+
+import { Task } from "@/platform/task";
+
+export interface TaskContextMenuItemConfig {
+  itemKey: string;
+  label: string;
+  useCreate: Task.UseCreate;
+}
+
+export interface TaskContextMenuItemProps {
+  deviceKeys: string[];
+  /** Runs before the item creates a task for one device. */
+  beforeCreate: () => void;
+}
+
+export interface TaskContextMenuItem extends FC<TaskContextMenuItemProps> {
+  itemKey: string;
+}
+
+/** Builds the menu item that creates a task of the configured type for a device. */
+export const createTaskContextMenuItem = ({
+  itemKey,
+  label,
+  useCreate,
+}: TaskContextMenuItemConfig): TaskContextMenuItem => {
+  const Item: TaskContextMenuItem = ({ deviceKeys, beforeCreate }) => {
+    const createTask = useCreate();
+    const handleClick = () => {
+      beforeCreate();
+      createTask({ deviceKey: deviceKeys[0] });
+    };
+    return (
+      <Task.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
+        {label}
+      </Task.CreateMenuItem>
+    );
+  };
+  Item.itemKey = itemKey;
+  return Item;
+};

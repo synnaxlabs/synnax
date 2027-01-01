@@ -1,0 +1,49 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Matches the Console's body rule in console/src/app/App.css. */
+body {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.pluto-root {
+    height: 100%;
+    width: 100%;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+/* Matches the Console's scroll bars in console/src/app/App.css. */
+:root {
+    --pluto-scrollbar-width: 1rem;
+    --pluto-scrollbar-overflow: scroll;
+}
+
+::-webkit-scrollbar {
+    width: var(--pluto-scrollbar-width);
+    height: var(--pluto-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius);
+}

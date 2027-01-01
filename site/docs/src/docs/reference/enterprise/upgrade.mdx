@@ -1,0 +1,372 @@
+---
+title: "Upgrade the Core"
+description:
+  "Move a Synnax Core to a newer version, then update the Console and standalone
+  Drivers."
+platforms: ["Linux", "Windows", "macOS", "Docker"]
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@synnaxlabs/site-common/note";
+
+import { Platform } from "@/components/platform";
+import DownloadURL from "@/components/core/DownloadURL.astro";
+import InstallerButton from "@/components/core/InstallerButton.astro";
+import UpdateCommand from "@/components/core/UpdateCommand.astro";
+import { Releases } from "@/components/releases";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+
+export const components = mdxOverrides;
+
+Upgrade a Synnax Core to get new features and fixes. When the Console finds a Core on a
+different minor version, it shows the two versions in place of the workspace.
+
+<Divider.Divider x />
+
+## Before you upgrade
+
+1. Check the version of your Core with `synnax --version`. You can upgrade in one step
+   from v0.47.0 or later to the current release. Upgrades from v0.46 or earlier are not
+   supported.
+2. Read the [release notes](/releases) of each version after yours. An update from v0.62
+   or earlier to v0.63 or later stops some Arc automations until you edit them, and the
+   breaking changes of v0.63 say how to find them first.
+3. Check that your license covers the new version. Core 0.60 and later accept only
+   signed license keys from the portal, so get one before you upgrade from 0.59. See
+   [numeric license keys](/reference/enterprise/license#numeric-license-keys). After the
+   license term ends, a license with a version cap covers only versions up to the cap.
+   See [expiry](/reference/enterprise/license#expiry).
+4. For disaster recovery, stop the Core and copy its data folder to a safe place. See
+   [Back up the Core](/reference/enterprise/production-checklist#back-up-the-core).
+
+The new Core changes the data folder when it first starts, and an older Core cannot
+always read it after that. Before the first start of a new version, the Core backs up
+its metadata to the `backups` folder in the data folder: channels, ranges, users, and
+the other records it stores. It keeps the three newest backups. A backup holds no
+telemetry, so only a copy of the data folder keeps all data. If the backup fails, the
+Core does not start.
+
+<Divider.Divider x />
+
+## Upgrade
+
+<Platform.Tabs>
+
+<Fragment slot="Linux">
+
+If the Core runs as a [service](/reference/enterprise/service), update it:
+
+<UpdateCommand os="linux" target="release" />
+
+The command downloads the new Core and checks its Ed25519 and ML-DSA signatures. It
+stops the service, puts the new binary in place of the old one, and starts the service.
+It then waits up to 10 minutes for the new Core to commit the update. To change the
+wait, add `--timeout`, such as `--timeout 30m`. If the new Core fails, the command puts
+the old Core back and starts it. The old binary stays next to the new one, with an
+`.old` extension. If the wait ends first, the command fails and leaves the new Core to
+finish. If that Core then undoes the update, run `synnax update undo` to put the old
+Core back.
+
+An older Core cannot download an update, so the command fails. Then download the new
+binary and update with it:
+
+<DownloadURL os="linux" />
+
+<UpdateCommand os="linux" target="service" />
+
+If the Core runs in a terminal, download the new binary as above. Stop the Core with
+**Ctrl+C**, then put the new binary in place of the old one:
+
+<UpdateCommand os="linux" target="binary" />
+
+Start the Core with the same flags and from the same folder as before, so it uses the
+same data folder.
+
+</Fragment>
+
+<Fragment slot="macOS">
+
+If the Core runs as a [service](/reference/enterprise/service), update it:
+
+<UpdateCommand os="macos" target="release" />
+
+The command works as it does for a
+[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade), but `--timeout`
+has no effect. The command waits as long as the new Core shows progress.
+
+You can also download and open the new installer. It installs the update once nothing
+records, and Synnax Core Manager shows each step:
+
+<InstallerButton os="macos" />
+
+To update with no terminal, use
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal).
+It can also install the update after the current recordings end. To update from another
+computer,
+[allow updates from the Console](/reference/enterprise/service#update-from-the-console).
+
+If the Core runs in a terminal, download the new binary:
+
+<DownloadURL os="macos" />
+
+Stop the Core with **Ctrl+C**, then put the new binary in place of the old one:
+
+<UpdateCommand os="macos" target="binary" />
+
+Start the Core with the same flags and from the same folder as before, so it uses the
+same data folder.
+
+</Fragment>
+
+<Fragment slot="Windows">
+
+Download and run the new installer:
+
+<InstallerButton os="windows" />
+
+The installer updates a Core service in the same way as `synnax update`. It does not
+wait for the end of a recording: the recordings stop at once. It waits for the new Core
+to commit the update. If the new Core fails, the installer starts the old Core again and
+stops with an error. The service keeps its settings in
+`C:\ProgramData\Synnax\config.yaml`, which the installer does not change. If you clear
+**Install Synnax as a Windows Service**, the installer removes the service. To update
+with no questions, [run the installer with `/S`](/reference/enterprise/service).
+
+From version 0.63 on,
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+can also update a Core service. It can install the update after the current recordings
+end. To update from another computer,
+[allow updates from the Console](/reference/enterprise/service#update-from-the-console).
+
+</Fragment>
+
+<Fragment slot="Docker">
+
+1. Pull the new image. Use a version tag, such as <Releases.Version code />:
+
+   ```bash
+   docker pull synnaxlabs/synnax:<version>
+   ```
+
+   Keep the tag of the old image. The old image cannot open the data after the upgrade.
+   To run it again, first [undo the update](#go-back-to-an-earlier-version).
+
+2. Remove the old container. The data and the certificates stay in their volumes:
+
+   ```bash
+   docker stop synnax && docker rm synnax
+   ```
+
+3. Start a new container with the same options, volumes, and flags as the old one. The
+   license is bound to the `--mac-address`, so keep the same address. Keep the
+   certificate volume, or `--auto-cert` makes a new CA that your clients do not trust:
+
+   ```bash
+   docker run -d --name synnax --mac-address 02:5a:00:00:00:01 \
+     -p 9090:9090 -v synnax-data:/synnax/synnax-data \
+     -v synnax-certs:/usr/local/synnax/certs \
+     synnaxlabs/synnax:<version> <the same flags as before>
+   ```
+
+If the new Core fails, it puts the data back and stops. Start a container with the old
+image again.
+
+</Fragment>
+
+</Platform.Tabs>
+
+On its first start, the new Core logs `running migrations` and one `migration completed`
+line for each change to stored data. Wait for
+`Synnax is running and available at <address>`.
+
+To check the version, run `synnax --version`.
+
+<Divider.Divider x />
+
+## When an update fails
+
+The new Core commits the update after it opens the data and before it serves clients, so
+no client writes to the data before the commit. If the new Core fails before the commit,
+it puts the backup back and stops with a message such as:
+
+<Releases.Code
+  lang="text"
+  code={({ current, previous }) =>
+    `Update to Core ${current.version} failed: no space left on device. The data is back at Core ${previous.version}. Run Core ${previous.version}, or fix the cause and run \`synnax update retry\`.`
+  }
+/>
+
+The update also fails when the license covered the old version but does not cover the
+new one. When you stop the Core before the commit, it puts the backup back, and its next
+start updates the data again. When the Core stops before the commit without a chance to
+clean up, for example after a power loss, its next start undoes the update.
+
+After a failed update, the new version does not start on the data, so a service or a
+container that restarts does not repeat the update. `synnax update` and the Windows
+installer start the old Core again. In other cases, run the old version. To try the new
+version again, fix the cause, then run:
+
+```bash
+synnax update retry
+```
+
+For a Core that does not run as a service, add `--data <data folder>`.
+
+When another program uses the port of the new Core, the update stays, because the old
+Core needs the same port. Stop that program, or give the Core another port. The service
+then starts the Core by itself, within about a minute. To see which program uses the
+port, run `synnax service status` on Windows or macOS, or read the Core log on Linux.
+
+If you snapshot the data folder before each update, you can turn off the backup with the
+`--no-update-backup` start flag. The Core then does not undo a failed update. Once the
+new Core opened the data, it also stays installed, because the old Core cannot read that
+data.
+
+<Divider.Divider x />
+
+## Update the Console and Drivers
+
+- **Console app** -> the Console gets the matching release from its Core and shows
+  **Update available**. Click it to update. The update needs no internet access. The
+  Core serves updates for macOS and Windows.
+- **Console in a browser** -> updates with the Core.
+- **Standalone Drivers** -> install the new release on each computer. See
+  [Install a standalone Driver](/reference/enterprise/driver/install).
+
+The desktop Console does not open the workspace when its major or minor version differs
+from the Core. Click **Update Console** to install the Console that matches the Core, or
+**Open in browser** to use the Console that the Core serves. A browser reloads the page
+by itself to get the Console that matches the Core. The client libraries warn and still
+connect.
+
+Upgrade the Core first, then the Console and Drivers. A Console older than 0.60 shows
+errors instead of the activation screen when a Core 0.60 has no license, so upgrade the
+Console with the Core.
+
+When the Core moves to another major or minor version, a standalone Driver that runs
+keeps its running tasks, and its status shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update).
+Install the matching release, then restart the Driver when its tasks can stop. A Driver
+that starts on another major or minor version than the Core starts no tasks, and its
+status shows
+[`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
+
+A user with permission to update the Synnax version, such as an Owner, also sees the
+newest stable Console when its minor version is newer than the Core's. The Console asks
+you to confirm first, because it cannot open the workspace until you upgrade the Core.
+When a newer Core release exists, this user also gets a notification. It gives the
+command that updates the Core, or opens the **Core** page in **Settings**.
+
+Drivers after 0.60 number the EtherCAT modules on IgH from 1, as on the built-in master.
+If a Driver uses IgH, delete its
+[EtherCAT devices](/reference/hardware/ethercat/configure-device) after you upgrade it
+from 0.60 or earlier, and before you start a task. The next scan finds the modules
+again, and you configure them again. Until then, tasks on that network do not start.
+
+<Note.Note variant="info">
+  Synnax Desktop has its own Core, which updates with the app and backs up its metadata
+  in the same way.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Go back to an earlier version
+
+Synnax does not support a downgrade. A Core does not open data that a newer Core opened,
+and stops with a message such as:
+
+<Releases.Code
+  lang="text"
+  code={({ current }) =>
+    `Data was last opened by Core ${current.version}. Run Core ${current.version} or newer, or undo the update with \`synnax update undo\`.`
+  }
+/>
+
+To go back, undo the update:
+
+1. If the Core does not run as a service, stop the Core.
+2. Undo the update with the new binary:
+
+   ```bash
+   synnax update undo
+   ```
+
+   For a Core service, run the command as an administrator, with `sudo` on Linux and
+   macOS. It stops the service, uses the data folder of the service, and starts the old
+   Core. Otherwise, add the same `--data` flag as `synnax start`.
+
+   The command restores the backup of the last update. If `synnax update` installed the
+   new binary, the undo also puts the old binary back. If the Core already undid the
+   update, the undo only puts the old binary back. With no old binary to put back, it
+   refuses.
+
+   If an undo stops before it finishes, for example after a power loss, the Core refuses
+   the data. Run `synnax update undo` again to finish that undo.
+
+3. If the undo did not put the old binary back, it prints the version to run, and the
+   Core stays stopped. Install that version of the Core. Then start the Core. Without a
+   service, always start the Core yourself.
+
+On Windows and macOS,
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+can also go back.
+
+To restore a backup again, or to go back further, list the backups with
+`synnax update history`, then run `synnax update undo <backup>`. Each backup is named
+`<time>-<version>`, where `<version>` is the Core that last ran on the data before the
+backup.
+
+The undo puts back the metadata of the backup. Telemetry stays, including telemetry
+recorded after the update. On the storage layout before 0.63, the undo moves the
+telemetry of channels created after the update to an `orphaned-<time>` folder in the
+`cesium` folder in the data folder. A Core before 0.63 logs an error about that folder
+at each start and ignores it. From 0.63, that telemetry stays in place with no channel,
+and `synnax purge` lists it. An undo to before the update to 0.63 loses the telemetry
+recorded after that update: it moves those files aside with the suffix `.undone`, so the
+command asks first. Telemetry deleted after the update does not come back. The undo
+cannot run while a Core runs on the data folder. If an undo stops before it finishes,
+the Core does not start until you run the undo again.
+
+In Docker, run the undo with the new image, such as <Releases.Version code />. `-it`
+gives the command a terminal, so it can ask before an undo to before 0.63:
+
+<Releases.Code
+  lang="bash"
+  code={({
+    current,
+  }) => `docker run --rm -it -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
+  synnaxlabs/synnax:${current.version} update undo`}
+/>
+
+Without a terminal, such as in a script, that undo stops. To undo anyway, remove `-it`
+from the command and add `--yes` after `update undo`.
+
+To go back to the exact state before the upgrade, replace the data folder with the copy
+you made before the upgrade instead, then start the earlier version.
+
+<Divider.Divider x />
+
+## Free the space of data from before 0.63
+
+The update to 0.63 keeps the data files of the older Core as they are, so you can undo
+it. While a backup from before 0.63 exists, deletes free less space in those files:
+
+- A delete of all the data in a file frees its space.
+- A delete of a part of a file frees nothing. A
+  [preview](/reference/client/delete-data#preview-a-delete) does not count that space.
+
+The Core keeps the three newest backups, so the last backup from before 0.63 goes away
+at the third update after the update to 0.63. The Core then copies each old file to a
+new one in the background, compressed and without the deleted data, and removes the old
+file. It starts with the files that hold deleted data. This takes about a minute for
+each GB.
+
+To free the space earlier, remove the backups from before 0.63. You cannot undo the
+update to 0.63 after that.
+
+1. List the backups with `synnax update history`. Each name ends with the version of the
+   Core before the update.
+2. Stop the Core.
+3. In the `backups` folder of the data folder, delete the files of the backups from
+   before 0.63.
+4. Start the Core.

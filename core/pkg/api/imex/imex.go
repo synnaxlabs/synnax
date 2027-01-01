@@ -1,0 +1,240 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package imex lets clients of the Core API import resources from files and export
+// resources to files.
+package imex
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding"
+	xjson "github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// EncodingJSON names the JSON serialization in an export request's encoding field.
+const EncodingJSON = "JSON"
+
+// JSONCodec is the encoder for the JSON serialization. It pretty-prints its output,
+// since an exported file is read by a person. Its output is deterministic, so
+// re-exporting an unchanged project rewrites the same bytes rather than a spurious
+// diff.
+var JSONCodec http.FileCodec = xjson.NewCodec(
+	jsontext.WithIndent("  "),
+	json.Deterministic(true),
+)
+
+// ImportCodec decodes import request bodies.
+var ImportCodec = imex.Codec
+
+// ResolveEncoding returns the file encoder for the named export serialization. It
+// returns a validation error scoped to the "encoding" field when name is not a
+// supported serialization.
+func ResolveEncoding(name string) (encoding.FileEncoder, error) {
+	switch name {
+	case EncodingJSON:
+		return JSONCodec, nil
+	default:
+		return nil, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "unsupported encoding %q", name),
+			"encoding",
+		)
+	}
+}
+
+// ServiceConfig is the configuration for the import and export API service.
+type ServiceConfig struct {
+	// ImEx is the import and export registry.
+	//
+	// [REQUIRED]
+	ImEx *imex.Service
+	// Channel writes the channel links of an export as paths and resolves the paths of
+	// an import.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+}
+
+var _ config.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements config.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	return c
+}
+
+// Validate implements config.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("imex", c.ImEx)
+	v.NotNil("channel", c.Channel)
+	return v.Error()
+}
+
+// Service implements the ImEx API.
+type Service struct {
+	internal *imex.Service
+	channel  *channel.Service
+}
+
+// NewService creates a new ImEx API service.
+func NewService(cfgs ...ServiceConfig) (*Service, error) {
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{internal: cfg.ImEx, channel: cfg.Channel}, nil
+}
+
+type (
+	// ImportRequest is the request type for the Import endpoint.
+	ImportRequest = imex.Envelope
+	// ImportResponse is the response type for the Import endpoint.
+	ImportResponse = resource.ID
+)
+
+// Import imports a resource from an envelope. An envelope with no type goes to the
+// importer that claims its body. The import reuses only stored records that rights can
+// retrieve, and resolves each channel path only through such groups and channels. It
+// fails with a validation error that lists every path that matches no such channel, and
+// then writes nothing.
+func (s *Service) Import(
+	ctx context.Context,
+	tx gorp.Tx,
+	rights rbac.Rights,
+	req ImportRequest,
+) (ImportResponse, error) {
+	opts, err := parseImportOptions(ctx)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	opts.Retrievable = rights.Allowed(access.ActionRetrieve)
+	opts.Allows = rights.Allows
+	proj, err := session.ProjectOf(s.internal, req, opts)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	imp := session.NewImport(ctx, s.internal, s.channel, tx, proj, opts.Retrievable)
+	write, err := imp.Decode(req, opts.Filename)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	if err = imp.Err(); err != nil {
+		return ImportResponse{}, err
+	}
+	return write(ctx, tx, opts)
+}
+
+type importParams struct {
+	// Filename is the name of the file the envelope was read from, e.g. "table.json".
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
+	// Parent carries the compact "type:key" string form clients send, or is empty for
+	// none.
+	Parent string `json:"parent"`
+	// Group is the group to put the imported resource in, or nil for none.
+	Group *group.Key `json:"group"`
+	// RenameIfTaken gives the imported resource the first free number, such as
+	// "Overview (1)", when its name is taken. Without it, a taken name fails the
+	// import.
+	RenameIfTaken bool `json:"rename_if_taken"`
+}
+
+// parseImportOptions decodes the required "params" request param — a JSON object
+// carrying the out-of-band import options. A missing param, malformed JSON, a missing
+// filename, or an invalid field returns a validation error scoped to the offending
+// field.
+func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
+	v, ok := freighter.MDFromContext(ctx).Get("params")
+	s, isStr := v.(string)
+	if !ok || !isStr || s == "" {
+		return imex.ImportOptions{}, validate.PathedError(
+			validate.ErrRequired,
+			"params",
+		)
+	}
+	var params importParams
+	if err := json.Unmarshal([]byte(s), &params); err != nil {
+		return imex.ImportOptions{}, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "invalid params: %v", err),
+			"params",
+		)
+	}
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
+		return imex.ImportOptions{}, validate.PathedError(
+			validate.ErrRequired, "filename",
+		)
+	}
+	opts := imex.ImportOptions{
+		Filename:      filename,
+		Group:         params.Group,
+		RenameIfTaken: params.RenameIfTaken,
+	}
+	if params.Parent == "" {
+		return opts, nil
+	}
+	parent, err := resource.ParseID(params.Parent)
+	if err != nil {
+		return imex.ImportOptions{}, validate.PathedError(err, "parent")
+	}
+	if parent.Key == "" {
+		return imex.ImportOptions{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "must carry a non-empty key"),
+			"parent",
+		)
+	}
+	opts.Parent = parent
+	return opts, nil
+}
+
+type (
+	// ExportRequest names the resource to export.
+	ExportRequest resource.ID
+	// ExportResponse is the response type for the Export endpoint.
+	ExportResponse = imex.Envelope
+)
+
+var _ bind.Named = ExportRequest{}
+
+// Named implements bind.Named.
+func (r ExportRequest) Named() []resource.ID { return []resource.ID{resource.ID(r)} }
+
+// Export exports a resource to an envelope. Each channel link holds the path of its
+// channel, or the raw key of a channel the subject cannot retrieve.
+func (s *Service) Export(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req ExportRequest,
+) (ExportResponse, error) {
+	return session.NewExport(ctx, s.internal, s.channel, snap, snap.Allowed).
+		Export(resource.ID(req))
+}

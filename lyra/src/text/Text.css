@@ -1,0 +1,147 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A button styles its own link. :where adds no specificity, so color classes win. */
+a.lyra-text:where(:not(.lyra-btn)),
+button.lyra-text--link:where(:not(.lyra-btn)) {
+    text-decoration: none;
+    color: var(--pluto-primary-p1);
+    cursor: pointer;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+/* A link that runs an action is a button, with no box of its own. */
+button.lyra-text--link:where(:not(.lyra-btn)) {
+    padding: 0;
+    border: none;
+    background: none;
+
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: var(--pluto-focus-ring-offset);
+    }
+}
+
+span.lyra-text {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    height: fit-content;
+}
+
+.lyra-text {
+    margin: 0;
+
+    &.lyra--direction-x {
+        align-items: center;
+    }
+
+    &.lyra-text--numeric {
+        font-variant-numeric: tabular-nums;
+    }
+
+    &.lyra-text--code {
+        font-family: var(--pluto-code-font-family);
+    }
+
+    /* Running text, so inline children wrap with the words. */
+    &.lyra-text--flow {
+        display: block;
+    }
+
+    /* A key is a glyph in a fixed cell, so letters and icons space evenly. */
+    &.lyra-text--keyboard {
+        min-width: round(1.667rem, 1px);
+        justify-content: center;
+        font-size: var(--pluto-keycap-font-size, var(--pluto-tiny-size));
+        line-height: 1;
+    }
+
+    /* Cut text fades out at its end. The self scroll timeline is inactive until the
+       text overflows, so fitted text never fades. Both axes are hidden, since a lone
+       overflow-x computes overflow-y to auto and a crushed line-height then grows a
+       scrollbar on a one-line label. */
+    &.lyra-text--overflow-fade {
+        white-space: nowrap;
+        overflow: hidden;
+        animation-name: text-fade;
+        animation-timing-function: linear;
+        animation-timeline: scroll(self x);
+    }
+
+    &.lyra-text--overflow-clip {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: clip;
+    }
+
+    &.lyra-text--overflow-nowrap {
+        white-space: nowrap;
+    }
+
+    &.lyra-text--overflow-wrap {
+        white-space: wrap;
+    }
+
+    /* Clamped text ends with "…" after its last whole word. A word wider than the box
+       breaks, so it wraps instead of being clipped. */
+    &.lyra-text--line-clamp {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+    }
+
+    /* Engines without scroll timelines (Safari < 26, Firefox < 156) ellipsize. */
+    @supports not (animation-timeline: scroll(self x)) {
+        /* Ellipsis needs a block container. */
+        &.lyra-text--overflow-fade {
+            display: block;
+            text-overflow: ellipsis;
+        }
+    }
+}
+
+/* Identical 0% and 100% frames make the mask a constant that applies only while
+   the scroll timeline is active. */
+@keyframes text-fade {
+    0%,
+    100% {
+        mask-image: linear-gradient(to right, black calc(100% - 2.25rem), transparent);
+    }
+}
+
+/* An inline block moves to the next line whole, and only a token longer than the line
+   breaks inside it. The box keeps the font of the text around it, so its lines have the
+   height and the baseline of that text. */
+.lyra-text__code {
+    display: inline-block;
+    max-width: 100%;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
+}
+
+/* The metrics of the code font differ from the text, so it must not size a line. */
+.lyra-text__code-text {
+    font-family: var(--pluto-code-font-family);
+    line-height: 0;
+}
+
+.lyra-text__mark {
+    background: none;
+    color: var(--pluto-primary-z);
+}

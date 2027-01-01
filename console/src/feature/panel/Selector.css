@@ -1,0 +1,61 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The create button sits outside the strip's scrollport so it stays reachable once
+   the pills start scrolling. */
+.console-panel-selector > .lyra-btn {
+    flex-shrink: 0;
+}
+
+.console-panel-selector__tab {
+    container: panel-tab / inline-size;
+}
+
+/* A dash shortens with its border, so a quiet gray is hard to see in a hairline. */
+.console-panel-selector__tab.console--draft {
+    border-style: dashed;
+    border-width: 1px;
+
+    &:not([aria-selected="true"]) {
+        border-color: var(--pluto-gray-l6);
+    }
+}
+
+/* The Draft badge closes the pill as a close button would. */
+.console-panel-selector__name:has(+ .console-panel-selector__draft) {
+    margin-right: 1rem;
+}
+
+.console-panel-selector__draft {
+    margin-left: auto;
+}
+
+/* A pill in a full strip has room for its name only. */
+@container panel-tab (width < 20rem) {
+    .console-panel-selector__name:has(+ .console-panel-selector__draft) {
+        margin-right: 0;
+    }
+
+    .console-panel-selector__draft {
+        display: none;
+    }
+}
+
+/* The held look of the open flash of a mosaic tab (.pluto-panel-mosaic__flash--tab),
+   over a pill whose panel holds the resource the user points at. */
+.console-panel-selector__mark {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--pluto-primary-z-35);
+    box-shadow: inset 0 0 0 1.5px var(--pluto-primary-z);
+}

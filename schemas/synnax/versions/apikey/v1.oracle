@@ -1,0 +1,50 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = v0.Key
+
+APIKey struct extends v0.APIKey {
+    name          resource.Name    {
+        @doc value           "is a label that tells the subject's keys apart."
+        @validate min_length 1
+    }
+    created       telem.TimeStamp  {
+        @doc value "is when the key was created."
+    }
+    expires       telem.TimeStamp  {
+        @doc value "is when the key stops logging in. TimeStamp max means never."
+    }
+    previous_hash bytes            {
+        @doc value """
+            is the hash of the secret that the last rotation was sent with, in the
+            format of hash, or empty. It logs in until a newer secret logs in.
+        """
+    }
+    rotated       telem.TimeStamp  {
+        @doc value """
+            is when the key's current secret was set: at its last rotation, or at its
+            creation when it has none.
+        """
+    }
+    last_used     telem.TimeStamp? {
+        @doc value """
+            is about when the key last logged in or one of its sessions was last active.
+            Absent when neither happened since the Core began to record it.
+        """
+    }
+    created_by    resource.ID?     {
+        @doc value """
+            is the user or rack that created the key. Absent when the Core created it,
+            when the creator was deleted, or when an earlier release created it.
+        """
+    }
+}

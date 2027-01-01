@@ -1,0 +1,789 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"os"
+	"path"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	. "github.com/synnaxlabs/alamos/testutil"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap/zapcore"
+)
+
+var _ = Describe("Close", func() {
+	It("Should fail while Run runs", func(ctx SpecContext) {
+		// The cleanup closes db after Run returns, and asserts that it succeeds.
+		db := DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))),
+		)
+		StartRun(db.Run)
+		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
+	})
+})
+
+var _ = Describe("Run", func() {
+	var db *cesium.DB
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))),
+		)
+	})
+
+	It("Should fail while another Run runs", func(ctx SpecContext) {
+		StartRun(db.Run)
+		Expect(db.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+
+	It("Should fail after an earlier Run returns", func(ctx SpecContext) {
+		StartRun(db.Run)()
+		Expect(db.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+
+	It("Should fail after Close", func(ctx SpecContext) {
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Run(ctx)).To(MatchError(cesium.ErrDBClosed))
+	})
+})
+
+var _ = Describe("Options", func() {
+	DescribeTable(
+		"Should reject an invalid option",
+		func(ctx SpecContext, opt cesium.Option, message string) {
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()), opt)).Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry(
+			"a non-positive chunk size",
+			cesium.WithChunkSize(0),
+			"chunk_size: must be positive",
+		),
+		Entry(
+			"a negative part size",
+			cesium.WithPartSize(-1),
+			"part_size: must be greater than or equal to 0",
+		),
+	)
+
+	DescribeTable(
+		"Should move the sealed segment records of a head to a part at a switch only "+
+			"when they pass the part size",
+		func(ctx SpecContext, size telem.Size, moved bool) {
+			mem := fs.NewMem()
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
+			watch, taken := watchHeads()
+			db := MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem), heldIdentity(mem),
+				cesium.WithClock(clock),
+				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithPartSize(size),
+				watch,
+			))
+			stop := StartRun(db.Run)
+			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
+				cesium.ChannelKey(1),
+				telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
+			), testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT})).
+				To(Succeed())
+			switchTwice(clock, taken)
+			Expect(mem.Exists("0000000000000001.part")).To(Equal(moved))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		},
+		Entry("a part size of 1 byte", telem.Size(1), true),
+		Entry(
+			"a part size of zero, which keeps the default of 8 MiB",
+			telem.Size(0),
+			false,
+		),
+	)
+})
+
+var _ = Describe("Open", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, Ordered, func() {
+			var disk fs.FS
+			BeforeAll(func() {
+				ShouldNotLeakGoroutines()
+				disk = openFS()
+			})
+			Describe("Opening db on existing folder", func() {
+				It(
+					"Should not panic when opening a db in a directory with already existing files",
+					func(ctx SpecContext) {
+						s := MustSucceed(disk.Sub("sub"))
+						MustSucceed(s.Sub("1234notnumeric"))
+						f := MustSucceed(s.Open("123.txt", os.O_CREATE))
+						Expect(f.Close()).To(Succeed())
+
+						db := openDBOnFS(ctx, s)
+						Expect(db.Close(ctx)).To(Succeed())
+					},
+				)
+
+				DescribeTable(
+					"Should skip and report a numeric folder whose metadata cannot be "+
+						"read, delete nothing, and load the rest",
+					func(ctx SpecContext, dir string, emptyMeta bool) {
+						s := MustSucceed(disk.Sub(dir))
+						key := GenerateChannelKey()
+						Expect(oldlayout.Write(s, oldlayout.Key{
+							Channel: oldlayout.Channel{
+								Key:      key,
+								Index:    key,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+								Version:  3,
+							},
+						})).To(Succeed())
+						bad := MustSucceed(s.Sub("999999"))
+						if emptyMeta {
+							f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
+							Expect(f.Close()).To(Succeed())
+						}
+						db, errs := openReporting(ctx, s)
+						stop := GoRun(ctx, db.Run)
+						Expect(openOwn(ctx, db, key)).To(Succeed())
+						expectSkipped(ctx, db, 999999, key)
+						Expect(errs).To(Receive(SatisfyAll(
+							beMarked(cesium.ErrMetaInvalid),
+							MatchError(ContainSubstring("999999")),
+						)))
+						Expect(errs).ToNot(Receive())
+						Expect(stop()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
+						Expect(s.Exists("999999")).To(BeTrue())
+					},
+					Entry("an empty metadata file", "sub-empty-meta", true),
+				)
+
+				It(
+					"Should refuse a writer on the key of a skipped directory, and "+
+						"remove the directory on a delete of the key",
+					func(ctx SpecContext) {
+						s := MustSucceed(disk.Sub("skipped_delete"))
+						// An old directory whose metadata does not decode.
+						bad := MustSucceed(s.Sub("999999"))
+						f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
+						Expect(f.Close()).To(Succeed())
+						db, errs := openReporting(ctx, s)
+						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+						stop := GoRun(ctx, db.Run)
+						Expect(openOwn(ctx, db, 999999)).To(beSkipped())
+						Expect(db.Delete([]cesium.ChannelKey{999999})).To(Succeed())
+						Eventually(s.Exists).WithArguments("999999").Should(BeFalse())
+						Eventually(openOwn).
+							WithArguments(ctx, db, cesium.ChannelKey(999999)).
+							Should(Succeed())
+						Expect(stop()).To(Succeed())
+						Expect(db.Close(ctx)).To(Succeed())
+					},
+				)
+
+				// change breaks the metadata of a root of two channels, and returns
+				// the keys that load and those that Open skips. The spec checks no key
+				// that is in neither.
+				DescribeTable(
+					"Should skip and report each channel whose metadata does not fit, load "+
+						"the rest, and delete nothing",
+					func(
+						ctx SpecContext,
+						change func(s fs.FS, idx, data cesium.ChannelKey) (
+							loaded, skipped []cesium.ChannelKey,
+						),
+					) {
+						s := MustSucceed(disk.Sub(
+							"skipped_" + strconv.Itoa(int(GenerateChannelKey())),
+						))
+						idx, data := writeOldIndexed(s)
+						loaded, skipped := change(s, idx, data)
+						db, errs := openReporting(ctx, s)
+						reports := make([]error, len(skipped))
+						expected := make([]types.GomegaMatcher, len(skipped))
+						for i, key := range skipped {
+							Expect(openOwn(ctx, db, key)).To(beSkipped())
+							Expect(errs).To(Receive(&reports[i]))
+							expected[i] = SatisfyAll(
+								beMarked(cesium.ErrMetaInvalid),
+								MatchError(
+									ContainSubstring("channel <%d>: skipped", key),
+								),
+							)
+						}
+						Expect(reports).To(ConsistOf(expected))
+						stop := StartRun(db.Run)
+						for _, key := range loaded {
+							Expect(openOwn(ctx, db, key)).To(Succeed())
+						}
+						Expect(errs).ToNot(Receive())
+						stop()
+						Expect(db.Close(ctx)).To(Succeed())
+						for _, key := range skipped {
+							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
+						}
+					},
+					Entry("a channel whose index is a data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						next := GenerateChannelKey()
+						Expect(oldlayout.Write(s, oldlayout.Key{
+							Channel: oldlayout.Channel{
+								Key:      next,
+								Index:    idx,
+								DataType: telem.Int64T,
+								Version:  3,
+							},
+						})).To(Succeed())
+						setMeta(s, next, map[string]any{"index": data})
+						return []cesium.ChannelKey{idx, data}, []cesium.ChannelKey{next}
+					}),
+					Entry("a data channel whose index is skipped", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						dir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
+						Expect(dir.Remove("meta.json")).To(Succeed())
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel that is its own index", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						setMeta(s, data, map[string]any{"index": data})
+						return []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
+					}),
+					Entry("an index whose directory names its data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						setMeta(s, idx, map[string]any{
+							"key":       data,
+							"is_index":  false,
+							"index":     idx,
+							"data_type": telem.Int64T,
+						})
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel whose index is virtual", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						setMeta(s, idx, map[string]any{
+							"virtual":   true,
+							"is_index":  false,
+							"index":     0,
+							"data_type": telem.Int64T,
+						})
+						return nil, []cesium.ChannelKey{data}
+					}),
+				)
+
+				It(
+					"Should not error when db gets created with proper numeric folders",
+					func(ctx SpecContext) {
+						s := MustSucceed(disk.Sub("sub0"))
+						db := openDBOnFS(ctx, s)
+						key := GenerateChannelKey()
+						Expect(db.Close(ctx)).To(Succeed())
+
+						db = mustOpenDBOnFS(ctx, s)
+						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{key},
+							[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)},
+						), testutil.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						})).To(Succeed())
+
+						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+						Expect(
+							SeriesAt(f, 0),
+						).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+					},
+				)
+
+				It(
+					"Should not error when db is opened on existing directory",
+					func(ctx SpecContext) {
+						s := MustSucceed(disk.Sub("sub3"))
+						db := openDBOnFS(ctx, s)
+						stop := StartRun(db.Run)
+						indexKey := GenerateChannelKey()
+						key := GenerateChannelKey()
+
+						chs := withIndex(indexKey, key, telem.Int64T)
+						By("Writing two channels")
+						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{indexKey, key},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
+							},
+						), chs...)).To(Succeed())
+
+						By("Closing the db")
+						stop()
+						Expect(db.Close(ctx)).To(Succeed())
+
+						By("Reopening the db on the file system with existing data")
+						db = mustOpenDBOnFS(ctx, s)
+
+						By("Asserting that writes to the db still occurs normally")
+						Expect(write(ctx, db, 11*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{key, indexKey},
+							[]telem.Series{
+								telem.NewSeriesV[int64](11, 12, 13, 14, 15),
+								telem.NewSeriesSecondsTSV(11, 12, 13, 14, 15),
+							},
+						), chs...)).To(Succeed())
+
+						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+						Expect(
+							SeriesAt(f, 0).TimeRange,
+						).To(Equal((1 * telem.SecondTS).Range(5*telem.SecondTS + 1)))
+						Expect(
+							SeriesAt(f, 0).Data,
+						).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
+
+						Expect(
+							SeriesAt(f, 1).TimeRange,
+						).To(Equal((11 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
+						Expect(
+							SeriesAt(f, 1).Data,
+						).To(Equal(telem.NewSeriesV[int64](11, 12, 13, 14, 15).Data))
+					},
+				)
+			})
+		})
+	}
+})
+
+var _ = Describe("Open after a crash", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			It(
+				"Should truncate data that its index has no timestamps for",
+				func(ctx SpecContext) {
+					fs := openFS()
+					// A crash of the old layout between the saves of a data channel
+					// and its index: the data holds samples 10 to 15, and the index
+					// holds 10 to 12.
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					Expect(oldlayout.Write(
+						fs,
+						oldKey(
+							oldlayout.Channel{
+								Key:      idx,
+								Index:    idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							(10*telem.SecondTS).Range(12*telem.SecondTS+1),
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						),
+						oldKey(
+							oldlayout.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+							(10*telem.SecondTS).Range(15*telem.SecondTS+1),
+							telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
+						),
+					)).To(Succeed())
+					crashed := mustOpenDBOnFS(ctx, fs)
+					f := MustSucceed(crashed.Read(
+						ctx,
+						(10 * telem.SecondTS).Range(16*telem.SecondTS),
+						data,
+					))
+					Expect(f.Count()).To(Equal(1))
+					Expect(SeriesAt(f, 0).TimeRange).To(Equal(
+						(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+					))
+					Expect(SeriesAt(f, 0)).To(
+						MatchSeriesData(telem.NewSeriesV[int64](10, 11, 12)),
+					)
+				},
+			)
+		})
+	}
+})
+
+var _ = Describe("Open with channels that a restore set aside", func() {
+	It("Should leave them in place and log nothing", func(ctx SpecContext) {
+		fsys := fs.NewMem()
+		key := GenerateChannelKey()
+		aside := []string{cesium.OrphansDir, cesium.OrphansDir + "-1797223944"}
+		for _, dir := range aside {
+			MustSucceed(fsys.Sub(path.Join(dir, channelKeyToPath(key))))
+		}
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fsys), heldIdentity(fsys),
+			cesium.WithInstrumentation(ins),
+		))
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", key)))
+		Expect(logs.All()).To(BeEmpty())
+		for _, dir := range aside {
+			Expect(fsys.Exists(path.Join(dir, channelKeyToPath(key)))).To(BeTrue())
+		}
+	})
+})
+
+var _ = Describe("Open after a bad read", func() {
+	It("Should read the metadata of a channel again when one read of it is damaged",
+		func(ctx SpecContext) {
+			disk := fs.NewMem()
+			idx, data := writeOldIndexed(disk)
+			bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: []byte("{")}
+			expectReadAgain(ctx, disk, bad, idx, data)
+		})
+
+	It("Should read the metadata of a channel again when one read of it gets the "+
+		"metadata of another channel", func(ctx SpecContext) {
+		disk := fs.NewMem()
+		idx, data := writeOldIndexed(disk)
+		other := MustSucceed(fs.ReadFile(disk, strconv.Itoa(int(data))+"/meta.json"))
+		bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: other}
+		expectReadAgain(ctx, disk, bad, idx, data)
+	})
+})
+
+var _ = Describe("Open with a skipped channel that names a deleted index", func() {
+	// createDeletedIndex writes a root of the old layout to disk with samples in an
+	// index channel and a data channel on it, and a live delete intent of the index,
+	// which the
+	// data channel keeps. The metadata of the data channel fails its check while it
+	// still decodes, so the next Open skips it.
+	createDeletedIndex := func(disk fs.FS) (idx, data cesium.ChannelKey) {
+		GinkgoHelper()
+		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
+		Expect(oldlayout.Write(
+			disk,
+			oldKey(
+				oldlayout.Channel{
+					Key:      idx,
+					Index:    idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				tr,
+				telem.NewSeriesSecondsTSV(10, 11),
+			),
+			oldKey(
+				oldlayout.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				tr,
+				telem.NewSeriesV[int64](1, 2),
+			),
+		)).To(Succeed())
+		writeOldDeletes(disk, idx)
+		setMeta(disk, data, map[string]any{"data_type": ""})
+		return idx, data
+	}
+
+	It("Should remove the index once a delete removes the skipped channel", func(
+		ctx SpecContext,
+	) {
+		disk := fs.NewMem()
+		idx, data := createDeletedIndex(disk)
+		db, errs := openReporting(ctx, disk)
+		Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+		stop := StartRun(db.Run)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		for _, key := range []cesium.ChannelKey{data, idx} {
+			Eventually(disk.Exists).
+				WithArguments(channelKeyToPath(key)).
+				Should(BeFalse())
+		}
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	})
+})
+
+// writeOldDeletes writes to disk the delete intents file of the old layout, with one
+// batch that holds a live delete of each of keys.
+func writeOldDeletes(disk fs.FS, keys ...cesium.ChannelKey) {
+	GinkgoHelper()
+	Expect(
+		fs.WriteFile(disk, "delete-intents", oldIntentBatch(0, keys...)),
+	).To(Succeed())
+}
+
+// expectReadAgain opens a DB on disk through bad, and expects the DB to open the
+// channels idx and data with no error after bad serves its bytes.
+func expectReadAgain(
+	ctx SpecContext,
+	disk fs.FS,
+	bad *badMetaRead,
+	idx, data cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	db, errs := openReporting(ctx, bad.wrap(disk))
+	stop := StartRun(db.Run)
+	Expect(bad.done.Load()).To(BeTrue())
+	Expect(openOwn(ctx, db, idx)).To(Succeed())
+	Expect(openOwn(ctx, db, data)).To(Succeed())
+	Expect(errs).ToNot(Receive())
+	stop()
+	Expect(db.Close(ctx)).To(Succeed())
+}
+
+// badMetaRead serves bytes in place of the first read of the metadata file in the
+// directory dir, as a damaged or misdirected read does, and sets done. The files on the
+// wrapped FS do not change.
+type badMetaRead struct {
+	dir   string
+	bytes []byte
+	done  atomic.Bool
+}
+
+func (b *badMetaRead) wrap(f fs.FS) fs.FS { return badMetaFS{FS: f, read: b} }
+
+type badMetaFS struct {
+	fs.FS
+	read *badMetaRead
+	// in is true when the FS is the directory of read.
+	in bool
+}
+
+func (f badMetaFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return badMetaFS{FS: sub, read: f.read, in: name == f.read.dir}, nil
+}
+
+func (f badMetaFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	target := path.Join(f.read.dir, "meta.json")
+	if f.in {
+		target = "meta.json"
+	}
+	if err != nil || name != target || f.read.done.Swap(true) {
+		return file, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	// A bad read returns as many bytes as the file holds.
+	b := bytes.Clone(f.read.bytes)
+	b = append(b, bytes.Repeat([]byte(" "), max(0, int(info.Size())-len(b)))...)
+	return badFile{File: file, r: bytes.NewReader(b), served: new(atomic.Bool)}, nil
+}
+
+// badFile serves its bad bytes to each Read, and to its first ReadAt only, as a reader
+// that reads the file again at ReadAt gets the stored bytes.
+type badFile struct {
+	fs.File
+	r      *bytes.Reader
+	served *atomic.Bool
+}
+
+func (f badFile) Read(p []byte) (int, error) { return f.r.Read(p) }
+
+func (f badFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.served.Swap(true) {
+		return f.File.ReadAt(p, off)
+	}
+	return f.r.ReadAt(p, off)
+}
+
+// oldKey returns the old layout of ch, which holds the samples of s in one pointer with
+// time range tr.
+func oldKey(ch oldlayout.Channel, tr telem.TimeRange, s telem.Series) oldlayout.Key {
+	ch.Version = 3
+	return oldlayout.Key{
+		Channel: ch,
+		Counter: 1,
+		Files:   map[uint16][]byte{1: s.Data},
+		Pointers: []oldlayout.Pointer{
+			{TimeRange: tr, File: 1, Size: uint32(len(s.Data))},
+		},
+	}
+}
+
+// writeOldIndexed writes a root of the old layout to s that holds an index channel and
+// an int64 data channel on it.
+func writeOldIndexed(s fs.FS) (idx, data cesium.ChannelKey) {
+	GinkgoHelper()
+	idx, data = GenerateChannelKey(), GenerateChannelKey()
+	Expect(oldlayout.Write(
+		s,
+		oldlayout.Key{Channel: oldlayout.Channel{
+			Key:      idx,
+			Index:    idx,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+			Version:  3,
+		}},
+		oldlayout.Key{Channel: oldlayout.Channel{
+			Key:      data,
+			Index:    idx,
+			DataType: telem.Int64T,
+			Version:  3,
+		}},
+	)).To(Succeed())
+	return idx, data
+}
+
+// setMeta rewrites fields of the metadata of the channel key in s.
+func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
+	GinkgoHelper()
+	dir := MustSucceed(s.Sub(strconv.Itoa(int(key))))
+	r := MustSucceed(dir.Open("meta.json", os.O_RDONLY))
+	var meta map[string]any
+	Expect(json.Unmarshal(MustSucceed(io.ReadAll(r)), &meta)).To(Succeed())
+	Expect(r.Close()).To(Succeed())
+	maps.Copy(meta, fields)
+	Expect(dir.Remove("meta.json")).To(Succeed())
+	w := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_RDWR))
+	MustSucceed(w.Write(MustSucceed(json.Marshal(meta))))
+	Expect(w.Close()).To(Succeed())
+}
+
+// openReporting opens a DB on s with an error handler that sends each error to the
+// returned channel.
+func openReporting(ctx SpecContext, s fs.FS) (*cesium.DB, <-chan error) {
+	GinkgoHelper()
+	errs := make(chan error, 4)
+	return openDBOnFS(
+		ctx,
+		s,
+		cesium.WithErrorHandler(func(err error) { errs <- err }),
+	), errs
+}
+
+// beSkipped matches the error of a call that names a key whose directory Open skipped.
+func beSkipped() types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(cesium.ErrMetaInvalid),
+		Not(MatchError(cesium.ErrChannelNotFound)),
+	)
+}
+
+// openOwn opens a writer of key on key as its own clock, closes it, and returns the
+// first error.
+func openOwn(ctx context.Context, db *cesium.DB, key cesium.ChannelKey) error {
+	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+		Start:    10 * telem.SecondTS,
+		Clock:    key,
+		Channels: []cesium.ChannelKey{key},
+		Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
+	})
+	if err != nil {
+		return err
+	}
+	return w.Close(ctx)
+}
+
+// expectSkipped expects each call that names key, whose directory Open skipped, to fail
+// with ErrMetaInvalid. The writes name key as the clock, and as a channel of clock,
+// which is an index of db.
+func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{key}
+	Expect(db.Read(ctx, telem.TimeRangeMax, key)).Error().To(beSkipped())
+	Expect(db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: keys,
+	})).Error().To(beSkipped())
+	for _, c := range []cesium.ChannelKey{key, clock} {
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:    10 * telem.SecondTS,
+			Clock:    c,
+			Channels: keys,
+			Types: map[cesium.ChannelKey]telem.DataType{
+				key:   telem.TimestampT,
+				clock: telem.TimestampT,
+			},
+		})).Error().To(beSkipped())
+	}
+	Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(beSkipped())
+}
+
+// failExists is an FS whose Exists fails on one path.
+type failExists struct {
+	fs.FS
+	name string
+}
+
+func (f failExists) Exists(name string) (bool, error) {
+	if name == f.name {
+		return false, ErrFault
+	}
+	return f.FS.Exists(name)
+}
+
+func (f failExists) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return failExists{FS: sub, name: f.name}, nil
+}
+
+var _ = Describe("Open that fails after a channel opens", func() {
+	It("Should close the files of the channels that it opened", func(ctx SpecContext) {
+		faulty := WrapFaultyFS(fs.NewMem())
+		var (
+			first  cesium.ChannelKey = 1001
+			second cesium.ChannelKey = 1002
+		)
+		for _, key := range []cesium.ChannelKey{first, second} {
+			Expect(oldlayout.Write(faulty, oldKey(
+				oldlayout.Channel{
+					Key:      key,
+					Index:    key,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				(10*telem.SecondTS).Range(11*telem.SecondTS+1),
+				telem.NewSeriesSecondsTSV(10, 11),
+			))).To(Succeed())
+		}
+		broken := failExists{FS: faulty, name: channelKeyToPath(second) + "/meta.json"}
+		Expect(
+			cesium.Open(ctx, "", cesium.WithFS(broken), heldIdentity(faulty)),
+		).Error().
+			To(MatchError(ErrFault))
+		Expect(faulty.OpenFiles()).To(BeZero())
+	})
+})

@@ -1,0 +1,227 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Text } from "@synnaxlabs/lyra/text";
+import { EMAIL } from "@synnaxlabs/site-common/contact";
+import { ContactForm } from "@/components/contact/ContactForm";
+import { TopoCanvas } from "@/components/contact/TopoCanvas";
+
+interface Props {
+    /** Renders the section as a page of its own, with its title as the page heading. */
+    page?: boolean;
+}
+
+const { page = false } = Astro.props;
+---
+
+<div id="contact" class:list={["contact-outer", { "contact-outer--page": page }]}>
+    <TopoCanvas client:visible />
+    <section class="contact">
+        {!page && (
+            <Text.Text level="h5" variant="code" className="contact-label">
+                8 -&gt; Get In Touch
+            </Text.Text>
+        )}
+
+        <div class="contact-layout">
+            <div class="contact-left">
+                <Text.Text level="h2" el={page ? "h1" : "h2"} className="contact-title">
+                    Talk to an engineer
+                </Text.Text>
+                <Text.Text
+                    level="h5"
+                    className="contact-description section-description"
+                >
+                    Tell us about your system, get detailed pricing, or ask us anything.
+                    We'll get back to you within 24 hours.
+                </Text.Text>
+                <Text.Text
+                    level="h5"
+                    el="a"
+                    href={`mailto:${EMAIL}`}
+                    className="contact-email"
+                >
+                    {EMAIL}
+                </Text.Text>
+            </div>
+            <div class="contact-form-wrapper">
+                <ContactForm client:visible />
+            </div>
+        </div>
+    </section>
+</div>
+
+<style is:global>
+    .contact-outer {
+        position: relative;
+        overflow: hidden;
+    }
+
+    .contact-outer--page {
+        min-height: calc(100vh - var(--nav-height));
+
+        .contact {
+            padding-top: var(--space-2xl);
+        }
+    }
+
+    .contact-topo {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        pointer-events: none;
+        display: block;
+    }
+
+    .contact {
+        position: relative;
+        z-index: 1;
+        padding: var(--space-lg) var(--content-padding) var(--space-3xl);
+        max-width: var(--max-width);
+        margin: 0 auto;
+    }
+
+    .contact-label {
+        color: var(--pluto-gray-l7);
+        font-weight: 500;
+        margin-bottom: var(--space-2xl);
+    }
+
+    .contact-layout {
+        display: grid;
+        grid-template-columns: 5fr 7fr;
+        gap: var(--space-lg);
+        align-items: start;
+    }
+
+    .contact-left {
+        display: flex;
+        flex-direction: column;
+        gap: 3rem;
+        position: sticky;
+        top: 12rem;
+    }
+
+    .contact-title {
+        display: block;
+    }
+
+    .contact-description {
+        color: var(--pluto-gray-l8);
+    }
+
+    .contact-email {
+        color: var(--pluto-primary-p1);
+        font-family: var(--pluto-code-font-family);
+    }
+
+    .contact-form-wrapper {
+        width: 100%;
+        padding: clamp(2.5rem, 1.5rem + 2vw, 5rem);
+        border-radius: 1.2rem;
+        background: linear-gradient(
+            160deg,
+            rgb(255 255 255 / 5%) 0%,
+            rgb(255 255 255 / 2%) 50%,
+            rgb(255 255 255 / 4%) 100%
+        );
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        border: 1px solid rgb(255 255 255 / 8%);
+        box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+    }
+
+    .contact-form-container {
+        position: relative;
+        width: 100%;
+        overflow: hidden;
+
+        & form {
+            transform: translate(0);
+            transition: transform 0.5s ease-in-out;
+        }
+
+        & .contact-success-message {
+            width: 100%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transition: transform 0.5s ease-in-out;
+            transform: translate(1300px, -50%);
+        }
+
+        &.success {
+            & form,
+            & .contact-success-message {
+                transition-delay: 0.5s;
+            }
+
+            & form {
+                transform: translate(-1300px);
+            }
+
+            & .contact-success-message {
+                transform: translate(-50%, -50%);
+            }
+        }
+    }
+
+    .contact-success-sub {
+        color: var(--pluto-gray-l8);
+    }
+
+    .contact-form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 3rem;
+        width: 100%;
+    }
+
+    .contact-form-container .contact-message-input textarea {
+        min-height: 20rem;
+        resize: vertical;
+        white-space: pre-wrap;
+    }
+
+    /* Keeps its space while empty, so the form does not move when a send fails. */
+    .contact-form-error {
+        min-height: 1lh;
+    }
+
+    @media (width <= 900px) {
+        .contact-layout {
+            grid-template-columns: 1fr;
+            gap: 5rem;
+        }
+
+        .contact-left {
+            position: static;
+        }
+    }
+
+    @media (width <= 600px) {
+        .contact-form-row {
+            grid-template-columns: 1fr;
+        }
+
+        .contact-form-error {
+            min-height: 2lh;
+        }
+
+        .contact-form-container .lyra-btn--filled {
+            align-self: stretch !important;
+            width: 100%;
+            justify-content: center;
+        }
+    }
+</style>

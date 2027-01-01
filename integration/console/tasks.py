@@ -1,0 +1,274 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import random
+import re
+from typing import Literal
+
+from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError
+from pydantic import JsonValue
+
+from console.base import ResourceClient
+from framework.utils import read_json_object
+
+
+class TaskClient(ResourceClient):
+    """Task toolbar management for Console UI automation."""
+
+    ITEM_SELECTOR = ".lyra-list__item:has(.console-task__metadata)"
+
+    def show_toolbar(self) -> None:
+        """Show the task toolbar in the left sidebar."""
+        self.layout.show_resource_toolbar("Tasks")
+
+    def get_item(self, name: str) -> Locator:
+        """Get a task item locator from the task toolbar.
+
+        :param name: Name of the task.
+        :returns: Locator for the task item.
+        """
+        title = self.layout.page.locator(".console-task__title p").filter(
+            has_text=re.compile(f"^{re.escape(name)}$")
+        )
+        return self.layout.page.locator(self.ITEM_SELECTOR).filter(has=title).first
+
+    def _select(self, names: list[str]) -> Locator:
+        self.show_toolbar()
+        return self.layout.ctrl_select_items(names, get_item_fn=self.get_item)
+
+    def wait_for(
+        self,
+        name: str,
+    ) -> None:
+        """Wait for a task to appear in the task toolbar."""
+        self.show_toolbar()
+        self.get_item(name).wait_for(state="visible", timeout=30000)
+
+    def _is_running(self, item: Locator) -> bool:
+        return item.locator("button:has(.lyra-icon--stop)").is_visible()
+
+    def wait_for_state(self, name: str, state: Literal["running", "stopped"]) -> None:
+        """Wait for a task to reach the expected running state in the UI.
+
+        :param name: Name of the task.
+        :param state: Expected state - "running" or "stopped".
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        icon_class = "stop" if state == "running" else "play"
+        item.locator(f"button:has(.lyra-icon--{icon_class})").wait_for(
+            state="visible", timeout=30000
+        )
+
+    def rename(self, old_name: str, new_name: str) -> None:
+        """Rename a task via context menu in the task toolbar.
+
+        Uses inline text edit (Text.MaybeEditable), not a modal dialog.
+
+        :param old_name: Current name of the task.
+        :param new_name: New name for the task.
+        """
+        self.show_toolbar()
+        item = self.get_item(old_name)
+        item.wait_for(state="visible", timeout=5000)
+        item.click()
+        self.ctx_menu.action(item, "Rename")
+        self.layout.page.locator("[contenteditable='true']").first.wait_for(
+            state="visible", timeout=5000
+        )
+        self.layout.select_all_and_type(new_name)
+        self.layout.press_enter()
+        self.get_item(new_name).wait_for(state="visible", timeout=5000)
+
+    def delete(self, name: str) -> None:
+        """Delete a task via context menu in the task toolbar.
+
+        :param name: Name of the task to delete.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        item.click()
+        self.layout.delete_with_confirmation(item)
+        item.wait_for(state="hidden", timeout=5000)
+
+    def delete_many(self, names: list[str]) -> None:
+        """Delete multiple tasks via multi-select and context menu.
+
+        :param names: Names of the tasks to delete.
+        """
+        if not names:
+            return
+        last = self._select(names)
+        self.ctx_menu.action(last, "Delete")
+        self.layout.confirm_delete()
+        for name in names:
+            self.get_item(name).wait_for(state="hidden", timeout=5000)
+
+    def export(self, name: str) -> dict[str, JsonValue]:
+        """Export a task via context menu in the task toolbar.
+
+        :param name: Name of the task to export.
+        :returns: The exported JSON content as a dictionary.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        item.click()
+        self.ctx_menu.open_on(item)
+        save_path = self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"), f"{name}_export.json"
+        )
+        return read_json_object(save_path)
+
+    def copy_link(self, name: str) -> str:
+        """Copy a link to a task via context menu.
+
+        :param name: Name of the task.
+        :returns: The copied link from clipboard.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        item.click()
+        self.ctx_menu.action(item, "Copy link")
+        return self.layout.read_clipboard()
+
+    def start(self, name: str) -> None:
+        """Start a single task by clicking its play button. No-op if already running.
+
+        Waits for the task to reach the running state before returning.
+
+        :param name: Name of the task to start.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        if self._is_running(item):
+            return
+        item.locator("button:has(.lyra-icon--play)").click()
+        self.wait_for_state(name, "running")
+
+    def stop(self, name: str) -> None:
+        """Stop a single task by clicking its stop button. No-op if already stopped.
+
+        Waits for the task to reach the stopped state before returning.
+
+        :param name: Name of the task to stop.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        if not self._is_running(item):
+            return
+        item.locator("button:has(.lyra-icon--stop)").click()
+        self.wait_for_state(name, "stopped")
+
+    def start_many(self, names: list[str]) -> None:
+        """Start multiple tasks via multi-select and context menu.
+
+        Waits for all tasks to reach the running state before returning.
+
+        :param names: Names of the tasks to start.
+        """
+        if not names:
+            return
+        last = self._select(names)
+        self.ctx_menu.action(last, "Start")
+        for name in names:
+            self.wait_for_state(name, "running")
+
+    def stop_many(self, names: list[str]) -> None:
+        """Stop multiple tasks via multi-select and context menu.
+
+        Waits for all tasks to reach the stopped state before returning.
+
+        :param names: Names of the tasks to stop.
+        """
+        if not names:
+            return
+        last = self._select(names)
+        self.ctx_menu.action(last, "Stop")
+        for name in names:
+            self.wait_for_state(name, "stopped")
+
+    def disable_data_saving(self, name: str) -> None:
+        """Disable data saving for a single task. No-op if already disabled or
+        unsupported (e.g. write tasks).
+
+        :param name: Name of the task.
+        """
+        self._toggle_data_saving(name, enable=False)
+
+    def enable_data_saving(self, name: str) -> None:
+        """Enable data saving for a single task. No-op if already enabled or
+        unsupported (e.g. write tasks).
+
+        :param name: Name of the task.
+        """
+        self._toggle_data_saving(name, enable=True)
+
+    def _toggle_data_saving(self, name: str, *, enable: bool) -> None:
+        action = "Enable data saving" if enable else "Disable data saving"
+        opposite = "Disable data saving" if enable else "Enable data saving"
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        item.click()
+        self.ctx_menu.open_on(item)
+
+        menu = self.ctx_menu._visible_menu()
+        action_loc = menu.get_by_text(action, exact=True).first
+        opposite_loc = menu.get_by_text(opposite, exact=True).first
+        try:
+            action_loc.or_(opposite_loc).wait_for(state="visible", timeout=5000)
+        except PlaywrightTimeoutError:
+            self.ctx_menu.close()
+            return
+
+        if action_loc.is_visible():
+            self.ctx_menu.click_option(action)
+        else:
+            self.ctx_menu.close()
+
+    def disable_data_saving_many(self, names: list[str]) -> None:
+        """Disable data saving for multiple tasks via multi-select and context menu.
+
+        :param names: Names of the tasks.
+        """
+        self._toggle_data_saving_many(names, enable=False)
+
+    def enable_data_saving_many(self, names: list[str]) -> None:
+        """Enable data saving for multiple tasks via multi-select and context menu.
+
+        :param names: Names of the tasks.
+        """
+        self._toggle_data_saving_many(names, enable=True)
+
+    def _toggle_data_saving_many(self, names: list[str], *, enable: bool) -> None:
+        if not names:
+            return
+        action = "Enable data saving" if enable else "Disable data saving"
+        last = self._select(names)
+        self.ctx_menu.action(last, action)
+
+    def open_config(self, name: str) -> None:
+        """Open a task's configuration via context menu or double-click (random).
+
+        :param name: Name of the task to open.
+        """
+        self.show_toolbar()
+        item = self.get_item(name)
+        item.wait_for(state="visible", timeout=5000)
+        if random.random() < 0.5:
+            item.click()
+            self.ctx_menu.action(item, "Edit configuration")
+        else:
+            item.dblclick()

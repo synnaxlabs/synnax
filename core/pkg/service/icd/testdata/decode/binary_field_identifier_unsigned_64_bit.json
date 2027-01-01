@@ -1,0 +1,66 @@
+{
+  "description": "An unsigned 64-bit identifier field matches a value above 2^63.",
+  "messages": [
+    {
+      "name": "a",
+      "payload": {
+        "format": "binary",
+        "identifier": {
+          "type": "field",
+          "field": "00000000-0000-4000-8000-000000000002",
+          "value": {
+            "type": "unsigned",
+            "value": "9223372036854775809"
+          }
+        },
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "v",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 64,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "kind",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 0,
+            "bit_length": 64,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "uint8"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "hex": "01000000000000802a",
+      "message": "a",
+      "samples": [42]
+    },
+    {
+      "hex": "00000000000000802a",
+      "unmatched": true
+    },
+    {
+      "hex": "01000000000000002a",
+      "unmatched": true
+    }
+  ]
+}

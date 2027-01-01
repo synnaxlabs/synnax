@@ -1,0 +1,454 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "channel": 1010,
+      "device": "493d336d-3b9c-564c-9af3-57003f53033c",
+      "disabled": false,
+      "key": "ch-ai-voltage",
+      "name": "fixture_ai_voltage",
+      "port": 3,
+      "range": {
+        "lower": -2.1,
+        "upper": 3.4
+      },
+      "scale": {
+        "raw_unit": "V",
+        "offset": 0.75,
+        "scaled_unit": "psi-custom",
+        "slope": 2.5,
+        "type": "linear"
+      },
+      "terminal_config": "NRSE",
+      "type": "ai_voltage"
+    },
+    {
+      "channel": 1020,
+      "current_excit_source": "External",
+      "current_excit_val": 0.0021,
+      "device": "493d336d-3b9c-564c-9af3-57003f53033c",
+      "disabled": false,
+      "key": "ch-ai-accel",
+      "name": "fixture_ai_accel",
+      "port": 4,
+      "range": {
+        "lower": -0.1368159204,
+        "upper": 0.1368159204
+      },
+      "scale": {
+        "raw_unit": "g₀",
+        "scaled_unit": "accel-custom",
+        "raw": {
+          "lower": -5.5,
+          "upper": 5.5
+        },
+        "scaled": {
+          "lower": -100.5,
+          "upper": 100.5
+        },
+        "type": "map"
+      },
+      "sensitivity": 101.5,
+      "sensitivity_units": "VoltsPerG",
+      "terminal_config": "PseudoDiff",
+      "type": "ai_accel",
+      "units": "g"
+    },
+    {
+      "bridge_config": "HalfBridge",
+      "channel": 1030,
+      "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
+      "disabled": true,
+      "key": "ch-ai-bridge",
+      "name": "fixture_ai_bridge",
+      "nominal_bridge_resistance": 350.5,
+      "port": 5,
+      "range": {
+        "lower": -0.125,
+        "upper": 0.125
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 2.75
+    },
+    {
+      "channel": 1040,
+      "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
+      "disabled": false,
+      "ext_shunt_resistor_val": 249.5,
+      "key": "ch-ai-current",
+      "name": "fixture_ai_current",
+      "port": 6,
+      "range": {
+        "lower": 0,
+        "upper": 1
+      },
+      "scale": {
+        "breakpoints": [
+          {
+            "raw": 0.001,
+            "scaled": 1.5
+          },
+          {
+            "raw": 0.002,
+            "scaled": 3.5
+          },
+          {
+            "raw": 0.004,
+            "scaled": 7.5
+          }
+        ],
+        "raw_unit": "A",
+        "scaled_unit": "amps-custom",
+        "type": "table"
+      },
+      "shunt_resistor_loc": "External",
+      "terminal_config": "Diff",
+      "type": "ai_current"
+    },
+    {
+      "bridge_config": "QuarterBridge",
+      "channel": 1050,
+      "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
+      "disabled": false,
+      "key": "ch-ai-force-bridge-table",
+      "name": "fixture_ai_force_bridge_table",
+      "nominal_bridge_resistance": 120.5,
+      "port": 7,
+      "range": {
+        "lower": -1.5,
+        "upper": 2.5
+      },
+      "scale": {
+        "breakpoints": [
+          {
+            "raw": -1.5,
+            "scaled": -23.148537529412145
+          },
+          {
+            "raw": 0.5,
+            "scaled": 12.125424420168265
+          },
+          {
+            "raw": 2.5,
+            "scaled": 45.1947637478999
+          }
+        ],
+        "raw_unit": "V/V",
+        "scaled_unit": "lbf",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
+      "voltage_excit_source": "Internal",
+      "voltage_excit_val": 5.25
+    },
+    {
+      "bridge_config": "FullBridge",
+      "channel": 1060,
+      "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
+      "disabled": false,
+      "key": "ch-ai-force-bridge-2pt",
+      "name": "fixture_ai_force_bridge_two_point_lin",
+      "nominal_bridge_resistance": 350.25,
+      "port": 8,
+      "range": {
+        "lower": -1.85732004897,
+        "upper": 1.69260417671
+      },
+      "scale": {
+        "raw_unit": "mV/V",
+        "scaled_unit": "kN-custom",
+        "raw": {
+          "lower": -2.5,
+          "upper": 3.5
+        },
+        "scaled": {
+          "lower": -102.83711100194526,
+          "upper": 152.3796041736259
+        },
+        "type": "map"
+      },
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 10.5
+    },
+    {
+      "channel": 1070,
+      "current_excit_source": "External",
+      "current_excit_val": 0.00125,
+      "device": "292091d0-34ad-5bb8-9ac1-223f249d9f59",
+      "disabled": false,
+      "key": "ch-ai-rtd",
+      "name": "fixture_ai_rtd",
+      "port": 9,
+      "r0": 100.5,
+      "range": {
+        "lower": -40.5,
+        "upper": 400.5
+      },
+      "resistance_config": "4Wire",
+      "rtd_type": "Pt3916",
+      "type": "ai_rtd",
+      "units": "Kelvins"
+    },
+    {
+      "channel": 1080,
+      "device": "292091d0-34ad-5bb8-9ac1-223f249d9f59",
+      "disabled": false,
+      "gage_factor": 2.115,
+      "initial_bridge_voltage": 0.0155,
+      "key": "ch-ai-strain",
+      "lead_wire_resistance": 0.35,
+      "name": "fixture_ai_strain_gauge",
+      "nominal_gage_resistance": 350.75,
+      "poisson_ratio": 0.285,
+      "port": 10,
+      "range": {
+        "lower": -0.001,
+        "upper": 0.001
+      },
+      "strain_config": "QuarterBridgeII",
+      "type": "ai_strain_gauge",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 2.5
+    },
+    {
+      "channel": 1090,
+      "cjc": {
+        "source": "const_val",
+        "val": 23.45
+      },
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
+      "disabled": false,
+      "key": "ch-ai-thermocouple",
+      "name": "fixture_ai_thermocouple",
+      "port": 11,
+      "range": {
+        "lower": -200.5,
+        "upper": 1250.5
+      },
+      "thermocouple_type": "E",
+      "type": "ai_thermocouple",
+      "units": "DegF"
+    },
+    {
+      "channel": 1100,
+      "current_excit_source": "Internal",
+      "current_excit_val": 0.004,
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
+      "disabled": false,
+      "key": "ch-ai-force-iepe",
+      "name": "fixture_ai_force_iepe",
+      "port": 12,
+      "range": {
+        "lower": -220.5,
+        "upper": 220.5
+      },
+      "sensitivity": 22.35,
+      "sensitivity_units": "mVoltsPerPound",
+      "terminal_config": "PseudoDiff",
+      "type": "ai_force_iepe",
+      "units": "KilogramForce"
+    },
+    {
+      "channel": 1110,
+      "current_excit_source": "External",
+      "current_excit_val": 0.0042,
+      "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
+      "disabled": true,
+      "key": "ch-ai-microphone",
+      "max_snd_press_level": 130.5,
+      "mic_sensitivity": 42.5,
+      "name": "fixture_ai_microphone",
+      "port": 13,
+      "terminal_config": "Cfg_Default",
+      "type": "ai_microphone"
+    },
+    {
+      "bridge_config": "HalfBridge",
+      "channel": 1120,
+      "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
+      "disabled": false,
+      "key": "ch-ai-pressure-bridge-table",
+      "name": "fixture_ai_pressure_bridge_table",
+      "nominal_bridge_resistance": 120.25,
+      "port": 14,
+      "range": {
+        "lower": -0.5,
+        "upper": 3.5
+      },
+      "scale": {
+        "breakpoints": [
+          {
+            "raw": -0.5,
+            "scaled": -0.3792116511242599
+          },
+          {
+            "raw": 1.5,
+            "scaled": 1.0686873804410961
+          },
+          {
+            "raw": 3.5,
+            "scaled": 2.4476388390747683
+          }
+        ],
+        "raw_unit": "mV/V",
+        "scaled_unit": "bar",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
+      "voltage_excit_source": "Internal",
+      "voltage_excit_val": 3.3
+    },
+    {
+      "bridge_config": "QuarterBridge",
+      "channel": 1130,
+      "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
+      "disabled": false,
+      "key": "ch-ai-pressure-bridge-2pt",
+      "name": "fixture_ai_pressure_bridge_two_point_lin",
+      "nominal_bridge_resistance": 350.75,
+      "port": 15,
+      "range": {
+        "lower": -0.052637105263,
+        "upper": -0.052600263158
+      },
+      "scale": {
+        "raw_unit": "V/V",
+        "scaled_unit": "Pa",
+        "raw": {
+          "lower": -1.25,
+          "upper": 2.25
+        },
+        "scaled": {
+          "lower": -325000,
+          "upper": 625000
+        },
+        "type": "map"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 12.5
+    },
+    {
+      "channel": 1140,
+      "current_excit_source": "Internal",
+      "current_excit_val": 0.0005,
+      "device": "46bfc42e-5631-5236-9a5d-b9d9434175ae",
+      "disabled": false,
+      "key": "ch-ai-resistance",
+      "name": "fixture_ai_resistance",
+      "port": 16,
+      "range": {
+        "lower": 10.5,
+        "upper": 10500.5
+      },
+      "resistance_config": "3Wire",
+      "type": "ai_resistance"
+    },
+    {
+      "channel": 1150,
+      "device": "46bfc42e-5631-5236-9a5d-b9d9434175ae",
+      "disabled": false,
+      "key": "ch-ai-temp-builtin",
+      "name": "fixture_ai_temp_builtin",
+      "type": "ai_temp_builtin",
+      "units": "DegR"
+    },
+    {
+      "bridge_config": "FullBridge",
+      "channel": 1160,
+      "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
+      "disabled": true,
+      "key": "ch-ai-torque-bridge-table",
+      "name": "fixture_ai_torque_bridge_table",
+      "nominal_bridge_resistance": 350.5,
+      "port": 18,
+      "range": {
+        "lower": -0.023424479167,
+        "upper": 0.028424479167
+      },
+      "scale": {
+        "breakpoints": [
+          {
+            "raw": -2.5,
+            "scaled": -8736
+          },
+          {
+            "raw": 0.25,
+            "scaled": 864
+          },
+          {
+            "raw": 2.75,
+            "scaled": 9696
+          }
+        ],
+        "raw_unit": "V/V",
+        "scaled_unit": "in·oz",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
+      "voltage_excit_source": "Internal",
+      "voltage_excit_val": 10.25
+    },
+    {
+      "bridge_config": "HalfBridge",
+      "channel": 1170,
+      "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
+      "disabled": false,
+      "key": "ch-ai-torque-bridge-2pt",
+      "name": "fixture_ai_torque_bridge_two_point_lin",
+      "nominal_bridge_resistance": 1000.5,
+      "port": 19,
+      "range": {
+        "lower": -12.292702488,
+        "upper": 12.292702488
+      },
+      "scale": {
+        "raw_unit": "mV/V",
+        "scaled_unit": "N·m",
+        "raw": {
+          "lower": -0.75,
+          "upper": 1.75
+        },
+        "scaled": {
+          "lower": -0.7626475959364127,
+          "upper": 1.779511057184963
+        },
+        "type": "map"
+      },
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 5.75
+    },
+    {
+      "channel": 1180,
+      "current_excit_source": "External",
+      "current_excit_val": 0.0021,
+      "device": "7e811508-1221-599a-b5cc-76b6e0e2e475",
+      "disabled": false,
+      "key": "ch-ai-velocity-iepe",
+      "name": "fixture_ai_velocity_iepe",
+      "port": 20,
+      "range": {
+        "lower": -25.5,
+        "upper": 25.5
+      },
+      "sensitivity": 100.25,
+      "sensitivity_units": "MilliVoltsPerInchPerSecond",
+      "terminal_config": "RSE",
+      "type": "ai_velocity_iepe",
+      "units": "InchesPerSecond"
+    }
+  ],
+  "data_saving_disabled": true,
+  "sample_rate": 2500.5,
+  "stream_rate": 125.5
+}

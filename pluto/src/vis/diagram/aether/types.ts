@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { id, type location, type xy } from "@synnaxlabs/x";
+import type * as rf from "@xyflow/react";
+
+export interface Handle {
+  node: string;
+  param: string;
+}
+
+export interface Edge {
+  key: string;
+  source: Handle;
+  target: Handle;
+  selectable?: boolean;
+}
+
+export interface Node {
+  key: string;
+  position: xy.XY;
+  zIndex?: number;
+  draggable?: boolean;
+  selectable?: boolean;
+}
+
+/** The least zoom a person can reach. */
+export const MIN_ZOOM = 0.25;
+/** The most zoom a person can reach. A fit stops at 100%. */
+export const MAX_ZOOM = 4;
+
+const EMPTY_DATA = {};
+
+export const translateNodesForward = (
+  nodes: Node[],
+  selected: Set<string>,
+  dragHandle: string,
+): rf.Node[] =>
+  nodes.map((node) => ({
+    id: node.key,
+    type: "custom",
+    zIndex: node.zIndex,
+    position: node.position,
+    selected: selected.has(node.key),
+    draggable: node.draggable,
+    selectable: node.selectable,
+    data: EMPTY_DATA,
+    dragHandle,
+  }));
+
+export const translateEdgesForward = (
+  edges: Edge[],
+  selected: Set<string>,
+): rf.Edge[] =>
+  edges.map((edge) => ({
+    id: edge.key,
+    source: edge.source.node,
+    target: edge.target.node,
+    sourceHandle: edge.source.param,
+    targetHandle: edge.target.param,
+    selected: selected.has(edge.key),
+    selectable: edge.selectable,
+  }));
+
+/** sameNode returns true when two React Flow nodes draw the same. It reads each field
+ * that translateNodesForward sets, and the measured size. */
+export const sameNode = (a: rf.Node, b: rf.Node): boolean =>
+  a.id === b.id &&
+  a.type === b.type &&
+  a.zIndex === b.zIndex &&
+  a.position.x === b.position.x &&
+  a.position.y === b.position.y &&
+  a.selected === b.selected &&
+  a.draggable === b.draggable &&
+  a.selectable === b.selectable &&
+  a.data === b.data &&
+  a.dragHandle === b.dragHandle &&
+  a.measured?.width === b.measured?.width &&
+  a.measured?.height === b.measured?.height;
+
+/** sameEdge returns true when two React Flow edges draw the same. It reads each field
+ * that translateEdgesForward sets. */
+export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
+  a.id === b.id &&
+  a.source === b.source &&
+  a.target === b.target &&
+  a.sourceHandle === b.sourceHandle &&
+  a.targetHandle === b.targetHandle &&
+  a.selected === b.selected &&
+  a.selectable === b.selectable;
+
+/** Move is the new position of a node. */
+export interface Move {
+  key: string;
+  position: xy.XY;
+}
+
+export interface EdgeEndpoint {
+  position: xy.XY;
+  orientation: location.Outer;
+}
+
+export const createEdgeFromConnection = (connection: rf.Connection): Edge => ({
+  key: id.create(),
+  source: { node: connection.source, param: connection.sourceHandle ?? "" },
+  target: { node: connection.target, param: connection.targetHandle ?? "" },
+});

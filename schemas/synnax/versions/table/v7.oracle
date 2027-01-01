@@ -1,0 +1,258 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/group/v2"
+import "schemas/synnax/versions/project/v3"
+import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/text/v0"
+import "schemas/synnax/versions/vis/v0"
+import "schemas/x/versions/color/v3"
+import "schemas/x/versions/handle/v0"
+import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
+import "schemas/x/versions/telem/v0"
+import "schemas/x/versions/text/v0"
+
+Key = v0.Key
+
+SparklineStyle enum {
+    line = "line" {
+        @doc value "draws a line."
+    }
+    area = "area" {
+        @doc value "draws a line and fills the space under it."
+    }
+
+    @doc value "is how a sparkline draws its samples."
+}
+
+Sparkline struct {
+    visible         bool = false {
+        @doc value "is true when the cell draws the sparkline."
+    }
+    overlaid        bool = false {
+        @doc value """
+            is true when the sparkline fills the cell behind the value. When false, it
+            takes the free space beside, above, or below the value, and draws behind it
+            when there is none.
+        """
+    }
+    style           SparklineStyle = SparklineStyleLine {
+        @doc value "is how the sparkline draws its samples."
+    }
+    redline_visible bool = false {
+        @doc value "is true when the sparkline tints the bands of the cell's redline."
+    }
+    time_span       telem.TimeSpan = 2m {
+        @doc value    "is the span of time that the sparkline shows."
+        @validate max 1h
+        @validate min 1s
+    }
+    channels        channel.Key[] = [] {
+        @doc value """
+            are the channels that the sparkline draws beside the channel of the cell, on
+            the same scale.
+        """
+    }
+
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
+    @go marshal
+}
+
+LineStyle enum {
+    solid  = "solid" {
+        @doc value "draws an unbroken line."
+    }
+    dashed = "dashed" {
+        @doc value "draws a dashed line."
+    }
+    dotted = "dotted" {
+        @doc value "draws a dotted line."
+    }
+    none   = "none" {
+        @doc value "draws no line, and hides the gridline."
+    }
+
+    @doc value "is how a line is drawn."
+}
+
+Line struct {
+    style LineStyle = LineStyleSolid {
+        @doc value "is how the line is drawn."
+    }
+    width uint8 = 1 {
+        @doc value    "is the width of the line in pixels."
+        @validate max 8
+        @validate min 1
+    }
+    color color.Ref? {
+        @doc value """
+            is the color of the line, a named color or a fixed color. Absent takes the
+            color from the theme.
+        """
+    }
+
+    @doc value  "is a line on one edge of a cell."
+    @go marshal
+}
+
+Borders struct {
+    top    Line? {
+        @doc value "is the line on the top edge. Absent shows the gridline."
+    }
+    right  Line? {
+        @doc value "is the line on the right edge. Absent shows the gridline."
+    }
+    bottom Line? {
+        @doc value "is the line on the bottom edge. Absent shows the gridline."
+    }
+    left   Line? {
+        @doc value "is the line on the left edge. Absent shows the gridline."
+    }
+
+    @doc value  "are the lines on the edges of a cell."
+    @go marshal
+}
+
+Gridlines enum {
+    always  = "always" {
+        @doc value "shows the gridlines at all times."
+    }
+    editing = "editing" {
+        @doc value "shows the gridlines only while a person edits the table."
+    }
+    never   = "never" {
+        @doc value "never shows the gridlines."
+    }
+
+    @doc value "is when a table shows the thin lines between its cells."
+}
+
+CellConfig union on variant extends v6.CellConfig {
+    -value
+    text {
+        -fill_color
+        -align
+        -level
+        -weight
+        text_style text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the cell text."
+        }
+        text_color color.Ref? {
+            @doc value """
+                is the color of the cell text, a named color or a fixed color. Absent
+                uses the color of the text style, or else the text color of the theme.
+            """
+        }
+    }
+    readout extends vis.ReadoutConfig {
+        text_style text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
+        }
+        sparkline  Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
+        }
+
+        @doc value "is the configuration for a cell that shows the value of a channel."
+    }
+    button extends vis.ButtonConfig {
+        label string = "" {
+            @doc value "is the text on the button."
+        }
+
+        @doc value "is the configuration for a cell that sends a command on a press."
+    }
+    switch extends vis.SettableConfig {
+        @doc value "is the configuration for a cell that turns a device on and off."
+    }
+    setpoint extends vis.SetpointConfig {
+        level text.Level = text.LevelH5 {
+            @doc value "is the typography level of the value."
+        }
+
+        @doc value "is the configuration for a cell that sends a number."
+    }
+    select extends vis.SelectConfig {
+        @doc value "is the configuration for a cell that sends one of several states."
+    }
+}
+
+Cell struct extends v6.Cell {
+    fill_color color.Ref?          {
+        @doc value """
+            is the fill behind the cell, a named color or a fixed color. Absent paints
+            no fill.
+        """
+    }
+    borders    Borders = {} {
+        @doc value "are the lines on the edges of the cell."
+    }
+    align      spatial.LocationXY? {
+        @doc value """
+            is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
+        """
+    }
+    merge      string?             {
+        @doc value           """
+            is the same for each cell of a merged cell. The cells that share it show as
+            one cell when they fill a rectangle and only the first one has content. Else
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
+        """
+        @validate min_length 1
+    }
+}
+
+Row struct extends v6.Row {}
+
+Column = v3.Column
+
+Table struct extends v6.Table {
+    key
+    handle        handle.Handle = "" {
+        @doc value """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+    }
+    name          resource.Name {
+        @doc value           "is a human-readable name for the table."
+        @validate min_length 1
+    }
+    gridlines     Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+    }
+    frozen_row    string?       {
+        @doc value           """
+            is the key of the last row that stays in view while the other rows scroll.
+            The rows above it stay too. Absent, or the key of no row, keeps none.
+        """
+        @validate min_length 1
+    }
+    frozen_column string?       {
+        @doc value           """
+            is the key of the last column that stays in view while the other columns
+            scroll. The columns to the left of it stay too. Absent, or the key of no
+            column, keeps none.
+        """
+        @validate min_length 1
+    }
+
+    @go imex prepare
+}

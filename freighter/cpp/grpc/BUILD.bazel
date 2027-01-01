@@ -1,0 +1,143 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "grpc",
+    srcs = [],
+    hdrs = ["grpc.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":keepalive",
+        "//freighter/cpp:freighter",
+        "//x/cpp/fs",
+        "@grpc//:grpc++",
+        "@openssl//:crypto",
+    ],
+)
+
+cc_library(
+    name = "keepalive",
+    hdrs = ["keepalive.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "grpc_test",
+    size = "small",
+    srcs = ["grpc_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
+    deps = [
+        "//freighter/cpp/grpc/testutil:server",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "keepalive_test",
+    size = "small",
+    srcs = ["keepalive_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//freighter/cpp/grpc/testutil:server",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "message_limit_test",
+    size = "small",
+    srcs = ["message_limit_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":grpc",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tls_test",
+    size = "small",
+    srcs = ["tls_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_both_cas_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_cross_signed_chain_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_invalid_utf8_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+        "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_new_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_new_ca_chain_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_old_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_old_ca_chain_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_replaced_ca_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_key.pem",
+    ],
+    deps = [
+        "//freighter/cpp/grpc/testutil:server",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/env",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "stream_bench",
+    srcs = ["stream_bench.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
+    deps = [
+        ":grpc",
+        "//freighter/cpp/grpc/testutil:server",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+# Measures the handshake and record cipher cost of the TLS library under gRPC.
+cc_binary(
+    name = "tls_bench",
+    srcs = ["tls_bench.cpp"],
+    deps = [
+        "@google_benchmark//:benchmark_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
+    ],
+)

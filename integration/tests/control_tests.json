@@ -1,0 +1,20 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "Press Control",
+      "tests": [
+        { "case": "console/schematic/simple_press_valves" },
+        { "case": "client/simple_press" }
+      ]
+    },
+    {
+      "sequence_name": "Setpoint Control",
+      "sequence_order": "asynchronous",
+      "tests": [
+        { "case": "console/schematic/setpoint_press_user" },
+        { "case": "client/setpoint_press_auto" }
+      ]
+    }
+  ]
+}

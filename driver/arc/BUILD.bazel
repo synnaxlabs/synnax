@@ -1,0 +1,172 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "reporter",
+    hdrs = ["reporter.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "arc",
+    srcs = ["factory.cpp"],
+    hdrs = [
+        "arc.h",
+        "blocked.h",
+        "calculator.h",
+        "late.h",
+        "task.h",
+        "units.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//arc/cpp/ir",
+        "//arc/cpp/program",
+        "//arc/cpp/runtime",
+        "//arc/cpp/runtime/loop",
+        "//arc/cpp/stl/channels:state",
+        "//arc/cpp/stl/join",
+        "//arc/cpp/stl/join:module",
+        "//client/cpp/arc",
+        "//client/cpp/arc/task",
+        "//client/cpp/channel",
+        "//client/cpp/errors",
+        "//client/cpp/framer",
+        "//client/cpp/rack",
+        "//client/cpp/task",
+        "//driver/arc/program",
+        "//driver/arc/ranges",
+        "//driver/arc/status",
+        "//driver/bypass",
+        "//driver/common",
+        "//driver/common:last_stored",
+        "//driver/control",
+        "//driver/outbox",
+        "//driver/pipeline",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/mem",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/unit",
+        "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "blocked_test",
+    srcs = ["blocked_test.cpp"],
+    deps = [
+        "//driver/arc",
+        "//driver/control",
+        "//x/cpp/control",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "late_test",
+    srcs = ["late_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//driver/arc",
+        "//driver/common",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "arc_test",
+    srcs = ["arc_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//client/cpp/arc/task",
+        "//client/cpp/channel",
+        "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
+        "//driver/arc",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
+        "//driver/common",
+        "//driver/control",
+        "//driver/journal",
+        "//driver/outbox",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//driver/task",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/sync",
+        "//x/cpp/testutil",
+        "//x/cpp/thread/rt",
+        "//x/cpp/unit",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "units_test",
+    srcs = ["units_test.cpp"],
+    deps = [
+        "//arc/cpp/stl/channels",
+        "//arc/cpp/types",
+        "//client/cpp/arc",
+        "//client/cpp/channel",
+        "//client/cpp/framer",
+        "//driver/arc",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "calculator_test",
+    srcs = ["calculator_test.cpp"],
+    data = ["//x/testdata/hold:loaded_stamps"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//arc/cpp/runtime/testutil:module",
+        "//client/cpp/testutil",
+        "//driver/arc",
+        "//freighter/cpp:freighter",
+        "//vendor/wasmtime",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "calculator_bench",
+    srcs = ["calculator_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":arc",
+        "//client/cpp/testutil",
+        "//x/cpp/bench",
+        "@google_benchmark//:benchmark_main",
+    ],
+)

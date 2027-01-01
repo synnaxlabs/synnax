@@ -1,0 +1,126 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from collections.abc import Sequence
+from typing import Final, Literal, TypeAlias
+
+from synnax import task
+from synnax.labjack import device as labjack_device
+from synnax.labjack.types_gen import (
+    ReadChannel,
+    ReadConfig,
+    WriteChannel,
+    WriteConfig,
+)
+from synnax.telem import CrudeRate, Rate
+
+# Device identifiers - must match Console expectations
+MAKE = "LabJack"
+# Supported models
+T4: Final = "LJM_dtT4"
+T7: Final = "LJM_dtT7"
+T8: Final = "LJM_dtT8"
+SUPPORTED_MODELS: TypeAlias = Literal["LJM_dtT4", "LJM_dtT7", "LJM_dtT8"]
+
+
+class ReadTask(
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
+):
+    """A read task for sampling data from LabJack devices and writing the data to a
+    Synnax cluster. For detailed information on configuring and operating a LabJack
+    read task, see https://docs.synnaxlabs.com/reference/hardware/labjack/read-task
+
+    :param device: The key of the LabJack device to read from.
+    :param name: A human-readable name for the task.
+    :param sample_rate: The rate at which to sample data from the LabJack device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
+    :param stream_rate: The rate at which acquired data will be streamed to the Synnax
+        cluster. For example, a sample rate of 100Hz and a stream rate of 25Hz will
+        result in groups of 4 samples being streamed to the cluster every 40ms.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
+    :param data_saving_disabled: Whether to only stream data for real-time consumption
+        instead of saving it permanently within Synnax.
+    :param auto_start: Whether to start the task automatically when it is created.
+    :param channels: The input channels to acquire data from (ReadChannel variants:
+        AnalogReadChannel, DigitalReadChannel, ThermocoupleReadChannel).
+    """
+
+    TYPE = "labjack_read"
+    _internal: task.Task
+
+    def __init__(
+        self,
+        internal: task.Task | None = None,
+        *,
+        device: labjack_device.Key | None = None,
+        name: str = "",
+        sample_rate: CrudeRate | None = None,
+        stream_rate: CrudeRate | None = None,
+        data_saving_disabled: bool = False,
+        auto_start: bool = False,
+        channels: Sequence[ReadChannel] | None = None,
+    ) -> None:
+        if self._wrap(internal, name, ReadConfig):
+            return
+        self.config = ReadConfig(
+            device=device,
+            **task.given_rates(sample_rate, stream_rate),
+            data_saving_disabled=data_saving_disabled,
+            auto_start=auto_start,
+            channels=list(channels) if channels is not None else [],
+        )
+        task.assign_keys(self.config.channels)
+
+
+class WriteTask(
+    task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
+):
+    """A write task for sending commands to LabJack devices. For detailed information
+    on configuring and operating a LabJack write task, see
+    https://docs.synnaxlabs.com/reference/hardware/labjack/write-task
+
+    :param device: The key of the LabJack device to write to.
+    :param name: A human-readable name for the task.
+    :param state_rate: The rate at which to write task channel states to the Synnax
+        cluster.
+    :param data_saving_disabled: Whether to only stream state data for real-time
+        consumption instead of saving it permanently within Synnax.
+    :param auto_start: Whether to start the task automatically when it is created.
+    :param channels: The output channels to write to (WriteChannel variants:
+        AnalogWriteChannel, DigitalWriteChannel).
+    """
+
+    TYPE = "labjack_write"
+    _internal: task.Task
+
+    def __init__(
+        self,
+        internal: task.Task | None = None,
+        *,
+        device: labjack_device.Key | None = None,
+        name: str = "",
+        state_rate: CrudeRate = 10,
+        data_saving_disabled: bool = False,
+        auto_start: bool = False,
+        channels: Sequence[WriteChannel] | None = None,
+    ) -> None:
+        if self._wrap(internal, name, WriteConfig):
+            return
+        self.config = WriteConfig(
+            device=device,
+            state_rate=Rate(state_rate),
+            data_saving_disabled=data_saving_disabled,
+            auto_start=auto_start,
+            channels=list(channels) if channels is not None else [],
+        )
+        task.assign_keys(self.config.channels)

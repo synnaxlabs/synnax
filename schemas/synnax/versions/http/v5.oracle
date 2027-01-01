@@ -1,0 +1,199 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/device/v0"
+import "schemas/synnax/versions/http_server/v0"
+import "schemas/synnax/versions/icd/v1"
+import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/http/v0"
+import "schemas/x/versions/telem/v0"
+
+ReadField = v4.ReadField
+
+ReadEndpoint struct {
+    key      string = create {
+        @doc value "uniquely identifies the endpoint within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the endpoint is excluded from the task."
+    }
+    icd      icd.Key?          {
+        @doc value """
+            is the key of the ICD that holds the request and the replies of the
+            endpoint. Absent when the endpoint has no request.
+        """
+    }
+    request  icd.WriteMessage? {
+        @doc value """
+            is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. Absent while the endpoint is a draft.
+        """
+    }
+    messages icd.ReadMessage[] = [] {
+        @doc value """
+            are the replies of the request that the task reads the response body as.
+        """
+    }
+
+    @doc value  "is a single HTTP endpoint polled by a read task."
+    @go marshal
+}
+
+InlineEndpoint struct {
+    key          string = "" {
+        @doc value "is the key of the endpoint that held the fields."
+    }
+    index        string = "" {
+        @doc value """
+            is the key of the field whose channel indexes the others. Empty when the
+            task stamps samples on arrival.
+        """
+    }
+    fields       ReadField[] = [] {
+        @doc value "are the fields of the endpoint."
+    }
+    method       http.Method = get {
+        @doc value "is the HTTP method that the endpoint polled with."
+    }
+    path         string = "" {
+        @doc value """
+            is the URL path that the endpoint appended to the base URL of its server. It
+            may hold a query.
+        """
+    }
+    headers      http.Header[]     {
+        @doc value "are the headers that the endpoint sent."
+    }
+    query_params http.QueryParam[] {
+        @doc value "are the query parameters that the endpoint sent."
+    }
+    body         string = "" {
+        @doc value "is the body that the endpoint sent. Empty sent no body."
+    }
+
+    @doc value """
+        is an endpoint from before ICDs, which held its request and fields inline.
+    """
+}
+
+InlineRead struct {
+    endpoints InlineEndpoint[] = [] {
+        @doc value "are the endpoints that held their fields inline."
+    }
+
+    @doc value "holds the fields of a read config from before ICDs."
+}
+
+ReadConfig struct extends v4.ReadConfig {
+    device           http_server.Key? {
+        @doc value "is the key of the HTTP server the task polls, if any."
+    }
+    inline           InlineRead?      {
+        @doc value  """
+            holds the fields of each endpoint of a config from before ICDs. A write
+            moves them into a new ICD and clears it.
+        """
+        @go marshal omit
+    }
+    nan_fill_enabled bool = false {
+        @doc value """
+            is true when a float field that is missing or fails to convert is written as
+            NaN. When false, the task skips every field of the response that writes a
+            stored channel, or only the field when it writes a virtual channel. Fields
+            that different multiplexor values select skip separately.
+        """
+    }
+}
+
+ChannelField = v4.ChannelField
+
+BaseWriteField = v2.BaseWriteField
+
+WriteField = v4.WriteField
+
+WriteEndpoint struct {
+    key      string = create {
+        @doc value "uniquely identifies the endpoint within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the endpoint is excluded from the task."
+    }
+    icd      icd.Key?          {
+        @doc value """
+            is the key of the ICD that holds the message of the endpoint. Absent when
+            the endpoint sends no message.
+        """
+    }
+    message  icd.WriteMessage? {
+        @doc value """
+            is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. A command on any bound channel sends
+            one request.
+        """
+    }
+
+    @doc value  "is a single HTTP endpoint written to by a write task."
+    @go marshal
+}
+
+InlineWriteEndpoint struct {
+    key          string = "" {
+        @doc value "is the key of the endpoint that held the body."
+    }
+    channel      ChannelField = {} {
+        @doc value "is the command channel of the endpoint."
+    }
+    fields       WriteField[] = [] {
+        @doc value "are the static and generated fields of the body."
+    }
+    method       http.Method = post {
+        @doc value "is the HTTP method that the endpoint sent with."
+    }
+    path         string = "" {
+        @doc value """
+            is the URL path that the endpoint appended to the base URL of its server. It
+            may hold a query.
+        """
+    }
+    headers      http.Header[]     {
+        @doc value "are the headers that the endpoint sent."
+    }
+    query_params http.QueryParam[] {
+        @doc value "are the query parameters that the endpoint sent."
+    }
+
+    @doc value """
+        is a write endpoint from before ICDs, which held its request and body inline.
+    """
+}
+
+InlineWrite struct {
+    endpoints InlineWriteEndpoint[] = [] {
+        @doc value "are the endpoints that held their bodies inline."
+    }
+
+    @doc value "holds the bodies of a write config from before ICDs."
+}
+
+WriteConfig struct extends v4.WriteConfig {
+    device http_server.Key? {
+        @doc value "is the key of the HTTP server the task writes to, if any."
+    }
+    inline InlineWrite?     {
+        @doc value  """
+            holds the body of each endpoint of a config from before ICDs. A write moves
+            them into a new ICD and clears it.
+        """
+        @go marshal omit
+    }
+}
+
+ScanConfig = v2.ScanConfig

@@ -1,0 +1,108 @@
+{
+  "description": "A scaled field scales a number in a string, keeps NaN and infinity, and maps a word to the value of its entry with no scale.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "V",
+      "entries": [
+        {
+          "key": "max",
+          "value": 100,
+          "name": "Max"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "v",
+            "scale": 2,
+            "offset": 0,
+            "units": "",
+            "pointer": "/v",
+            "type": "float",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "MAX",
+                  "entry": "max"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "float64"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": {
+        "v": "1.5"
+      },
+      "message": "reading",
+      "samples": [3]
+    },
+    {
+      "document": {
+        "v": " 0x10 "
+      },
+      "message": "reading",
+      "samples": [32]
+    },
+    {
+      "document": {
+        "v": "MAX"
+      },
+      "message": "reading",
+      "samples": [100]
+    },
+    {
+      "document": {
+        "v": "NaN"
+      },
+      "message": "reading",
+      "samples": ["NaN"]
+    },
+    {
+      "document": {
+        "v": "Infinity"
+      },
+      "message": "reading",
+      "samples": ["Infinity"]
+    },
+    {
+      "document": {
+        "v": "-inf"
+      },
+      "message": "reading",
+      "samples": ["-Infinity"]
+    },
+    {
+      "document": {
+        "v": "abc"
+      },
+      "message": "reading",
+      "samples": [null],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field v: unknown enum label \"abc\": validation error"
+        }
+      ]
+    }
+  ]
+}

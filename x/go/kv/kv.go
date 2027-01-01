@@ -1,0 +1,87 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package kv defines a general interface for a key-value store that provides support
+// for get/set/delete operations as well as basic read-iteration. This package should be
+// used as a boundary for separating an application from a specific storage
+// implementation.
+//
+// It also provides additional utilities that leverage these interfaces to extend a
+// key-value store's functionality.
+package kv
+
+import (
+	"context"
+	"io"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Reader is a readable key-value store.
+type Reader interface {
+	// Get returns the value for the given key.
+	Get(key []byte, opts ...any) ([]byte, io.Closer, error)
+	// OpenIterator returns an Iterator using the given IteratorOptions.
+	OpenIterator(opts IteratorOptions) (Iterator, error)
+}
+
+// Writer is a writable key-value store.
+type Writer interface {
+	// Set sets the value for the given key. It is safe to modify the contents of key
+	// and value after Set returns.
+	Set(ctx context.Context, key, value []byte) error
+	// Delete removes the value for the given key. It is safe to modify the contents
+	// of key after Delete returns.
+	Delete(ctx context.Context, key []byte) error
+}
+
+// ReadWriter is a read-writeable key-value store.
+type ReadWriter interface {
+	Reader
+	Writer
+}
+
+// Atomic is a key-value store that supports executing atomic transactions.
+type Atomic interface {
+	// OpenTx opens a new transaction on the DB.
+	OpenTx() Tx
+}
+
+// Tx is a transaction of ordered key-value operations on a DB that are committed
+// atomically. Tx implements the Reader interface, and will read key-value pairs from
+// both the Tx and underlying DB. A transaction must be committed for its changes to
+// be persisted. Tx is NOT safe for concurrent use.
+type Tx interface {
+	ReadWriter
+	// Commit persists the batch to the underlying DB. Commit will panic if called
+	// more than once.
+	Commit(ctx context.Context, opts ...any) error
+	// Close closes the transaction. It is necessary to Close the transaction after use,
+	// even if Commit has been called. Failure to do so may result in resource leaks.
+	// If the transaction has not been committed, all changes will be discarded. After
+	// Close has been called, it is NOT safe to call any other methods on the Tx.
+	Close() error
+}
+
+// OnApplied is a Commit option. The DB calls it once the commit's writes are visible to
+// reads, before Commit returns. The writes may not be durable yet. Commit can still
+// fail after the call.
+type OnApplied func()
+
+// DB represents a general key-value store.
+type DB interface {
+	// Tx allows the DB to behave as a transaction, although all operations are directly
+	// executed without atomic guarantees.
+	Tx
+	Atomic
+	alamos.ReportProvider
+	io.Closer
+	Size() telem.Size
+}

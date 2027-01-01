@@ -1,0 +1,72 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "scheduler",
+    hdrs = [
+        "scheduler.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//arc/cpp/ir",
+        "//arc/cpp/runtime/errors",
+        "//arc/cpp/runtime/node",
+        "//x/cpp/errors",
+        "//x/cpp/strings",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:check",
+    ],
+)
+
+cc_binary(
+    name = "scheduler_bench",
+    srcs = ["scheduler_bench.cpp"],
+    deps = [
+        ":scheduler",
+        "//arc/cpp/ir",
+        "//arc/cpp/runtime/errors",
+        "//arc/cpp/runtime/node",
+        "//x/cpp/bench",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_test(
+    name = "scheduler_test",
+    srcs = [
+        "activation_test.cpp",
+        "dispatch_test.cpp",
+        "jump_test.cpp",
+        "kind_test.cpp",
+        "scheduler_test.cpp",
+        "scope_test.cpp",
+        "transition_test.cpp",
+    ],
+    deps = [
+        ":scheduler",
+        "//arc/cpp/ir",
+        "//arc/cpp/ir/testutil",
+        "//arc/cpp/runtime/errors",
+        "//arc/cpp/runtime/node",
+        "//arc/cpp/runtime/scheduler/testutil",
+        "//arc/cpp/runtime/state",
+        "//arc/cpp/stl/time",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:scoped_mock_log",
+        "@googletest//:gtest_main",
+    ],
+)

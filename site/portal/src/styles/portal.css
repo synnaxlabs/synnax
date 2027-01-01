@@ -1,0 +1,703 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The portal runs at a denser scale than Lyra's default. Modals portal to the document
+   root, so the scale sits on :root. */
+:root {
+    --pluto-h1-size: 5.5rem;
+    --pluto-h1-weight: 500;
+    --pluto-h1-line-height: 8.25rem;
+    --pluto-h1-letter-spacing: -0.01em;
+    --pluto-h2-size: 4.5rem;
+    --pluto-h2-weight: 500;
+    --pluto-h2-line-height: 6.75rem;
+    --pluto-h2-letter-spacing: 0;
+    --pluto-h3-size: 3.5rem;
+    --pluto-h3-weight: 500;
+    --pluto-h3-line-height: 5.25rem;
+    --pluto-h4-size: 2.6667rem;
+    --pluto-h4-weight: 500;
+    --pluto-h4-line-height: 4rem;
+    --pluto-h5-size: 2.3333rem;
+    --pluto-h5-weight: 450;
+    --pluto-h5-line-height: 3.5rem;
+    --pluto-p-size: 2.1667rem;
+    --pluto-p-weight: 400;
+    --pluto-p-line-height: 3rem;
+    --pluto-small-size: 1.9167rem;
+    --pluto-small-weight: 400;
+    --pluto-small-line-height: 2.8333rem;
+    --pluto-border-radius: 0.6667rem;
+    --pluto-height-huge: 8rem;
+    --pluto-height-large: 5.5rem;
+    --pluto-height-medium: 4.5rem;
+    --pluto-height-small: 4rem;
+}
+
+.portal-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3rem;
+    height: 10rem;
+    padding: 0 4rem;
+}
+
+.portal-bar__logo svg {
+    height: 3.5rem;
+    width: auto;
+}
+
+.portal-bar__start,
+.portal-bar__actions {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.portal-bar__start {
+    gap: 2rem;
+}
+
+.portal-bar__actions {
+    gap: 3rem;
+}
+
+.portal-bar__separator {
+    color: var(--pluto-gray-l7);
+    font-size: 3rem;
+    font-weight: 300;
+}
+
+.portal-bar__link {
+    color: var(--pluto-gray-l9);
+    font-size: var(--pluto-p-size);
+    text-decoration: none;
+
+    &:hover {
+        color: var(--pluto-gray-l11);
+    }
+}
+
+.portal-account__trigger .lyra-avatar {
+    --pluto-avatar-size: round(5.6667rem, 1px);
+}
+
+.lyra-btn.portal-account__trigger {
+    padding: 0;
+}
+
+.portal-scope {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    min-width: 0;
+}
+
+/* The left inset matches the space above and below the mark, so the hover fill rims it
+   evenly. */
+.lyra-btn.portal-scope {
+    padding: 1.5rem 2rem 1.5rem 1.5rem;
+}
+
+.portal-scope > .portal-scope__tag {
+    margin-left: 1rem;
+}
+
+.lyra-dialog__dialog.portal-scope__dialog {
+    /* Lyra's rounded rule ties this selector, so set the radius it reads. */
+    --pluto-border-radius: var(--pluto-border-radius-medium);
+
+    min-width: 48rem;
+    padding: 0.5rem;
+    border: var(--pluto-border);
+    box-shadow: var(--pluto-shadow-overlay);
+}
+
+/* Inset from the dialog's corner by its padding, so the corners stay concentric. */
+.lyra-list__item.portal-scope__item {
+    gap: 1.5rem;
+    padding: 1.5rem 2rem;
+    border-radius: calc(var(--pluto-border-radius-medium) - 0.5rem);
+
+    .portal-scope__tag {
+        margin-left: auto;
+    }
+
+    & + .portal-scope__item {
+        margin-top: 0.5rem;
+    }
+}
+
+/* A long name truncates before the tag shrinks. Lyra's tag rule outranks a single
+   class. */
+.lyra-btn.lyra-tag.portal-scope__tag {
+    flex-shrink: 0;
+    border-color: var(--portal-tag-z-50);
+    background: var(--portal-tag-z-20);
+    box-shadow: none;
+    color: var(--portal-tag-p1);
+}
+
+.portal-scope__tag--personal {
+    --portal-tag-z-50: var(--pluto-primary-z-50);
+    --portal-tag-z-20: var(--pluto-primary-z-20);
+    --portal-tag-p1: var(--pluto-primary-p1);
+}
+
+.portal-scope__tag--team {
+    --portal-tag-z-50: var(--pluto-secondary-z-50);
+    --portal-tag-z-20: var(--pluto-secondary-z-20);
+    --portal-tag-p1: var(--pluto-secondary-p1);
+}
+
+/* Phones scroll the tab row sideways instead of wrapping it. */
+.portal-tabs {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0 3rem 1.5rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: var(--pluto-border);
+}
+
+.portal-tab {
+    flex-shrink: 0;
+    color: var(--pluto-gray-l9);
+
+    &,
+    &:hover {
+        text-decoration: none;
+    }
+
+    /* Lyra's subtle selection tier, the one its tab strips use. */
+    &[aria-current="page"] {
+        --pluto-bg: var(--pluto-selected-subtle-bg);
+        --pluto-hover-bg: var(--pluto-selected-subtle-hover-bg);
+        --pluto-active-bg: var(--pluto-selected-subtle-active-bg);
+
+        box-shadow: inset 0 0 0 var(--pluto-border-width)
+            var(--pluto-selected-subtle-border-color);
+        color: var(--pluto-selected-subtle-color);
+    }
+}
+
+.portal-menu {
+    --pluto-shadow-v1: var(--pluto-shadow-overlay);
+
+    min-width: 24rem;
+    padding: 1rem;
+}
+
+.portal-menu__name {
+    padding: 1rem 2rem;
+}
+
+.portal-machine-menu {
+    padding: 1rem;
+}
+
+body > main {
+    display: flex;
+    min-width: 0;
+}
+
+section.portal {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 4rem 6rem 12rem;
+    gap: 5rem;
+    align-items: stretch;
+    min-width: 0;
+
+    & a:not(.lyra-btn):hover {
+        text-decoration: none;
+    }
+
+    & code {
+        font-size: var(--pluto-small-size);
+        line-height: var(--pluto-small-line-height);
+        padding: 0.25rem 0.75rem;
+        background: var(--pluto-gray-l2);
+        border: var(--pluto-border);
+        border-color: var(--pluto-gray-l4);
+        border-radius: var(--pluto-border-radius);
+    }
+}
+
+/* Rows in a portal list read as a table: the first column grows, the rest keep to
+   their content, and the header row uses the same grid as its rows. */
+.portal-list__row {
+    display: grid;
+    align-items: center;
+    gap: 4rem;
+    width: 100%;
+    min-height: 8rem;
+    padding: 2rem 3rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
+
+    &.lyra-btn {
+        border-radius: 0;
+    }
+
+    &:last-child {
+        border-bottom-right-radius: inherit;
+        border-bottom-left-radius: inherit;
+    }
+}
+
+.portal-list__head {
+    min-height: 6rem;
+    border-top: none;
+}
+
+.portal-list__stack {
+    min-width: 0;
+}
+
+/* The header row names the columns, except on a phone, which hides it. */
+.portal-list__cell {
+    display: contents;
+}
+
+.portal-list__label {
+    display: none;
+}
+
+@media (width <= 800px) {
+    /* Each row spaces itself, so its line sits midway between two rows. */
+    .portal-list {
+        gap: 0;
+    }
+
+    /* The first row a phone shows meets the corners of the panel. */
+    .portal-list__head + .portal-list__row {
+        border-top: none;
+        border-top-left-radius: inherit;
+        border-top-right-radius: inherit;
+    }
+
+    .portal-list__row {
+        /* Room for the caret, so no value runs under it. */
+        &:has(> .portal-list__caret) {
+            padding-right: 8rem;
+        }
+
+        > .portal-list__caret {
+            position: absolute;
+            top: calc(50% - 0.5em);
+            right: 4rem;
+        }
+    }
+
+    /* A long value wraps, because a phone has no hover to read a cut one. */
+    .portal-list__row > *,
+    .portal-list__stack > *,
+    .portal-list__cell > * {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    /* The second selector is for the dialogs of a menu, which are empty until they open. */
+    .portal-list__row > :empty,
+    .portal-list__actions > :empty {
+        display: none;
+    }
+
+    /* A text button has no visible box, so its label meets the edge, not its padding. */
+    .portal-list__actions {
+        justify-self: end;
+        margin-right: -1.5rem;
+        margin-bottom: -0.5rem;
+    }
+
+    .portal-list__actions--icons {
+        margin-right: -1rem;
+    }
+
+    .portal-list__cell {
+        display: grid;
+        grid-template-columns: 17.5rem minmax(0, 1fr);
+        align-items: baseline;
+        gap: 1rem;
+
+        &:has(> :empty) {
+            display: none;
+        }
+    }
+
+    .portal-list__cell:not(:has(.portal-list__self-evident)) > .portal-list__label {
+        display: inline;
+    }
+
+    /* A value that explains itself sits with the title, above the named values. */
+    .portal-list__row > :first-child {
+        order: -1;
+    }
+
+    .portal-list__cell:has(.portal-list__self-evident) {
+        display: block;
+        order: -1;
+    }
+}
+
+.portal-search {
+    max-width: 40rem;
+}
+
+.portal-activity__time {
+    min-width: 18rem;
+}
+
+.portal-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+    gap: 3rem 4rem;
+    padding: 3.5rem 4rem;
+}
+
+.portal-empty {
+    padding: 8rem 4rem;
+}
+
+.portal-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 8rem;
+    height: 8rem;
+    margin-bottom: 1rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-gray-l3);
+    color: var(--pluto-gray-l10);
+
+    & svg {
+        width: 3.5rem;
+        height: 3.5rem;
+    }
+
+    &.portal-tile--success {
+        border-color: var(--pluto-success-z-40);
+        background: var(--pluto-success-z-10);
+        color: var(--pluto-success-z);
+    }
+
+    &.portal-tile--error {
+        border-color: var(--pluto-error-z-40);
+        background: var(--pluto-error-z-10);
+        color: var(--pluto-error-z);
+    }
+}
+
+.portal-empty__action {
+    margin-top: 2rem;
+}
+
+.portal-fact {
+    min-width: 0;
+}
+
+.portal-enterprise {
+    padding: 3.5rem 4rem;
+}
+
+.portal-enterprise__text {
+    flex: 1 1 40rem;
+}
+
+/* The fingerprint that came with an activation link, in place of a field. */
+.portal-received {
+    padding: 1.5rem 2rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-gray-l1);
+}
+
+.portal-received__check {
+    color: var(--pluto-success-z);
+}
+
+/* Room for a few hashes. The size class of the input sets a height, so outrank it. */
+.lyra-input.portal-fingerprint,
+.portal-fingerprint textarea {
+    min-height: 14rem;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+/* Geist Mono's ligatures draw " --" as one dash, hiding the space in a command. */
+.portal-command {
+    padding: 0.5rem 0.5rem 0.5rem 1.5rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l4);
+    border-radius: var(--pluto-border-radius-medium);
+    background: var(--pluto-gray-l1);
+    min-width: 0;
+    font-feature-settings:
+        "liga" 0,
+        "calt" 0;
+}
+
+section.portal-auth-page {
+    position: relative;
+    isolation: isolate;
+
+    /* The login rings reach past the edge of a phone. */
+    overflow-x: clip;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 8rem 4rem;
+}
+
+/* The Console's frosted glass, so surfaces read over the nebula. */
+.portal-frost {
+    background: color-mix(in srgb, var(--pluto-gray-l0) 45%, transparent);
+    backdrop-filter: blur(3.5rem) saturate(140%);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    box-shadow: var(--pluto-shadow-lift);
+}
+
+/* The Console's login rings: two faint outlines that echo the card's corners. */
+.portal-auth__stage {
+    position: relative;
+    width: 100%;
+    max-width: 60rem;
+
+    &::before,
+    &::after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+    }
+
+    &::before {
+        inset: -2.5rem;
+        border: var(--pluto-border-width) solid
+            color-mix(in srgb, var(--pluto-gray-l7) 45%, transparent);
+        border-radius: calc(var(--pluto-border-radius-huge) + 2.5rem);
+    }
+
+    &::after {
+        inset: -5.5rem;
+        border: var(--pluto-border-width) solid
+            color-mix(in srgb, var(--pluto-gray-l7) 20%, transparent);
+        border-radius: calc(var(--pluto-border-radius-huge) + 5.5rem);
+    }
+}
+
+/* A card with a form and commands needs more room than a login. */
+.portal-auth-page--wide .portal-auth__stage {
+    max-width: 84rem;
+}
+
+.portal-auth {
+    padding: 5rem;
+    border-radius: var(--pluto-border-radius-huge);
+}
+
+.portal-auth__error {
+    padding: 1.5rem 2rem;
+    border: var(--pluto-border-width) solid var(--pluto-error-z-40);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-error-z-10);
+}
+
+.portal-auth__description {
+    text-align: center;
+    text-wrap: balance;
+}
+
+/* The account and machine a Desktop login is for, one per line. */
+.portal-summary {
+    & > * {
+        min-width: 0;
+        padding: 2rem 2.5rem;
+    }
+
+    & > :where(:not(:first-child)) {
+        border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
+    }
+
+    & > * > svg {
+        flex-shrink: 0;
+        width: 2.5rem;
+        height: 2.5rem;
+        color: var(--pluto-gray-l9);
+    }
+}
+
+.portal-summary__text {
+    min-width: 0;
+}
+
+/* The number of a setup step, or a check once the step is done. */
+.portal-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    flex-shrink: 0;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
+    border-radius: 50%;
+    background: var(--pluto-gray-l3);
+    color: var(--pluto-gray-l10);
+    font-size: var(--pluto-small-size);
+
+    & svg {
+        width: 1.75rem;
+        height: 1.75rem;
+    }
+
+    &.portal-mark--done {
+        border-color: var(--pluto-success-z-40);
+        background: var(--pluto-success-z-10);
+        color: var(--pluto-success-z);
+    }
+}
+
+/* Extra space sets the usage data choice apart from the summary and buttons. */
+.portal-usage {
+    padding-block: 1.5rem;
+}
+
+.portal-auth__islands {
+    position: absolute;
+    top: 2rem;
+    right: 2rem;
+    left: 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.portal-auth__island {
+    display: flex;
+    align-items: center;
+    padding: 0.75rem;
+    border-radius: var(--pluto-border-radius-large);
+
+    &.portal-auth__island--square {
+        justify-content: center;
+        width: 8rem;
+        height: 8rem;
+        padding: 0;
+    }
+
+    & svg {
+        height: 4rem;
+
+        --pluto-logo-color: var(--pluto-gray-l11);
+    }
+}
+
+.portal-auth__reset {
+    align-self: center;
+}
+
+.portal-auth__pending {
+    padding: 2rem;
+}
+
+.portal-step {
+    padding: 3.5rem 4rem;
+
+    & + & {
+        border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
+    }
+}
+
+.portal-step__text {
+    flex: 1 1 30rem;
+}
+
+.portal-step__number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 5rem;
+    height: 5rem;
+    flex-shrink: 0;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
+    border-radius: 50%;
+    background: var(--pluto-gray-l3);
+}
+
+.portal-modal {
+    width: min(96rem, 100%);
+}
+
+@media (width <= 800px) {
+    .portal-bar {
+        padding: 0 2rem;
+    }
+
+    .portal-bar__actions {
+        gap: 2rem;
+    }
+
+    .portal-tabs {
+        padding: 0 1rem;
+    }
+
+    section.portal {
+        padding: 3rem 2rem 10rem;
+    }
+
+    .portal-list__row {
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 1rem;
+        padding: 3rem 4rem;
+    }
+
+    .portal-list__head {
+        display: none;
+    }
+}
+
+/* A section's own tab row, below the shell's. */
+.portal-subtabs {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+/* Tabs with an action beside them keep one height, so a tab without one does not
+   shift the page. */
+.portal-tab-row {
+    min-height: var(--pluto-height-medium);
+}
+
+/* The basis is 0 so the actions wrap by the width of the window, not of the title. */
+.portal-page__heading {
+    flex: 1 1 0;
+    min-width: 20rem;
+}
+
+.portal-page__title {
+    overflow-wrap: anywhere;
+}
+
+.portal-crumb {
+    width: fit-content;
+    margin-bottom: 1rem;
+
+    &:hover {
+        color: var(--pluto-gray-l11);
+    }
+}

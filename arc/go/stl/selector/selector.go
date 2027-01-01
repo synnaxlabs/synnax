@@ -1,0 +1,148 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package selector defines the Arc select node. It routes each boolean input to its
+// true or false output.
+package selector
+
+import (
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/lsp/doc"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// trueOutputParam and falseOutputParam name the two outputs of the select node. Their
+// order in the symbol's output params sets the ordinal of each output.
+const (
+	trueOutputParam  = "true"
+	falseOutputParam = "false"
+)
+
+// trueOutputIdx and falseOutputIdx must match the order of trueOutputParam and
+// falseOutputParam in the symbol's outputs.
+const (
+	trueOutputIdx  = 0
+	falseOutputIdx = 1
+)
+
+var (
+	symbolName = "select"
+	symbolDoc  = doc.New(
+		doc.Paragraph(
+			"Routes each boolean input to its 'true' or 'false' output.",
+		),
+		doc.Divider(),
+		doc.Code(
+			"arc",
+			"flag -> select() -> {\n    true: open_valve,\n    false: shut_valve\n}",
+		),
+	)
+)
+
+// NewSymbols returns a fresh slice of ambient prelude symbols this package
+// contributes: the `select` builtin installed at root scope.
+func NewSymbols() []*symbol.Symbol {
+	return []*symbol.Symbol{
+		{
+			Name: symbolName,
+			Kind: symbol.KindFunction,
+			Exec: symbol.ExecFlow,
+			Type: types.Function(types.FunctionProperties{
+				Inputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.Bool()},
+				},
+				Outputs: types.Params{
+					{Name: trueOutputParam, Type: types.U8()},
+					{Name: falseOutputParam, Type: types.U8()},
+				},
+			}),
+			Trigger: symbol.TriggerInput(ir.DefaultOutputParam),
+			Doc:     symbolDoc,
+		},
+	}
+}
+
+// Host is the runtime host-side support for `select`: a node factory only.
+// No WASM bindings, no per-program state.
+type Host struct{}
+
+// NewHost constructs a selector Host.
+func NewHost() *Host { return &Host{} }
+
+func (h *Host) Create(cfg node.Config) (node.Node, error) {
+	if cfg.Node.Type != symbolName {
+		return nil, query.ErrNotFound
+	}
+	inputIdx, err := cfg.State.ResolveInput(ir.DefaultOutputParam)
+	if err != nil {
+		return nil, err
+	}
+	return &selectNode{State: cfg.State, inputIdx: inputIdx}, nil
+}
+
+type selectNode struct {
+	*node.State
+	inputIdx int
+}
+
+func (s *selectNode) Next(ctx node.Context) {
+	if !s.RefreshInputs() {
+		return
+	}
+	data := s.Input(s.inputIdx)
+	time := s.InputTime(s.inputIdx)
+	if data.Len() == 0 {
+		return
+	}
+	var trueCount int64
+	for _, v := range data.Data {
+		if v == 1 {
+			trueCount++
+		}
+	}
+	falseCount := data.Len() - trueCount
+	trueData := s.Output(trueOutputIdx)
+	trueTime := s.OutputTime(trueOutputIdx)
+	falseData := s.Output(falseOutputIdx)
+	falseTime := s.OutputTime(falseOutputIdx)
+	*trueData = trueData.Resized(trueCount)
+	*trueTime = trueTime.Resized(trueCount)
+	*falseData = falseData.Resized(falseCount)
+	*falseTime = falseTime.Resized(falseCount)
+	trueData.Alignment = data.Alignment
+	trueData.TimeRange = data.TimeRange
+	trueTime.Alignment = data.Alignment
+	trueTime.TimeRange = data.TimeRange
+	falseData.Alignment = data.Alignment
+	falseData.TimeRange = data.TimeRange
+	falseTime.Alignment = data.Alignment
+	falseTime.TimeRange = data.TimeRange
+	trueIdx, falseIdx := 0, 0
+	for i := range data.Data {
+		if data.Data[i] == 1 {
+			trueData.Data[trueIdx] = 1
+			telem.CopyValue(*trueTime, time, trueIdx, i)
+			trueIdx++
+		} else {
+			falseData.Data[falseIdx] = 1
+			telem.CopyValue(*falseTime, time, falseIdx, i)
+			falseIdx++
+		}
+	}
+	if trueData.Len() > 0 {
+		s.Emit(ctx, trueOutputIdx)
+	}
+	if falseData.Len() > 0 {
+		s.Emit(ctx, falseOutputIdx)
+	}
+}

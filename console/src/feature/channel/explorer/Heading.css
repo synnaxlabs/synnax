@@ -1,0 +1,55 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The place of a group in the list. Clicks go through it to the lines. */
+.console-channel-heading__group {
+    position: absolute;
+    z-index: 2;
+    left: 0;
+    width: 100%;
+    pointer-events: none;
+}
+
+/* The list has 1rem of padding, and a heading that stays in view covers it. */
+.console-channel-heading {
+    position: sticky;
+    top: -1rem;
+    display: flex;
+    align-items: center;
+    height: var(--pluto-list-item-height);
+    background: var(--pluto-gray-l0);
+    pointer-events: auto;
+
+    > * {
+        width: 100%;
+    }
+}
+
+/* The size and place of the icon of a line, so the name sits over the names too. */
+.console-channel-heading__icon {
+    display: flex;
+    flex-shrink: 0;
+    margin: 0 0.5rem 0 -0.5rem;
+    font-size: 2.5rem;
+}
+
+.console-channel-heading__name {
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+/* The box of the lines, with no height of its own. */
+.console-channel-heading__pinned {
+    position: relative;
+    flex-shrink: 0;
+    width: 100%;
+    height: 0;
+}

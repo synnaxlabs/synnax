@@ -1,0 +1,203 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
+
+import { actions } from "@/actions";
+import { group } from "@/group";
+import { createOf, kindOf, reduceAll } from "@/lineplot/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+  set,
+} from "@/lineplot/actions.gen";
+import {
+  type Key,
+  keyZ,
+  type LinePlot,
+  linePlotZ,
+  type New,
+  type RetrieveRequest,
+  retrieveRequestZ,
+  retrieveResponseZ,
+} from "@/lineplot/types.gen";
+import {
+  compareCursors,
+  cursor,
+  type Lines,
+  LIST_FIELDS,
+  matches,
+  retrieveInputZ,
+  serverComputed,
+} from "@/lineplot/where.gen";
+import { project } from "@/project";
+import { query } from "@/query";
+import { util } from "@/util";
+
+export const SET_CHANNEL_NAME = "sy_lineplot_set";
+export const DELETE_CHANNEL_NAME = "sy_lineplot_delete";
+
+const deleteReqZ = z.object({ keys: keyZ.array() });
+
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+const retrieveMultiParamsZ = z.union([
+  query.keysRequestZ(keyZ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
+]);
+
+export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
+export type RetrieveSingleParams = { key: Key };
+export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
+
+const createReqZ = z.object({
+  dispatchKey: z.string(),
+  linePlots: linePlotZ.array(),
+  renameIfTaken: z.boolean().optional(),
+});
+const createResZ = z.object({ linePlots: linePlotZ.array() });
+
+const emptyResZ = z.object({});
+
+export interface ClientConfig {
+  unary: UnaryClient;
+  cache: query.Cache;
+}
+
+export class Client extends actions.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  LinePlot,
+  Action
+> {
+  private readonly cfg: ClientConfig;
+  private readonly store: query.Table<Key, LinePlot>;
+  /**
+   * Builds requests that move line plots between groups. A move into a group of another
+   * project also moves the line plot into that project.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
+  /** Builds requests that move line plots out of their group and into a project. */
+  readonly setProjectRequest: project.MoveRequest<Key>;
+
+  constructor(cfg: ClientConfig) {
+    const { cache } = cfg;
+    // Dispatch mutates documents server-side, so fetched copies never clobber
+    // a doc holding locally replayed edits: the table hydrates if-absent.
+    const store = cache.createTable<Key, LinePlot>({
+      name: "line plots",
+      hydrate: "if-absent",
+      fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    const dispatcher = new actions.Controller<Key, LinePlot, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      ...actions.cacheHooks(cache),
+      reduce: reduceAll,
+      send: actions.sender(cfg.unary, "/lineplot/dispatch", dispatchReqZ, dispatchResZ),
+      kindOf,
+      createOf,
+    });
+    cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
+    super(cache, dispatcher, {
+      name: "line plot",
+      table: store,
+      request: {
+        list: { cursor, compare: compareCursors },
+        schema: retrieveMultiParamsZ,
+        fetch: async (req) => await this.execRetrieve(req),
+        matches: (plot, req) => matches(LINES, plot, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
+      },
+    });
+    this.cfg = cfg;
+    this.store = store;
+    const build: group.EntryBuilder<Key> = (key, acts) =>
+      dispatcher.request("/lineplot/dispatch", key, acts, dispatchResZ);
+    this.setGroupRequest = group.createMoveRequest(build);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
+    this.setProjectRequest = project.createMoveRequest(build);
+  }
+
+  async create(
+    linePlot: New,
+    opts?: query.CreateOptions<LinePlot[]>,
+  ): Promise<LinePlot>;
+  async create(
+    linePlots: New[],
+    opts?: query.CreateOptions<LinePlot[]>,
+  ): Promise<LinePlot[]>;
+  async create(
+    linePlots: New | New[],
+    opts: query.CreateOptions<LinePlot[]> = {},
+  ): Promise<LinePlot | LinePlot[]> {
+    const isMany = Array.isArray(linePlots);
+    const optimistic = array
+      .toArray(linePlots)
+      .map((p) => zod.parse(linePlotZ, p, { label: "line plot" }));
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/lineplot/create",
+            { dispatchKey, linePlots: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).linePlots,
+    );
+    return isMany ? created : created[0];
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
+  }
+
+  /**
+   * Applies actions to the cached line plot, if any, and sends them to the server. It
+   * records no undo entry, so it suits edits the user did not make.
+   * @throws {Error} if the send fails, after the local apply rolls back.
+   */
+  async send(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
+  }
+
+  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
+      onOptimistic: opts.onOptimistic,
+      commit: async (keys) =>
+        await this.cfg.unary.send("/lineplot/delete", { keys }, deleteReqZ, emptyResZ),
+    });
+  }
+
+  /** Subscribes to every line plot delete delivered to the cache. */
+  onDelete(handler: (key: Key) => void): destructor.Destructor {
+    return util.onDelete(this.store, handler);
+  }
+
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<LinePlot>> {
+    const res = await this.cfg.unary.send(
+      "/lineplot/retrieve",
+      params,
+      retrieveRequestZ,
+      retrieveResponseZ,
+    );
+    return { records: res.linePlots, seq: res.seq };
+  }
+}

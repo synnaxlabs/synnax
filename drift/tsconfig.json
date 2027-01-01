@@ -1,0 +1,10 @@
+{
+  "extends": "@synnaxlabs/tsconfig/base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node", "react"],
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src/**/*", "eslint.config.ts"]
+}

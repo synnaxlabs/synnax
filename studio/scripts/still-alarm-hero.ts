@@ -1,0 +1,304 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type channel,
+  type label,
+  type status,
+  type table,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
+
+import { capture, fixtures } from "@/index";
+
+import { startSequence } from "./common/coldflow";
+import { favorite } from "./common/explorer";
+import { openBare } from "./common/table";
+
+export const viewport = { width: 1280, height: 800 };
+
+const NAME = "Limits";
+
+// Fills at partial opacity tint the cell on both themes, under text that stays legible.
+const YELLOW = "#f4ca258c";
+const RED = "#f5242e73";
+const CLEAR = "#00000000";
+/** A gray that reads as a faint tint on both themes. */
+const HEADER_FILL = { type: "fixed", value: "#80808033" } as const;
+/** A gray legible on both themes, a step quieter than the labels. */
+const QUIET = { type: "fixed", value: "#8a8f98" } as const;
+
+/**
+ * A reading and its limits. A high reading warns at or above `warning`, and a low one
+ * below it.
+ */
+type Limit = readonly [
+  label: string,
+  channel: string,
+  units: string,
+  kind: "high" | "low",
+  warning: number,
+  error: number,
+];
+
+/** The readings the stand's alarms watch, from the facility supply to the OX tank. */
+const LIMITS: Limit[] = [
+  ["Purge PT", "pneumatics_pt", "psi", "low", 120, 110],
+  ["Supply PT", "supply_pt", "psi", "high", 300, 340],
+  ["Press PT 1", "press_pt_1", "psi", "low", 60, 30],
+  ["OX PT 1", "ox_pt_1", "psi", "high", 55, 70],
+  ["OX PT 2", "ox_pt_2", "psi", "high", 55, 70],
+  ["OX TC 1", "ox_tc_1", "°C", "high", -175, -160],
+  ["OX TC 2", "ox_tc_2", "°C", "high", -175, -160],
+];
+
+/** bands leaves a value clear inside its limits. */
+const bands = ([, , , kind, warning, error]: Limit) =>
+  (kind === "high"
+    ? [
+        { threshold: warning, color: YELLOW },
+        { threshold: error, color: RED },
+      ]
+    : [
+        { threshold: -15, color: RED },
+        { threshold: error, color: YELLOW },
+        { threshold: warning, color: CLEAR },
+      ]
+  ).map((b, i) => ({ key: `b${i}`, ...b }));
+
+/** The stand's subsystems, which label its alarms. */
+const LABELS = {
+  Facility: "#ffa800",
+  Oxidizer: "#3774d0",
+  Pressurant: "#a34ff0",
+  Fuel: "#e8457b",
+  Engine: "#2fb6a6",
+};
+
+interface Alarm {
+  name: string;
+  variant: status.Variant;
+  message: string;
+  description?: string;
+  label: keyof typeof LABELS;
+  /** How long before the still the alarm last changed. */
+  ago: TimeSpan;
+}
+
+/**
+ * The alarms on the stand, most severe first. Each message agrees with the limits of
+ * the reading the alarm watches.
+ */
+const ALARMS: Alarm[] = [
+  {
+    name: "Purge supply",
+    variant: "error",
+    message: "Below 110 psi",
+    description: "Hold the test and check the purge regulator.",
+    label: "Facility",
+    ago: TimeSpan.seconds(47),
+  },
+  {
+    name: "Supply pressure",
+    variant: "warning",
+    message: "Above 300 psi",
+    description: "Lower the facility regulator before the next run.",
+    label: "Facility",
+    ago: TimeSpan.seconds(252),
+  },
+  {
+    name: "OX tank pressure",
+    variant: "success",
+    message: "Within limits",
+    label: "Oxidizer",
+    ago: TimeSpan.seconds(570),
+  },
+  {
+    name: "OX feed line",
+    variant: "success",
+    message: "Chilled down",
+    label: "Oxidizer",
+    ago: TimeSpan.seconds(96),
+  },
+  {
+    name: "Pressurant bottle",
+    variant: "success",
+    message: "Within limits",
+    label: "Pressurant",
+    ago: TimeSpan.minutes(14),
+  },
+  {
+    name: "Fuel tank",
+    variant: "info",
+    message: "Vented",
+    label: "Fuel",
+    ago: TimeSpan.minutes(22),
+  },
+  {
+    name: "Igniter",
+    variant: "info",
+    message: "Disarmed",
+    label: "Engine",
+    ago: TimeSpan.minutes(38),
+  },
+];
+
+const alarmKey = (name: string): string =>
+  `alarm:${name.toLowerCase().replaceAll(" ", "-")}`;
+
+/** alarms returns the stand's alarms as statuses, each changed its `ago` before now. */
+const alarms = (now: TimeStamp): status.New[] =>
+  ALARMS.map(({ name, variant, message, description, ago }) => ({
+    key: alarmKey(name),
+    name,
+    variant,
+    message,
+    description,
+    time: now.sub(ago),
+  }));
+
+/** Widths of the sensor, value, units, warning, and error columns. */
+const COLUMNS = [170, 150, 70, 120, 120];
+const HEADER_HEIGHT = 48;
+const ROW_HEIGHT = 78;
+
+type Cell = NonNullable<NonNullable<table.New["rows"]>[number]["cells"]>[number];
+type CellConfig = Cell["config"];
+
+/** limitTable lays out every reading with its live value, units, and limits. */
+const limitTable = (keys: Map<string, channel.Key>): table.New => {
+  let count = 0;
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    ...format,
+  });
+  const quiet = (value: string): Cell =>
+    add({
+      variant: "text",
+      value,
+      textStyle: { type: "fixed", size: 14, weight: 400 },
+      textColor: QUIET,
+    });
+  const header = {
+    size: HEADER_HEIGHT,
+    cells: ["Sensor", "Value", "", "Warning", "Error"].map((value, i) =>
+      add(
+        {
+          variant: "text",
+          value,
+          textStyle: { type: "fixed", size: 14, weight: 600 },
+        },
+        { align: i === 0 ? location.CENTER_LEFT : undefined, fillColor: HEADER_FILL },
+      ),
+    ),
+  };
+  const rows = LIMITS.map((limit) => {
+    const [label, name, units, kind, warning, error] = limit;
+    const key = keys.get(name);
+    if (key == null) throw new Error(`the stand has no channel "${name}"`);
+    const sign = kind === "high" ? ">" : "<";
+    return {
+      size: ROW_HEIGHT,
+      cells: [
+        add(
+          {
+            variant: "text",
+            value: label,
+            textStyle: { type: "fixed", size: 16, weight: 400 },
+          },
+          { align: location.CENTER_LEFT },
+        ),
+        add({
+          variant: "readout",
+          channel: key,
+          precision: 1,
+          textStyle: { type: "fixed", size: 21, weight: 400 },
+          redline: { bands: bands(limit) },
+        }),
+        quiet(units),
+        quiet(`${sign} ${warning}`),
+        quiet(`${sign} ${error}`),
+      ],
+    };
+  });
+  return {
+    name: NAME,
+    columns: COLUMNS.map((size) => ({ size })),
+    rows: [header, ...rows],
+  };
+};
+
+/**
+ * Still for the hero of docs page `reference/alarms`: the statuses toolbar open on the
+ * TPC stand's alarms mid-coldflow, beside a table of the readings they watch. Values
+ * past a limit take the color of the alarm they set. The hero shows only the top left
+ * of the window, which the toolbar and the table fill.
+ */
+export default async (session: capture.CaptureSession): Promise<void> => {
+  const world = await fixtures.testStand({ now: () => session.now() });
+  const client = fixtures.connect();
+  try {
+    const { page } = session;
+    // The time since each change counts from the page's clock.
+    const pageNow = async (): Promise<TimeStamp> =>
+      TimeStamp.milliseconds(await page.evaluate(() => Date.now()));
+    const tpc = (await client.projects.retrieve({ searchTerm: world.project })).find(
+      (p) => p.name === world.project,
+    );
+    if (tpc == null) throw new Error(`no project named "${world.project}"`);
+    const channels = await client.channels.retrieve(LIMITS.map(([, name]) => name));
+    await client.tables.create({
+      ...limitTable(new Map(channels.map((ch) => [ch.name, ch.key]))),
+      project: tpc.key,
+    });
+    await client.statuses.set(alarms(await pageNow()));
+    const labels = new Map(
+      (
+        await client.labels.create(
+          Object.entries(LABELS).map(([name, value]): label.New => ({
+            name,
+            color: { type: "fixed", value },
+          })),
+        )
+      ).map((l) => [l.name, l.key]),
+    );
+    for (const { name, label } of ALARMS) {
+      const key = labels.get(label);
+      if (key == null) throw new Error(`no label named "${label}"`);
+      await client.statuses.editLabels(alarmKey(name), { added: [key] });
+    }
+
+    await capture.logIn(session, world.project);
+    await favorite(
+      session,
+      "Open status explorer",
+      ALARMS.map((a) => a.name),
+    );
+    await openBare(session, NAME);
+    // Opened before the coldflow, so the table settles at its final size.
+    await capture.openToolbar(session, "status");
+
+    await startSequence(session, world, client);
+    // The stand runs on wall time once the capture falls behind it.
+    await session.settleWall(3000);
+
+    // Set again, so the time since each change reads as the alarm history says.
+    await client.statuses.set(alarms(await pageNow()));
+    await capture.stillWindow(session, { wall: 2500 });
+  } finally {
+    await client.close();
+    await world.stop();
+  }
+};

@@ -1,0 +1,153 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package panel_test
+
+import (
+	"context"
+	"testing"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestPanel(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Service Panel Suite", SuiteConfig())
+}
+
+var (
+	node       testutil.Node
+	db         *gorp.DB
+	groupSvc   *group.Service
+	colorSvc   *color.Service
+	svc        *panel.Service
+	framerSvc  *framer.Service
+	channelSvc *channel.Service
+	projectSvc *project.Service
+	plotSvc    *lineplot.Service
+	userSvc    *user.Service
+	rbacSvc    *rbac.Service
+	proj       project.Project
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node = testutil.NewNode(ctx)
+	svcs := framertestutil.OpenServices(ctx, node)
+	groupSvc = svcs.Group
+	channelSvc = svcs.Channel
+	framerSvc = svcs.OpenFramer(ctx, node)
+	db = node.DB
+	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+		DB:    node.DB,
+		Group: groupSvc,
+	}))
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: node.DB}))
+	sigs := MustSucceed(signals.New(signals.Config{
+		DB:      db,
+		Channel: channelSvc,
+		Framer:  node.Framer,
+	}))
+	svc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
+		DB:      node.DB,
+		Signals: sigs,
+	}))
+	StartRun(sigs.Run)
+	Eventually(sigs.Ready()).Should(BeClosed())
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
+		DB: node.DB,
+	}))
+	plotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+		DB:      node.DB,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
+		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    node.DB,
+			Group: groupSvc,
+		})),
+	}))
+	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
+		DB: node.DB,
+	}))
+	rbacSvc = MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
+		DB:     node.DB,
+		User:   userSvc,
+		Status: svcs.Status,
+	})).RBAC
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projectSvc.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
+}, OncePerOrdered)
+
+// fixedColor returns a fixed color reference to the hex color.
+func fixedColor(hex string) *color.Ref {
+	GinkgoHelper()
+	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}
+
+// createUser stores a user that can own drafts.
+func createUser(ctx context.Context) user.User {
+	GinkgoHelper()
+	return MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+		Name: uuid.New().String(),
+	}))
+}
+
+// createPlot stores the line plot that tab(key) displays.
+func createPlot(ctx context.Context, tx gorp.Tx, key uuid.UUID) {
+	GinkgoHelper()
+	p := defaults.Fill(lineplot.LinePlot{Key: key, Name: "plot", Project: &proj.Key})
+	Expect(plotSvc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// dispatch runs Writer.Apply in a transaction of its own.
+func dispatch(
+	ctx context.Context,
+	key panel.Key,
+	dispatchKey string,
+	acts []panel.Action,
+) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).
+			WithDispatchKey(dispatchKey).
+			Apply(ctx, key, acts...)
+	})
+}

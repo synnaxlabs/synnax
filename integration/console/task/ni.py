@@ -1,0 +1,123 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from collections.abc import Callable
+from typing import Concatenate
+
+from playwright.sync_api import Locator
+
+import synnax as sy
+from console.devices import fill_configure
+from console.layout import LayoutClient
+from console.task.channels.analog import Analog
+from console.task.channels.counter import Counter
+from console.task_page import TaskPage
+
+NIChannel = Analog | Counter
+
+
+class NITask[C: NIChannel](TaskPage):
+    """NI Task automation interface for managing channels of type C."""
+
+    channels: list[NIChannel]
+    channels_by_name: list[str]
+    task_name: str
+
+    def __init__(
+        self,
+        *,
+        layout: LayoutClient,
+        client: sy.Synnax,
+        page_name: str,
+        pane_locator: Locator,
+    ) -> None:
+        """Initialize an NITask page wrapper (see ConsolePage.__init__ for details)."""
+        super().__init__(
+            layout=layout, client=client, page_name=page_name, pane_locator=pane_locator
+        )
+        self.channels: list[NIChannel] = []
+        self.channels_by_name: list[str] = []
+
+    def _open_new_device_dropdown(self) -> None:
+        """Select the next channel row and open its device dropdown."""
+        idx = self.next_channel_row()
+        self.layout.page.locator(".lyra-list__item").nth(idx).click()
+        self.layout.click_btn("Device")
+
+    def connect_device(self) -> None:
+        """Open the find view from the "Connect NI hardware" action of the device
+        dropdown of the next channel row. The device configured there becomes the
+        device of the row. The page does not track the row as a channel."""
+        self._open_new_device_dropdown()
+        self.layout.dialog.get_by_text("Connect NI hardware", exact=True).click(
+            timeout=5000
+        )
+        self.layout.page.locator(self.layout.MODAL_SELECTOR).wait_for(
+            state="visible", timeout=5000
+        )
+
+    def add_channel[**P](
+        self,
+        name: str,
+        chan_type: Callable[Concatenate[LayoutClient, str, str, P], C],
+        device: str,
+        dev_name: str | None = None,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> C:
+        """Add a channel row to the task and configure it.
+
+        :param name: The channel name.
+        :param chan_type: The channel class. It must be valid for the task type.
+        :param device: The device identifier.
+        :param dev_name: The device name. Defaults to the first 12 characters of name.
+        :param args: Channel-specific configuration.
+        :param kwargs: Channel-specific configuration.
+        :returns: The created channel.
+        """
+        layout = self.layout
+
+        self._open_new_device_dropdown()
+        layout.select_from_dropdown(device)
+
+        if dev_name is None:
+            dev_name = name[:12]
+        sy.sleep(0.2)  # Give modal time to appear
+        configured = layout.is_modal_open()
+        if configured:
+            modal = layout.page.locator(layout.MODAL_SELECTOR)
+            fill_configure(
+                modal,
+                name=dev_name,
+                identifier=dev_name,
+            )
+            modal.wait_for(state="hidden", timeout=5000)
+            # Configuring renames the device, and the field shows the new name late.
+            layout.wait_for_dropdown_value("Device", dev_name)
+
+        channel = chan_type(self.layout, name, device, *args, **kwargs)
+
+        self.channels.append(channel)
+        self.channels_by_name.append(name)
+        return channel
+
+    def assert_channel(self, name: str | list[str]) -> None:
+        """
+        Assert a channel form is set correctly
+
+        :param name: Channel name or list of channel names to assert
+        """
+        names = [name] if isinstance(name, str) else name
+
+        for channel_name in names:
+            idx = self.channels_by_name.index(channel_name)
+            self.layout.page.locator(".lyra-list__item").nth(idx).click()
+            channel = self.channels[idx]
+            sy.sleep(0.3)
+            channel.assert_form()

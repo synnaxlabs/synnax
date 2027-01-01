@@ -1,0 +1,36 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import * as z from "zod";
+
+import { type Action, createReduceAll, type Handlers } from "@/access/role/actions.gen";
+import type { Role } from "@/access/role/types.gen";
+import { actions } from "@/actions";
+
+const documentZ = z.object({
+  name: z.string(),
+  handle: z.string(),
+  description: z.string(),
+});
+
+const handlers: Handlers = {
+  create: (state, { role }) => actions.replace(state, role),
+  ...actions.createFieldHandlers(documentZ),
+};
+
+/**
+ * Applies actions to a role in order. Path actions edit only the role's name,
+ * handle, and description.
+ * @throws {Error} if the role cannot hold an action, such as a set of its key.
+ */
+export const reduceAll = createReduceAll(handlers);
+
+/** @returns the role that a create action carries, or undefined otherwise. */
+export const createOf = (action: Action): Role | undefined =>
+  action.type === "create" ? action.create.role : undefined;

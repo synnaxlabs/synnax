@@ -1,0 +1,170 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { DataType, MultiSeries, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
+
+import { pair } from "@/vis/line/aether/pair";
+
+const X_CLOCK = 1;
+const Y_CLOCK = 2;
+const MS = 1_000_000n;
+const RANGE = new TimeRange(
+  TimeStamp.seconds(-1_000_000),
+  TimeStamp.seconds(1_000_000),
+);
+
+// Returns a pseudo-random generator of numbers in [0, 1).
+const random = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+// The held x value of each y stamp by the rule of arc/go/join: the last x value at or
+// before the stamp, and NaN before x's first sample.
+const reference = (xStamps: bigint[], xValues: number[], yStamps: bigint[]): number[] =>
+  yStamps.map((s) => {
+    const k = xStamps.findLastIndex((x) => x <= s);
+    return k < 0 ? NaN : xValues[k];
+  });
+
+// Returns one series of the values and one of their stamps, on the clock.
+const channel = (
+  values: number[],
+  stamps: bigint[],
+  clock: number,
+  alignment: bigint,
+): { data: MultiSeries; time: MultiSeries } => ({
+  data: new MultiSeries([
+    new Series({
+      data: new Float64Array(values),
+      dataType: DataType.FLOAT64,
+      timeRange: RANGE,
+      alignment,
+      clock,
+    }),
+  ]),
+  time: new MultiSeries([
+    new Series({
+      data: new BigInt64Array(stamps),
+      dataType: DataType.TIMESTAMP,
+      timeRange: RANGE,
+      alignment,
+      clock,
+    }),
+  ]),
+});
+
+// Returns the held x value of each y stamp from a new hold, given x's look-back read up
+// to end.
+const heldStale = (
+  back: [number[], bigint[]],
+  end: bigint,
+  x: [number[], bigint[]],
+  yStamps: bigint[],
+): number[] => {
+  const b = channel(...back, X_CLOCK, 1_000n);
+  const xs = channel(...x, X_CLOCK, 5_000n);
+  const ys = channel(
+    yStamps.map(() => 0),
+    yStamps,
+    Y_CLOCK,
+    0n,
+  );
+  const out = new pair.Hold().x(xs.data, xs.time, ys.data, ys.time, {
+    data: b.data,
+    time: b.time,
+    end: new TimeStamp(end),
+  });
+  return out.series
+    .filter((s) => s.clock === Y_CLOCK)
+    .toSorted((p, q) => Number(p.alignment - q.alignment))
+    .flatMap((s) => Array.from({ length: s.length }, (_, i) => Number(s.at(i, true))));
+};
+
+// Returns the held x value of each y stamp from a new hold, given x's look-back, which
+// ends at x's first sample.
+const heldBack = (
+  back: [number[], bigint[]],
+  x: [number[], bigint[]],
+  yStamps: bigint[],
+): number[] => heldStale(back, x[1][0], x, yStamps);
+
+describe("Hold with a look-back, against the rule of arc/go/join", () => {
+  it.each(Array.from({ length: 200 }, (_, s) => s))(
+    "should give the held x value of each y stamp after random samples, seed %i",
+    (seed) => {
+      const r = random(seed);
+      // x steps near a second, with bursts and gaps.
+      const step = () => {
+        const u = r();
+        if (u < 0.15) return BigInt(Math.floor(50 + r() * 200)) * MS;
+        if (u < 0.25) return BigInt(Math.floor(2_000 + r() * 6_000)) * MS;
+        return BigInt(Math.floor(900 + r() * 200)) * MS;
+      };
+      const stamps: bigint[] = [];
+      let t = -40_000n * MS;
+      for (let i = 0; i < 17 + 30; i++) {
+        t += step();
+        stamps.push(t);
+      }
+      const values = stamps.map((_, i) => i);
+      const back: [number[], bigint[]] = [values.slice(0, 17), stamps.slice(0, 17)];
+      const x: [number[], bigint[]] = [values.slice(17), stamps.slice(17)];
+      // y samples from the look-back's last stamp to past x's last.
+      const yStamps: bigint[] = [];
+      let y = stamps[16];
+      while (y < stamps.at(-1)! + 5_000n * MS) {
+        yStamps.push(y);
+        y += BigInt(Math.floor(100 + r() * 400)) * MS;
+      }
+      expect(heldBack(back, x, yStamps)).toEqual(reference(stamps, values, yStamps));
+    },
+  );
+});
+
+const S = 1_000n * MS;
+
+describe("Hold with the look-back of a pan, before the new look-back lands", () => {
+  it("should give no point in [old first, new first) on a move right", () => {
+    // The look-back ends at 5 s, x's first sample before the move. x now starts at 8 s.
+    const back: [number[], bigint[]] = [
+      [0, 1, 2, 3, 4],
+      [0n, S, 2n * S, 3n * S, 4n * S],
+    ];
+    const x: [number[], bigint[]] = [
+      [80, 90],
+      [8n * S, 9n * S],
+    ];
+    const ys = [3_500n * MS, 4_500n * MS, 5n * S, 7_900n * MS, 8n * S, 8_400n * MS];
+    expect(heldStale(back, 5n * S, x, ys)).toEqual([3, 4, NaN, NaN, 80, 80]);
+  });
+
+  it("should trim the look-back at x's first sample on a move left", () => {
+    // The look-back ends at 10 s, x's first sample before the move. x now starts at
+    // 7.5 s, so the look-back's samples at 8 s and 9 s are x's own.
+    const backStamps = Array.from({ length: 10 }, (_, k) => BigInt(k) * S);
+    const back: [number[], bigint[]] = [backStamps.map((_, k) => k), backStamps];
+    const x: [number[], bigint[]] = [
+      [75, 85],
+      [7_500n * MS, 8_500n * MS],
+    ];
+    const ys = [6_200n * MS, 7_200n * MS, 7_600n * MS, 8_000n * MS];
+    const kept = backStamps.filter((s) => s < x[1][0]);
+    expect(heldStale(back, 10n * S, x, ys)).toEqual(
+      reference([...kept, ...x[1]], [...kept.map((_, k) => k), ...x[0]], ys),
+    );
+  });
+});

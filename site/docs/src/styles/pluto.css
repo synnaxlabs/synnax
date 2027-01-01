@@ -1,0 +1,199 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/*
+ * Pluto Component Overrides
+ *
+ * Customizations to Pluto library components for the docs site.
+ * With CSS layers, these should override Pluto without !important.
+ */
+
+/* Tabs selector */
+.lyra-tabs__tab {
+    /* Arc context tabs render the icon to the right of the label. */
+    .lyra-icon--arc-flow,
+    .lyra-icon--arc-func {
+        order: 1;
+    }
+}
+
+@media (width <= 600px) {
+    .lyra-tabs__selector {
+        justify-content: center;
+    }
+}
+
+/* An article's tabs frame their panel like a Console pane, with the strip as the
+   pane's header. */
+article .lyra-tabs {
+    margin: 4rem 0 var(--docs-block-gap);
+    border: var(--pluto-border);
+    border-radius: 1.5rem;
+    background: var(--pluto-gray-l0);
+    overflow: hidden;
+
+    /* A panel hidden until found keeps its box, so only a shown panel gets padding. */
+    .lyra-tabs__content:not([hidden]) {
+        padding: var(--docs-block-padding);
+
+        & > :last-child {
+            margin-bottom: 0;
+        }
+    }
+}
+
+/* Tabs keep their full labels. On a phone, the strip scrolls instead. */
+article .lyra-tabs__selector {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+
+    --pluto-height-medium: 7rem;
+    --pluto-tabs-tab-height: 5rem;
+
+    @media (pointer: coarse) {
+        --pluto-height-medium: 8rem;
+        --pluto-tabs-tab-height: 6.5rem;
+
+        /* A chip takes the small button height, not the tab height. */
+        &.lyra-tabs__selector--chip {
+            --pluto-height-small: 6rem;
+        }
+    }
+
+    .lyra-tabs__tab {
+        padding: 0 2rem;
+        gap: 1.5rem;
+
+        @media (width <= 800px) {
+            padding: 0 1.5rem;
+            gap: 1rem;
+        }
+
+        :is(.lyra-text, .lyra-icon) {
+            margin: 0;
+        }
+    }
+}
+
+/* Tree component. The page nav and the header drawer each size their own tree. */
+.lyra-tree {
+    overflow: hidden auto;
+
+    /* Firefox scrollbar */
+    scrollbar-width: thin;
+    scrollbar-color: var(--pluto-border-color) transparent;
+
+    .lyra-text {
+        color: var(--pluto-gray-l9);
+        font-size: var(--pluto-small-size);
+        line-height: var(--pluto-small-line-height);
+        font-weight: 400;
+    }
+
+    & > *:last-child {
+        margin-bottom: 10rem;
+    }
+
+    .lyra-tree__expansion-indicator {
+        order: 999;
+        margin-left: auto;
+    }
+
+    .lyra-list__item {
+        padding-top: round(0.875rem, 1px);
+        padding-bottom: round(0.875rem, 1px);
+        border-radius: 0;
+        height: auto;
+        background: none;
+        width: unset;
+
+        &:hover:not(.lyra--selected) {
+            box-shadow: inset 2px 0 0 0 var(--pluto-text-color);
+
+            & .lyra-text {
+                color: var(--pluto-text-color);
+                font-weight: 500;
+            }
+
+            & path:is(:not([fill="none"]), [stroke="#000"]) {
+                fill: var(--pluto-text-color);
+            }
+        }
+
+        &.lyra--selected {
+            box-shadow: inset 3px 0 0 0 var(--pluto-primary-z);
+
+            & .lyra-text {
+                color: var(--pluto-text-color);
+                font-weight: 500;
+            }
+        }
+
+        &:not(.lyra--selected) {
+            box-shadow: inset 1px 0 0 0 var(--pluto-gray-l2);
+        }
+    }
+
+    .page-nav-section-header {
+        margin-top: 2.5rem;
+        padding-inline: 0.5rem;
+        cursor: default;
+        box-shadow: none !important;
+
+        &:first-child {
+            margin-top: 0;
+        }
+
+        .lyra-text {
+            color: var(--pluto-gray-l11);
+            font-weight: 500;
+        }
+
+        .lyra-caret,
+        .lyra-tree__expansion-indicator {
+            display: none !important;
+        }
+
+        &:hover .lyra-text {
+            color: var(--pluto-gray-l11);
+            font-weight: 500;
+        }
+    }
+}
+
+/* Let code chips follow the state colors of the item that holds them. */
+.lyra-tree code,
+.docs-breadcrumb code {
+    color: inherit;
+    line-height: inherit;
+    font-weight: inherit;
+    font-size: inherit;
+}
+
+/* The page nav already sits on gray-l2, so the default chip vanishes into it. */
+.lyra-tree code {
+    background: var(--pluto-gray-l3);
+    border-color: var(--pluto-gray-l4);
+}
+
+/* Dialog component. The backdrop blurs, so fixed overlays in the modal still place
+   against the window. */
+.lyra-dialog__bg::backdrop {
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+}
+
+@media (width <= 600px) and (hover: none) {
+    .lyra-dialog__dialog {
+        --pluto-dialog-top: 5rem;
+    }
+}

@@ -1,0 +1,96 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package slave_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+var _ = Describe("Retrieve", func() {
+	var (
+		retrieveDB *gorp.DB
+		svc        *slave.Service
+		breaker    slave.Slave
+	)
+	BeforeEach(func(ctx SpecContext) {
+		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(retrieveDB.Run)
+		env := racktestutil.OpenServicesOn(ctx, retrieveDB, 1)
+		stat := env.Status
+		racks := env.Rack
+		MustOpen(master.OpenService(ctx, hardware.Config{
+			DB:     retrieveDB,
+			Status: stat,
+		}))
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
+			DB:     retrieveDB,
+			Status: stat,
+		}))
+		bus := master.Master{
+			Key:       uuid.New(),
+			Rack:      racks.EmbeddedKey,
+			Name:      "Bus",
+			Interface: "eth0",
+		}
+		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&bus).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		var serial uint64
+		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
+			name string,
+			_ int,
+		) slave.Slave {
+			serial++
+			return slave.Slave{
+				Key:    uuid.New(),
+				Rack:   racks.EmbeddedKey,
+				Name:   name,
+				Serial: serial,
+				Master: bus.Key,
+			}
+		})
+		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[slave.Key, *slave.Slave]().
+				Entries(new(lo.ToSlicePtr(created))).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		breaker = created[2]
+	})
+	names := func(ctx SpecContext, q slave.Retrieve) []string {
+		GinkgoHelper()
+		var res []slave.Slave
+		Expect(q.Entries(&res).Exec(ctx, retrieveDB)).To(Succeed())
+		return lo.Map(res, func(s slave.Slave, _ int) string { return s.Name })
+	}
+
+	svctestutil.DescribeNameOrder(
+		"slaves",
+		slave.OrderByName,
+		func(dir gorp.Direction) slave.Order {
+			return slave.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+		},
+		func(ctx SpecContext, o slave.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
+		},
+	)
+})

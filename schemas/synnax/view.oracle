@@ -1,0 +1,194 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
+import "schemas/synnax/status"
+import "schemas/x/color"
+import "schemas/x/filter"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/view"
+@py output "client/py/synnax/view"
+@ts output "client/ts/src/view"
+
+Key = uuid {
+    @doc value "is a unique identifier for a saved view configuration."
+}
+
+Type enum {
+    range   = "range"
+    status  = "status"
+    channel = "channel"
+
+    @doc value "names the resource that a view lists."
+}
+
+RangeSort enum {
+    newest = "newest" {
+        @doc value "puts the range that starts latest first."
+    }
+    oldest = "oldest" {
+        @doc value "puts the range that starts earliest first."
+    }
+    name   = "name" {
+        @doc value "puts the ranges in order of name."
+    }
+
+    @doc value "is the order of the ranges in a range view."
+}
+
+RangeLayout enum {
+    tree     = "tree" {
+        @doc value "shows each range under the range it is nested in."
+    }
+    list     = "list" {
+        @doc value "shows the ranges in one flat list."
+    }
+    timeline = "timeline" {
+        @doc value "shows the ranges as lanes over a time axis."
+    }
+
+    @doc value "is how a range view shows its ranges."
+}
+
+View union on type Type extends Base {
+    range {
+        where  ranger.Where? {
+            @doc value "selects the ranges the view shows. An absent where shows all."
+        }
+        sort   RangeSort = newest {
+            @doc value "is the order of the ranges."
+        }
+        layout RangeLayout = tree {
+            @doc value "is how the view lays out the ranges."
+        }
+
+        @doc value "is a saved view of ranges."
+    }
+    status {
+        where status.Where? {
+            @doc value "selects the statuses the view shows. An absent where shows all."
+        }
+        sort  StatusSort = severity {
+            @doc value "is the order of the statuses."
+        }
+
+        @doc value "is a saved view of statuses."
+    }
+    channel {
+        where    channel.Where?  {
+            @doc value "selects the channels the view shows. An absent where shows all."
+        }
+        grouping ChannelGrouping = folder {
+            @doc value "is how the view groups the channels."
+        }
+
+        @doc value "is a saved view of channels."
+    }
+
+    action Create {
+        view View
+
+        @doc value """
+            replaces the view with the given created state. Emitted by the Core when a
+            view is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        is a saved, named filter over a list of resources. The type selects the resource
+        the view lists and the shape of its where.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "view"
+    @retrieve
+}
+
+Base struct {
+    key   Key = create {
+        @doc value "is the unique identifier for this view."
+        @key
+    }
+    name  resource.Name {
+        @doc value    "is a human-readable name for the view."
+        @index sorted
+        @search
+    }
+    icon  string?       {
+        @doc value """
+            is the key of the icon that marks the view in lists. When null, the Console
+            draws its default view icon.
+        """
+    }
+    color color.Color?  {
+        @doc value "is the color of the view's icon. When null, the theme picks it."
+    }
+
+    @doc value  "carries the fields shared by every view variant."
+    @go marshal
+}
+
+Where filter View {
+    key
+    name
+    type
+
+    @doc value         "is a filter that selects views."
+    @go request_output "core/pkg/api/view"
+}
+
+ChannelGrouping enum {
+    folder = "folder" {
+        @doc value "puts each channel under the group it sits in."
+    }
+    device = "device" {
+        @doc value "puts each channel under the device that feeds it or that it drives."
+    }
+    task   = "task" {
+        @doc value "puts each channel under the task that writes it or reads it."
+    }
+    none   = "none" {
+        @doc value "shows the channels with no groups."
+    }
+
+    @doc value "is how a channel view groups its channels."
+}
+
+StatusSort enum {
+    severity = "severity" {
+        @doc value """
+            puts the most severe variant first: error, warning, loading, info, success,
+            then disabled. Statuses with the same variant are in order of name.
+        """
+    }
+    newest   = "newest" {
+        @doc value "puts the status with the latest time first."
+    }
+    oldest   = "oldest" {
+        @doc value "puts the status with the earliest time first."
+    }
+    name     = "name" {
+        @doc value "puts the statuses in order of name."
+    }
+
+    @doc value "is the order of the statuses in a status view."
+}

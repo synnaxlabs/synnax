@@ -1,0 +1,110 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { actions, logix, query as clientQuery, rack } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
+import * as z from "zod";
+
+import { Device } from "@/platform/device";
+
+const RESOURCE_NAME = "Allen-Bradley controller";
+
+export type RetrieveQuery = logix.controller.RetrieveSingleParams;
+
+/** The Logix controllers, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    logix.controller.Controller,
+    logix.controller.RetrieveRequest,
+    logix.controller.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "Allen-Bradley controllers",
+    table: (client) => client.logix.controllers,
+    set: logix.controller.set,
+  });
+
+/** The form values of a controller. A new controller has an empty key. */
+export const formSchema = logix.controller.controllerZ.extend({
+  key: z.union([logix.controller.keyZ, z.literal("")]),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
+});
+
+export type FormValues = z.infer<typeof formSchema>;
+
+export const formPath = deep.path<FormValues>();
+
+const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
+  "name",
+  "rack",
+  "address",
+  "path",
+];
+
+export const ZERO_FORM_VALUES: FormValues = {
+  key: "",
+  handle: "",
+  rack: 0,
+  name: "",
+  address: { host: "" },
+  path: logix.controller.controllerZ.shape.path.parse(undefined),
+};
+
+type Stored = Omit<logix.controller.Controller, "key" | "status">;
+
+const fromForm = ({ key: _, status: __, ...rest }: FormValues): Stored => rest;
+
+/**
+ * The form of a Logix controller. Saving a new controller creates it. Saving a stored
+ * one dispatches a set action for each field that changed.
+ */
+export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
+  name: RESOURCE_NAME,
+  schema: formSchema,
+  initialValues: ZERO_FORM_VALUES,
+  retrieve: async ({ client, query }) => await client.logix.controllers.retrieve(query),
+  getCached: ({ client, query }) => {
+    const cached = client.logix.controllers.watch(query).getCached();
+    return clientQuery.isLive(cached) ? cached : undefined;
+  },
+  update: async ({ value, client, set, stored }) => {
+    const values = value();
+    const { key } = values;
+    const data = fromForm(values);
+    if (primitive.isZero(key)) {
+      // The key is set before the create, so a retry sends the same key.
+      const created = uuid.create();
+      set(formPath.key, created);
+      await client.logix.controllers.create({ ...data, key: created });
+      return;
+    }
+    // A create whose response was lost leaves a stored controller that the form never
+    // saw.
+    const [base] =
+      stored != null
+        ? [fromForm(stored)]
+        : await client.logix.controllers.retrieve({ where: { key: { eq: key } } });
+    if (base == null) {
+      await client.logix.controllers.create({ ...data, key });
+      return;
+    }
+    const edits: logix.controller.Action[] = actions.diffFields(
+      formSchema,
+      base,
+      data,
+      EDITABLE_FIELDS,
+    );
+    if (edits.length > 0) await client.logix.controllers.dispatch(key, edits);
+  },
+  mountListeners: ({ client, query: { key }, reset }) =>
+    client.logix.controllers.onSet((changed) => {
+      if (changed.key === key) reset(changed);
+    }),
+});

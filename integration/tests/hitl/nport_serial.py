@@ -1,0 +1,120 @@
+#  Copyright 2027 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Serial tasks on port 1 of the Moxa NPort 5610-8-DT of the HITL station, run by the
+embedded Driver.
+
+The NPort runs in Real COM mode, so port 1 is COM1 on server-1. A jumper ties pins 2
+(RxD) and 3 (TxD) of the port, so the port reads each byte that it sends.
+"""
+
+import synnax as sy
+from framework import resources
+from framework.hardware_case import HardwareCase
+from framework.utils import create_channel
+from synnax import serial
+from tests.driver.bus_task import create_read_entry, create_write_target
+
+PORT = "COM1"
+_SETPOINTS = [12.5, 37.25, -4.125, 1000.0625, 0.0]
+"""Values that the shortest decimal text holds exactly, so each one reads back equal."""
+_READBACK_TIMEOUT = 5 * sy.TimeSpan.SECOND
+_QUIET_WINDOW = 1 * sy.TimeSpan.SECOND
+"""How long the port must stay quiet after the last setpoint comes back."""
+_TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
+
+
+class NPortSerialLoopback(HardwareCase):
+    """Checks that the Driver finds COM1. Then sends each setpoint as a line such as
+    "SET,12.5" on COM1 through a write task, and checks through a read task on the same
+    port that the line comes back with its value, and that nothing else comes back."""
+
+    @classmethod
+    def resources(cls) -> frozenset[str]:
+        return super().resources() | {resources.NPORT}
+
+    def run(self) -> None:
+        rack = self.client.racks.retrieve_embedded()
+        found = [p.path for p in self.client.serial.list_ports(rack.key)]
+        assert PORT in found, f"The Driver did not find {PORT}, only {found}"
+        device = self.client.serial.ports.create(
+            serial.port.Port(
+                rack=rack.key,
+                name="HITL NPort Port 1",
+                path=PORT,
+                line=serial.port.Line(),
+            ),
+            rename_if_taken=True,
+        )
+        self.track_test_serial_ports([device.key])
+        field = sy.icd.DelimitedTextField(name="setpoint", position=1)
+        message = sy.icd.Message(
+            name="setpoint",
+            payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
+        )
+        ic = self.create_test_line_icd(device.name, message)
+        cmd = create_channel(
+            self.client,
+            name="hitl_nport_setpoint_cmd",
+            data_type=sy.DataType.FLOAT64,
+        ).key
+        readback = create_channel(
+            self.client,
+            name="hitl_nport_setpoint",
+            data_type=sy.DataType.FLOAT64,
+        ).key
+        write = serial.WriteTask(
+            name="HITL NPort Write",
+            device=device.key,
+            targets=[create_write_target(ic.key, message.key, field.key, cmd)],
+        )
+        read = serial.ReadTask(
+            name="HITL NPort Read",
+            device=device.key,
+            entries=[create_read_entry(ic.key, message.key, {field.key: readback})],
+        )
+        for tsk in (write, read):
+            self.client.tasks.configure(tsk)
+            self.track_test_tasks(self.client.tasks.retrieve(keys=[tsk.key]))
+        with (
+            read.run(timeout=_TASK_TIMEOUT),
+            write.run(timeout=_TASK_TIMEOUT),
+            self.client.open_streamer(readback) as streamer,
+            self.client.open_writer(
+                sy.Timestamp.now(), cmd, enable_auto_commit=True
+            ) as writer,
+        ):
+            for value in _SETPOINTS:
+                self.log(f"Testing: {value} comes back through the jumper")
+                timer = sy.Timer()
+                writer.write({"time": sy.Timestamp.now(), cmd: value})
+                self._wait_for_readback(streamer, readback, value)
+                self.log(f"Read {value} back in {timer.elapsed()}")
+            frame = streamer.read(timeout=_QUIET_WINDOW)
+            if frame is not None and readback in frame:
+                got = frame[readback].to_numpy().tolist()
+                self.fail(f"read {got} back on {PORT} after the last setpoint")
+
+    def _wait_for_readback(
+        self, streamer: sy.Streamer, readback: int, value: float
+    ) -> None:
+        """Waits for one sample of readback that equals value.
+
+        :raises RuntimeError: If another value comes back first, or none in time.
+        """
+        timer = sy.Timer()
+        while timer.elapsed() < _READBACK_TIMEOUT:
+            frame = streamer.read(timeout=0.5)
+            if frame is None or readback not in frame:
+                continue
+            got = frame[readback].to_numpy().tolist()
+            if got != [value]:
+                self.fail(f"sent {value} on {PORT}, read back {got}")
+            return
+        self.fail(f"sent {value} on {PORT}, read nothing back in {_READBACK_TIMEOUT}")

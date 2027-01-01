@@ -1,0 +1,327 @@
+---
+title: "Devices"
+description: "Connect or replace a device, move its channels, and read its status."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+export const components = mdxOverrides;
+
+A device is one piece of hardware or one server that the Driver reads from or writes to,
+such as an NI module, a LabJack, a PLC, or an OPC UA server. Each
+[task](/reference/hardware/tasks) reads from or writes to devices.
+
+<Divider.Divider x />
+
+## Connect a device
+
+To connect a device, click <Icon.Add /> (**Connect device**) in the devices toolbar, or
+run the "Connect device" command. Then select the integration and follow its setup page:
+
+| Integration                                                                                                                                                                                                          | Next step                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [OPC UA](/reference/hardware/opc-ua/connect-server), [Modbus](/reference/hardware/modbus/connect-server), [HTTP](/reference/hardware/http/connect-server), [WebSocket](/reference/hardware/websocket/connect-server) | Enter the address or serial port of the server. Select a Driver in **Connect from**.                     |
+| [Allen-Bradley](/reference/hardware/allen-bradley/connect-controller)                                                                                                                                                | Enter the address of the controller and its slot. Select a Driver in **Connect from**.                   |
+| [Serial](/reference/hardware/serial/connect-port), [TCP](/reference/hardware/tcp/connect-server), [UDP](/reference/hardware/udp/connect-socket)                                                                      | Enter the serial port or the address of the device. Select a Driver in **Connect from**.                 |
+| [CAN](/reference/hardware/can/connect-bus)                                                                                                                                                                           | Enter the network interface, such as `can0`, and the bitrate. Select a Driver in **Connect from**.       |
+| [NI](/reference/hardware/ni/configure-device), [LabJack](/reference/hardware/labjack/configure-device), [EtherCAT](/reference/hardware/ethercat/configure-device)                                                    | The Driver finds the hardware. Click **Configure**, then enter a name and an [identifier](#identifiers). |
+| [MQTT](/reference/hardware/mqtt/connect-broker), [Kafka](/reference/hardware/kafka/connect-cluster)                                                                                                                  | Enter the address of the broker, or the brokers of the cluster. The tasks run inside the Core.           |
+| [RTSP](/reference/hardware/rtsp/connect-camera)                                                                                                                                                                      | Enter the address and the login of the camera. The tasks run inside the Core.                            |
+
+<Video
+  id="hardware/devices/connect-picker"
+  label="Connect a device from the device picker"
+/>
+
+You can also start from two other places:
+
+- **Notification** -> when the Driver finds new hardware, the Console shows "\<model\>
+  connected". Click **Configure**.
+- **Task form** -> each device select ends with an item such as **Connect NI hardware**.
+  The device that you connect becomes the selected device.
+
+If the dialog shows "No running Driver has Modbus enabled", start a Driver that
+[supports the integration](/reference/hardware#supported-integrations). If your hardware
+does not show, see
+[Troubleshoot hardware](/reference/hardware/troubleshooting#a-device-does-not-show-in-the-devices-toolbar).
+
+<Divider.Divider x />
+
+## Identifiers
+
+NI, LabJack, and EtherCAT devices have an identifier, such as `dev1`. The identifier
+starts the default names of the
+[channels that tasks create](/reference/channels#channels-that-tasks-create) for the
+device, such as `dev1_ai_0`. A name that you enter for a channel replaces the default.
+
+An identifier has 2 to 12 characters. It starts with a letter, and then holds only
+letters, numbers, and underscores. The Console suggests short identifiers from where the
+device is: the NI MAX name of an NI device, such as `cdaq1mod1`, and the slot of an
+EtherCAT module, such as `s3`. For a LabJack device, it suggests them from the model and
+serial number, such as `t7` and `t7_0002`.
+
+**Change identifier**, or the **Identifier** of an EtherCAT module in **Configure**,
+changes the prefix of channels that tasks create later. Existing channels keep their
+names.
+
+<Divider.Divider x />
+
+## Replace a device
+
+When a LabJack, NI, or EtherCAT device breaks, a new one can take its place. The name,
+the identifier, the tasks, and the channels stay the same, so your plots and schematics
+keep working. The new device must be on the same Driver.
+
+The new LabJack or NI device can be another model, such as a T4 in the place of a T7.
+You then pick a port for each channel that does not fit it. A new EtherCAT module must
+be the same model, on the same network.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Disconnect the old device and connect the new one.
+2. In the "... connected" notification, click **Replace** and the name of the old
+   device. For another model, right-click the old device in the devices toolbar, select
+   **Replace device**, and select the new device.
+3. If the dialog lists channels that do not fit the new device, select a port for each
+   one. A channel with no port stays in its task, switched off.
+4. Start the tasks of the device again.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Pass the key of the old device, then the key of the new one:
+
+```python
+client.labjack.devices.replace(old.key, new.key)
+```
+
+If the new device is another model, first ask which channels do not fit it:
+
+```python
+plan = client.labjack.devices.replace(old.key, new.key, dry_run=True)
+for unfit in plan.unfit:
+    print(unfit.address, unfit.reason)
+```
+
+Then give each of those channels a port, or `None` to switch it off:
+
+```python
+client.labjack.devices.replace(
+    old.key, new.key, ports={"fuel_line_pt": "AIN8", "ox_line_tc": None}
+)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Pass the key of the old device, then the key of the new one:
+
+```typescript
+await client.labjack.devices.replace(old.key, replacement.key);
+```
+
+If the new device is another model, first ask which channels do not fit it:
+
+```typescript
+const { unfit } = await client.labjack.devices.replace(old.key, replacement.key, {
+  dryRun: true,
+});
+unfit.forEach(({ address, reason }) => console.log(address, reason));
+```
+
+Then give each of those channels a port. A channel with no port is switched off:
+
+```typescript
+await client.labjack.devices.replace(old.key, replacement.key, {
+  ports: [{ channel: "fuel_line_pt", port: "AIN8" }, { channel: "ox_line_tc" }],
+});
+```
+
+  </Fragment>
+</Client.Tabs>
+
+In code, `client.ni.devices` has the same method. `client.ethercat.slaves` has it
+without the ports.
+
+- The name and the settings of the new device go away. A device that a task uses cannot
+  be the new device.
+- For an EtherCAT module, Synnax first stops each EtherCAT task on the network.
+- If the old device is still connected, it comes back as a new device.
+
+<Divider.Divider x />
+
+## Change the source of a channel
+
+When you wire a sensor to another port or another device, change the source of its
+channel. When a valve moves, change the output of its command channel. The channel keeps
+its name and its data, so your plots and schematics keep working. This works between
+devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradley.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar or the channels toolbar, right-click the channel and select
+   **Change source**, or **Change output** for a command channel. To change several at
+   once, select them first. You can also drag channels onto another device of the same
+   type.
+2. Select the device and the new place on it: a port, an EtherCAT entry, a Modbus
+   address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
+   channel that uses it.
+3. Click **Change source**, or click **Change and deploy** to also restart the running
+   tasks. Until a task restarts, it uses the old source. The Console asks first when an
+   automation or calculation
+   [will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+   with the new data type of a channel. If you cancel, the new source stays saved.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Pass the path of the channel and its new address:
+
+```python
+client.tasks.change_source("engine.ox_pt_1", 9)
+client.tasks.change_source("engine.ox_pt_1", "AIN9", device="DAQ right", deploy=True)
+```
+
+To change several channels at once, pass a list of `sy.task.SourceChange`. Set `dry_run`
+to see what would change. When several projects have a channel at the same path, set
+`project` to the name of the project.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Pass the path of the channel and its new address:
+
+```typescript
+await client.tasks.changeSource({ channel: "engine.ox_pt_1", address: 9 });
+await client.tasks.changeSource(
+  { channel: "engine.ox_pt_1", address: "AIN9", device: "DAQ right" },
+  { deploy: true },
+);
+```
+
+To change several channels at once, pass a list of changes. Set `dryRun` to see what
+would change. When several projects have a channel at the same path, set `project` to
+the name of the project.
+
+  </Fragment>
+</Client.Tabs>
+
+- If another channel of the task is at the new address, the two channels swap. An output
+  also swaps with an output of another task. In code, set `swap` to allow this. Without
+  it, an address in use is an error.
+- An output moves together with its state channel.
+- On another device, the channel joins the task that uses the device. If several do,
+  select one. If none does, the task changes its device when all its channels move.
+  Otherwise, the channel gets a new task with the same settings.
+- A thermocouple keeps the port of its cold junction, and a counter keeps the terminals
+  that you set. Check them after a change to another device.
+
+<Divider.Divider x />
+
+## Devices toolbar
+
+To open the devices toolbar, click <Icon.Device /> in the left bar or press **Alt+D**
+(**Option+D** on macOS). The toolbar shows each Driver, with its devices under it. NI
+modules show under their chassis. Each device shows its vendor logo, its name, its
+location, and a status dot.
+
+Click a device to show the channels that tasks read from it or write to it. The channels
+are in the order of their ports, and each one shows its port, its name, and its newest
+value. A channel that tasks use on two devices shows under both. Right-click a channel
+to plot, rename, or delete it, or to
+[change its source](#change-the-source-of-a-channel). You can also drag it onto a line
+plot, a log, a schematic, or another device.
+
+An open LabJack or NI device also shows how many of its ports your tasks use, such as
+"4/16". Click the count to list the free ports.
+
+<Video
+  id="hardware/devices/toolbar"
+  label="Drivers and their devices in the devices toolbar"
+/>
+
+| Driver                 | What it is                                                                                                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node 1 Embedded Driver | The Driver in Synnax Desktop or in a Synnax Core                                                                                                                                                                                |
+| Node 1                 | Runs Arc automations, PagerDuty alert tasks, and [MQTT](/reference/hardware/mqtt/connect-broker), [Kafka](/reference/hardware/kafka/connect-cluster), and [RTSP](/reference/hardware/rtsp/connect-camera) tasks inside the Core |
+| The name of a computer | A standalone Driver on that computer                                                                                                                                                                                            |
+
+<Divider.Divider x />
+
+## Statuses
+
+Hover over a status dot to see its message.
+
+| Message                                        | Shown on                                                 | Meaning                                                                                                                                       |
+| ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Driver is starting                             | Driver                                                   | The Driver logged in to the Core but does not take commands yet. The Console and the TypeScript client hold a start for up to 5 seconds.      |
+| Driver is running                              | Driver                                                   | The Driver is connected to the Core.                                                                                                          |
+| Driver not running                             | Driver                                                   | The Core has not heard from the Driver for a few seconds.                                                                                     |
+| Driver stopped                                 | Driver                                                   | The Driver was stopped, or it restarts. It takes no commands until it runs again.                                                             |
+| Device present                                 | NI and LabJack devices                                   | The Driver found the device.                                                                                                                  |
+| Device connected                               | TCP, serial, and WebSocket devices                       | The Driver reached the server or the device.                                                                                                  |
+| Server connected                               | Modbus, OPC UA, and HTTP devices                         | The Driver reached the server.                                                                                                                |
+| Controller connected                           | Allen-Bradley controllers                                | The controller answers.                                                                                                                       |
+| Failed to reach controller                     | Allen-Bradley controllers                                | The Driver cannot connect to the controller, or its path is wrong.                                                                            |
+| Camera connected                               | RTSP cameras                                             | The camera answers.                                                                                                                           |
+| Failed to reach camera                         | RTSP cameras                                             | The Core cannot connect to the camera.                                                                                                        |
+| Failed to reach device, Failed to reach server | Modbus, OPC UA, HTTP, TCP, serial, and WebSocket devices | The Driver cannot connect to the server or the device.                                                                                        |
+| Device not connected                           | TCP, serial, and WebSocket devices                       | No task on the device runs. The Driver connects while a task runs.                                                                            |
+| Connection not monitored                       | UDP devices                                              | UDP has no connection, so nothing checks whether the Driver reaches the device.                                                               |
+| Health check failed                            | HTTP devices                                             | The server answered, but the health check failed.                                                                                             |
+| Discovered (\<n\> inputs, \<m\> outputs)       | EtherCAT devices                                         | The Driver found the module on the network.                                                                                                   |
+| Failed to discover PDOs                        | EtherCAT devices                                         | The Driver found the module, but not its PDOs.                                                                                                |
+| Device disabled, Device enabled                | EtherCAT devices                                         | You turned the module off or on for tasks.                                                                                                    |
+| Operational, Not responding, and others        | EtherCAT devices                                         | The live state of the module while a task uses the network. See [module status](/reference/hardware/ethercat/configure-device#module-status). |
+| Device disconnected                            | Found devices                                            | The Driver no longer finds the device.                                                                                                        |
+| Waiting for the Driver                         | Any device but UDP devices                               | No Driver has reached the device since you created it.                                                                                        |
+| Device status unknown                          | Any device                                               | The device has no status yet.                                                                                                                 |
+
+To fix a warning or an error, see
+[Troubleshoot hardware](/reference/hardware/troubleshooting).
+
+<Divider.Divider x />
+
+## Device menu
+
+Right-click a device in the devices toolbar, or in the device field of a task, to open
+its menu. In a task, the menu has no **Move to new folder**.
+
+| Item                                | What it does                                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename                              | Changes the device name.                                                                                                                                 |
+| Change handle                       | Changes the handle of the device. Files and scripts name the device by its handle, so the old one stops working.                                         |
+| Move to new folder                  | Puts the selected devices in a new folder. Not for an NI module in a chassis or an EtherCAT module.                                                      |
+| Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
+| Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |
+| [Replace device](#replace-a-device) | Puts a new LabJack, NI, or EtherCAT device in the place of this one.                                                                                     |
+| Edit connection                     | Changes the address and settings of an Allen-Bradley, Modbus, OPC UA, HTTP, MQTT, Kafka, CAN, serial, TCP, UDP, WebSocket, RTSP, or Sift device.         |
+| Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                                           |
+| Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                                           |
+| Copy                                | Copies the names of the selected devices.                                                                                                                |
+| Copy link                           | Copies a link to the device. Only for Allen-Bradley, Modbus, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices, and not in Synnax Desktop.        |
+| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Allen-Bradley, Modbus, OPC UA, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices. |
+| Delete                              | Removes a device that no task uses. The Driver adds found hardware back as a new device at its next scan.                                                |
+
+Creating a task for a device that is not configured opens **Configure** first.
+
+Right-click a Driver to open its menu:
+
+| Item                           | What it does                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Rename                         | Changes the Driver name.                                                                                                       |
+| Move to new folder             | Puts the selected Drivers in a new folder.                                                                                     |
+| Connect device                 | Opens the connect dialog for the Driver.                                                                                       |
+| Create Arc automation          | Creates an [Arc automation](/reference/control/arc) on the Driver.                                                             |
+| Toggle NI device scanner       | Turns the search for NI hardware off or on.                                                                                    |
+| Show OPC UA Driver certificate | Shows the certificate that the Driver gives to [OPC UA servers](/reference/hardware/opc-ua/connect-server#client-certificate). |
+| Manage sign-in                 | Lists the API keys of the Driver. You can create and delete keys.                                                              |
+| Copy                           | Copies the names of the selected Drivers.                                                                                      |
+| Copy as JSON                   | Copies the Driver properties to the clipboard as JSON.                                                                         |
+| Delete                         | Removes a Driver that holds no devices or tasks. Otherwise it lists them.                                                      |

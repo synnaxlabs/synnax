@@ -1,0 +1,81 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-tree-item__name {
+    width: 0;
+}
+
+/* The sidebar is too narrow for the data type; the channel explorer shows it. */
+.console-channel-tree-item__data-type {
+    display: none;
+    flex-shrink: 0;
+}
+
+.console-channel-tree-item--placed {
+    container: channel-tree-item / inline-size;
+}
+
+/* A narrow line keeps the name and gives up the value. */
+@container channel-tree-item (width < 34rem) {
+    .console-channel-tree-item__value {
+        display: none;
+    }
+}
+
+/* A channel with no samples, such as a command, gives that room to its name. */
+.console-channel-tree-item__value.console-channel-value--empty {
+    display: none;
+}
+
+/* Ports sit in a column, so the names after them line up. It holds "AIN127". */
+.console-channel-tree-item__place {
+    display: flex;
+    flex-shrink: 0;
+    min-width: 7.5rem;
+}
+
+/* Holds "port0/line31". A device uses it once one of its ports needs it. */
+.console-channel-tree-item__place--wide {
+    min-width: 12rem;
+}
+
+/* The name keeps its room, and a long address takes what is left. With less than 12rem
+   left, the address wraps onto a second line that nobody sees. */
+.console-channel-tree-item__name--placed {
+    width: auto;
+}
+
+.console-channel-tree-item__place--long {
+    flex: 0 10000 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    overflow: hidden;
+    height: 1.4em;
+    min-width: 0;
+    line-height: 1.4;
+
+    /* As tall as the box, so the second line starts below it. */
+    &::before {
+        content: "";
+        width: 1px;
+        height: 1.4em;
+    }
+
+    > .console-channel-address {
+        flex: 1 1 12rem;
+        max-width: max-content;
+    }
+}
+
+.console-channel-tree-item__place--disabled {
+    opacity: 0.6;
+}

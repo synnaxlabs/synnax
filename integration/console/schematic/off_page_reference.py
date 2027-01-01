@@ -1,0 +1,60 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+
+from console.schematic.symbol import Symbol
+
+
+class OffPageReference(Symbol):
+    """Schematic off-page reference symbol for cross-schematic navigation."""
+
+    def __init__(
+        self,
+        *,
+        label: str,
+        page_name: str,
+    ):
+        """Initialize an off-page reference symbol.
+
+        :param label: Display label for the symbol
+        :param page_name: Name of the target schematic page to navigate to
+        """
+        super().__init__(label=label, symbol_type="Off page")
+        self._page_name = page_name
+
+    def open_form_tab(self, tab: str) -> None:
+        """Select the symbol and open its form, which has no tabs."""
+        self.click()
+        self.open_properties_tab()
+
+    def _apply_properties(self) -> None:
+        self.set_properties(page_name=self._page_name)
+
+    def set_properties(
+        self,
+        *,
+        page_name: str | None = None,
+    ) -> None:
+        """Set off-page reference properties.
+
+        :param page_name: Name of the target schematic page to link to.
+        """
+        self.click()
+
+        self.open_properties_tab()
+
+        if page_name is not None:
+            page_trigger = (
+                self.layout.form_section("Navigation")
+                .locator(".lyra-dialog__trigger")
+                .first
+            )
+            page_trigger.wait_for(state="visible", timeout=5000)
+            page_trigger.click()
+            self.layout.select_from_dropdown(page_name)

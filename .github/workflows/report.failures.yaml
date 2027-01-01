@@ -1,0 +1,135 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Posts to Slack when a scheduled workflow starts to fail and when it passes again.
+# failure_streak.py decides from the earlier scheduled runs whether a run posts. A failed
+# scheduled run of a watched workflow starts this from its last job, through
+# relay.failure.yaml. A scheduled run that passes starts it through workflow_run. A
+# self-reporting workflow posts its own failures, so it starts neither. Nightly starts
+# neither too, since the digest of Report - CI failures covers it.
+name: Report - Failures
+run-name: Report run ${{ inputs.run || github.event.workflow_run.id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Run to report"
+        type: string
+        required: true
+      attempt:
+        description: "Attempt of the run to report"
+        type: string
+        required: true
+  workflow_run:
+    workflows:
+      - Agent - Bug hunt
+      - Agent - Recording triage
+      - Agent - Shepherd
+      - Check - Go exports
+      - Check - Rulesets
+      - CodeQL
+      - Dispatch - Agents
+      - Fuzz - Go
+      - Relay - Queue
+      - Relay - Sweep
+      - Report - Agents
+      - Report - CI failures
+      - Security
+      - Sync - Agent runner group
+      - Sync - Runner webhook ranges
+      - Warm - Browsers
+      - Warm - Windows
+    types: [completed]
+
+permissions:
+  actions: read
+  checks: read
+
+jobs:
+  report:
+    name: Report
+    if:
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.event ==
+      'schedule' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      ATTEMPT: ${{ inputs.attempt }}
+    steps:
+      - name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Read the passed run
+        if: github.event_name == 'workflow_run'
+        run: jq .workflow_run "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/run"
+
+      - name: Wait for the attempt to complete
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for _ in $(seq 120); do
+            .github/scripts/gh_api.sh \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
+              > "$RUNNER_TEMP/run"
+            if [ "$(jq -r .status "$RUNNER_TEMP/run")" = completed ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Attempt $ATTEMPT of run $RUN did not complete in 30 minutes."
+          exit 1
+
+      - name: Post to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+        run: |
+          state=$(jq -r '"\(.event):\(.conclusion)"' "$RUNNER_TEMP/run")
+          case "$GITHUB_EVENT_NAME:$state" in
+            workflow_dispatch:schedule:failure | workflow_dispatch:schedule:timed_out) ;;
+            workflow_run:schedule:success) ;;
+            *) exit 0 ;;
+          esac
+          text=$(python3 .github/scripts/failure_streak.py "$RUNNER_TEMP/run")
+          if [ -z "$text" ]; then
+            echo "No change of state to post"
+            exit 0
+          fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"

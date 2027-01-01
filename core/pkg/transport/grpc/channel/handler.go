@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package channel serves the channel API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
+package channel
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/freighter/grpc"
+	"github.com/synnaxlabs/synnax/pkg/api"
+	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
+	"github.com/synnaxlabs/x/errors"
+	xpb "github.com/synnaxlabs/x/pb"
+)
+
+type (
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	createServer              = grpc.UnaryServer[
+		channel.CreateRequest,
+		*CreateRequest,
+		channel.CreateResponse,
+		*CreateResponse,
+	]
+	retrieveServer = grpc.UnaryServer[
+		channel.RetrieveRequest,
+		*RetrieveRequest,
+		channel.RetrieveResponse,
+		*pb.RetrieveResponse,
+	]
+)
+
+var (
+	_ grpc.Translator[channel.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[channel.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[channel.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+)
+
+func (createRequestTranslator) Forward(
+	_ context.Context,
+	msg channel.CreateRequest,
+) (*CreateRequest, error) {
+	channels, err := pb.ChannelsToPB(msg.Channels)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateRequest{
+		Channels:             channels,
+		RetrieveIfNameExists: msg.RetrieveIfNameExists,
+	}, nil
+}
+
+func (createRequestTranslator) Backward(
+	_ context.Context,
+	msg *CreateRequest,
+) (channel.CreateRequest, error) {
+	channels, err := pb.ChannelsFromPB(msg.Channels)
+	if err != nil {
+		return channel.CreateRequest{}, common.Invalid(err, "channels")
+	}
+	return channel.CreateRequest{
+		Channels:             channels,
+		RetrieveIfNameExists: msg.RetrieveIfNameExists,
+	}, nil
+}
+
+func (createResponseTranslator) Forward(
+	_ context.Context,
+	msg channel.CreateResponse,
+) (*CreateResponse, error) {
+	channels, err := pb.ChannelsToPB(msg.Channels)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateResponse{Channels: channels}, nil
+}
+
+func (createResponseTranslator) Backward(
+	_ context.Context,
+	msg *CreateResponse,
+) (channel.CreateResponse, error) {
+	channels, err := pb.ChannelsFromPB(msg.Channels)
+	if err != nil {
+		return channel.CreateResponse{}, err
+	}
+	return channel.CreateResponse{Channels: channels}, nil
+}
+
+func (retrieveRequestTranslator) Forward(
+	_ context.Context,
+	msg channel.RetrieveRequest,
+) (*RetrieveRequest, error) {
+	req, err := pb.RetrieveRequestToPB(msg)
+	if err != nil {
+		return nil, err
+	}
+	return &RetrieveRequest{Request: req}, nil
+}
+
+func (retrieveRequestTranslator) Backward(
+	_ context.Context,
+	msg *RetrieveRequest,
+) (channel.RetrieveRequest, error) {
+	// A client older than the Core sends the reserved fields, which would otherwise
+	// select every channel.
+	if err := xpb.RejectUnknown(msg); err != nil {
+		return channel.RetrieveRequest{}, err
+	}
+	return pb.RetrieveRequestFromPB(msg.Request)
+}
+
+func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
+	c := &createServer{
+		RequestTranslator:  createRequestTranslator{},
+		ResponseTranslator: createResponseTranslator{},
+		ServiceDesc:        &ChannelCreateService_ServiceDesc,
+		Errors:             errs,
+	}
+	r := &retrieveServer{
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[channel.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &ChannelRetrieveService_ServiceDesc,
+		Errors:      errs,
+	}
+	t.ChannelCreate = c
+	t.ChannelRetrieve = r
+	return grpc.CompoundBindableTransport{c, r}
+}

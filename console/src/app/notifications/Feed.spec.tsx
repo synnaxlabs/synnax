@@ -1,0 +1,433 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  can,
+  labjack,
+  type rack,
+  rtsp,
+  serial,
+  sift,
+  task,
+  tcp,
+  udp,
+} from "@synnaxlabs/client";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { Notifications } from "@/app/notifications";
+import { createCalculation } from "@/feature/channel/testutil";
+import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
+import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
+import { Modbus } from "@/feature/modbus";
+import { MQTT } from "@/feature/mqtt";
+import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
+import { createPort, createPortRack } from "@/feature/serial/testutil";
+import { Sift } from "@/feature/sift";
+import { TCP } from "@/feature/tcp";
+import { createServer } from "@/feature/tcp/testutil";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
+import { createFileRack } from "@/platform/file-browser/testutil";
+import {
+  settleWrites,
+  UncappedFeed,
+  writeStatus,
+} from "@/platform/notifications/testutil";
+import { createServerPanel } from "@/platform/panel/testutil";
+import { createTaskStatus } from "@/platform/task/testutil";
+import { Session } from "@/session";
+import { createConsoleWrapper, type TestStore } from "@/testutil";
+
+const client = createTestClient();
+
+const Forward = (): ReactElement => {
+  Notifications.useForward();
+  return <UncappedFeed />;
+};
+
+const renderForward = async (): Promise<TestStore> => {
+  await waitForStreamLive(client.connection);
+  const { wrapper, store } = await createConsoleWrapper({ client });
+  render(<Forward />, { wrapper });
+  return store;
+};
+
+const reply = async (tsk: task.Task): Promise<string> => {
+  const { message } = await client.statuses.set(
+    createTaskStatus({
+      variant: "error",
+      message: uniqueName("reply"),
+      owner: task.resourceID(tsk.key),
+      details: { cmd: uniqueName("cmd"), rack: tsk.rack },
+    }),
+  );
+  return message;
+};
+
+const createScanner = async (serverConnected: boolean): Promise<task.Task> => {
+  const r = await client.racks.create({ name: uniqueName("rack") });
+  if (serverConnected)
+    await client.opcua.servers.create({
+      rack: r.key,
+      name: uniqueName("opc_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+  return await r.createTask({
+    name: uniqueName("scanner"),
+    type: OPCUA.Device.SCAN_TYPE,
+    config: {},
+    internal: true,
+  });
+};
+
+describe("Notifications.useForward", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("should notify a scanner error only with a server on its rack", async () => {
+    const unused = await createScanner(false);
+    const used = await createScanner(true);
+    await renderForward();
+    const unusedMessage = await writeStatus(
+      client,
+      task.resourceID(unused.key),
+      "error",
+    );
+    const usedMessage = await writeStatus(client, task.resourceID(used.key), "error");
+    await screen.findByText(usedMessage);
+    expect(screen.queryByText(unusedMessage)).toBeNull();
+  });
+
+  it("should not notify a reply of the file browser", async () => {
+    const { rack, browser } = await createFileRack(client);
+    const other = await rack.createTask({
+      name: uniqueName("task"),
+      type: EtherCAT.Device.HARDWARE.scanType,
+      config: {},
+    });
+    await renderForward();
+    const browserMessage = await reply(browser);
+    await screen.findByText(await reply(other));
+    expect(screen.queryByText(browserMessage)).toBeNull();
+  });
+
+  /** Renders the forwarder with the current window showing the tab of a task. */
+  const renderShown = async (focused: boolean) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(focused);
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const create = async (): Promise<task.Task> =>
+      await r.createTask({ name: uniqueName("task"), type: "opc_read", config: {} });
+    const shown = await create();
+    const other = await create();
+    const tabKey = uuid.create();
+    const { key } = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [
+        { variant: "resource", key: tabKey, resource: task.resourceID(shown.key) },
+      ],
+    });
+    const store = await renderForward();
+    act(() => {
+      store.dispatch(Session.Panel.select({ key }));
+      store.dispatch(
+        Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }),
+      );
+    });
+    return { shown, other };
+  };
+
+  // The footer of the task form shows the reply, so a toast would cover it.
+  it("should not notify a reply of a task that a focused window shows", async () => {
+    const { shown, other } = await renderShown(true);
+    const shownMessage = await reply(shown);
+    await screen.findByText(await reply(other));
+    expect(screen.queryByText(shownMessage)).toBeNull();
+  });
+
+  it("should notify a reply of a task that an unfocused window shows", async () => {
+    const { shown } = await renderShown(false);
+    expect(await screen.findByText(await reply(shown))).toBeTruthy();
+  });
+
+  // A scanner notifies its replies only once its rack has a device.
+  const createController = async (rack: rack.Key) =>
+    await client.logix.controllers.create({
+      rack,
+      name: uniqueName("controller"),
+      address: { host: "plc.local" },
+    });
+  const createModbusServer = async (rack: rack.Key) =>
+    await client.modbus.servers.create({
+      rack,
+      name: uniqueName("modbus_server"),
+      connection: { transport: "tcp", address: { host: "plc.local" } },
+    });
+  const createOPCUAServer = async (rack: rack.Key) =>
+    await client.opcua.servers.create({
+      rack,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://plc.local:4840" },
+    });
+
+  // Each dialog that sends a command to these scanners shows the reply in place.
+  it.each([
+    ["CAN", can.SCAN_TYPE, async () => {}],
+    [
+      "HTTP",
+      HTTP.Device.SCAN_TYPE,
+      async (rack: rack.Key) =>
+        await client.http.servers.create({
+          rack,
+          name: uniqueName("http_server"),
+          address: { host: "plc.local" },
+        }),
+    ],
+    [
+      "Kafka",
+      Kafka.Cluster.SCAN_TYPE,
+      async (rack: rack.Key) =>
+        await client.kafka.clusters.create({
+          rack,
+          name: uniqueName("kafka_cluster"),
+          brokers: [{ host: "localhost", port: 9092 }],
+        }),
+    ],
+    ["Allen-Bradley", Logix.Controller.SCANNER.scanType, createController],
+    ["Modbus", Modbus.Device.SCAN_TYPE, createModbusServer],
+    ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["OPC UA", OPCUA.Device.SCAN_TYPE, createOPCUAServer],
+    ["RTSP", RTSP.Camera.SCANNER.scanType, async () => {}],
+    ["Serial", serial.SCAN_TYPE, async () => {}],
+    ["Sift", sift.SCAN_TYPE, async () => {}],
+    ["TCP", TCP.Server.SCAN_TYPE, async () => {}],
+    ["UDP", UDP.Socket.SCAN_TYPE, async () => {}],
+    ["WebSocket", WebSocket.Server.SCAN_TYPE, async () => {}],
+  ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["kafka", "logix"],
+    });
+    await connect(r.key);
+    const create = async (type: string, internal: boolean): Promise<task.Task> =>
+      await r.createTask({ name: uniqueName("task"), type, config: {}, internal });
+    const scanner = await create(scanType, true);
+    const other = await create("opc_read", false);
+    await renderForward();
+    const scannerMessage = await reply(scanner);
+    await screen.findByText(await reply(other));
+    expect(screen.queryByText(scannerMessage)).toBeNull();
+  });
+
+  // The Core writes "Calculation running" when a calculation recovers.
+  it("should notify a calculation status only when it is a problem", async () => {
+    const owner = await createCalculation(client);
+    await renderForward();
+    const running = await writeStatus(client, owner, "success");
+    await settleWrites(client);
+    expect(screen.queryByText(running)).toBeNull();
+    expect(
+      await screen.findByText(await writeStatus(client, owner, "error")),
+    ).toBeTruthy();
+  });
+
+  it("should notify a UDP socket warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await client.udp.sockets.create({
+      rack: r.key,
+      name: uniqueName("socket"),
+      local: { port: 5032 },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Connection not monitored")).toBeNull();
+    const message = await writeStatus(client, udp.socket.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a TCP server warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await createServer(client, r.key);
+    await settleWrites(client);
+    const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a CAN bus warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const b = await client.can.buses.create({
+      rack: r.key,
+      name: uniqueName("bus"),
+      adapter: { backend: "socketcan", interface: "can0" },
+    });
+    await settleWrites(client);
+    const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify an RTSP camera warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["rtsp"],
+    });
+    const c = await client.rtsp.cameras.create({
+      rack: r.key,
+      name: uniqueName("camera"),
+      address: { host: "camera.local" },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Waiting for the Driver")).toBeNull();
+    const message = await writeStatus(client, rtsp.camera.resourceID(c.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a configured LabJack device warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const dev = await client.labjack.devices.create({
+      rack: r.key,
+      name: uniqueName("device"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      identifier: "dev1",
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Waiting for the Driver")).toBeNull();
+    const owner = labjack.device.resourceID(dev.key);
+    const message = await writeStatus(client, owner, "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a serial port warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    const r = await createPortRack(client);
+    const port = await createPort(client, r.key);
+    await renderForward();
+    const owner = serial.port.resourceID(port.key);
+    const message = await writeStatus(client, owner, "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify the Sift stream progress only on an error", async () => {
+    await renderForward();
+    const key = `${Sift.Task.PROGRESS_KEY_PREFIX}${uniqueName("task")}`;
+    const write = async (variant: "info" | "error"): Promise<string> => {
+      const { message } = await client.statuses.set({
+        key,
+        name: "",
+        variant,
+        message: uniqueName("progress"),
+        time: TimeStamp.now(),
+      });
+      return message;
+    };
+    const progress = await write("info");
+    await settleWrites(client);
+    expect(screen.queryByText(progress)).toBeNull();
+    expect(await screen.findByText(await write("error"))).toBeTruthy();
+  });
+
+  it("should notify a Sift upload only on an error", async () => {
+    await renderForward();
+    const key = `${Sift.Range.KEY_PREFIX}${uniqueName("upload")}`;
+    const write = async (variant: "success" | "error"): Promise<string> => {
+      const { message } = await client.statuses.set({
+        key,
+        name: "",
+        variant,
+        message: uniqueName("upload"),
+        time: TimeStamp.now(),
+      });
+      return message;
+    };
+    const success = await write("success");
+    await settleWrites(client);
+    expect(screen.queryByText(success)).toBeNull();
+    expect(await screen.findByText(await write("error"))).toBeTruthy();
+  });
+
+  it("should notify a Sift retry warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    // The Core deletes a progress status that no stream task has.
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const tsk = await r.createTask({
+      name: uniqueName("task"),
+      type: Sift.Task.STREAM_TYPE,
+      config: {},
+    });
+    await renderForward();
+    const { message } = await client.statuses.set({
+      key: `${Sift.Task.PROGRESS_KEY_PREFIX}${tsk.key}`,
+      name: tsk.name,
+      variant: "warning",
+      message: uniqueName("retrying"),
+      time: TimeStamp.now(),
+    });
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+});

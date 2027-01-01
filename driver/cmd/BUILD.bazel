@@ -1,0 +1,71 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "cmd",
+    srcs = [
+        "clear.cpp",
+        "exec.cpp",
+        "login.cpp",
+        "openssl.cpp",
+        "service.cpp",
+        "start.cpp",
+        "version.cpp",
+    ],
+    hdrs = ["cmd.h"],
+    linkopts = select({
+        "@platforms//os:windows": [
+            "/DEFAULTLIB:ws2_32.lib",
+            "/DEFAULTLIB:iphlpapi.lib",
+            "/DEFAULTLIB:psapi.lib",
+        ],
+        "//conditions:default": [
+            "-lm",
+            "-ldl",
+        ],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/daemon",
+        "//driver/rack",
+        "//driver/version",
+        "//x/cpp/args",
+        "//x/cpp/breaker",
+        "//x/cpp/cli",
+        "//x/cpp/crash",
+        "//x/cpp/log",
+        "//x/cpp/path",
+        "//x/cpp/shutdown",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:globals",
+        "@openssl//:fipsinstall",
+    ],
+)
+
+cc_test(
+    name = "openssl_test",
+    size = "small",
+    srcs = ["openssl_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "exec_test",
+    srcs = ["exec_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
+    ],
+)

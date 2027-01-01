@@ -1,0 +1,142 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+[package]
+name = "synnax-console"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+default-run = "synnax-console"
+
+[lib]
+name = "desktop"
+
+[[bin]]
+name = "synnax-desktop-key"
+path = "src/key.rs"
+required-features = ["desktop"]
+
+# See more keys and their definitions at
+# https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[build-dependencies]
+openssl-src = { path = "openssl-src" }
+sha2 = "0.11.3"
+tauri-build = { version = "2.8.1", features = [] }
+
+[target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
+[target."cfg(target_os = \"macos\")".dependencies]
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGEvent",
+    "CGEventSource",
+    "CGEventTypes",
+] }
+
+[target."cfg(target_os = \"linux\")".dependencies]
+webkit2gtk = "3.1.0"
+# webkit2gtk has no feature for the 2.42 bindings.
+webkit2gtk-sys = { version = "3.1.0", features = ["v2_42"] }
+
+[target."cfg(windows)".dev-dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
+
+[dependencies]
+base64 = "0.23.1"
+bytes = "1.12.2"
+getrandom = "0.4.4"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+keyring = "4.2.0"
+keyring-core = "1.1.0"
+openssl = { version = "0.10.83", features = ["vendored"] }
+openssl-sys = "0.9.119"
+percent-encoding = "2.3.2"
+# Gives the reqwest of tauri-plugin-updater its TLS. The TLS feature of the plugin does it
+# too, but brings ring.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "rustls-no-provider",
+] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+rustls-openssl = { version = "0.4.2", default-features = false, features = [
+    "prefer-post-quantum",
+    "tls12",
+] }
+rustls-platform-verifier = "0.7.1"
+serde = "1.0.230"
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = ["devtools"] }
+tauri-plugin-store = "2.5.1"
+tauri-plugin-deep-link = { version = "2.6.3", optional = true }
+tauri-plugin-fs = "2.8.0"
+tauri-plugin-os = "2.4.0"
+tauri-plugin-shell = "2.6.0"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = [
+    "system-proxy",
+    "zip",
+] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-prevent-default = "6.0.2"
+tokio-rustls = { version = "0.26.6", default-features = false }
+zip = { version = "9.9.0", optional = true, default-features = false, features = [
+    "deflate",
+] }
+tokio = { version = "1.54.2", features = [
+    "io-util",
+    "macros",
+    "net",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
+
+[dev-dependencies]
+# prebuilt-nasm: a Windows build needs no NASM.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = [
+    "aws-lc-sys",
+    "prebuilt-nasm",
+] }
+# Makes the certificates of the test Cores.
+rcgen = { version = "0.14.12", default-features = false, features = [
+    "aws_lc_rs",
+    "crypto",
+] }
+# The TLS of the test Cores: another library than the one of the Console.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs"] }
+tauri = { version = "2.13.1", features = ["test"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "test-util"] }
+
+[features]
+# by default Tauri runs in production mode when `tauri dev` runs it is executed with
+# `cargo run --no-default-features` if `devPath` is an URL
+default = ["custom-protocol"]
+# this feature is used for production builds where `devPath` points to the filesystem DO
+# NOT remove this
+custom-protocol = ["tauri/custom-protocol"]
+# Synnax Desktop: the app bundles a Core and supervises it.
+desktop = [
+    "dep:tauri-plugin-deep-link",
+    "dep:zip",
+    "tauri-plugin-single-instance/deep-link",
+]
+
+[patch.crates-io]
+openssl-src = { path = "openssl-src" }
+
+[lints.cargo]
+unused_dependencies = "deny"

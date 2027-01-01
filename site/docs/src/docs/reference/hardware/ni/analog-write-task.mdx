@@ -1,0 +1,364 @@
+---
+title: "NI analog write task"
+description: "Write command channel values to the analog outputs of an NI device."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Channel } from "@/components/channel";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+An NI analog write task writes the values of command channels to the analog outputs of
+NI devices. For example, a setpoint on a schematic can drive a proportional valve from
+`ao0` of a USB-6343.
+
+Each output has a command channel and a
+[state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
+value of every output of the task in one call. Until an output gets its first command,
+each write gives it the value in its range nearest to 0, such as 4 mA for a range of 4
+to 20 mA, and its state channel starts at that value. A
+[function generator](#ao_func_gen) is different: it has no command or state channel, and
+it runs while the task runs.
+
+Before you start, you need a
+[configured device](/reference/hardware/ni/configure-device).
+
+One task at a time controls an output, from its start to its stop. A second task that
+uses the same output does not start. Two tasks can control different outputs of one
+device.
+
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
+
+<Divider.Divider x />
+
+## Create an NI analog write task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create analog write
+   task**.
+2. Set **State update rate**, and **Execution rate** for a clocked task. See
+   [execution rate](#execution-rate).
+3. The task starts with one channel. To add more, click **Add channel**, or select
+   **Ports** above the channel list and click a free port. See
+   [ports](/reference/hardware/tasks#ports).
+4. Select a channel. In **Source**, click a port in the **Port** grid.
+5. In **Signal**, select the **Channel type**, then set its fields. See the
+   [channel reference](#channel-reference).
+6. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `dev1`, port 0 gives the
+command channel `dev1_ao_0_cmd` and the state channel `dev1_ao_0_state`. The Core
+creates no channels for a function generator.
+
+<Video
+  id="hardware/ni/analog-write-task"
+  label="Create and start an NI analog write task"
+/>
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
+
+```python
+import synnax as sy
+from synnax import ni
+from x import spatial
+
+dev = client.ni.devices.retrieve(key="<device key>")
+state = client.channels.create(
+    name="valve_setpoint_state",
+    data_type=sy.DataType.FLOAT32,
+)
+cmd = client.channels.create(name="valve_setpoint_cmd", data_type=sy.DataType.FLOAT32)
+
+task = ni.AnalogWriteTask(
+    name="Valve setpoint",
+    channels=[
+        ni.AOVoltageChannel(
+            device=dev.key,
+            port=0,
+            range=spatial.ClosedBounds(lower=0, upper=10),
+            cmd_channel=cmd.key,
+            state_channel=state.key,
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first, as in the Python example.
+
+```typescript
+import { ni } from "@synnaxlabs/client";
+
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
+const task = await client.tasks.configure({
+  name: "Valve setpoint",
+  rack: dev.rack,
+  type: "ni_analog_write",
+  config: ni.analogWriteConfigZ.parse({
+    channels: [
+      {
+        device: dev.key,
+        type: "ao_voltage",
+        port: 0,
+        range: { lower: 0, upper: 10 },
+        cmdChannel: cmd.key,
+        stateChannel: state.key,
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                                 |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                                       |
+| `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                          |
+
+### Execution rate
+
+With an execution rate of 0, the task writes each command to the outputs at once. With a
+rate above 0, a clock on the device applies the commands at that rate. Each tick, the
+task writes the latest value of each output once, and the outputs change at the next
+tick. A command that a newer one replaces within one tick never reaches the outputs.
+
+Set the execution rate to about 2 times the rate of the commands. Then each command gets
+its own tick, also when commands come a little early or late. At the rate of the
+commands, two commands can come in one tick, and the first one never reaches the
+outputs.
+
+Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
+this mode, so the task fails to start with a rate above 0. With a rate, the task writes
+all its outputs as one NI-DAQmx task.
+
+<Divider.Divider x />
+
+## Channel reference
+
+Every channel has a `device`, the key of the NI device, and a `port`. Voltage and
+current channels also have a `cmd_channel`, a `state_channel`, and a `scale`, the key of
+a [scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
+command is in the scaled unit, such as psi, and the task turns it into volts or amps.
+
+NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
+The range is always in volts or amps, also when the channel has a scale. The Console
+checks the range against the output ranges that the device reports.
+
+A **Voltage** or **Current** channel also shows a menu of the output ranges that the
+device reports, beside **Range**. Select a range to set the minimum and the maximum to
+it. The menu shows **Custom** when the range matches none of them.
+
+<Channel.Types>
+
+<Channel.Type
+  name="Voltage"
+  type="ao_voltage"
+  python="AOVoltageChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__output__channel_1gad278075876eeff4223fdb90ce58f0a15.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Outputs a voltage.
+
+| Field   | Default    | Notes     |
+| ------- | ---------- | --------- |
+| `range` | `0` to `1` | In volts. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Current"
+  type="ao_current"
+  python="AOCurrentChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__output__channel_1ga1ae6afadb89de214c4823ca7144ab28d.html" }}
+>
+  <Icon.Units.Current slot="icon" />
+
+Outputs a current.
+
+| Field   | Default    | Notes    |
+| ------- | ---------- | -------- |
+| `range` | `0` to `1` | In amps. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Function generator"
+  type="ao_func_gen"
+  python="AOFuncGenChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__output__channel_1ga7146d8ebdf2336e5200c4d2549f67494.html" }}
+>
+  <Icon.Function slot="icon" />
+
+Generates a waveform on the output from the task start to the task stop. To change the
+waveform, stop the task, change the settings, then start it again. This channel has no
+command or state channel.
+
+Few NI devices support this channel type. On other devices, NI-DAQmx rejects the channel
+when the task starts. NI-DAQmx can also reject a task that has this channel type and
+other channel types. If it does, use a task for each type.
+
+| Field       | Default  | Notes                                                        |
+| ----------- | -------- | ------------------------------------------------------------ |
+| `wave_type` | `"Sine"` | `Sine`, `Triangle`, `Square`, `Sawtooth`.                    |
+| `frequency` |          | Required. In hertz, greater than 0. The Console starts at 1. |
+| `amplitude` | `0`      | From zero to peak, in volts.                                 |
+| `offset`    | `0`      | In volts.                                                    |
+
+</Channel.Type>
+
+</Channel.Types>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item symptom={"An output does not change after a command."}>
+<Problem.Cause>
+
+The command was outside the **Range** of its channel, or its scale turned the command
+into a signal outside that range. The task skips the command and shows the warning
+"Skipped out-of-range command" with the channel and the value. The output and its state
+channel keep the last value that was written. With an execution rate of 0, the other
+commands in the same write still apply. With a rate above 0, the task also drops each
+command sent with it in the same write. The next command that writes clears the warning.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Send a value inside the range. For a channel with a scale, the warning gives the
+commands that it takes.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Another channel uses ao0"}>
+<Problem.Cause>
+
+Two enabled channels use the same port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the port of one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device has no port ao0"}>
+<Problem.Cause>
+
+The channel uses a port that the device does not have.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Click a port in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ao0 does not take ... channels"}>
+<Problem.Cause>
+
+The port cannot write the channel type, such as a current output on a voltage module.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a **Channel type** that the port takes.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The task 'Valves' controls ao0 on 'cDAQ1Mod2'. Stop that task first."}>
+<Problem.Cause>
+
+Another task that runs controls the same port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or select a different output in one of the two tasks. To control
+the output from both places, send the commands of both to the command channel of one
+task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... has no control authority - it is currently held by ..."}>
+<Problem.Cause>
+
+Another running task writes to the same channel. The error names that task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or move its channels into this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Missed clock ticks"}>
+<Problem.Cause>
+
+The task wrote commands later than the clock of its execution rate. The outputs changed
+one or more ticks late. The warning shows until the task restarts.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Execution rate**.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see
+[Configure an NI device](/reference/hardware/ni/configure-device#troubleshooting) and
+[Troubleshoot hardware](/reference/hardware/troubleshooting).

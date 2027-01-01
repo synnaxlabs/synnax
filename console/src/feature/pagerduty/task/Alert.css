@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A secret shows its name and date, so it takes more room than the rack. */
+.console-pagerduty-routing-key {
+    flex: 2 1 0;
+    min-width: 0;
+}
+
+/* A long name fades, so the enabled dot stays in view. */
+.console-pagerduty-alert__label {
+    min-width: 0;
+}
+
+.console-pagerduty-alert-details {
+    padding: var(--console-details-padding);
+    padding-right: calc(var(--console-details-padding) - var(--pluto-scrollbar-width));
+    overflow-y: var(--pluto-scrollbar-overflow);
+}
+
+.console-task-configure--pagerduty_alert .console-panes {
+    --console-list-width: 300px;
+}

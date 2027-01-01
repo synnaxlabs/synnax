@@ -1,0 +1,151 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ni } from "@synnaxlabs/client";
+import type { closedBounds } from "@synnaxlabs/x";
+
+import type {
+  AIChannel,
+  AIChannelType,
+  AOChannel,
+  AOChannelType,
+  CIChannel,
+  TemperatureUnits,
+} from "@/feature/ni/task/types";
+
+/** The units of a channel's range. */
+export interface RangeUnits {
+  /** The symbol the range shows. */
+  units?: string;
+  /** The mathjs unit a typed range converts to. */
+  unit?: string;
+}
+
+const TEMPERATURE_UNIT_SYMBOLS = {
+  DegC: "°C",
+  DegF: "°F",
+  Kelvins: "K",
+  DegR: "°R",
+} as const satisfies Record<TemperatureUnits, string>;
+
+type MeasureUnits = Extract<AIChannel, { units: unknown }>["units"];
+
+const MEASURE_UNIT_SYMBOLS = {
+  ...TEMPERATURE_UNIT_SYMBOLS,
+  g: "g₀",
+  MetersPerSecondSquared: "m/s²",
+  InchesPerSecondSquared: "in/s²",
+  Coulombs: "C",
+  PicoCoulombs: "pC",
+  mVoltsPerVolt: "mV/V",
+  VoltsPerVolt: "V/V",
+  Newtons: "N",
+  Pounds: "lbf",
+  KilogramForce: "kgf",
+  MetersPerSecond: "m/s",
+  InchesPerSecond: "in/s",
+} as const satisfies Record<MeasureUnits, string>;
+
+// The units that each type with no units field reads in.
+const AI_FIXED_UNIT_SYMBOLS: Partial<Record<AIChannelType, string>> = {
+  ai_current: "A",
+  ai_current_rms: "A",
+  ai_freq_voltage: "Hz",
+  ai_microphone: "Pa",
+  ai_resistance: "Ω",
+  ai_strain_gauge: "strain",
+  ai_voltage: "V",
+  ai_voltage_rms: "V",
+  ai_voltage_with_excit: "V",
+};
+
+const AO_FIXED_UNIT_SYMBOLS: Partial<Record<AOChannelType, string>> = {
+  ao_current: "A",
+  ao_voltage: "V",
+};
+
+const CI_UNIT_SYMBOLS = {
+  Hz: "Hz",
+  Seconds: "s",
+  Ticks: "ticks",
+  "m/s": "m/s",
+  "in/s": "in/s",
+  RPM: "RPM",
+  "Radians/s": "rad/s",
+  "Degrees/s": "°/s",
+  Meters: "m",
+  Inches: "in",
+  Degrees: "°",
+  Radians: "rad",
+} as const satisfies Record<Extract<CIChannel, { units: unknown }>["units"], string>;
+
+// Every fixed symbol but strain is a mathjs unit.
+const fixedUnits = (units: string | undefined): RangeUnits => ({
+  units,
+  unit: units === "strain" ? undefined : units,
+});
+
+/** @returns the units an analog input channel reads in, which its range is in too. */
+export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
+  if ("units" in channel) return { units: MEASURE_UNIT_SYMBOLS[channel.units] };
+  // DAQmx divides the reading by the excitation, so the range is a ratio.
+  if (channel.type === "ai_voltage_with_excit" && channel.scaledByExcitation)
+    return { units: "V/V" };
+  return fixedUnits(AI_FIXED_UNIT_SYMBOLS[channel.type]);
+};
+
+/** @returns the units of an analog output channel's range. */
+export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
+  fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
+
+/**
+ * @returns the symbol of the units a counter input channel reads in. Undefined for an
+ * edge count and a duty cycle, which are plain numbers.
+ */
+export const ciReadingUnits = (channel: CIChannel): string | undefined =>
+  "units" in channel ? CI_UNIT_SYMBOLS[channel.units] : undefined;
+
+type RangesField =
+  "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
+
+// The hardware field that lists the device ranges for each type.
+const AI_DEVICE_RANGES: Partial<Record<AIChannelType, RangesField>> = {
+  ai_current: "aiCurrentRanges",
+  ai_voltage: "aiVoltageRanges",
+};
+
+const AO_DEVICE_RANGES: Partial<Record<AOChannelType, RangesField>> = {
+  ao_current: "aoCurrentRanges",
+  ao_voltage: "aoVoltageRanges",
+};
+
+const deviceRanges = (
+  field: RangesField | undefined,
+  hardware: ni.device.Hardware | undefined,
+): closedBounds.ClosedBounds[] =>
+  field == null || hardware == null ? [] : hardware[field];
+
+/**
+ * @returns the ranges of the device that an analog input channel's range can take, or
+ * none when an external shunt sets the current range.
+ */
+export const aiDeviceRanges = (
+  channel: AIChannel,
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds[] =>
+  channel.type === "ai_current" && channel.shuntResistorLoc === "External"
+    ? []
+    : deviceRanges(AI_DEVICE_RANGES[channel.type], hardware);
+
+/** @returns the ranges of the device that an analog output channel's range can take. */
+export const aoDeviceRanges = (
+  channel: AOChannel,
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds[] =>
+  deviceRanges(AO_DEVICE_RANGES[channel.type], hardware);

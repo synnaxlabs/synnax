@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Access } from "@synnaxlabs/pluto";
+import type { ComponentType, ReactElement } from "react";
+
+import type { Adapter, ChangeIdentifierParams } from "@/platform/device/adapter";
+import { identifierZ, type SelectionProps } from "@/platform/device/types";
+import { Modals } from "@/platform/modals";
+
+export interface ChangeIdentifierMenuItemProps extends SelectionProps {}
+
+interface InternalProps {
+  icon: string;
+  deviceKey: string;
+  identifier?: string;
+  save: (params: ChangeIdentifierParams) => Promise<boolean>;
+}
+
+const Internal = ({ icon, deviceKey, identifier, save }: InternalProps) => {
+  const rename = Modals.useRename();
+  const handleError = Status.useErrorHandler();
+  const handleClick = () =>
+    handleError(async () => {
+      const newIdentifier = await rename({
+        initialValue: identifier,
+        allowEmpty: false,
+        label: "Identifier",
+        description: "The names of this device's new channels start with it.",
+        title: "Device.Identifier",
+        icon: Icon.resolve(icon),
+        validate: (name) => identifierZ.safeParse(name).error?.issues[0].message,
+      });
+      if (newIdentifier == null) return;
+      await save({ key: deviceKey, identifier: newIdentifier });
+    }, "Failed to change identifier");
+  return (
+    <Menu.Item itemKey="changeIdentifier" onClick={handleClick}>
+      <Icon.Hardware />
+      Change identifier
+    </Menu.Item>
+  );
+};
+
+export interface CreateChangeIdentifierMenuItemArgs {
+  adapter: Adapter;
+  /** The name of the icon of the identifier modal, such as `Logo.NI`. */
+  icon: string;
+}
+
+/** Creates the menu item that changes the identifier of a configured device. */
+export const createChangeIdentifierMenuItem = ({
+  adapter: { use: useConfigurable, useChangeIdentifier, resourceID },
+  icon,
+}: CreateChangeIdentifierMenuItemArgs): ComponentType<ChangeIdentifierMenuItemProps> => {
+  const ChangeIdentifierMenuItem = ({
+    selection: { ids },
+  }: ChangeIdentifierMenuItemProps): ReactElement | null => {
+    const dev = useConfigurable(ids[0].key);
+    const { updateAsync } = useChangeIdentifier();
+    const hasUpdatePermission = Access.useUpdateGranted(resourceID(ids[0].key));
+    if (ids.length !== 1 || !dev.configured || !hasUpdatePermission) return null;
+    return (
+      <Internal
+        icon={icon}
+        deviceKey={dev.key}
+        identifier={dev.identifier}
+        save={updateAsync}
+      />
+    );
+  };
+  return ChangeIdentifierMenuItem;
+};

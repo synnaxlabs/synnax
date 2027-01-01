@@ -1,0 +1,254 @@
+---
+title: "LabJack write task"
+description:
+  "Write command channel values to the analog and digital outputs of a LabJack."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Channel } from "@/components/channel";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+A LabJack write task writes the values of command channels to the outputs of one LabJack
+device. For example, a valve on a schematic can switch `DIO4`, and a setpoint can drive
+`DAC0`.
+
+Each output has a command channel and a
+[state channel](/reference/hardware/tasks#state-channels). The task writes to an output
+only when a command for that output comes. When the task starts, it writes no output, so
+each output keeps the value that the device has.
+
+One task at a time controls an output, from its start to its stop. A second task that
+uses the same output does not start. Two tasks can control different outputs of one
+device.
+
+The state channel shows the last command that the task sent, not the value of the
+output:
+
+- Before the first command after you configure the task, it holds 0.
+- After you stop and start the task, it holds the last command of the earlier run.
+- If the Driver loses the device, the task tries a failed command again, at most 1 s
+  apart. If the device does not take it within 5 s, the task drops it, shows a "Dropped
+  command" warning, and the state channel keeps the last command that the device took.
+  The task does not send old commands when the device comes back.
+- If the device loses power or restarts, or its watchdog acts, its outputs can be at
+  their power-up or watchdog values. The state channel still shows the last command, so
+  a schematic that shows it can show the wrong state. Send the command again to set the
+  output.
+
+To record the real value of an output, wire it to an input, such as `DAC0` to `AIN0`,
+and read that input with a [read task](/reference/hardware/labjack/read-task).
+
+Before you start, you need a
+[configured device](/reference/hardware/labjack/configure-device).
+
+<Divider.Divider x />
+
+## Create a LabJack write task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create write task**.
+2. Set **State update rate**.
+3. The task starts with one digital output channel. To add more, click **Add channel**,
+   or click a free port in the map above the channel list. See
+   [ports](/reference/hardware/tasks#ports).
+4. In the channel list, set the **Type** of each channel to **Analog** or **Digital**,
+   then click its **Port** and select a port in the grid.
+5. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `lj1`, the output `DIO4`
+gives the command channel `lj1_DIO4_cmd` and the state channel `lj1_DIO4_state`.
+
+<Video id="hardware/labjack/write-task" label="Create and start a LabJack write task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates each command and state channel that an
+entry leaves out. To choose their names, set `cmd_channel_name` and `state_channel_name`
+on the entry.
+
+```python
+from synnax import labjack
+
+dev = client.labjack.devices.retrieve(name="T7-8422")
+
+task = labjack.WriteTask(
+    name="Valves",
+    device=dev.key,
+    channels=[
+        labjack.DigitalWriteChannel(
+            port="DIO4", cmd_channel_name="vent_cmd", state_channel_name="vent_state"
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates each command and state channel that an
+entry leaves out. To choose their names, set `cmdChannelName` and `stateChannelName` on
+the entry.
+
+```typescript
+import { labjack } from "@synnaxlabs/client";
+
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
+const task = await client.tasks.configure({
+  name: "Valves",
+  rack: dev.rack,
+  type: "labjack_write",
+  config: labjack.writeConfigZ.parse({
+    device: dev.key,
+    channels: [
+      {
+        type: "digital",
+        port: "DIO4",
+        cmdChannelName: "vent_cmd",
+        stateChannelName: "vent_state",
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
+
+<Divider.Divider x />
+
+## Channel reference
+
+Each channel has a `cmd_channel`, which takes its commands, and a `state_channel`, which
+records its state. The Core creates each one that you leave out.
+
+<Channel.Types>
+
+<Channel.Type
+  name="Analog"
+  type="analog"
+  python="AnalogWriteChannel"
+>
+
+Outputs a voltage, from 0 V to 5 V on a T4 or T7, and from 0 V to 10 V on a T8. The
+command is in volts, and a new channel is a `float32`. With a scale, the command is in
+the scaled unit, such as psi, and a new channel is a `float64`.
+
+| Field   | Default  | Notes                                                                                       |
+| ------- | -------- | ------------------------------------------------------------------------------------------- |
+| `port`  | `"DAC0"` | A `DAC` port.                                                                               |
+| `scale` |          | The key of a [scale](/reference/hardware/scales#scale-an-output). Unset, there is no scale. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Digital"
+  type="digital"
+  python="DigitalWriteChannel"
+>
+
+Sets a digital line. The command is 0 or 1, as `uint8`.
+
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
+
+</Channel.Type>
+
+</Channel.Types>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"output channels must set cmd_channel and state_channel"}>
+<Problem.Cause>
+
+A channel in code has no command channel or no state channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Save the task with `client.tasks.configure`, which creates both.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Another channel uses FIO4"}>
+<Problem.Cause>
+
+Two enabled channels use the same port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a different port for one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"POWER_LED changes the device itself. Select an output port."}
+>
+<Problem.Cause>
+
+The port of a channel is a register that changes the device and not an output, such as a
+power, network, flash, stream, or watchdog setting. A write task does not write these
+registers, except `LUA_RUN` and `WATCHDOG_STRICT_CLEAR`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select an output port, or disable the channel. Change the settings of the device in
+Kipling, the LabJack configuration software.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The task 'Valves' controls DIO4 on 'T7-8422'. Stop that task first."}>
+<Problem.Cause>
+
+Another task that runs controls the same output. One output can have two names, such as
+`FIO4` and `DIO4`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or select a different port in one of the two tasks. To control the
+output from both places, send the commands of both to the command channel of one task.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For the warnings "Dropped command" and "Skipped earlier commands", see
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
+
+For other problems, see
+[Configure a LabJack device](/reference/hardware/labjack/configure-device#troubleshooting)
+and [Troubleshoot hardware](/reference/hardware/troubleshooting).

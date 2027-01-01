@@ -1,0 +1,355 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
+
+import { LevelBox, LEVELS, SubcategorySection } from "@/showcase/SubcategorySection";
+
+export const ButtonShowcase = () => (
+  <Flex.Box y pack empty>
+    <Flex.Box x pack grow sharp>
+      <SubcategorySection
+        title="Sizes and variants"
+        description="Different button sizes (huge, large, medium, small, tiny) across all variants (default, filled, text, outlined)"
+      >
+        <Flex.Box x gap="large">
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Default
+            </Text.Text>
+            <Button.Button size="huge">Hello</Button.Button>
+            <Button.Button size="large">Hello</Button.Button>
+            <Button.Button size="medium">Hello</Button.Button>
+            <Button.Button size="small">Hello</Button.Button>
+            <Button.Button size="tiny">Hello</Button.Button>
+          </Flex.Box>
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Filled
+            </Text.Text>
+            <Button.Button size="huge" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button size="medium" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button size="small" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button size="tiny" variant="filled">
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Text
+            </Text.Text>
+            <Button.Button size="huge" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button size="medium" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button size="small" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button size="tiny" variant="text">
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Outlined
+            </Text.Text>
+            <Button.Button size="huge" variant="outlined">
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="outlined">
+              Hello
+            </Button.Button>
+            <Button.Button size="medium" variant="outlined">
+              Hello
+            </Button.Button>
+            <Button.Button size="small" variant="outlined">
+              Hello
+            </Button.Button>
+            <Button.Button size="tiny" variant="outlined">
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Preview
+            </Text.Text>
+            <Button.Button size="huge" preview>
+              Hello
+            </Button.Button>
+            <Button.Button size="large" preview>
+              Hello
+            </Button.Button>
+            <Button.Button size="medium" preview>
+              Hello
+            </Button.Button>
+            <Button.Button size="small" preview>
+              Hello
+            </Button.Button>
+            <Button.Button size="tiny" preview>
+              Hello
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+
+      <SubcategorySection
+        title="With icons"
+        description="Buttons with text and icons, and icon-only buttons across different variants"
+      >
+        <Flex.Box x gap="large">
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Text + Icon
+            </Text.Text>
+            <Button.Button size="large">
+              <Icon.Add />
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="filled">
+              <Icon.Add />
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="text">
+              <Icon.Add />
+              Hello
+            </Button.Button>
+            <Button.Button size="large" variant="outlined">
+              <Icon.Add />
+              Hello
+            </Button.Button>
+            <Button.Button size="large" preview>
+              <Icon.Add />
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box y gap="small">
+            <Text.Text level="small" weight={500}>
+              Icon Only
+            </Text.Text>
+            <Button.Button size="large">
+              <Icon.Auto />
+            </Button.Button>
+            <Button.Button size="large" variant="filled">
+              <Icon.Auto />
+            </Button.Button>
+            <Button.Button size="large" variant="text">
+              <Icon.Auto />
+            </Button.Button>
+            <Button.Button size="large" variant="outlined">
+              <Icon.Auto />
+            </Button.Button>
+            <Button.Button size="large" preview>
+              <Icon.Auto />
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+    </Flex.Box>
+
+    <Flex.Box x pack grow sharp>
+      <SubcategorySection
+        title="States and special properties"
+        description="Disabled, loading, sharp corners, and link buttons"
+      >
+        <Flex.Box y gap="medium">
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Disabled:
+            </Text.Text>
+            <Button.Button disabled>Hello</Button.Button>
+            <Button.Button disabled variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button disabled variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button disabled preview>
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Loading:
+            </Text.Text>
+            <Button.Button status="loading">Hello</Button.Button>
+            <Button.Button status="loading">
+              <Icon.Auto />
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Sharp:
+            </Text.Text>
+            <Button.Button sharp>Hello</Button.Button>
+          </Flex.Box>
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Link:
+            </Text.Text>
+            <Button.Button href="https://www.google.com" variant="text">
+              Link to Google
+            </Button.Button>
+            <Button.Button href="https://www.google.com" variant="filled">
+              Link to Google
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+
+      <SubcategorySection
+        title="Background contrast"
+        description="Buttons on different background colors to test contrast adaptation"
+      >
+        <Flex.Box x gap="medium">
+          {LEVELS.map((level) => (
+            <LevelBox key={level} level={level}>
+              <Button.Button>Hello</Button.Button>
+            </LevelBox>
+          ))}
+        </Flex.Box>
+      </SubcategorySection>
+    </Flex.Box>
+
+    <Flex.Box x pack grow sharp>
+      <SubcategorySection
+        title="Status colors"
+        description="Buttons with warning and error status colors"
+      >
+        <Flex.Box y gap="medium">
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Warning:
+            </Text.Text>
+            <Button.Button status="warning">Hello</Button.Button>
+            <Button.Button status="warning" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button status="warning" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button status="warning" preview>
+              Hello
+            </Button.Button>
+          </Flex.Box>
+          <Flex.Box x gap="medium">
+            <Text.Text level="small" weight={500}>
+              Error:
+            </Text.Text>
+            <Button.Button status="error">Hello</Button.Button>
+            <Button.Button status="error" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button status="error" variant="text">
+              Hello
+            </Button.Button>
+            <Button.Button status="error" preview>
+              Hello
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+
+      <SubcategorySection
+        title="Custom colors"
+        description="Buttons with custom color overrides"
+      >
+        <Flex.Box y gap="medium">
+          <Text.Text level="small" weight={500}>
+            Custom Color Examples
+          </Text.Text>
+          <Flex.Box x gap="medium" wrap>
+            <Button.Button color="#12E3E2">Hello</Button.Button>
+            <Button.Button color="#12E3E2" variant="filled">
+              Hello
+            </Button.Button>
+            <Button.Button color="#12E3E2" variant="text">
+              Hello
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+
+      <SubcategorySection
+        title="Keyboard shortcuts"
+        description="Buttons that show the keys of a command with the shortcut prop"
+      >
+        <Flex.Box y gap="medium">
+          <Text.Text level="small" weight={500}>
+            Buttons with shortcuts
+          </Text.Text>
+          <Flex.Box x gap="medium" wrap>
+            <Button.Button shortcut="save">Save</Button.Button>
+            <Button.Button variant="filled" shortcut="new">
+              <Icon.Add />
+              New
+            </Button.Button>
+            <Button.Button variant="text" shortcut="delete">
+              Delete
+            </Button.Button>
+            <Button.Button variant="outlined" shortcut={Shortcut.REDO_COMMAND}>
+              <Icon.Release />
+              Redo
+            </Button.Button>
+            <Button.Button size="small" shortcut="cancel">
+              Cancel
+            </Button.Button>
+            <Button.Button shortcut="confirm">Confirm</Button.Button>
+            <Button.Button variant="text" shortcut="auto" size="tiny">
+              <Icon.Auto />
+            </Button.Button>
+          </Flex.Box>
+          <Text.Text level="small" weight={500}>
+            Large & Huge Sizes with Shortcuts
+          </Text.Text>
+          <Flex.Box x gap="medium" wrap>
+            <Button.Button size="large" shortcut="open">
+              <Icon.Attachment />
+              Open File
+            </Button.Button>
+            <Button.Button size="large" variant="filled" shortcut="save_as">
+              Save As
+            </Button.Button>
+            <Button.Button size="huge" shortcut="refresh">
+              <Icon.Refresh />
+              Refresh
+            </Button.Button>
+            <Button.Button
+              size="huge"
+              variant="outlined"
+              shortcut={Shortcut.UNDO_COMMAND}
+            >
+              Undo
+            </Button.Button>
+            <Button.Button size="large" variant="text" shortcut="quit">
+              Quit
+            </Button.Button>
+          </Flex.Box>
+        </Flex.Box>
+      </SubcategorySection>
+    </Flex.Box>
+  </Flex.Box>
+);

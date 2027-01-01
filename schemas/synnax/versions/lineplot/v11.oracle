@@ -1,0 +1,272 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/group/v2"
+import "schemas/synnax/versions/project/v3"
+import "schemas/synnax/versions/ranger/v4"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/text/v0"
+import "schemas/x/versions/handle/v0"
+import "schemas/x/versions/spatial/v0"
+
+Key = v0.Key
+
+Aggregation = v7.Aggregation
+
+Detail = v7.Detail
+
+XAxisKey enum {
+    x1 = "x1" {
+        @doc value "is the x-axis at the bottom of the plot."
+    }
+
+    @doc value "names the x-axis. The x-axis carries a single channel."
+}
+
+YAxisKey = v5.YAxisKey
+
+AxisKey enum extends XAxisKey, YAxisKey {
+    @doc value "names one of the five fixed plot axes."
+}
+
+Title struct {
+    text_style text.Ref = {
+        type = "named",
+        key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+    } {
+        @doc value "is the size and weight of the title text."
+    }
+    text_color color.Ref? {
+        @doc value """
+            is the color of the title text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
+        """
+    }
+    visible    bool = false {
+        @doc value "is whether the title is shown above the plot."
+    }
+
+    @doc value  "is the plot title configuration."
+    @go marshal
+}
+
+Legend = v5.Legend
+
+Channels struct extends v5.Channels {
+    -x2
+    x1 channel.Key? {
+        @doc value    """
+            is the channel rendered on the x1 axis. Absent to plot the lines against
+            time.
+        """
+        @validate min 1
+    }
+
+    @doc value """
+        binds channel keys to each axis. x1 holds a single channel; y1 through y4 carry
+        zero or more channels each.
+    """
+}
+
+ManualBounds = v5.ManualBounds
+
+TimeMode enum {
+    absolute = "absolute" {
+        @doc value "draws each range at its real time."
+    }
+    relative = "relative" {
+        @doc value "draws each range from its zero, its start or a custom T0."
+    }
+
+    @doc value "selects where a time x-axis draws the ranges of a line plot."
+}
+
+XAxisKind union on type {
+    time {
+        mode TimeMode = absolute {
+            @doc value "selects where the axis draws the ranges."
+        }
+
+        @doc value """
+            plots the lines against time. The x channel is absent or a timestamp
+            channel.
+        """
+    }
+    value {
+        @doc value """
+            plots the lines against the values of the x channel, which is not a
+            timestamp channel.
+        """
+    }
+
+    @doc value  """
+        is what the x-axis plots against. The Core keeps it in step with the data type
+        of the x channel.
+    """
+    @go marshal
+}
+
+XAxis struct {
+    key             XAxisKey              {
+        @doc value "identifies the x-axis."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionX {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
+    }
+    bounds          spatial.ClosedBounds? {
+        @doc value """
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
+        """
+    }
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value    "is the target pixel distance between adjacent tick marks."
+        @validate min 50
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
+    kind            XAxisKind = time {
+        @doc value "is what the axis plots against."
+    }
+
+    @doc value  "is the configuration of the x-axis."
+    @go marshal
+}
+
+YAxis struct {
+    key             YAxisKey              {
+        @doc value "identifies which of the four y-axes this configuration applies to."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionY {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
+    }
+    bounds          spatial.ClosedBounds? {
+        @doc value """
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
+        """
+    }
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value    "is the target pixel distance between adjacent tick marks."
+        @validate min 15
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
+
+    @doc value  "is the configuration of one y-axis."
+    @go marshal
+}
+
+Axes struct {
+    x1 XAxis = { key = XAxisKeyX1 } {
+        @doc value "is the x1 axis configuration."
+    }
+    y1 YAxis = { key = YAxisKeyY1 } {
+        @doc value "is the y1 axis configuration."
+    }
+    y2 YAxis = { key = YAxisKeyY2 } {
+        @doc value "is the y2 axis configuration."
+    }
+    y3 YAxis = { key = YAxisKeyY3 } {
+        @doc value "is the y3 axis configuration."
+    }
+    y4 YAxis = { key = YAxisKeyY4 } {
+        @doc value "is the y4 axis configuration."
+    }
+
+    @doc value  "bundles configuration for all five fixed plot axes."
+    @go marshal
+}
+
+Line struct extends v10.Line {
+    -x_channel
+    key {
+        @doc value """
+            is the line's stable identity, a UUID string. It is a function of the plot's
+            key, the line's y-axis and y-channel, and the x1 channel, so the Core and
+            the Console derive the same key for the same line.
+        """
+    }
+}
+
+Rule struct extends v10.Rule {
+    @doc value "is a horizontal or vertical line drawn over the plot."
+}
+
+LinePlot struct extends v10.LinePlot {
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+    }
+    ranges {
+        @go imex omit
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the line plot."
+        @validate min_length 1
+    }
+    rules  {
+        @doc value "holds the rules drawn over the plot."
+    }
+
+    @go imex prepare
+}

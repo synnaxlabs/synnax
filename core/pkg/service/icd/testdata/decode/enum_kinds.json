@@ -1,0 +1,161 @@
+{
+  "description": "Integer, unsigned, and boolean words convert to the values of their entries, and an unsigned field falls back to its default.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Mode",
+      "entries": [
+        {
+          "key": "auto",
+          "value": 2,
+          "name": "Auto"
+        }
+      ]
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000102",
+      "name": "Level",
+      "entries": [
+        {
+          "key": "high",
+          "value": 7,
+          "name": "High"
+        }
+      ]
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000103",
+      "name": "On",
+      "entries": [
+        {
+          "key": "yes",
+          "value": 1,
+          "name": "Yes"
+        },
+        {
+          "key": "no",
+          "value": 0,
+          "name": "No"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "mode",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/mode",
+            "type": "integer",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "AUTO",
+                  "entry": "auto"
+                }
+              ]
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "level",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/level",
+            "type": "unsigned",
+            "default": "3",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000102",
+              "words": [
+                {
+                  "text": "HIGH",
+                  "entry": "high"
+                }
+              ]
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000003",
+            "name": "on",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/on",
+            "type": "boolean",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000103",
+              "words": [
+                {
+                  "text": "YES",
+                  "entry": "yes"
+                },
+                {
+                  "text": "NO",
+                  "entry": "no"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "int64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "uint64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "data_type": "uint8"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": {
+        "mode": "AUTO",
+        "level": "HIGH",
+        "on": "YES"
+      },
+      "message": "reading",
+      "samples": [2, 7, 1]
+    },
+    {
+      "document": {
+        "mode": 5,
+        "on": "NO"
+      },
+      "message": "reading",
+      "samples": [5, 3, 0]
+    },
+    {
+      "document": {
+        "mode": 1e999,
+        "level": 1,
+        "on": "YES"
+      },
+      "message": "reading",
+      "samples": [null, 1, 1],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field mode: invalid number \"1e999\": validation error"
+        }
+      ]
+    }
+  ]
+}

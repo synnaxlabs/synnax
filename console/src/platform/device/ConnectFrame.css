@@ -1,0 +1,22 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The label column has one width, so nothing moves as fields show and hide. The longest
+   label, "Certificate authority", ends in the gap before its control. The label of a
+   later field in a row, such as Port, sits close to its control. In a narrow window, the
+   fields that share a line go under each other. */
+.console-device-connect-frame {
+    --pluto-form-label-column: 18rem;
+    --pluto-form-row-label-gap: 2rem;
+
+    container: form / inline-size;
+    width: 155rem;
+}

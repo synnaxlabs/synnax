@@ -1,0 +1,133 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.auth;
+
+import "google/protobuf/empty.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth";
+
+message User {
+  reserved 2;
+  reserved "username";
+  string key = 1;
+}
+
+service AuthSessionCreateService {
+  rpc Exec(SessionCreateRequest) returns (SessionCreateResponse);
+}
+
+service AuthSessionDeleteService {
+  rpc Exec(SessionDeleteRequest) returns (google.protobuf.Empty);
+}
+
+service AuthAPIKeyCreateService {
+  rpc Exec(APIKeyCreateRequest) returns (APIKeyCreateResponse);
+}
+
+service AuthAPIKeyRetrieveService {
+  rpc Exec(APIKeyRetrieveRequest) returns (APIKeyRetrieveResponse);
+}
+
+service AuthAPIKeyDeleteService {
+  rpc Exec(APIKeyDeleteRequest) returns (google.protobuf.Empty);
+}
+
+service AuthAPIKeyRotateService {
+  rpc Exec(APIKeyRotateRequest) returns (APIKeyCreateResponse);
+}
+
+// Proof is what a subject presents to log in. The method selects which fields apply.
+message Proof {
+  string method = 1;
+  string username = 2;
+  string password = 3;
+  string key = 4;
+  string provider = 5;
+  string code = 6;
+  string verifier = 7;
+  string redirect_uri = 8;
+}
+
+// Subject names the user or rack a session belongs to.
+message Subject {
+  string type = 1;
+  string key = 2;
+}
+
+message Session {
+  string key = 1;
+  Subject subject = 2;
+  string credential = 3;
+  int64 last_active = 4;
+}
+
+message SessionCreateRequest {
+  Proof proof = 1;
+}
+
+message SessionCreateResponse {
+  string token = 1;
+  Session session = 2;
+  optional User user = 3;
+  reserved 4;
+}
+
+message SessionDeleteRequest {
+  repeated string keys = 1;
+}
+
+message APIKey {
+  string key = 1;
+  Subject subject = 2;
+  string name = 3;
+  int64 created = 4;
+  int64 expires = 5;
+  int64 rotated = 6;
+  // last_used is absent when the Core has recorded no use of the key.
+  optional int64 last_used = 7;
+  // created_by is absent when the creator is unknown or deleted.
+  Subject created_by = 8;
+}
+
+message APIKeyCreateRequest {
+  reserved 3;
+  Subject subject = 1;
+  string name = 2;
+  // expiry is when the key stops logging in. Leaving it out asks for the longest.
+  oneof expiry {
+    google.protobuf.Empty longest = 4;
+    int64 lifetime = 5;
+    int64 at = 6;
+  }
+}
+
+message APIKeyCreateResponse {
+  string token = 1;
+  APIKey key = 2;
+}
+
+message APIKeyRetrieveRequest {
+  repeated Subject subjects = 1;
+}
+
+message APIKeyRetrieveResponse {
+  repeated APIKey keys = 1;
+}
+
+message APIKeyDeleteRequest {
+  repeated string keys = 1;
+}
+
+// APIKeyRotateRequest proves that the caller holds the API key it rotates.
+message APIKeyRotateRequest {
+  string token = 1;
+}

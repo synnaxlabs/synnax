@@ -1,0 +1,3212 @@
+{
+  "configs": {
+    "0jdKiNGUXdE": {
+      "color": "#004ad6",
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "scale": 1,
+      "variant": "tJunction"
+    },
+    "1Ajh5kZyqzw": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": -31.09375
+        },
+        {
+          "direction": "y",
+          "length": 16.150000000000006
+        }
+      ],
+      "variant": "pipe"
+    },
+    "5lnJLvZggVN": {
+      "color": "#004ad6",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "ox_press_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "ox_press_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "ox_press_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "right",
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "y",
+        "label": "OX TPC 1",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "left"
+      },
+      "normallyOpen": false,
+      "orientation": "top",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "ox_press_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_press_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "BLMwEwSkGNS": {
+      "color": "#004ad6",
+      "label": {
+        "label": "",
+        "level": "p",
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "variant": "reliefValve"
+    },
+    "CST75HX7oD1": {
+      "color": "#b300ff",
+      "dimensions": {
+        "height": 180,
+        "width": 140
+      },
+      "label": {
+        "label": "",
+        "level": "p",
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "variant": "tank"
+    },
+    "D2jnA2ygsRn": {
+      "color": "#ff005f",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_vent_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_vent_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_vent_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "right",
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "label": "Fuel Vent",
+        "level": "p",
+        "orientation": "bottom"
+      },
+      "normallyOpen": true,
+      "orientation": "bottom",
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_vent_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_vent_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "DeJ4iOHodtz": {
+      "": {
+        "tooltip": ["press_tc_1"]
+      },
+      "color": "#b300ff",
+      "label": {
+        "label": "Press TC 1",
+        "level": "p",
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "press_tc_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["press_tc_1"],
+      "units": "\u00b0C",
+      "variant": "value"
+    },
+    "GXakOVjitf5": {
+      "": {
+        "tooltip": ["fuel_tc_1"]
+      },
+      "color": "#ff005f",
+      "label": {
+        "label": "Fuel TC 1",
+        "level": "p",
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_tc_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["fuel_tc_1"],
+      "units": "\u00b0C",
+      "variant": "value"
+    },
+    "HH9i7jrQ0rH": {
+      "color": "#ff005f",
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "right",
+      "scale": 1,
+      "variant": "tJunction"
+    },
+    "KWwYAhIaXR1": {
+      "color": "#004ad6",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "ox_mpv_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "ox_mpv_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "ox_mpv_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "OX MPV",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "ox_mpv_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_mpv_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "KnJjTf7CJv9": {
+      "": {
+        "tooltip": ["ox_tc_1"]
+      },
+      "color": "#004ad6",
+      "inlineSize": 70,
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "OX TC 1",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "scale": 1,
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_tc_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["ox_tc_1"],
+      "units": "\u00b0C",
+      "variant": "value"
+    },
+    "L0MCB6oJASM": {
+      "color": "#ff005f",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_pre_valve_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_pre_valve_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_pre_valve_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "label": "Fuel Pre-Valve",
+        "level": "p",
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_pre_valve_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_pre_valve_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "Q6Ru747fTlZ": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 31.109375
+        },
+        {
+          "direction": "y",
+          "length": 16.150000000000006
+        }
+      ],
+      "variant": "pipe"
+    },
+    "UN8NV3qxaz7": {
+      "": {
+        "tooltip": ["ox_pt_1"]
+      },
+      "color": "#004ad6",
+      "inlineSize": 70,
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "OX PT 1",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "scale": 1,
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_pt_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["ox_pt_1"],
+      "units": "psi",
+      "variant": "value"
+    },
+    "Uf71mmzzyez": {
+      "": {
+        "tooltip": ["supply_pt"]
+      },
+      "color": "#b300ff",
+      "inlineSize": 90,
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "Supply PT",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "scale": 1,
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "supply_pt"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["supply_pt"],
+      "units": "psi",
+      "variant": "value"
+    },
+    "VcyomMLraaN": {
+      "backgroundColor": [250, 250, 250, 0],
+      "borderRadius": {
+        "x": 50,
+        "y": 10
+      },
+      "color": "#004ad6",
+      "dimensions": {
+        "height": 180,
+        "width": 140
+      },
+      "fill": {
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "caretSide": "right",
+        "channel": "ox_level",
+        "color": [0, 74, 214, 0.35],
+        "precision": 1,
+        "showCaret": true,
+        "showFill": true,
+        "showScale": true,
+        "side": "right",
+        "units": "%"
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "scale": 1,
+      "variant": "tank"
+    },
+    "VeRfM4LedsR": {
+      "color": "#ff005f",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_mpv_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_mpv_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_mpv_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "Fuel MPV",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_mpv_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_mpv_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "VmLXT8TtVfn": {
+      "": {
+        "tooltip": ["fuel_pt_1"]
+      },
+      "color": "#ff005f",
+      "label": {
+        "label": "Fuel PT 1",
+        "level": "p",
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_pt_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["fuel_pt_1"],
+      "units": "psi",
+      "variant": "value"
+    },
+    "W1dSGKqGk1f": {
+      "color": "#b300ff",
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "right",
+      "scale": 1,
+      "variant": "tJunction"
+    },
+    "YtBdiWNERfU": {
+      "color": "#b300ff",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "press_iso_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "press_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "press_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "OX Press Iso",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "press_iso_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "press_iso_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "dlptAUF47pk": {
+      "color": "#ff005f",
+      "dimensions": {
+        "height": 180,
+        "width": 140
+      },
+      "fill": {
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "caretSide": "left",
+        "channel": "fuel_level",
+        "color": [255, 0, 95, 0.35],
+        "precision": 1,
+        "showCaret": true,
+        "showFill": true,
+        "showScale": true,
+        "side": "left",
+        "units": "%"
+      },
+      "label": {
+        "label": "",
+        "level": "p",
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "variant": "tank"
+    },
+    "e4JtXVcg02b": {
+      "color": [250, 250, 250, 1],
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "scale": 1.6,
+      "variant": "nozzle"
+    },
+    "ed2fKMvty6b": {
+      "color": "#b300ff",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_press_iso_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_press_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_press_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "label": "Fuel Press ISO",
+        "level": "p",
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_press_iso_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_press_iso_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "k9XCuVYxOzB": {
+      "color": [55, 116, 208, 1],
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 255,
+              "channel": "start_sim_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "start_sim_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "start_sim_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "Start Sequence",
+        "level": "h4",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "onClickDelay": 0,
+      "orientation": "left",
+      "scale": null,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "start_sim_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "variant": "button"
+    },
+    "n4pmPCUcMaw": {
+      "color": "#004ad6",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "ox_pre_valve_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "ox_pre_valve_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "ox_pre_valve_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "label": "OX Pre-Valve",
+        "level": "p",
+        "orientation": "top"
+      },
+      "normallyOpen": false,
+      "orientation": "left",
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "ox_pre_valve_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_pre_valve_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "nikWEdQSwLr": {
+      "color": "#ff005f",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_press_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_press_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_press_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "left",
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "y",
+        "label": "Fuel TPC 1",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "right"
+      },
+      "normallyOpen": false,
+      "orientation": "bottom",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_press_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_press_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "ojXq08A1bLP": {
+      "color": "#ff005f",
+      "label": {
+        "label": "",
+        "level": "p",
+        "orientation": "top"
+      },
+      "orientation": "bottom",
+      "variant": "angledReliefValve"
+    },
+    "p2dLrZf6mMv": {
+      "color": "#ff005f",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "fuel_press_2_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "fuel_press_2_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "fuel_press_2_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "right",
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "y",
+        "label": "Fuel TPC 2",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "left"
+      },
+      "normallyOpen": false,
+      "orientation": "top",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "fuel_press_2_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "fuel_press_2_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "qUGRcDkaBIx": {
+      "color": "#004ad6",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "ox_press_2_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "ox_press_2_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "ox_press_2_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "left",
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "y",
+        "label": "OX TPC 2",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "right"
+      },
+      "normallyOpen": false,
+      "orientation": "bottom",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "ox_press_2_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_press_2_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "qo0xVKkc4oR": {
+      "color": "#004ad6",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "ox_vent_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "ox_vent_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "ox_vent_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "left",
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "label": "OX Vent",
+        "level": "p",
+        "orientation": "bottom"
+      },
+      "normallyOpen": true,
+      "orientation": "bottom",
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "ox_vent_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "ox_vent_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "solenoidValve"
+    },
+    "rCUKZktR3sZ": {
+      "": {
+        "tooltip": ["press_pt_1"]
+      },
+      "color": "#b300ff",
+      "label": {
+        "label": "Press PT 1",
+        "level": "p",
+        "orientation": "top"
+      },
+      "level": "h5",
+      "orientation": "left",
+      "redline": {
+        "bounds": {
+          "lower": 0,
+          "upper": 1
+        },
+        "gradient": []
+      },
+      "stalenessColor": [0, 0, 0, 0],
+      "stalenessTimeout": 5,
+      "telem": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "rollingAverage"
+            },
+            {
+              "from": "rollingAverage",
+              "to": "stringifier"
+            }
+          ],
+          "outlet": "stringifier",
+          "segments": {
+            "rollingAverage": {
+              "props": {
+                "windowSize": 1
+              },
+              "type": "rolling-average",
+              "valueType": "number",
+              "variant": "source"
+            },
+            "stringifier": {
+              "props": {
+                "notation": "standard",
+                "precision": 2
+              },
+              "type": "stringify-number",
+              "valueType": "string",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "press_pt_1"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "string",
+        "variant": "source"
+      },
+      "tooltip": ["press_pt_1"],
+      "units": "psi",
+      "variant": "value"
+    },
+    "rJ8HEDBlxlw": {
+      "backgroundColor": [255, 0, 255, 0.01],
+      "borderRadius": {
+        "x": 50,
+        "y": 25
+      },
+      "color": "#b300ff",
+      "dimensions": {
+        "height": 140,
+        "width": 140
+      },
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "scale": 1,
+      "variant": "tank"
+    },
+    "rTobk1G30ly": {
+      "color": "#004ad6",
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "right",
+      "scale": 1,
+      "variant": "tJunction"
+    },
+    "tKyeVybyb2Z": {
+      "color": "#b300ff",
+      "control": {
+        "chip": {
+          "sink": {
+            "props": {
+              "authority": 100,
+              "channel": "gas_booster_iso_cmd"
+            },
+            "type": "acquire-channel-control",
+            "valueType": "boolean",
+            "variant": "sink"
+          },
+          "source": {
+            "props": {
+              "channel": "gas_booster_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "indicator": {
+          "statusSource": {
+            "props": {
+              "channel": "gas_booster_iso_cmd"
+            },
+            "type": "controlled-status-source",
+            "valueType": "status",
+            "variant": "source"
+          }
+        },
+        "orientation": "right",
+        "show": true,
+        "showChip": true,
+        "showIndicator": true
+      },
+      "label": {
+        "align": "center",
+        "direction": "y",
+        "label": "Gas Booster",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "right"
+      },
+      "orientation": "top",
+      "scale": 1,
+      "sink": {
+        "props": {
+          "connections": [
+            {
+              "from": "setpoint",
+              "to": "setter"
+            }
+          ],
+          "inlet": "setpoint",
+          "segments": {
+            "setpoint": {
+              "props": {
+                "falsy": 0,
+                "truthy": 1
+              },
+              "type": "boolean-numeric-converter-sink",
+              "valueType": "boolean",
+              "variant": "sink"
+            },
+            "setter": {
+              "props": {
+                "channel": "gas_booster_iso_cmd"
+              },
+              "type": "controlled-numeric-telem-sink",
+              "valueType": "number",
+              "variant": "sink"
+            }
+          }
+        },
+        "type": "sink-pipeline",
+        "valueType": "boolean",
+        "variant": "sink"
+      },
+      "source": {
+        "props": {
+          "connections": [
+            {
+              "from": "valueStream",
+              "to": "threshold"
+            }
+          ],
+          "outlet": "threshold",
+          "segments": {
+            "threshold": {
+              "props": {
+                "trueBound": {
+                  "lower": 0.9,
+                  "upper": 1.1
+                }
+              },
+              "type": "boolean-source",
+              "valueType": "boolean",
+              "variant": "source"
+            },
+            "valueStream": {
+              "props": {
+                "channel": "gas_booster_iso_state"
+              },
+              "type": "stream-channel-value",
+              "valueType": "number",
+              "variant": "source"
+            }
+          }
+        },
+        "type": "source-pipeline",
+        "valueType": "boolean",
+        "variant": "source"
+      },
+      "variant": "pistonPump"
+    },
+    "wGdFMnYeLk8": {
+      "color": "#ff005f",
+      "label": {
+        "align": "center",
+        "direction": "x",
+        "label": "",
+        "level": "p",
+        "maxInlineSize": 150,
+        "orientation": "top"
+      },
+      "orientation": "left",
+      "scale": 1,
+      "variant": "tJunction"
+    },
+    "xy-edge__0jdKiNGUXdE1-5lnJLvZggVN1": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": -31.09375
+        },
+        {
+          "direction": "y",
+          "length": -12.300000000000011
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__0jdKiNGUXdE2-qUGRcDkaBIx2": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 31.109375
+        },
+        {
+          "direction": "y",
+          "length": -12.300000000000011
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__0jdKiNGUXdE3-VcyomMLraaN1": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 2.984375
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__BLMwEwSkGNS2-VcyomMLraaN2": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 20.484344482421875
+        },
+        {
+          "direction": "y",
+          "length": 26.5
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__CST75HX7oD13-W1dSGKqGk1f1": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": -197.484375
+        },
+        {
+          "direction": "x",
+          "length": 91.09375
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__HH9i7jrQ0rH1-nikWEdQSwLr1": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 31.109375
+        },
+        {
+          "direction": "y",
+          "length": 16.150000000000006
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__HH9i7jrQ0rH2-p2dLrZf6mMv2": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": -31.09375
+        },
+        {
+          "direction": "y",
+          "length": 16.150000000000006
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__KWwYAhIaXR11-e4JtXVcg02b1": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 0.001
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__L0MCB6oJASM1-VeRfM4LedsR1": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 0.001
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__L0MCB6oJASM2-dlptAUF47pk4": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 15.5
+        },
+        {
+          "direction": "y",
+          "length": -75.5
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__VcyomMLraaN4-n4pmPCUcMaw1": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 75.5
+        },
+        {
+          "direction": "x",
+          "length": 15.5
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__VeRfM4LedsR2-e4JtXVcg02b3": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 0.001
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__W1dSGKqGk1f2-ed2fKMvty6b1": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": -47.25
+        },
+        {
+          "direction": "x",
+          "length": 358.68281249999995
+        }
+      ],
+      "variant": "pneumatic"
+    },
+    "xy-edge__YtBdiWNERfU1-W1dSGKqGk1f3": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 0.5906249999999886
+        }
+      ],
+      "variant": "pneumatic"
+    },
+    "xy-edge__YtBdiWNERfU2-rTobk1G30ly3": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 56.30937499999999
+        },
+        {
+          "direction": "y",
+          "length": 12.3
+        }
+      ],
+      "variant": "pneumatic"
+    },
+    "xy-edge__dlptAUF47pk3-D2jnA2ygsRn1": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 56.5
+        },
+        {
+          "direction": "y",
+          "length": 19.5
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__dlptAUF47pk3-ojXq08A1bLP1": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": -26.5
+        },
+        {
+          "direction": "x",
+          "length": 20.5
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__ed2fKMvty6b2-HH9i7jrQ0rH3": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 198.69218750000005
+        },
+        {
+          "direction": "y",
+          "length": 87.3
+        }
+      ],
+      "variant": "pneumatic"
+    },
+    "xy-edge__n4pmPCUcMaw2-KWwYAhIaXR12": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "x",
+          "length": 0.001
+        }
+      ],
+      "variant": "jacketed"
+    },
+    "xy-edge__nikWEdQSwLr2-wGdFMnYeLk82": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 12.300000000000011
+        },
+        {
+          "direction": "x",
+          "length": -31.109375
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__p2dLrZf6mMv1-wGdFMnYeLk81": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 12.300000000000011
+        },
+        {
+          "direction": "x",
+          "length": 31.09375
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__qo0xVKkc4oR1-VcyomMLraaN2": {
+      "color": [0, 74, 214, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": -19.5
+        },
+        {
+          "direction": "x",
+          "length": 56.484344482421875
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__rJ8HEDBlxlw1-tKyeVybyb2Z1": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 5.0
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__tKyeVybyb2Z2-CST75HX7oD14": {
+      "color": [179, 0, 255, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 5.0
+        }
+      ],
+      "variant": "pipe"
+    },
+    "xy-edge__wGdFMnYeLk83-dlptAUF47pk1": {
+      "color": [255, 0, 95, 1],
+      "segments": [
+        {
+          "direction": "y",
+          "length": 2.984375
+        }
+      ],
+      "variant": "pipe"
+    }
+  },
+  "edges": [
+    {
+      "key": "xy-edge__dlptAUF47pk3-D2jnA2ygsRn1",
+      "source": {
+        "node": "dlptAUF47pk",
+        "param": "8"
+      },
+      "target": {
+        "node": "D2jnA2ygsRn",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__dlptAUF47pk3-ojXq08A1bLP1",
+      "source": {
+        "node": "dlptAUF47pk",
+        "param": "3"
+      },
+      "target": {
+        "node": "ojXq08A1bLP",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__p2dLrZf6mMv1-wGdFMnYeLk81",
+      "source": {
+        "node": "p2dLrZf6mMv",
+        "param": "1"
+      },
+      "target": {
+        "node": "wGdFMnYeLk8",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__nikWEdQSwLr2-wGdFMnYeLk82",
+      "source": {
+        "node": "nikWEdQSwLr",
+        "param": "2"
+      },
+      "target": {
+        "node": "wGdFMnYeLk8",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__HH9i7jrQ0rH2-p2dLrZf6mMv2",
+      "source": {
+        "node": "HH9i7jrQ0rH",
+        "param": "2"
+      },
+      "target": {
+        "node": "p2dLrZf6mMv",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__HH9i7jrQ0rH1-nikWEdQSwLr1",
+      "source": {
+        "node": "HH9i7jrQ0rH",
+        "param": "1"
+      },
+      "target": {
+        "node": "nikWEdQSwLr",
+        "param": "1"
+      }
+    },
+    {
+      "key": "1Ajh5kZyqzw",
+      "source": {
+        "node": "rTobk1G30ly",
+        "param": "2"
+      },
+      "target": {
+        "node": "5lnJLvZggVN",
+        "param": "2"
+      }
+    },
+    {
+      "key": "Q6Ru747fTlZ",
+      "source": {
+        "node": "rTobk1G30ly",
+        "param": "1"
+      },
+      "target": {
+        "node": "qUGRcDkaBIx",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__0jdKiNGUXdE1-5lnJLvZggVN1",
+      "source": {
+        "node": "0jdKiNGUXdE",
+        "param": "1"
+      },
+      "target": {
+        "node": "5lnJLvZggVN",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__0jdKiNGUXdE2-qUGRcDkaBIx2",
+      "source": {
+        "node": "0jdKiNGUXdE",
+        "param": "2"
+      },
+      "target": {
+        "node": "qUGRcDkaBIx",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__VcyomMLraaN4-n4pmPCUcMaw1",
+      "source": {
+        "node": "VcyomMLraaN",
+        "param": "4"
+      },
+      "target": {
+        "node": "n4pmPCUcMaw",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__qo0xVKkc4oR1-VcyomMLraaN2",
+      "source": {
+        "node": "qo0xVKkc4oR",
+        "param": "1"
+      },
+      "target": {
+        "node": "VcyomMLraaN",
+        "param": "7"
+      }
+    },
+    {
+      "key": "xy-edge__BLMwEwSkGNS2-VcyomMLraaN2",
+      "source": {
+        "node": "BLMwEwSkGNS",
+        "param": "2"
+      },
+      "target": {
+        "node": "VcyomMLraaN",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__ed2fKMvty6b2-HH9i7jrQ0rH3",
+      "source": {
+        "node": "ed2fKMvty6b",
+        "param": "2"
+      },
+      "target": {
+        "node": "HH9i7jrQ0rH",
+        "param": "3"
+      }
+    },
+    {
+      "key": "xy-edge__0jdKiNGUXdE3-VcyomMLraaN1",
+      "source": {
+        "node": "0jdKiNGUXdE",
+        "param": "3"
+      },
+      "target": {
+        "node": "VcyomMLraaN",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__CST75HX7oD13-W1dSGKqGk1f1",
+      "source": {
+        "node": "CST75HX7oD1",
+        "param": "1"
+      },
+      "target": {
+        "node": "W1dSGKqGk1f",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__W1dSGKqGk1f2-ed2fKMvty6b1",
+      "source": {
+        "node": "W1dSGKqGk1f",
+        "param": "3"
+      },
+      "target": {
+        "node": "ed2fKMvty6b",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__YtBdiWNERfU2-rTobk1G30ly3",
+      "source": {
+        "node": "YtBdiWNERfU",
+        "param": "2"
+      },
+      "target": {
+        "node": "rTobk1G30ly",
+        "param": "3"
+      }
+    },
+    {
+      "key": "xy-edge__YtBdiWNERfU1-W1dSGKqGk1f3",
+      "source": {
+        "node": "YtBdiWNERfU",
+        "param": "1"
+      },
+      "target": {
+        "node": "W1dSGKqGk1f",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__tKyeVybyb2Z2-CST75HX7oD14",
+      "source": {
+        "node": "tKyeVybyb2Z",
+        "param": "2"
+      },
+      "target": {
+        "node": "CST75HX7oD1",
+        "param": "4"
+      }
+    },
+    {
+      "key": "xy-edge__rJ8HEDBlxlw1-tKyeVybyb2Z1",
+      "source": {
+        "node": "rJ8HEDBlxlw",
+        "param": "1"
+      },
+      "target": {
+        "node": "tKyeVybyb2Z",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__KWwYAhIaXR11-e4JtXVcg02b1",
+      "source": {
+        "node": "KWwYAhIaXR1",
+        "param": "2"
+      },
+      "target": {
+        "node": "e4JtXVcg02b",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__VeRfM4LedsR2-e4JtXVcg02b3",
+      "source": {
+        "node": "VeRfM4LedsR",
+        "param": "1"
+      },
+      "target": {
+        "node": "e4JtXVcg02b",
+        "param": "3"
+      }
+    },
+    {
+      "key": "xy-edge__L0MCB6oJASM2-dlptAUF47pk4",
+      "source": {
+        "node": "L0MCB6oJASM",
+        "param": "2"
+      },
+      "target": {
+        "node": "dlptAUF47pk",
+        "param": "4"
+      }
+    },
+    {
+      "key": "xy-edge__L0MCB6oJASM1-VeRfM4LedsR1",
+      "source": {
+        "node": "L0MCB6oJASM",
+        "param": "1"
+      },
+      "target": {
+        "node": "VeRfM4LedsR",
+        "param": "2"
+      }
+    },
+    {
+      "key": "xy-edge__wGdFMnYeLk83-dlptAUF47pk1",
+      "source": {
+        "node": "wGdFMnYeLk8",
+        "param": "3"
+      },
+      "target": {
+        "node": "dlptAUF47pk",
+        "param": "1"
+      }
+    },
+    {
+      "key": "xy-edge__n4pmPCUcMaw2-KWwYAhIaXR12",
+      "source": {
+        "node": "n4pmPCUcMaw",
+        "param": "2"
+      },
+      "target": {
+        "node": "KWwYAhIaXR1",
+        "param": "1"
+      }
+    }
+  ],
+  "name": "Operator",
+  "nodes": [
+    {
+      "key": "k9XCuVYxOzB",
+      "position": {
+        "x": 530.984375,
+        "y": 286
+      },
+      "z_index": 4
+    },
+    {
+      "key": "VeRfM4LedsR",
+      "position": {
+        "x": 644.390625,
+        "y": 438.53125
+      },
+      "z_index": 4
+    },
+    {
+      "key": "KWwYAhIaXR1",
+      "position": {
+        "x": 468.796875,
+        "y": 438.53125
+      },
+      "z_index": 4
+    },
+    {
+      "key": "e4JtXVcg02b",
+      "position": {
+        "x": 550.4375,
+        "y": 450.5
+      },
+      "z_index": 4
+    },
+    {
+      "key": "tKyeVybyb2Z",
+      "position": {
+        "x": 39.40625,
+        "y": 411.3125
+      },
+      "z_index": 4
+    },
+    {
+      "key": "rJ8HEDBlxlw",
+      "position": {
+        "x": -5.0,
+        "y": 486.8125
+      },
+      "z_index": 2
+    },
+    {
+      "key": "YtBdiWNERfU",
+      "position": {
+        "x": 206.20625,
+        "y": -41.46875
+      },
+      "z_index": 4
+    },
+    {
+      "key": "W1dSGKqGk1f",
+      "position": {
+        "x": 169.40625,
+        "y": -15.578125
+      },
+      "z_index": 24
+    },
+    {
+      "key": "KnJjTf7CJv9",
+      "position": {
+        "x": 286.85935974121094,
+        "y": 327.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "UN8NV3qxaz7",
+      "position": {
+        "x": 293.5078125,
+        "y": 271.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "VcyomMLraaN",
+      "position": {
+        "x": 274.9999694824219,
+        "y": 210
+      },
+      "z_index": 2
+    },
+    {
+      "key": "0jdKiNGUXdE",
+      "position": {
+        "x": 329.40625,
+        "y": 161.5625
+      },
+      "z_index": 24
+    },
+    {
+      "key": "rTobk1G30ly",
+      "position": {
+        "x": 329.40625,
+        "y": 24.471875
+      },
+      "z_index": 24
+    },
+    {
+      "key": "qUGRcDkaBIx",
+      "position": {
+        "x": 388.21875,
+        "y": 68.04375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "5lnJLvZggVN",
+      "position": {
+        "x": 246.6094055175781,
+        "y": 68.04375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "HH9i7jrQ0rH",
+      "position": {
+        "x": 822.171875,
+        "y": 24.471875
+      },
+      "z_index": 24
+    },
+    {
+      "key": "nikWEdQSwLr",
+      "position": {
+        "x": 880.984375,
+        "y": 68.04375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "p2dLrZf6mMv",
+      "position": {
+        "x": 739.375,
+        "y": 68.04375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "wGdFMnYeLk8",
+      "position": {
+        "x": 822.171875,
+        "y": 161.5625
+      },
+      "z_index": 24
+    },
+    {
+      "key": "Uf71mmzzyez",
+      "position": {
+        "x": 3.5078125,
+        "y": 556.796875
+      },
+      "z_index": 4
+    },
+    {
+      "key": "n4pmPCUcMaw",
+      "position": {
+        "x": 373.40625,
+        "y": 438.53125
+      },
+      "z_index": 4
+    },
+    {
+      "key": "L0MCB6oJASM",
+      "position": {
+        "x": 739.78125,
+        "y": 438.53125
+      },
+      "z_index": 4
+    },
+    {
+      "key": "ojXq08A1bLP",
+      "position": {
+        "x": 940.25,
+        "y": 169.234375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "D2jnA2ygsRn",
+      "position": {
+        "x": 960.984375,
+        "y": 332.34375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "BLMwEwSkGNS",
+      "position": {
+        "x": 173.015625,
+        "y": 155.5
+      },
+      "z_index": 4
+    },
+    {
+      "key": "qo0xVKkc4oR",
+      "position": {
+        "x": 188.21875,
+        "y": 332.34375
+      },
+      "z_index": 4
+    },
+    {
+      "key": "ed2fKMvty6b",
+      "position": {
+        "x": 556.5890625,
+        "y": -116.46875
+      },
+      "z_index": 4
+    },
+    {
+      "key": "DeJ4iOHodtz",
+      "position": {
+        "x": 14.859375,
+        "y": 327.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "rCUKZktR3sZ",
+      "position": {
+        "x": 5.5078125,
+        "y": 271.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "CST75HX7oD1",
+      "position": {
+        "x": -5.0,
+        "y": 210
+      },
+      "z_index": 2
+    },
+    {
+      "key": "GXakOVjitf5",
+      "position": {
+        "x": 787.625,
+        "y": 327.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "VmLXT8TtVfn",
+      "position": {
+        "x": 786.2734375,
+        "y": 271.0
+      },
+      "z_index": 4
+    },
+    {
+      "key": "dlptAUF47pk",
+      "position": {
+        "x": 767.765625,
+        "y": 210
+      },
+      "z_index": 2
+    }
+  ],
+  "snapshot": false,
+  "type": "schematic",
+  "version": 8
+}

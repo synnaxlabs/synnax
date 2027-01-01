@@ -1,0 +1,45 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-menu-context {
+    /* A search spans the menu, so the menu and the options in it keep no room for a
+       scroll bar. */
+    --pluto-scrollbar-overflow: auto;
+
+    position: fixed;
+
+    /* The menu keeps its width while it filters. */
+    min-width: min(32rem, 100vw);
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* stylelint-disable-next-line declaration-no-important -- outranks the bordered Box
+       rule */
+    border: var(--pluto-border-l6) !important;
+    background-color: var(--pluto-gray-l1-l2);
+
+    --pluto-fill-rest: var(--pluto-gray-l3);
+    --pluto-fill-hover: var(--pluto-gray-l4);
+    --pluto-fill-press: var(--pluto-gray-l5);
+    --pluto-btn-transition: none;
+
+    box-shadow: var(--pluto-shadow-overlay);
+    border-radius: var(--pluto-border-radius-large);
+    padding: 1rem;
+    animation: var(--pluto-dialog-animation);
+
+    /* The menu holds the focus until a key moves it to an item. */
+    outline: none;
+
+    &:empty {
+        display: none;
+    }
+}

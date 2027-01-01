@@ -1,0 +1,40 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Test changing a user's role on the Users page of Settings."""
+
+from console.case import ConsoleCase
+from x import random_name
+
+
+class UserAssignRole(ConsoleCase):
+    """Test assigning a role to a user with the role picker."""
+
+    def run(self) -> None:
+        username = f"testuser_{random_name()}"
+        password = "testpassword123"
+        initial_role = "Operator"
+        new_role = "Engineer"
+
+        self.log(f"Registering user: {username} with role: {initial_role}")
+
+        self.console.access.register_user(
+            username=username,
+            password=password,
+            role_name=initial_role,
+        )
+
+        self.console.access.wait_for_user_role(username, role_name=initial_role)
+
+        self.log(f"Changing {username} role from {initial_role} to {new_role}")
+        self.console.access.assign_role_to_user(username=username, role_name=new_role)
+
+        self.console.access.wait_for_user_role(username, role_name=new_role)
+
+        self.log("User role assignment test passed")

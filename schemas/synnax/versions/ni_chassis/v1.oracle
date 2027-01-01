@@ -1,0 +1,63 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/group/v2"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
+
+Key = v0.Key
+
+StatusDetails struct {
+    rack    rack.Key {
+        @doc value "is the key of the rack the chassis belongs to."
+    }
+    chassis Key      {
+        @doc value "is the key of the chassis."
+    }
+
+    @doc value "identifies the chassis and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the operational status of a chassis."
+}
+
+Chassis struct extends v0.Chassis {
+    key
+    handle        handle.Handle = "" {
+        @doc value """
+            names the chassis in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
+    name          resource.Name {
+        @doc value           "is a human-readable name for the chassis."
+        @validate min_length 1
+    }
+    resource_name
+    alias         string = "" {
+        @doc value """
+            is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
+            every scan, so it follows a rename. Empty when NI MAX has none.
+        """
+    }
+    model
+    status
+    group         group.Key?    {
+        @doc value "is the group the chassis sits in, if any."
+    }
+    project       project.Key?  {
+        @doc value """
+            is the project that holds the chassis. Absent when the chassis is global.
+        """
+    }
+}

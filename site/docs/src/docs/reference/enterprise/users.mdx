@@ -1,0 +1,549 @@
+---
+title: "Users"
+description:
+  "Register users, give each one a role, set passwords and API keys, and remove users.
+  Includes the permissions of each role."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Each person who uses a Synnax Core logs in as a user. Each user holds one role, and the
+role sets what the user can see and change. Only users with the **Owner** role can
+register, change, or delete users.
+
+Owners manage users on the **Users** page of Settings. Click <Icon.Settings /> in the
+top bar to open Settings, then select **Users**. Synnax Desktop has one user and no
+**Users** page.
+
+<Divider.Divider x />
+
+## Register a user
+
+1. Click **Register user** on the **Users** page, or run the "Register user" command.
+2. Enter the **Name** and select a **Role**.
+3. Optional: enter a **Username** and **Password**. Give both or neither. The Console
+   shows these fields only when the Core accepts passwords.
+4. Click **Register**.
+
+The **Sign-in** dialog then opens for the new user. Give the username and password to
+the person. To give a password later, see
+[create a first password](#create-a-first-password).
+
+<Video id="console/users/register" label="Register a user on the Users page" />
+
+<Divider.Divider x />
+
+## Change a role
+
+On the **Users** page, select a new role in the **Role** column of the user. The new
+role replaces the user's role at once. You cannot change your own role or the role of
+the root user.
+
+<Video
+  id="console/users/modal-change-role"
+  label="Change the role of a user on the Users page"
+/>
+
+<Divider.Divider x />
+
+## Rename a user
+
+On the **Users** page, right-click the user and select **Rename**. Rename changes the
+name that the Console shows, not the username. To rename yourself, go to the **Profile**
+page of Settings. To change a username, see [manage sign-in](#manage-sign-in).
+
+<Divider.Divider x />
+
+## Set a profile picture
+
+Every user can set their own picture. Other users see it beside the name of the user. A
+user with no picture shows their initials.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the **Profile** page of Settings.
+2. Click <Icon.Edit /> on the picture and pick a JPEG, PNG, WebP, or GIF file. If you
+   already have a picture, select **Upload new picture** first.
+3. Drag the picture to position it, zoom with the slider or the scroll wheel, and click
+   <Icon.RotateGroup.CW /> to rotate it. The square shows what other users will see.
+4. Click **Save**.
+
+To go back to your initials, click <Icon.Edit /> and select **Remove picture**. An Owner
+can remove the picture of another user: on the **Users** page, right-click the user and
+select **Remove picture**.
+
+If you log in through a provider, such as Google, the Core copies your picture from it
+at each login. A picture that you upload or remove yourself takes priority. To go back
+to the provider's picture, click <Icon.Edit /> and select **Use picture from provider**.
+If the provider has a picture of you, it appears at your next login through it.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+from pathlib import Path
+
+# Set your own picture:
+client.avatars.set(Path("me.jpg").read_bytes())
+
+# Read the picture of a user you retrieved. A user who never had one is left out.
+avatars = client.avatars.retrieve([jane.key])
+
+# Remove the picture of another user:
+client.avatars.remove(jane.key)
+
+# Use the picture from your provider again, from your next login:
+client.avatars.reset()
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { readFile } from "node:fs/promises";
+
+// Set your own picture:
+await client.avatars.set(new Uint8Array(await readFile("me.jpg")));
+
+// Read the picture of a user you retrieved. A user who never had one is left out.
+const avatars = await client.avatars.retrieve({ users: [jane.key] });
+
+// Remove the picture of another user:
+await client.avatars.remove({ user: jane.key });
+
+// Use the picture from your provider again, from your next login:
+await client.avatars.reset();
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The Core stores the largest centered square of the picture, 256 pixels wide. A file can
+be at most about 3 MB and 4096 pixels on a side. The Console makes a larger picture
+smaller before it uploads it.
+
+<Divider.Divider x />
+
+## Delete users
+
+1. On the **Users** page, select one or more users.
+2. Right-click and select **Delete**, then click **Delete** to confirm.
+
+You cannot delete yourself or the root user. Deleting a user ends all of that user's
+sessions at once.
+
+<Divider.Divider x />
+
+## Manage sign-in
+
+The **Sign-in** dialog sets the username and password of a user and holds the API keys
+of the user. It hides the **Password** section when the Core does not accept passwords.
+An Owner can open it for any user: on the **Users** page, right-click the user and
+select **Manage sign-in**. To set your own password or API keys, go to the **Profile**
+or **API keys** page of Settings.
+
+<Video
+  id="console/users/manage-credentials"
+  label="Set a password and create an API key in the sign-in dialog"
+/>
+
+### Create a first password
+
+For a user with no password, enter a **Username** and **Password** under **Password** in
+the **Sign-in** dialog, then click **Create password**.
+
+### Change a username
+
+Under **Password** in the **Sign-in** dialog, enter the new **Username** and click **Set
+username**.
+
+### Username rules
+
+A username follows the `UsernameCaseMapped` profile of
+[RFC 8265](https://www.rfc-editor.org/rfc/rfc8265):
+
+- It cannot contain spaces, control characters, or invisible characters.
+- It can have at most 64 characters.
+- Letter case does not count. `Alice` and `alice` are the same username, so the Core
+  refuses one when a different user has the other. You can log in with any case.
+
+The Core keeps the case that you type. It checks the rules when you create or change a
+username. A username from before these rules that breaks them still logs in, but only
+when you type it exactly.
+
+### Set a password
+
+1. In the **Sign-in** dialog, under **Password**, enter the **New password**. For your
+   own user, also enter the **Current password**.
+2. Click **Set password**.
+
+A new password ends every session that the old password opened. To reset a forgotten
+password, an Owner sets a new one.
+
+### Password rules
+
+A password must have at least 15 and at most 256 characters. It can hold any characters,
+spaces included.
+
+A password must not be a common one, such as `1q2w3e4r5t6y7u8i`, in any letter case. The
+Core has a built-in list of common passwords and does not use the network to check it.
+
+No Core setting changes these rules. The Core checks them when you set a password, also
+through an invite or for the root user. A password from before these rules that breaks
+them still logs in.
+
+### Invite a user
+
+An invite lets a person log in as a user for the first time, through a provider or with
+a new password. The Core makes invites when it accepts provider login, or when it
+accepts passwords and the user has no password yet.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. In the **Sign-in** dialog, under **Invite**, click **Create invite**.
+2. Click **Copy invite link** or **Copy code**. The Console does not show the invite
+   again.
+3. Send the link or the code to the person. The desktop Console needs the code.
+
+The dialog shows when the invite expires. Click **Replace invite** to make a new invite,
+or click **Revoke** to end it. The Console gives only a code, with no link, when the
+Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept passwords.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+# The search ranks users by the closest match, so check the result.
+found = client.users.retrieve(search_term="Jane Doe", limit=1)
+if len(found) == 0 or found[0].name != "Jane Doe":
+    raise ValueError("no user Jane Doe")
+jane = found[0]
+token, invite = client.auth.oidc.invites.create(jane.key)
+print(f"Send this code to Jane: {token}")
+print(f"The invite expires at {invite.expiry}")
+
+# To see the live invite of the user:
+live = client.auth.oidc.invites.retrieve([sy.user.resource_id(jane.key)])
+
+# To revoke the invite:
+client.auth.oidc.invites.delete(invite.key)
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { user } from "@synnaxlabs/client";
+
+// The search ranks users by the closest match, so check the result.
+const [jane] = await client.users.retrieve({ searchTerm: "Jane Doe", limit: 1 });
+if (jane == null || jane.name !== "Jane Doe") throw new Error("no user Jane Doe");
+const { token, invite } = await client.auth.oidc.invites.create(jane.key);
+console.log(`Send this code to Jane: ${token}`);
+console.log(`The invite expires at ${invite.expiry.toString()}`);
+
+// To see the live invite of the user:
+const [live] = await client.auth.oidc.invites.retrieve([user.resourceID(jane.key)]);
+
+// To revoke the invite:
+await client.auth.oidc.invites.delete(invite.key);
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
+
+  </Fragment>
+
+</Client.Tabs>
+
+An invite works one time and expires 24 hours after it is made. A new invite of a user
+ends the old one.
+
+### Create an API key
+
+A script or a Driver can log in with an API key instead of a password.
+
+1. In the **Sign-in** dialog, under **API keys**, click **Create key**.
+2. Enter a **Key name**.
+3. Under **Expiry**, pick when the key stops working: 30 days, 90 days (the default), 1
+   year, a custom date, or no expiry. When the Core sets
+   [`--api-key-max-lifetime`](/reference/enterprise/cli-reference#api-key-max-lifetime),
+   the dialog hides the presets past the limit, and **No expiry** becomes **As long as
+   allowed**. Under a limit shorter than 90 days, the dialog picks the longest preset
+   that fits, or **As long as allowed**.
+4. Click **Create**.
+5. Copy the key. The Core does not show it again.
+
+The key table shows when each key expires. The key acts as its user, with the same role.
+To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
+sessions. To delete one, right-click it, select **Delete**, and confirm.
+
+A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
+Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
+secret. The session and its streams stay open, and the client uses the new token for
+later logins. The old token works until the first login with the new token, so a client
+that loses the response can rotate again. The returned token is the only copy of the new
+secret, so save it where the old key was stored. The key that `sy login` saves does not
+change, so run `sy login` again.
+
+<Divider.Divider x />
+
+## Manage users from code
+
+Create a user with a role, then give it a password:
+
+<Client.Tabs
+  unavailable={{
+    console: 'See "Register a user" and "Set a password" for the Console steps.',
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+engineer = next(r for r in client.access.roles.retrieve() if r.name == "Engineer")
+user = client.users.create(name="Jane Doe", role=engineer.key)
+client.auth.passwords.create(
+    "jdoe",
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const roles = await client.access.roles.retrieve({});
+const engineer = roles.find((r) => r.name === "Engineer");
+if (engineer == null) throw new Error("the Core has no Engineer role");
+const jane = await client.users.create({ name: "Jane Doe", role: engineer.key });
+await client.auth.passwords.create({
+  subject: user.resourceID(jane.key),
+  username: "jdoe",
+  password: "their-new-password",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A user cannot log in until it has a password, an API key, or a provider link. To give
+users a different role, call `client.users.set_role(keys, role)` in Python or
+`client.users.setRole(keys, role)` in TypeScript. The new role replaces the role of each
+user. To change a username, call `client.users.change_username(key, username)` in Python
+or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
+`client.users.delete` with their keys.
+
+To stop a user from logging in without deleting them, call
+`client.users.set_disabled(key, True)` in Python or
+`client.users.setDisabled(key, true)` in TypeScript. The Core ends the user's sessions
+and open streams, and refuses each login. Their password, API keys, and provider links
+stay, and work again when you call it with false. You cannot disable the root user.
+
+Set the password of another user, or your own with your current password:
+
+<Client.Tabs unavailable={{ console: 'See "Set a password" for the Console steps.' }}>
+
+  <Fragment slot="python">
+
+```python
+client.auth.passwords.set(
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
+client.auth.passwords.set("your-new-password", current_password="your-password")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.auth.passwords.set({
+  subject: user.resourceID(jane.key),
+  password: "their-new-password",
+});
+await client.auth.passwords.set({
+  password: "your-new-password",
+  currentPassword: "your-password",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When you set your own password, the client goes on in a new session.
+
+To find old API keys, call `client.auth.api_keys.retrieve()` in Python or
+`client.auth.apiKeys.retrieve()` in TypeScript. Each key says who created it, when it
+was created, when it last rotated, and when it was last used. The Core stores the last
+use at most once an hour. While a client stays connected, its last use can be two days
+behind. A key with no last use has had none since the update to Synnax 0.63: older
+versions did not record it.
+
+To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
+`client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
+the Core allows unless you pass an expiry: a lifetime, such as
+`expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
+a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
+
+Invite a user to link a provider account or to set a first password. On a Core that
+accepts only passwords, the Core refuses an invite for a user that has a password, so
+the example invites a new user. On a Core that accepts provider accounts, you can also
+list and remove links. An invite works once, for 24 hours. The token is the only copy of
+its secret, so keep it private:
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+To invite a user, see [invite a user](#invite-a-user). In the **Sign-in** dialog of a
+user, **Provider accounts** lists the linked accounts. Click <Icon.Delete /> (**Unlink
+account**) next to an account to remove its link, then click **Unlink**.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+sam = client.users.create(name="Sam Roe", role=engineer.key)
+subjects = [sy.user.resource_id(sam.key)]
+
+token, invite = client.auth.oidc.invites.create(sam.key)
+pending = client.auth.oidc.invites.retrieve(subjects)
+client.auth.oidc.invites.delete(*(i.key for i in pending))
+
+links = client.auth.oidc.retrieve(subjects)
+client.auth.oidc.unlink(*(link.key for link in links))
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sam = await client.users.create({ name: "Sam Roe", role: engineer.key });
+const subjects = [user.resourceID(sam.key)];
+
+const { token, invite } = await client.auth.oidc.invites.create(sam.key);
+const pending = await client.auth.oidc.invites.retrieve(subjects);
+await client.auth.oidc.invites.delete(...pending.map((i) => i.key));
+
+const links = await client.auth.oidc.retrieve(subjects);
+await client.auth.oidc.unlink(...links.map((l) => l.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Removing a link ends its sessions. Leave out the subjects to list your own invites or
+links. A person usually links an account in a browser. A program that has the
+authorization code from the provider can call `client.auth.oidc.link(credentials)` in
+Python or TypeScript. It raises `ProviderLinked` in Python, or `ProviderLinkedError` in
+TypeScript, when you already have an account of the provider linked, and
+`AccountLinked`, or `AccountLinkedError`, when the account is linked to another user.
+
+You cannot delete a role that a user holds. First give its users a different role.
+
+<Divider.Divider x />
+
+## The root user
+
+A Core starts with one root user, `synnax` by default. The root user always has the
+**Owner** role. At each start, the Core:
+
+- Creates the root user from `--username` and `--password` if no user has that username.
+  If a user has it, the Core makes that user the root user with the **Owner** role.
+- Without `--password`, gives a new root user a random password. The Core writes it to
+  the `root-password` file in its data directory, which only the user that runs the Core
+  can read, and ends the log of its first start with the username and the path of the
+  file. Log in with it, change the root password, then delete the file. For a Core
+  service on Windows or macOS,
+  [`synnax service setup`](/reference/enterprise/cli-reference#service-setup) does both.
+  The file is not updated when the password changes. A Core with `--mem` prints the
+  password to standard error and writes no file.
+- With `--password`, sets the root password back to that value. A changed root password
+  then lasts only until the next start. The Core does not start when it must set a
+  password that breaks the [password rules](#password-rules). A value that breaks them
+  but is already the root password still works. The exception is a Core with `--fips`
+  whose root password has an Argon2id or bcrypt hash from an earlier version: start it
+  once without `--fips`, or set a password that follows the rules.
+- Logs a warning when the root password is `seldon`, the default of earlier versions.
+
+When you start the Core with a different `--username`, the previous root user stops
+being root but keeps the **Owner** role and its password. To remove it, delete it.
+
+<Note.Note variant="warning">
+  Do not change the username of the root user. At the next start, the Core creates a new
+  root user, and the renamed user keeps the **Owner** role.
+</Note.Note>
+
+Without `--password`, a root password that you [set](#set-a-password) lasts. With
+`--password`, change that setting instead, because each start sets the root password
+back to it. To recover a forgotten root password, restart the Core with a new
+`--password`. See the [CLI reference](/reference/enterprise/cli-reference#start).
+
+<Divider.Divider x />
+
+## Roles
+
+A Core has five roles. **All** means create, read, change, and delete.
+
+| Resources                                     | Owner | Engineer | Operator | Driver          | Viewer |
+| --------------------------------------------- | ----- | -------- | -------- | --------------- | ------ |
+| Channels                                      | All   | All      | Read     | Read            | Read   |
+| Ranges                                        | All   | All      | All      | All             | Read   |
+| Live data                                     | All   | All      | All      | Read and write  | Read   |
+| Drivers                                       | All   | All      | Read     | Read and change | Read   |
+| Devices, tasks, Arc automations, and statuses | All   | All      | Read     | All             | Read   |
+| Projects, visualizations, and labels          | All   | All      | Read     | None            | Read   |
+| Users and roles                               | All   | Read     | Read     | None            | Read   |
+
+- **Owner** -> runs the deployment and manages users.
+- **Engineer** -> sets up channels, hardware, automations, and visualizations.
+- **Operator** -> runs tests: writes live data to control hardware, and edits ranges. An
+  Operator cannot create visualizations. An Operator also cannot switch an EtherCAT
+  module to Synnax, turn off the DewesoftX filter, regenerate the OPC UA certificate of
+  a Driver, or browse the files on the computer of a Driver. The switch needs permission
+  to change the device. The other three need permission to change the Driver.
+- **Driver** -> given to each Driver, so a Driver can log in. It can read and change
+  every Driver, but cannot create or delete Drivers.
+- **Viewer** -> sees everything and changes nothing.
+
+Secrets and certificates have their own permissions, in a role that you make from code.
+Read access to a secret shows its name, never its value. A user needs it to make a
+connection use the secret, and to change the address, Driver, login, or TLS settings of
+a connection that uses it. A user also needs it to replace the content of a certificate
+that such a connection uses. Without it, the user can still rename the connection or the
+certificate. A certificate that holds a private key needs the same access as a secret.
+**Owner** and **Engineer** have all permissions on both.
+
+An upgrade from v0.60 or earlier gives each user that held no role a new **No access**
+role, which grants no permissions. A user that held several roles keeps the one that
+grants the most access.

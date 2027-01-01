@@ -1,0 +1,49 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { useResize } from "@synnaxlabs/lyra/hooks";
+import { box } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useEffect } from "react";
+
+import { Aether } from "@/aether";
+import { CSS } from "@/css";
+import { eraser } from "@/vis/eraser/aether";
+
+export interface UseProps {
+  aetherKey?: string;
+  enabled?: boolean;
+}
+
+export interface UseReturn {
+  erase: (region: box.Box) => void;
+}
+
+export const use = ({ aetherKey, enabled = true }: UseProps): UseReturn => {
+  const { setState } = Aether.useLifecycle({
+    aetherKey,
+    type: eraser.Eraser.TYPE,
+    schema: eraser.eraserStateZ,
+    initialState: { region: box.ZERO, enabled },
+  });
+  useEffect(() => setState((p) => ({ ...p, enabled })), [enabled]);
+  const erase = (region: box.Box) => setState((p) => ({ ...p, region }));
+  return { erase };
+};
+
+export interface EraserProps extends PropsWithChildren, Aether.ComponentProps {}
+
+export const Eraser = ({ aetherKey, children }: EraserProps): ReactElement => {
+  const { erase } = use({ aetherKey });
+  const ref = useResize(erase);
+  return (
+    <div ref={ref} className={CSS.cls(CSS.inheritDims())}>
+      {children}
+    </div>
+  );
+};

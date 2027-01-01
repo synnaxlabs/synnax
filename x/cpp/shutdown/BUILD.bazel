@@ -1,0 +1,47 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "shutdown",
+    srcs = select({
+        "@platforms//os:windows": ["windows.cpp"],
+        "//conditions:default": ["unix.cpp"],
+    }),
+    hdrs = ["shutdown.h"],
+    visibility = ["//visibility:public"],
+    deps = [],
+)
+
+cc_test(
+    name = "unix_test",
+    size = "small",
+    srcs = ["unix_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":shutdown",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "windows_test",
+    size = "small",
+    srcs = ["windows_test.cpp"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":shutdown",
+        "@googletest//:gtest_main",
+    ],
+)

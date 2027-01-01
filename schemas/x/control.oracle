@@ -1,0 +1,161 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "x/cpp/control"
+@go output  "x/go/control"
+@py output  "x/py/x/control"
+@ts output  "x/ts/src/control"
+
+Authority uint8 {
+    @doc value """
+        is a numeric value (0-255) representing the level of control authority a subject
+        has over a resource. Higher values indicate greater authority. The maximum value
+        of 255 represents absolute authority.
+    """
+}
+
+Concurrency enum {
+    exclusive = 0 {
+        @doc value "allows one subject to act on the resource at a time."
+    }
+    shared    = 1 {
+        @doc value "allows many subjects to act on the resource at once."
+    }
+
+    @doc value """
+        defines whether a resource can have multiple subjects acting on it at once.
+    """
+    @pb
+}
+
+Reference struct {
+    type string {
+        @doc value         "is the type of the record, such as task or user."
+        @validate required
+    }
+    key  string {
+        @doc value         "is the key of the record."
+        @validate required
+    }
+
+    @doc value "names a record that a subject points at, by its type and key."
+    @pb
+}
+
+Subject struct {
+    key    string     {
+        @doc value         """
+            identifies the subject. The Core makes it when a writer opens, and it only
+            tells subjects apart.
+        """
+        @validate required
+    }
+    name   string     {
+        @doc value         "is a human-readable name for the subject."
+        @validate required
+    }
+    group  uint32 = 0 {
+        @doc value """
+            is an optional identifier shared by subjects from the same logical group
+            (e.g., all writers from the same Driver rack).
+        """
+    }
+    source Reference? {
+        @doc value """
+            is what opened the writer, such as a schematic or a task, as the writer
+            tells it. A script has none.
+        """
+    }
+    owner  Reference? {
+        @doc value """
+            is the user or rack that logged in to open the writer. The Core fills it in,
+            and leaves it out for a writer of its own.
+        """
+    }
+
+    @doc value "is an entity that can hold control authority over a resource."
+    @pb
+}
+
+WriterSubject struct {
+    name   string = "" {
+        @doc value """
+            is a human-readable name for the subject. When it is empty, the Core names
+            the subject after the login that opens the writer.
+        """
+    }
+    group  uint32 = 0 {
+        @doc value """
+            is an optional identifier shared by subjects from the same logical group
+            (e.g., all writers from the same Driver rack).
+        """
+    }
+    source Reference? {
+        @doc value """
+            is what opens the writer, such as a schematic or a task. A script has none.
+            The Core lets one writer of a task control a channel at a time.
+        """
+    }
+
+    @doc value """
+        is what a writer tells about its control subject when it opens. The Core adds
+        the key and the owner.
+    """
+    @pb
+}
+
+State struct<R> {
+    subject   Subject   {
+        @doc value "is the entity controlling the resource."
+    }
+    resource  R         {
+        @doc value "is the resource being controlled."
+    }
+    authority Authority {
+        @doc value """
+            is the level of control authority the subject has over the resource.
+        """
+    }
+
+    @doc value         """
+        represents the state of control over a resource at a point in time, capturing
+        who controls what and with how much authority.
+    """
+    @ts concrete_types
+}
+
+Transfer struct<R extends comparable> {
+    from State<R>? {
+        @doc value "is the previous authority holder. Null on initial acquire."
+    }
+    to   State<R>? {
+        @doc value "is the new authority holder. Null on release."
+    }
+
+    @doc value """
+        represents a transfer of control over a resource. It is represented as a
+        transition from one state to another over the same resource.
+
+        If From is nil, the entity was uncontrolled before the transfer. If To is nil,
+        the resource is uncontrolled after the transfer.
+
+        If both From and To are nil, no transfer occurred. If both From and To are not
+        nil, and their subject keys or authorities differ, a transfer occurred.
+    """
+    @ts hand
+}
+
+Update struct<R extends comparable> {
+    transfers Transfer<R>[] {
+        @doc value "is the list of control transfers that occurred in this update."
+    }
+
+    @doc value "represents a batch of control transfers that occurred atomically."
+    @ts hand
+}

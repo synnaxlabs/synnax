@@ -1,0 +1,106 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/sift/task/Stream.css";
+
+import type { Synnax } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Status as PStatus } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
+import type { FC } from "react";
+
+import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
+import {
+  deployStreamConfigZ,
+  PROGRESS_KEY_PREFIX,
+  STREAM_SCHEMAS,
+  STREAM_TYPE,
+  type StreamSchemas,
+} from "@/feature/sift/task/types";
+import { CSS } from "@/platform/css";
+import { Label } from "@/platform/label";
+import { Task } from "@/platform/task";
+
+const path = deep.path<Task.Values<StreamSchemas>>();
+
+const Properties = () => (
+  <Asset.Destination
+    path={path.config.asset}
+    environmentPath={path.config.device}
+    grow
+  />
+);
+
+const Progress = () => {
+  const key = PForm.useFieldValue(path.key);
+  const progress = PStatus.useResult({ key: `${PROGRESS_KEY_PREFIX}${key}` }).data;
+  if (progress == null) return null;
+  return (
+    <PForm.Section title="Progress">
+      <Flex.Box x justify="between" align="start">
+        <Status.Summary status={progress} center={false} />
+        <Text.Text x>
+          <Telem.Text.TimeSpanSince el="span" level="p" color="gray" format="semantic">
+            {progress.time}
+          </Telem.Text.TimeSpanSince>
+          <Icon.Time color={9} />
+        </Text.Text>
+      </Flex.Box>
+    </PForm.Section>
+  );
+};
+
+const Form: FC = () => (
+  <div className={CSS.B("sift-stream")}>
+    <Channels.Field path={path.config.channels} />
+    <PForm.Sections className={CSS.BE("sift-stream", "details")}>
+      <PForm.Section title="Runs">
+        <PForm.Field
+          path={path.config.labels}
+          label="Labels"
+          helpText="A range with one of these labels becomes a Sift run"
+        >
+          {({ value, onChange, preview }) => (
+            <Label.SelectMultiple
+              value={value}
+              onChange={onChange}
+              preview={preview}
+              full="x"
+            />
+          )}
+        </PForm.Field>
+      </PForm.Section>
+      <Progress />
+    </PForm.Sections>
+  </div>
+);
+
+const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (
+  client: Synnax,
+  config,
+) => {
+  if (config.device == null) throw new Error("Select an environment for the task");
+  const env = await client.sift.environments.retrieve({ key: config.device });
+  return [config, env.rack];
+};
+
+export const Stream = Task.wrapForm({
+  Properties,
+  Form,
+  schemas: STREAM_SCHEMAS,
+  deployConfigZ: deployStreamConfigZ,
+  type: STREAM_TYPE,
+  onConfigure,
+});

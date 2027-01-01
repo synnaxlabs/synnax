@@ -1,0 +1,14 @@
+{
+  "extends": "@synnaxlabs/tsconfig/base.json",
+  "compilerOptions": { "composite": true, "types": ["node"] },
+  "include": [
+    "index.ts",
+    "index.spec.ts",
+    "browsers.ts",
+    "browsers.spec.ts",
+    "compiler.ts",
+    "compiler.spec.ts",
+    "eslint.config.ts",
+    "rules/**/*"
+  ]
+}

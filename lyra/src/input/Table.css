@@ -1,0 +1,301 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A control beside a table can line up with its box through these. */
+:root {
+    --pluto-input-table-gutter-width: 5rem;
+    --pluto-input-table-action-width: 5rem;
+}
+
+/* A table wider than its container scrolls. A scroll box clips an outset ring, so
+   rings in it draw inset. */
+.lyra-input__table-scroll {
+    --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+/* A ruled grid. The data cells join into one box with shared lines. Row labels and
+   remove buttons sit outside it. */
+.lyra-input__table {
+    width: 100%;
+
+    /* The table takes the width its columns need, past which its container scrolls. */
+    min-width: var(--pluto-input-table-width);
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+
+    --pluto-input-table-width: calc(
+        var(--pluto-input-table-columns-width) + var(--pluto-input-table-action-width)
+    );
+
+    /* Inner lines are separators. The outer edge is a control border, as on inputs. */
+    --pluto-table-line: var(--pluto-gray-l6);
+    --pluto-table-edge: var(--pluto-gray-l7);
+
+    /* A corner cell curves inside the box edge. */
+    --pluto-table-cell-radius: calc(
+        var(--pluto-border-radius-tiny) - var(--pluto-border-width)
+    );
+
+    &:has(> colgroup > .lyra-input__table-gutter) {
+        --pluto-input-table-width: calc(
+            var(--pluto-input-table-columns-width) +
+                var(--pluto-input-table-action-width) +
+                var(--pluto-input-table-gutter-width)
+        );
+    }
+
+    /* Columns that all declare a width keep it, so the table does not stretch. */
+    &.lyra--sized {
+        width: var(--pluto-input-table-width);
+    }
+
+    & .lyra-input__table-action {
+        width: var(--pluto-input-table-action-width);
+    }
+
+    & th,
+    & td {
+        padding: 0;
+        vertical-align: middle;
+        font-weight: unset;
+    }
+
+    &:has(tbody tr) tfoot td {
+        padding-top: 1rem;
+    }
+
+    /* The header row matches the add button's small height, so the field's label
+       centers on the first line. */
+    & thead th {
+        text-align: left;
+        height: var(--pluto-height-small);
+    }
+
+    & th:last-child,
+    & td:last-child {
+        width: var(--pluto-input-table-action-width);
+        text-align: center;
+    }
+
+    /* Matches the gutter's gap, so the remove button clears the box edge. */
+    & tbody td:last-child {
+        padding-left: 1rem;
+    }
+
+    /* Headings sit over the cell text, which shadow inputs inset. */
+    & thead th:not(.lyra-input__table-gutter) {
+        padding-left: 1.5rem;
+    }
+
+    /* A read-only cell keeps the inset of an editable one, so its text stays under its
+       heading. */
+    & tbody .lyra-input.lyra-btn--preview .lyra-input__preview-value {
+        padding: 0 1.5rem;
+    }
+
+    & .lyra-input__table-gutter {
+        width: var(--pluto-input-table-gutter-width);
+        padding-right: 1rem;
+
+        & > .lyra-text:not(.lyra-input__table-handle) {
+            justify-content: flex-end;
+            margin-left: auto;
+            text-align: right;
+        }
+    }
+
+    & :is(thead, tbody) :is(th, td):not(:last-child, .lyra-input__table-gutter) {
+        border-right: var(--pluto-border-width) solid var(--pluto-table-line);
+        border-bottom: var(--pluto-border-width) solid var(--pluto-table-line);
+    }
+
+    /* The box edge: the first and last data cell of each row, the top row, and the
+       last row. Without headings, the first row is the top row. */
+    &
+        :is(thead, tbody)
+        tr
+        > :is(
+            :first-child:not(.lyra-input__table-gutter),
+            .lyra-input__table-gutter + *
+        ) {
+        border-left: var(--pluto-border-width) solid var(--pluto-table-edge);
+    }
+
+    & thead th.lyra-input__table-last,
+    & tbody td.lyra-input__table-last {
+        border-right-color: var(--pluto-table-edge);
+    }
+
+    & thead th:not(:last-child, .lyra-input__table-gutter),
+    &:not(:has(thead))
+        tbody
+        tr:first-child
+        > :is(th, td):not(:last-child, .lyra-input__table-gutter) {
+        border-top: var(--pluto-border-width) solid var(--pluto-table-edge);
+    }
+
+    & tbody tr:last-child > :is(th, td):not(:last-child, .lyra-input__table-gutter) {
+        border-bottom-color: var(--pluto-table-edge);
+    }
+
+    /* Cells carry the input fill, so the grid reads as one input. */
+    & tbody td:not(:last-child) {
+        background: var(--pluto-fill-rest);
+    }
+
+    /* A cell's content fills it, whether a bare input or a container. Top alignment
+       stops a control with no text from leaving a line gap under it. */
+    & tbody td:not(:last-child) > * {
+        width: 100%;
+        border-radius: 0;
+        vertical-align: top;
+    }
+
+    /* The box corners. A cell input in a corner curves with it. */
+    & tbody tr:last-child > td.lyra-input__table-last {
+        border-bottom-right-radius: var(--pluto-border-radius-tiny);
+
+        & > *,
+        & .lyra-btn--shadow {
+            border-bottom-right-radius: var(--pluto-table-cell-radius);
+        }
+    }
+
+    & thead tr > th.lyra-input__table-last,
+    &:not(:has(thead)) tbody tr:first-child > td.lyra-input__table-last {
+        border-top-right-radius: var(--pluto-border-radius-tiny);
+
+        & > *,
+        & .lyra-btn--shadow {
+            border-top-right-radius: var(--pluto-table-cell-radius);
+        }
+    }
+
+    &
+        tbody
+        tr:last-child
+        > :is(
+            :first-child:not(.lyra-input__table-gutter),
+            .lyra-input__table-gutter + *
+        ) {
+        border-bottom-left-radius: var(--pluto-border-radius-tiny);
+
+        & > *,
+        & .lyra-btn--shadow {
+            border-bottom-left-radius: var(--pluto-table-cell-radius);
+        }
+    }
+
+    &
+        thead
+        tr
+        > :is(
+            :first-child:not(.lyra-input__table-gutter),
+            .lyra-input__table-gutter + *
+        ),
+    &:not(:has(thead))
+        tbody
+        tr:first-child
+        > :is(
+            :first-child:not(.lyra-input__table-gutter),
+            .lyra-input__table-gutter + *
+        ) {
+        border-top-left-radius: var(--pluto-border-radius-tiny);
+
+        & > *,
+        & .lyra-btn--shadow {
+            border-top-left-radius: var(--pluto-table-cell-radius);
+        }
+    }
+
+    /* A cell control takes the cell variant, wrapped or not. It draws its border on the
+       grid line, so focus and hover frame the whole cell. The focused cell stays above
+       its neighbors. */
+    & tbody .lyra-btn--shadow {
+        border-width: 0;
+        border-radius: 0;
+        outline: var(--pluto-border-width) solid var(--pluto-btn-border-color);
+        outline-offset: 0;
+        transition:
+            var(--pluto-btn-transition),
+            outline-color 0.15s ease-in-out;
+
+        &:focus-within {
+            z-index: 2;
+        }
+    }
+
+    /* A marked cell keeps its frame at rest, above its unfocused neighbors. */
+    &
+        tbody
+        :is(.lyra-input, .lyra-btn--shadow):is(
+            .lyra--status-error,
+            .lyra--status-warning
+        ):not(:focus-within) {
+        z-index: 1;
+    }
+
+    & tbody :is(.lyra-input, .lyra-btn--shadow).lyra--status-error {
+        --pluto-border-color: var(--pluto-error-z);
+        --pluto-hover-border-color: var(--pluto-error-p1);
+    }
+
+    & tbody :is(.lyra-input, .lyra-btn--shadow).lyra--status-warning {
+        --pluto-border-color: var(--pluto-warning-z);
+        --pluto-hover-border-color: var(--pluto-warning-p1);
+    }
+
+    /* The frame shows the status, so the value keeps the normal text color. */
+    &
+        tbody
+        .lyra-input:is(.lyra--status-error, .lyra--status-warning):not(
+            .lyra--disabled
+        ) {
+        color: var(--pluto-text-color);
+    }
+
+    & .lyra-input__table-gutter > .lyra-input__table-handle {
+        margin-left: auto;
+        cursor: grab;
+    }
+
+    /* A line on the grid shows where a dragged row lands. */
+    &
+        tbody
+        tr:is(.lyra-input__table-row--above, .lyra-input__table-row--below)
+        > td:not(:last-child) {
+        position: relative;
+    }
+
+    & tbody tr.lyra-input__table-row--above > td:not(:last-child)::before,
+    & tbody tr.lyra-input__table-row--below > td:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        height: calc(2 * var(--pluto-border-width));
+        background: var(--pluto-primary-z);
+    }
+
+    & tbody tr.lyra-input__table-row--above > td:not(:last-child)::before {
+        top: calc(-1 * var(--pluto-border-width));
+    }
+
+    & tbody tr.lyra-input__table-row--below > td:not(:last-child)::after {
+        bottom: calc(-1 * var(--pluto-border-width));
+    }
+}

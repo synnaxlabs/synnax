@@ -1,0 +1,46 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Lint - Buildifier
+
+on:
+  workflow_call:
+  workflow_dispatch:
+concurrency:
+  group:
+    buildifier-${{ github.workflow }}-${{ github.event.merge_group.head_sha ||
+    github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# The proxy drops streams at times, so a failed fetch falls back to the source.
+env:
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Install Buildifier
+        run: go install github.com/bazelbuild/buildtools/buildifier@latest
+
+      - name: Run Buildifier
+        run: buildifier --lint=warn --mode=check -r .

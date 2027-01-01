@@ -1,0 +1,53 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-tooltip {
+    --pluto-status-inset: 0rem;
+
+    position: fixed;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    background: var(--pluto-gray-l2);
+    border: var(--pluto-border);
+    border-color: var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius-small);
+    box-shadow: var(--pluto-shadow-overlay);
+    padding: 1rem 1.5rem;
+
+    /* A fixed box shrinks to the room left at its position, so a move would resize
+       it. Its width depends on its content and the window alone. */
+    width: max-content;
+    max-width: min(70rem, 100vw);
+
+    /* A long name with no spaces, such as a record name, wraps inside the box. */
+    overflow-wrap: anywhere;
+    animation: lyra-tooltip-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* The tooltip's gray-l2 fill swallows the default chip fill. */
+    --pluto-keycap-bg: color-mix(in srgb, var(--pluto-gray-l11) 12%, transparent);
+
+    .lyra-text {
+        font-weight: 350;
+    }
+
+    &.lyra--closing {
+        opacity: 0;
+    }
+}
+
+@keyframes lyra-tooltip-in {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+}

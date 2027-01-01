@@ -1,0 +1,71 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
+import { Channel } from "@/feature/channel";
+import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
+import { ICD } from "@/feature/icd";
+import { LabJack } from "@/feature/labjack";
+import { LinePlot } from "@/feature/lineplot";
+import { Link } from "@/feature/link";
+import { Log } from "@/feature/log";
+import { Logix } from "@/feature/logix";
+import { Modbus } from "@/feature/modbus";
+import { NI } from "@/feature/ni";
+import { Project } from "@/feature/project";
+import { Range } from "@/feature/range";
+import { RTSP } from "@/feature/rtsp";
+import { Schematic } from "@/feature/schematic";
+import { Serial } from "@/feature/serial";
+import { Table } from "@/feature/table";
+import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { Video } from "@/feature/video";
+import { WebSocket } from "@/feature/websocket";
+import { Session } from "@/session";
+
+const DEPS = Link.createWebDeps();
+
+const useLinks = (): void => {
+  Link.useDeep(
+    {
+      arc: Arc.useLink(),
+      channel: Channel.useLink(),
+      ethercat_slave: EtherCAT.Slave.useLink(),
+      http_server: HTTP.Server.useLink(),
+      icd: ICD.useLink(),
+      labjack_device: LabJack.Device.useLink(),
+      lineplot: LinePlot.useLink(),
+      log: Log.useLink(),
+      logix_controller: Logix.Controller.useLink(),
+      modbus_server: Modbus.Server.useLink(),
+      ni_device: NI.Device.useLink(),
+      project: Project.useLink(),
+      range: Range.useLink(),
+      rtsp_camera: RTSP.Camera.useLink(),
+      schematic: Schematic.useLink(),
+      serial_port: Serial.Port.useLink(),
+      table: Table.useLink(),
+      task: Task.useLink(),
+      tcp_server: TCP.Server.useLink(),
+      udp_socket: UDP.Socket.useLink(),
+      video: Video.useLink(),
+      websocket_server: WebSocket.Server.useLink(),
+      can_bus: CAN.Bus.useLink(),
+    },
+    DEPS,
+  );
+};
+
+/** Opens the link in the address of the page. Does nothing in a desktop app. */
+export const useDeep: () => void =
+  Session.Runtime.ENGINE === "tauri" ? () => {} : useLinks;

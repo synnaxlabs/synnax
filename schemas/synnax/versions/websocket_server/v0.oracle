@@ -1,0 +1,115 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/group/v2"
+import "schemas/synnax/versions/http_auth/v0"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/handle/v0"
+import "schemas/x/versions/http/v0"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a WebSocket server."
+}
+
+StatusDetails struct {
+    rack      rack.Key {
+        @doc value "is the key of the rack the server belongs to."
+    }
+    server    Key      {
+        @doc value "is the key of the server."
+    }
+    connected bool = false {
+        @doc value "is true when a task on the server holds an open connection to it."
+    }
+
+    @doc value "identifies the server and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a server."
+}
+
+Server struct {
+    key              Key = create {
+        @doc value "uniquely identifies the server."
+        @key
+    }
+    handle           handle.Handle = "" {
+        @doc value """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
+    rack             rack.Key          {
+        @doc value "is the key of the rack whose Driver connects to the server."
+    }
+    name             resource.Name     {
+        @doc value           "is a human-readable name for the server."
+        @validate min_length 1
+    }
+    transport        tls.Transport = tls {
+        @doc value """
+            is how the Driver connects to the server: over TLS with wss://, or in plain
+            text with ws://.
+        """
+    }
+    address          net.Address       {
+        @doc value """
+            is the address of the server. An absent port takes 443 over TLS and 80 in
+            plain text.
+        """
+    }
+    path             http.Path = "" {
+        @doc value """
+            is the path of the URL that the Driver connects to. Empty requests /.
+        """
+    }
+    query            http.QueryParam[] = [] {
+        @doc value "are the query parameters of the URL that the Driver connects to."
+    }
+    auth             http_auth.Auth = none {
+        @doc value "holds the credentials that the Driver sends when it connects."
+    }
+    headers          http.Header[] = [] {
+        @doc value """
+            are the headers that the Driver sends when it connects, such as
+            Sec-WebSocket-Protocol for a subprotocol.
+        """
+    }
+    max_message_size uint32 = 16777216 {
+        @doc value """
+            is the largest message, in bytes, that the Driver reads from the server. It
+            also bounds the messages that wait to be read. The Driver drops a larger
+            message and warns.
+        """
+    }
+    status           Status?           {
+        @doc value  "is the current connection status of the server."
+        @go marshal omit
+    }
+    group            group.Key?        {
+        @doc value "is the group the server sits in, if any."
+    }
+    project          project.Key?      {
+        @doc value """
+            is the project that holds the server. Absent when the server is global.
+        """
+    }
+
+    @doc value     "is a WebSocket server that a rack's Driver connects to."
+    @go entry      "websocket_server"
+    @go marshal
+    @go migrate
+    @resource type "websocket_server"
+}

@@ -1,0 +1,109 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-arrow {
+    /* Symbol containers give each svg a 2px stroke. A fill-based icon draws none. */
+    .lyra-icon[fill="currentColor"] {
+        stroke-width: 0;
+    }
+
+    /* The box turns with its ports. Each press area turns back, since its clip follows
+       the side that the port faces on the screen. */
+    &.lyra--location-top {
+        transform: rotate(-90deg);
+
+        .react-flow__handle::before {
+            transform: rotate(90deg);
+        }
+    }
+
+    &.lyra--location-bottom {
+        transform: rotate(90deg);
+
+        .react-flow__handle::before {
+            transform: rotate(-90deg);
+        }
+    }
+
+    &.lyra--location-left {
+        transform: rotate(180deg);
+
+        .lyra-text,
+        .lyra-icon,
+        .react-flow__handle::before {
+            transform: rotate(180deg);
+        }
+    }
+
+    .wrapper {
+        display: inline-block;
+        filter: url("#goo");
+
+        .outline {
+            --off-page-color: var(--pluto-symbol-display);
+            --off-page-text-color: var(--pluto-symbol-contrast);
+
+            background-color: var(--off-page-color);
+            padding: 1px;
+            clip-path: polygon(
+                0 0,
+                calc(100% - 2rem) 0,
+                100% 50%,
+                calc(100% - 2rem) 100%,
+                0 100%
+            );
+
+            .bg {
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+                clip-path: polygon(
+                    0 0,
+                    calc(100% - 2rem) 0,
+                    calc(100% - 2px) 50%,
+                    calc(100% - 2rem) 100%,
+                    0 100%
+                );
+                margin-top: 1px;
+                margin-bottom: 1px;
+                margin-left: 1px;
+                padding: 0.5rem 2.5rem 0.5rem 1rem;
+                background-color: var(--pluto-gray-l0);
+                width: calc(100% - 1px);
+                height: calc(100% - 2px);
+            }
+        }
+    }
+}
+
+.pluto-arrow.pluto--linked .wrapper .outline .bg {
+    background-color: var(--off-page-color);
+    color: var(--off-page-text-color);
+
+    * {
+        color: inherit;
+    }
+}
+
+.pluto-symbol__container:not(.lyra--editable) .pluto-arrow.pluto--linked {
+    cursor: pointer;
+}
+
+.pluto-symbol__container:not(.lyra--editable)
+    .pluto-arrow.pluto--linked:hover
+    .wrapper {
+    filter: brightness(1.2);
+}
+
+.pluto-off-page-reference__goo-defs {
+    visibility: hidden;
+    position: absolute;
+}

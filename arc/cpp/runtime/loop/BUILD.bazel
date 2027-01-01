@@ -1,0 +1,100 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+config_setting(
+    name = "nilinuxrt",
+    values = {"define": "platform=nilinuxrt"},
+)
+
+cc_library(
+    name = "loop",
+    srcs = select({
+        "@platforms//os:linux": ["loop_linux.cpp"],
+        "@platforms//os:macos": ["loop_darwin.cpp"],
+        "@platforms//os:windows": ["loop_windows.cpp"],
+    }),
+    hdrs = ["loop.h"] + select({
+        "@platforms//os:linux": ["loop_linux.h"],
+        "@platforms//os:macos": ["loop_darwin.h"],
+        "@platforms//os:windows": ["loop_windows.h"],
+    }),
+    defines = select({
+        ":nilinuxrt": ["SYNNAX_NILINUXRT"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "@platforms//os:linux": ["-lpthread"],
+        "@platforms//os:windows": ["winmm.lib"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/log",
+        "//x/cpp/loop",
+        "//x/cpp/notify",
+        "//x/cpp/telem",
+        "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log",
+    ],
+)
+
+cc_test(
+    name = "loop_test",
+    srcs = ["loop_test.cpp"],
+    deps = [
+        ":loop",
+        "//x/cpp/breaker",
+        "//x/cpp/notify",
+        "//x/cpp/testutil",
+        "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log:scoped_mock_log",
+        "@googletest//:gtest_main",
+    ] + select({
+        "@platforms//os:linux": ["//x/cpp/testutil:syscall"],
+        "//conditions:default": [],
+    }),
+)
+
+# Holds the specs of the loop that need no timing bound, so CI can run them under
+# TSan.
+cc_test(
+    name = "race_test",
+    srcs = ["race_test.cpp"],
+    deps = [
+        ":loop",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_bench",
+    timeout = "long",
+    srcs = ["timing_bench.cpp"],
+    # Measures wait timing with every core busy, so it only runs when named.
+    tags = [
+        "manual",
+        "no-asan",
+    ],
+    deps = [
+        ":loop",
+        "//arc/cpp/runtime/testutil",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/queue",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)

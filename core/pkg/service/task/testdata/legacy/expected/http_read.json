@@ -1,0 +1,169 @@
+{
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "device": "c3b9901b-8448-58f0-a15c-432daabfca0d",
+  "endpoints": [
+    {
+      "disabled": false,
+      "icd": "http_read",
+      "key": "ep-read-get",
+      "messages": [
+        {
+          "bindings": [
+            {
+              "channel": 10010,
+              "field": "fixture_http_timestamp",
+              "name": ""
+            },
+            {
+              "channel": 10020,
+              "field": "fixture_http_mode",
+              "name": ""
+            }
+          ],
+          "disabled_bindings": [
+            {
+              "channel": 10030,
+              "field": "fixture_http_pressure",
+              "name": ""
+            }
+          ],
+          "message": "GET /api/v1/fixtureTelemetry response"
+        }
+      ],
+      "request": {
+        "bindings": [
+          {
+            "field": "xApiKey",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-api-key-123"
+            }
+          },
+          {
+            "field": "siteId",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-site-7"
+            }
+          },
+          {
+            "field": "verbose",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "true"
+            }
+          }
+        ],
+        "disabled_bindings": [],
+        "http": {
+          "idempotent": true,
+          "method": "GET",
+          "parameters": [
+            {
+              "key": "xApiKey",
+              "location": "header",
+              "name": "xApiKey"
+            },
+            {
+              "key": "siteId",
+              "location": "query",
+              "name": "siteId"
+            },
+            {
+              "key": "verbose",
+              "location": "query",
+              "name": "verbose"
+            }
+          ],
+          "path": "/api/v1/fixtureTelemetry"
+        },
+        "message": "GET /api/v1/fixtureTelemetry",
+        "payload": {
+          "delimiter": ",",
+          "fields": [],
+          "format": "text",
+          "prefix": ""
+        }
+      }
+    },
+    {
+      "disabled": false,
+      "icd": "http_read",
+      "key": "ep-read-post",
+      "messages": [
+        {
+          "bindings": [
+            {
+              "channel": 10040,
+              "field": "fixture_http_temperature",
+              "name": ""
+            }
+          ],
+          "disabled_bindings": [],
+          "message": "POST /api/v1/fixtureQuery response"
+        }
+      ],
+      "request": {
+        "bindings": [
+          {
+            "field": "xRequestSource",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture"
+            }
+          },
+          {
+            "field": "limitCount",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "25"
+            }
+          }
+        ],
+        "disabled_bindings": [],
+        "http": {
+          "idempotent": true,
+          "method": "POST",
+          "parameters": [
+            {
+              "key": "xRequestSource",
+              "location": "header",
+              "name": "xRequestSource"
+            },
+            {
+              "key": "limitCount",
+              "location": "query",
+              "name": "limitCount"
+            }
+          ],
+          "path": "/api/v1/fixtureQuery"
+        },
+        "message": "POST /api/v1/fixtureQuery",
+        "payload": {
+          "fields": [
+            {
+              "default": "fixture-42",
+              "enum_values": [],
+              "key": "deviceId",
+              "name": "deviceId",
+              "offset": 0,
+              "pointer": "/deviceId",
+              "scale": 1,
+              "type": "string",
+              "units": ""
+            }
+          ],
+          "format": "json"
+        }
+      }
+    }
+  ],
+  "nan_fill_enabled": false,
+  "rate": 2.5
+}

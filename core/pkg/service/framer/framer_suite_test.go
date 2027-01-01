@@ -1,0 +1,70 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package framer_test
+
+import (
+	"context"
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestFramer(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Service Framer Suite", SuiteConfig())
+}
+
+var (
+	node         testutil.Node
+	channelSvc   *channel.Service
+	channelGraph *calcgraph.Graph
+	framerSvc    *framer.Service
+	validCfg     framer.ServiceConfig
+)
+
+// newFramerConfig opens the label, status, and channel services backing a framer
+// Service on n and returns a valid framer.ServiceConfig. It is used both to build the
+// shared suite-level service and to spin up isolated services within individual specs
+// (e.g. to exercise Close without conflicting with the shared service's control update
+// channel).
+func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig {
+	GinkgoHelper()
+	svcs := framertestutil.OpenServices(ctx, n)
+	return framer.ServiceConfig{
+		DB:           n.DB,
+		Framer:       n.Framer,
+		Channel:      svcs.Channel,
+		Calculation:  svcs.Calculation,
+		ChannelGraph: svcs.ChannelGraph,
+	}
+}
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node = testutil.NewNode(ctx)
+	validCfg = newFramerConfig(ctx, node)
+	channelSvc = validCfg.Channel
+	channelGraph = validCfg.ChannelGraph
+	framerSvc = MustOpen(framer.OpenService(ctx, validCfg))
+})
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

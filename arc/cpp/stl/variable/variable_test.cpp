@@ -1,0 +1,580 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
+
+#include "arc/cpp/ir/ir.h"
+#include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/runtime/testutil/stamps.h"
+#include "arc/cpp/stl/testutil/testutil.h"
+#include "arc/cpp/stl/variable/variable.h"
+
+namespace arc::stl::variable {
+
+using testutil::make_node;
+using testutil::param;
+
+/// @brief builds a variable node "v" with a value-carrying param and a feeder
+/// node "f" edged into its second param.
+static ir::IR register_ir(const types::Kind kind, x::json::json initial) {
+    ir::IR prog;
+    prog.nodes.push_back(
+        make_node("f", "feeder", {}, {param(ir::default_output_param, kind)})
+    );
+    prog.nodes.push_back(make_node(
+        "v",
+        "variable",
+        {param("value", kind, std::move(initial)), param("f1", kind)},
+        {param(ir::default_output_param, kind)}
+    ));
+    prog.edges.emplace_back(
+        ir::Handle{"f", ir::default_output_param},
+        ir::Handle{"v", "f1"},
+        ir::EdgeKind::Continuous
+    );
+    return prog;
+}
+
+/// @brief builds a variable node "v" fed by a dispatcher stand-in "d" on value,
+/// with sel fed from a register stand-in "selsrc".
+static ir::IR expr_read_ir() {
+    ir::IR prog;
+    prog.nodes.push_back(
+        make_node("d", "d", {}, {param(ir::default_output_param, types::Kind::I64)})
+    );
+    // The real lowering feeds sel from the register, a variable node, so sel
+    // keeps its fires-on-fresh rearm rule and does not replay on Reset.
+    prog.nodes.push_back(make_node(
+        "selsrc",
+        "stateful_variable",
+        {},
+        {param(ir::default_output_param, types::Kind::U32)}
+    ));
+    prog.nodes.push_back(make_node(
+        "v",
+        "variable",
+        {param("value", types::Kind::I64), param("sel", types::Kind::U32)},
+        {param(ir::default_output_param, types::Kind::I64)}
+    ));
+    prog.edges.emplace_back(
+        ir::Handle{"d", ir::default_output_param},
+        ir::Handle{"v", "value"},
+        ir::EdgeKind::Continuous
+    );
+    prog.edges.emplace_back(
+        ir::Handle{"selsrc", ir::default_output_param},
+        ir::Handle{"v", "sel"},
+        ir::EdgeKind::Continuous
+    );
+    return prog;
+}
+
+/// @brief builds a variable node "v" fed by a dispatcher stand-in "d" and no
+/// sel input.
+static ir::IR sole_derivation_ir() {
+    ir::IR prog;
+    prog.nodes.push_back(
+        make_node("d", "d", {}, {param(ir::default_output_param, types::Kind::I64)})
+    );
+    prog.nodes.push_back(make_node(
+        "v",
+        "variable",
+        {param("value", types::Kind::I64)},
+        {param(ir::default_output_param, types::Kind::I64)}
+    ));
+    prog.edges.emplace_back(
+        ir::Handle{"d", ir::default_output_param},
+        ir::Handle{"v", "value"},
+        ir::EdgeKind::Continuous
+    );
+    return prog;
+}
+
+/// @brief owns an IR and the state built from it. Both outlive every node handed
+/// out, so a Program must stay put for the test's duration.
+class Program {
+    ir::IR prog;
+    std::shared_ptr<runtime::state::State> state;
+
+public:
+    explicit Program(ir::IR prog):
+        prog(std::move(prog)), state(testutil::open_state(this->prog)) {}
+
+    Program(const Program &) = delete;
+    Program &operator=(const Program &) = delete;
+
+    runtime::state::Node node(const std::string &key) {
+        return ASSERT_NIL_P(this->state->node(key));
+    }
+
+    /// @returns the node that a variable module creates from ir_node over "v".
+    std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
+    create(const ir::Node &ir_node) {
+        Module module;
+        return module.create(
+            runtime::node::Config(this->prog, ir_node, this->node("v"))
+        );
+    }
+};
+
+/// @brief writes data and a second-precision timestamp to a node's first output.
+template<typename T>
+static void
+emit(const runtime::state::Node &n, T value, const x::telem::Timestamp seconds) {
+    *n.output(0) = x::telem::Series(std::vector<T>{std::move(value)});
+    *n.output_time(0) = x::telem::Series(seconds);
+    n.mark_fresh(0);
+}
+
+/// @brief writes one sample of data and one timestamp for each value to a node's
+/// first output.
+static void emit_all(
+    const runtime::state::Node &n,
+    const std::vector<int64_t> &values,
+    const std::vector<x::telem::Timestamp> &stamps
+) {
+    *n.output(0) = x::telem::Series(values);
+    *n.output_time(0) = x::telem::Series(stamps);
+    n.mark_fresh(0);
+}
+
+/// @brief returns a second-precision timestamp.
+static x::telem::Timestamp seconds(const int64_t v) {
+    return x::telem::Timestamp(v * x::telem::SECOND);
+}
+
+/// @brief returns a context recording the output ordinals a node marks changed.
+static runtime::node::Context mark_context(std::vector<size_t> &marked) {
+    return runtime::node::Context{
+        .cycle = {.elapsed = x::telem::SECOND},
+        .mark_changed = [&marked](const size_t i) { marked.push_back(i); },
+        .report_error = [](const x::errors::Error &) {},
+        .reserve_stamps = runtime::testutil::reserve_stamps(),
+    };
+}
+
+/// @brief expects one distinct, increasing timestamp for each sample of v's output.
+static void expect_a_stamp_per_sample(const runtime::state::Node &v) {
+    const auto &data = v.output(0);
+    const auto &time = v.output_time(0);
+    ASSERT_EQ(time->size(), data->size());
+    for (size_t i = 1; i < time->size(); i++)
+        EXPECT_GT(
+            time->at<x::telem::Timestamp>(static_cast<int>(i)),
+            time->at<x::telem::Timestamp>(static_cast<int>(i - 1))
+        );
+}
+
+/// @brief creates a node of the given type over "v" with a declared initial of 42.
+static std::unique_ptr<runtime::node::Node>
+make_register(Program &p, const std::string &node_type) {
+    auto
+        ir_node = make_node("v", node_type, {param("value", types::Kind::I64, 42)}, {});
+    return ASSERT_NIL_P(p.create(ir_node));
+}
+
+/// @brief the register program over "v", with the outputs that a node marks.
+class RegisterTest : public ::testing::Test {
+protected:
+    Program p{register_ir(types::Kind::I64, 42)};
+    std::vector<size_t> marked;
+    runtime::node::Context ctx = mark_context(marked);
+};
+
+using RegisterStatefulTest = RegisterTest;
+
+class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(SymbolShapeTest, HandlesTheInternalFlowSymbol) {
+    const Module module;
+    EXPECT_TRUE(module.handles(GetParam()));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Variable,
+    SymbolShapeTest,
+    ::testing::Values(symbol_name, stateful_symbol_name),
+    [](const ::testing::TestParamInfo<std::string> &info) { return info.param; }
+);
+
+TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
+    const Module module;
+    EXPECT_TRUE(module.handles(symbol_name));
+    EXPECT_TRUE(module.handles(stateful_symbol_name));
+    EXPECT_FALSE(module.handles("constant"));
+}
+
+TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto ir_node = make_node("v", "unknown", {}, {});
+    ASSERT_OCCURRED_AS_P(p.create(ir_node), x::errors::NOT_FOUND);
+}
+
+TEST(VariableModuleTest, CreatesANodeForAValueInitializedVariable) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto
+        ir_node = make_node("v", "variable", {param("value", types::Kind::I64, 1)}, {});
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
+}
+
+TEST(VariableModuleTest, CreatesANodeForAValueInitializedStatefulVariable) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto ir_node = make_node(
+        "v",
+        "stateful_variable",
+        {param("value", types::Kind::I64, 1)},
+        {}
+    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
+}
+
+TEST(VariableModuleTest, CreatesANodeForAnEdgeFedVariable) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto ir_node = make_node("v", "variable", {param("f0", types::Kind::I64)}, {});
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
+}
+
+TEST(VariableModuleTest, CreatesANodeForAVariableWithNoInputs) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto ir_node = make_node("v", "variable", {}, {});
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
+}
+
+TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
+    Program p(register_ir(types::Kind::I64, 42));
+    auto ir_node = make_node(
+        "v",
+        "stateful_variable",
+        {param("f0", types::Kind::I64)},
+        {}
+    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
+}
+
+TEST_F(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
+    const auto n = make_register(p, "variable");
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), std::vector<int64_t>{42});
+    EXPECT_EQ(v.output_time(0)->size(), 1);
+}
+
+TEST_F(RegisterTest, DoesNotReEmitWithoutNewData) {
+    const auto n = make_register(p, "variable");
+    ASSERT_NIL(n->next(ctx));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 1);
+}
+
+TEST_F(RegisterTest, EmitsAFeedersValue) {
+    const auto n = make_register(p, "variable");
+    ASSERT_NIL(n->next(ctx));
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 2);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+TEST_F(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
+    const auto n = make_register(p, "variable");
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+/// @brief it should not return to a value that a newer write replaced.
+TEST_F(RegisterTest, DropsThePendingValuesThatANewerOneReplaces) {
+    const auto n = make_register(p, "stateful_variable");
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+/// @brief it should stamp each sample of a feeder's value, so a reader can pair each
+/// sample with its timestamp.
+TEST_F(RegisterTest, StampsEachSampleOfAFeedersValue) {
+    const auto n = make_register(p, "variable");
+    emit_all(p.node("f"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
+TEST_F(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
+    const auto n = make_register(p, "variable");
+    ASSERT_NIL(n->next(ctx));
+    const auto f = p.node("f");
+    emit(f, int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    f.output(0)->set(0, int64_t(9));
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+TEST(RegisterScopedTest, RestoresTheInitialValueOnReset) {
+    Program p(register_ir(types::Kind::I64, 42));
+    const auto n = make_register(p, "variable");
+    runtime::node::Context ctx{};
+    n->reset(ctx);
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), std::vector<int64_t>{42});
+    EXPECT_EQ(v.output_time(0)->size(), 1);
+}
+
+TEST(RegisterScopedTest, DoesNotDoubleEmitTheInitialValueOnNextAfterReset) {
+    Program p(register_ir(types::Kind::I64, 42));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_register(p, "variable");
+    n->reset(ctx);
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_TRUE(marked.empty());
+}
+
+TEST(RegisterScopedTest, SupersedesAPendingFeederValueOnReset) {
+    Program p(register_ir(types::Kind::I64, 42));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_register(p, "variable");
+    emit(p.node("f"), int64_t(99), seconds(10));
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_TRUE(marked.empty());
+}
+
+TEST(RegisterScopedTest, RestoresTheInitialValueOnScopeReEntry) {
+    Program p(register_ir(types::Kind::I64, 42));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_register(p, "variable");
+    n->reset(ctx);
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
+}
+
+TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
+    Program p(register_ir(types::Kind::I64, 42));
+    const auto n = make_register(p, "variable");
+    runtime::node::Context ctx{};
+    n->reset(ctx);
+    p.node("v").output(0)->set(0, int64_t(9));
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
+}
+
+TEST_F(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
+    const auto n = make_register(p, "stateful_variable");
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
+}
+
+TEST_F(RegisterStatefulTest, PersistsItsValueAcrossReset) {
+    const auto n = make_register(p, "stateful_variable");
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+TEST_F(RegisterStatefulTest, LeavesPendingFeederValuesConsumableAfterReset) {
+    const auto n = make_register(p, "stateful_variable");
+    emit(p.node("f"), int64_t(7), seconds(10));
+    n->reset(ctx);
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+/// @brief it should stay a register when its first input has no value.
+TEST_F(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
+    const auto ir_node = make_node(
+        "v",
+        "stateful_variable",
+        {param("f0", types::Kind::I64)},
+        {}
+    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
+    emit(p.node("f"), int64_t(7), seconds(10));
+    n->reset(ctx);
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
+    Program p(register_ir(types::Kind::String, "hello"));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    auto ir_node = make_node(
+        "v",
+        "variable",
+        {param("value", types::Kind::String, "hello")},
+        {}
+    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
+    emit(p.node("f"), std::string("world"), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"world"});
+    n->reset(ctx);
+    EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
+}
+
+/// @brief creates the deref node over "v" for an edge-fed value param.
+static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
+    auto ir_node = make_node("v", "variable", {param("value", types::Kind::I64)}, {});
+    return ASSERT_NIL_P(p.create(ir_node));
+}
+
+/// @brief the deref node over "v" in expr_read_ir, with the outputs it marks.
+class ExprReadTest : public ::testing::Test {
+protected:
+    Program p{expr_read_ir()};
+    std::vector<size_t> marked;
+    runtime::node::Context ctx = mark_context(marked);
+    std::unique_ptr<runtime::node::Node> n = make_expr_read(p);
+};
+
+using ExprReadResetTest = ExprReadTest;
+
+TEST_F(ExprReadTest, EmitsTheDispatchersValue) {
+    emit(p.node("d"), int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
+}
+
+TEST_F(ExprReadTest, ReEmitsAnUnchangedRecompute) {
+    emit(p.node("d"), int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    emit(p.node("d"), int64_t(5), seconds(20));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 2)
+        << "a fresh recompute fires even when the value is unchanged";
+    emit(p.node("d"), int64_t(6), seconds(30));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 3);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{6});
+}
+
+TEST_F(ExprReadTest, AbsorbsTheValueArrivingWithARePoint) {
+    emit(p.node("d"), int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    emit(p.node("selsrc"), uint32_t(1), seconds(20));
+    emit(p.node("d"), int64_t(9), seconds(20));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 1) << "the re-point's own recompute must not fire";
+    emit(p.node("d"), int64_t(11), seconds(30));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 2);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{11});
+}
+
+TEST_F(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
+    emit(p.node("selsrc"), uint32_t(1), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_TRUE(marked.empty());
+    emit(p.node("d"), int64_t(9), seconds(20));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0})
+        << "the dispatcher only emits data-driven values";
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{9});
+}
+
+/// @brief it should stamp each sample of the dispatcher's value, so a reader can pair
+/// each sample with its timestamp.
+TEST(ExprReadSoleDerivationTest, StampsEachSampleOfTheDispatchersValue) {
+    Program p(sole_derivation_ir());
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_expr_read(p);
+    emit_all(p.node("d"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
+TEST_F(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
+    const auto d = p.node("d");
+    emit(d, int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    d.output(0)->set(0, int64_t(9));
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
+}
+
+/// @brief it should emit the sole derivation when no sel input exists.
+TEST(ExprReadSoleDerivationTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
+    Program p(sole_derivation_ir());
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_expr_read(p);
+    emit(p.node("d"), int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
+}
+
+TEST_F(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
+    emit(p.node("selsrc"), uint32_t(0), seconds(5));
+    n->reset(ctx);
+    emit(p.node("d"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
+TEST_F(ExprReadResetTest, CoalescesValuesReplayedByReset) {
+    emit(p.node("d"), int64_t(5), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    n->reset(ctx);
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 1);
+    emit(p.node("d"), int64_t(6), seconds(20));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked.size(), 2);
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{6});
+}
+
+TEST_F(ExprReadResetTest, KeepsSelConsumedAcrossReset) {
+    emit(p.node("selsrc"), uint32_t(1), seconds(10));
+    emit(p.node("d"), int64_t(9), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_TRUE(marked.empty());
+    n->reset(ctx);
+    emit(p.node("d"), int64_t(11), seconds(20));
+    // A replayed sel would count as a re-point and swallow the 11.
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{11});
+}
+
+}

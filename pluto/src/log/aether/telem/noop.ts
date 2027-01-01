@@ -1,0 +1,34 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { destructor, observe } from "@synnaxlabs/x";
+
+import type { LogEntry, LogSource, LogSourceSpec } from "@/log/aether/telem/types";
+import { telem } from "@/telem/aether";
+
+export class NoopLogSource implements LogSource {
+  static readonly TYPE = "noop-log-source";
+
+  value(): telem.Result<LogEntry[]> {
+    return telem.success([]);
+  }
+
+  cleanup(): void {}
+
+  onChange(_handler: observe.Handler<void>): destructor.Destructor {
+    return () => {};
+  }
+}
+
+export const noopLogSourceSpec: LogSourceSpec = {
+  type: NoopLogSource.TYPE,
+  props: {},
+  variant: "source",
+  valueType: "log",
+};

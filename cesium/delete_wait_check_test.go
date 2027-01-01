@@ -1,0 +1,187 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// waitCheckOpen opens and runs a database on fs. It returns the database and a
+// function that stops and closes it once, which a DeferCleanup also calls.
+func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+	GinkgoHelper()
+	db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
+	stop := StartRun(db.Run)
+	closeDB := sync.OnceFunc(func() {
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	})
+	DeferCleanup(closeDB)
+	return db, closeDB
+}
+
+// waitCheckWrite commits values to key and seconds to its index.
+func waitCheckWrite(
+	ctx context.Context,
+	db *cesium.DB,
+	index, key cesium.ChannelKey,
+	values telem.Series,
+	seconds ...telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Expect(commitOn(
+		ctx, db, index, seconds[0]*telem.SecondTS,
+		testutil.Types(withIndex(index, key, values.DataType)...),
+		telem.MultiFrame([]cesium.ChannelKey{index, key}, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			values,
+		}),
+	)).To(Succeed())
+}
+
+// waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its
+// own, and sends its error.
+func waitCheckDelete(
+	ctx context.Context,
+	db *cesium.DB,
+	keys []cesium.ChannelKey,
+	start, end telem.TimeStamp,
+) <-chan error {
+	done := make(chan error, 1)
+	tr := telem.TimeRange{Start: start * telem.SecondTS, End: end * telem.SecondTS}
+	go func() { done <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
+	return done
+}
+
+// waitCheckValues returns the int32 or int64 samples of key.
+func waitCheckValues(
+	ctx context.Context,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+) []int64 {
+	GinkgoHelper()
+	var out []int64
+	for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series {
+		if s.DataType == telem.Int32T {
+			for _, v := range s.Unmarshal[int32]() {
+				out = append(out, int64(v))
+			}
+		} else {
+			out = append(out, s.Unmarshal[int64]()...)
+		}
+	}
+	return out
+}
+
+var _ = Describe("Check: a delete in flight on a key", func() {
+	const (
+		idx   = cesium.ChannelKey(1)
+		data  = cesium.ChannelKey(2)
+		other = cesium.ChannelKey(3)
+		idx2  = cesium.ChannelKey(4)
+	)
+	var (
+		disk    *fstestutil.Interceptor
+		db      *cesium.DB
+		closeDB func()
+	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(
+		func() { DeferCleanup(func() { disk, db, closeDB = nil, nil, nil }) },
+	)
+	BeforeEach(func(ctx SpecContext) {
+		disk = fstestutil.Intercept(xfs.NewMem())
+		db, closeDB = waitCheckOpen(ctx, disk)
+	})
+
+	DescribeTable("Should cut a key that a channel Delete and a create replaced while "+
+		"the delete waited as the new channel, or fail with channel not found",
+		func(ctx SpecContext, again testutil.Channel, values telem.Series) {
+			waitCheckWrite(ctx, db, idx, other, telem.NewSeries([]int64{10, 11, 12}),
+				10, 11, 12)
+			// The first delete holds its claim of other at its first segment read.
+			held := disk.Hold(nth(1, segmentRead))
+			first := waitCheckDelete(ctx, db, []cesium.ChannelKey{other}, 11, 12)
+			Eventually(held.Held).Should(BeClosed())
+			// The second delete reads data, which has no samples, then waits for the
+			// first on other.
+			second := waitCheckDelete(ctx, db, []cesium.ChannelKey{data, other}, 14, 15)
+			Consistently(second).
+				WithTimeout(200 * time.Millisecond).
+				ShouldNot(Receive())
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Eventually(func() error {
+				w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{again.Index, data},
+					Clock:    again.Index,
+					Start:    13 * telem.SecondTS,
+					Types: testutil.Types(testutil.Channel{
+						Key:      again.Index,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}, again),
+				})
+				if err != nil {
+					return err
+				}
+				return w.Close(ctx)
+			}).Should(Succeed())
+			waitCheckWrite(ctx, db, again.Index, data, values, 13, 14, 15, 16, 17)
+			Expect(second).ToNot(Receive())
+			held.Release()
+			Eventually(first).Should(Receive(BeNil()))
+			var err error
+			Eventually(second).Should(Receive(&err))
+			want := []int64{13, 15, 16, 17}
+			if err != nil {
+				Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+				want = []int64{13, 14, 15, 16, 17}
+			}
+			Expect(waitCheckValues(ctx, db, data)).To(Equal(want))
+			closeDB()
+			reopened, _ := waitCheckOpen(ctx, disk)
+			Expect(waitCheckValues(ctx, reopened, data)).To(Equal(want))
+		},
+		Entry(
+			"of another data type",
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int32T},
+			telem.NewSeries([]int32{13, 14, 15, 16, 17}),
+		),
+		Entry(
+			"on another index",
+			testutil.Channel{Key: data, Index: idx2, DataType: telem.Int64T},
+			telem.NewSeries([]int64{13, 14, 15, 16, 17}),
+		),
+	)
+
+	It("Should commit a writer past the range of the delete", func(ctx SpecContext) {
+		waitCheckWrite(ctx, db, idx, data, telem.NewSeries([]int64{10, 11, 12, 13}),
+			10, 11, 12, 13)
+		held := disk.Hold(nth(1, segmentRead))
+		deleted := waitCheckDelete(ctx, db, []cesium.ChannelKey{data}, 11, 12)
+		Eventually(held.Held).Should(BeClosed())
+		waitCheckWrite(ctx, db, idx, data, telem.NewSeries([]int64{20, 21}), 20, 21)
+		held.Release()
+		Eventually(deleted).Should(Receive(BeNil()))
+		Expect(waitCheckValues(ctx, db, data)).To(Equal([]int64{10, 12, 13, 20, 21}))
+	})
+})

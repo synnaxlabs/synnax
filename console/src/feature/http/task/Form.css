@@ -1,0 +1,37 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-task-configure--http_read,
+.console-task-configure--http_write {
+    .console-panes {
+        --console-list-width: 300px;
+    }
+
+    .console-endpoint-details {
+        overflow-y: var(--pluto-scrollbar-overflow);
+
+        .console-endpoint-form {
+            padding: var(--console-details-padding);
+            padding-right: calc(
+                var(--console-details-padding) - var(--pluto-scrollbar-width)
+            );
+        }
+
+        .console-request-body {
+            min-height: 12rem;
+            font-family: var(--pluto-code-font-family);
+        }
+    }
+
+    .console-rate-input {
+        max-width: 20rem;
+    }
+}

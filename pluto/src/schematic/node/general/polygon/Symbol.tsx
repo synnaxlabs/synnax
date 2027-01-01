@@ -1,0 +1,61 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import type { ReactElement } from "react";
+
+import { Color } from "@/color";
+import { Shell } from "@/schematic/node/common/shell";
+import { Polygon, sideLengthOfWidth } from "@/schematic/node/general/polygon/Primitive";
+import type { NodeProps } from "@/schematic/node/spec";
+
+export const Symbol = (props: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
+  const { onConfigChange, config } = props;
+  const {
+    label: _label,
+    places: _places,
+    orientation = "left",
+    strokeColor,
+    fillColor,
+    ...rest
+  } = config;
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return (
+    <Shell.Shell
+      {...props}
+      grid={{
+        keepAspectRatio: true,
+        orientation,
+        onRotate: onConfigChange,
+        resizeValue: { label: "Side length", value: config.sideLength },
+        onResize: ({ width }) =>
+          onConfigChange({
+            sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
+          }),
+      }}
+    >
+      <Polygon
+        orientation={orientation}
+        strokeColor={stroke}
+        fillColor={fill}
+        {...rest}
+      />
+    </Shell.Shell>
+  );
+};
+
+/** Renders the polygon in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  strokeColor,
+  fillColor,
+  ...rest
+}: schematic.PolygonNodeConfig): ReactElement => {
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return <Polygon {...rest} strokeColor={stroke} fillColor={fill} />;
+};

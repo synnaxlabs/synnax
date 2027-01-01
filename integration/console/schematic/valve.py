@@ -1,0 +1,81 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+
+from console.schematic.symbol import Properties, Symbol
+
+
+class Valve(Symbol):
+    """Schematic valve symbol"""
+
+    def __init__(
+        self,
+        *,
+        label: str,
+        state_channel: str | None = None,
+        command_channel: str | None = None,
+        show_control_icon: bool = True,
+        activation_delay: float | None = None,
+        symbol_type: str = "Gate",
+    ):
+        """Initialize a valve symbol with configuration.
+
+        :param label: Display label for the symbol
+        :param state_channel: Channel name for valve state. Defaults to no channel.
+        :param command_channel: Channel name for valve commands. Defaults to no
+            channel.
+        :param show_control_icon: Whether to show the control icon (optional)
+        :param activation_delay: Milliseconds the valve must be held before it actuates
+            (optional)
+        :param symbol_type: The name of the symbol in the toolbar (default: "Gate")
+        """
+        super().__init__(label=label, symbol_type=symbol_type)
+        self.state_channel = state_channel
+        self.command_channel = command_channel
+        self.show_control_icon = show_control_icon
+        self.activation_delay = activation_delay
+
+    def _apply_properties(self) -> None:
+        """Apply valve configuration after being added to schematic."""
+        self.set_properties(
+            state_channel=self.state_channel,
+            command_channel=self.command_channel,
+            show_control_icon=self.show_control_icon,
+            activation_delay=self.activation_delay,
+        )
+
+    def set_properties(
+        self,
+        *,
+        state_channel: str | None = None,
+        command_channel: str | None = None,
+        show_control_icon: bool | None = None,
+        activation_delay: float | None = None,
+    ) -> None:
+        """Set the channels of the valve's state and its click settings."""
+        if state_channel is not None or command_channel is not None:
+            self.bind_state(channel=state_channel, command=command_channel)
+        if show_control_icon is None and activation_delay is None:
+            return
+        self.open_form_tab("control")
+        if activation_delay is not None:
+            self.layout.fill_input_field("Delay", str(activation_delay))
+            self.page.keyboard.press("Enter")
+        if show_control_icon is not None:
+            self.layout.set_toggle("Control icon", show_control_icon)
+
+    def get_properties(self) -> Properties:
+        """Get the channels of the valve's state and its control icon."""
+        state_channel, command_channel = self.state_channels()
+        self.open_form_tab("control")
+        return {
+            "state_channel": state_channel,
+            "command_channel": command_channel,
+            "show_control_icon": self.layout.get_toggle("Control icon"),
+        }

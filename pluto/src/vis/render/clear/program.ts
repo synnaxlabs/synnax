@@ -1,0 +1,52 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { UnexpectedError } from "@synnaxlabs/client";
+
+import FRAG_SHADER from "@/vis/render/clear/frag.glsl?raw";
+import VERT_SHADER from "@/vis/render/clear/vert.glsl?raw";
+import type { GLContext } from "@/vis/render/GLContext";
+import { GLProgram } from "@/vis/render/GLProgram";
+
+const POSITIONS = new Float32Array([0, 0, 0, 0, 0, 0]);
+
+/**
+ * Draws a colorless, zero-area triangle. WebGL on Windows does not clear a scissored
+ * region on `gl.clear`. A draw call must replace the framebuffer contents, and this
+ * program makes that call.
+ */
+export class Program extends GLProgram {
+  private readonly vao: WebGLVertexArrayObject;
+
+  constructor(ctx: GLContext) {
+    super(ctx, VERT_SHADER, FRAG_SHADER);
+    const { gl } = ctx;
+    const buffer = gl.createBuffer();
+    if (buffer == null) throw new UnexpectedError(`webgl: failed to create buffer`);
+    const vao = gl.createVertexArray();
+    if (vao == null)
+      throw new UnexpectedError(`webgl: failed to create vertex array object`);
+    this.vao = vao;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, POSITIONS, gl.STATIC_DRAW);
+    const positionAttr = gl.getAttribLocation(this.prog, "a_position");
+    gl.enableVertexAttribArray(positionAttr);
+    gl.vertexAttribPointer(positionAttr, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+
+  exec(): void {
+    const { gl } = this.renderCtx;
+    gl.bindVertexArray(this.vao);
+    this.setAsActive();
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+  }
+}

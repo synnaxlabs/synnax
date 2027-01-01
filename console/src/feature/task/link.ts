@@ -1,0 +1,21 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { task } from "@synnaxlabs/client";
+
+import type { Link } from "@/platform/link";
+import { Panel } from "@/platform/panel";
+
+export const useLink = (): Link.Handler => {
+  const open = Panel.useOpenResourceAsync();
+  return async ({ client, key }) => {
+    const retrieved = await client.tasks.retrieve({ key });
+    await open(task.resourceID(retrieved.key));
+  };
+};

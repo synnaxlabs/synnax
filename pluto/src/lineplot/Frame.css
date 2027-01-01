@@ -1,0 +1,39 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-line-plot {
+    /* stylelint-disable-next-line declaration-no-important -- the plot sits flush
+       whatever padding its host sets */
+    padding: 0 !important;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* A y axis's drop highlight runs the frame's full height, so it covers the end tick
+   labels and meets the x axis's highlight at a clean corner. */
+.pluto-line-plot .pluto-y-axis[data-droppable]::before {
+    inset: calc(-1 * var(--pluto-line-plot-top)) 0
+        calc(-1 * var(--pluto-line-plot-bottom));
+}
+
+/* With no y axis highlighted, an x axis's highlight runs the frame's full width to
+   cover its end tick labels. */
+.pluto-line-plot:not(:has(.pluto-y-axis[data-droppable]))
+    .pluto-x-axis[data-droppable]::before {
+    inset: 0 calc(-1 * var(--pluto-line-plot-right)) 0
+        calc(-1 * var(--pluto-line-plot-left));
+}
+
+.pluto-line-plot__viewport {
+    grid-area: plot-start / plot-start / plot-end / plot-end;
+}

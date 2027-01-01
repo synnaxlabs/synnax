@@ -1,0 +1,105 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-readout {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    flex-grow: 0;
+
+    /* The content and its units. */
+    & .pluto-readout__reading {
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        min-height: 0;
+
+        /* The radius inside the readout's border. "inherit" here would restyle the
+           whole readout on each frame of the box's color transition. */
+        border-radius: calc(var(--pluto-border-radius) - var(--pluto-border-width));
+        background: var(--pluto-readout-fill, transparent);
+    }
+
+    &.pluto-symbol--stripped .pluto-readout__reading {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+
+    & .pluto-readout__strip {
+        flex: none;
+        height: var(--pluto-symbol-strip-height);
+        border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
+        border-radius: 0 0 calc(var(--pluto-border-radius) - var(--pluto-border-width))
+            calc(var(--pluto-border-radius) - var(--pluto-border-width));
+        overflow: hidden;
+    }
+
+    &.pluto--colored .pluto-readout__strip {
+        border-top-color: var(--pluto-symbol-display);
+    }
+
+    & .pluto-readout__content {
+        display: flex;
+        flex-grow: 1;
+        align-items: center;
+        justify-content: center;
+
+        /* The canvas centers text in this box, so it fills the height of the readout. */
+        align-self: stretch;
+        padding: 0 1.5rem;
+
+        /* Lets a preview fade its text instead of widening the box. */
+        min-width: 0;
+
+        /* A word shows in the gray of the canvas number unless it has its own color. */
+        --pluto-text-color: var(--pluto-gray-l11);
+
+        & > * {
+            min-width: 0;
+        }
+    }
+
+    /* Every name lays out in one cell, so the box is as wide as the longest. */
+    & .pluto-readout__content--named {
+        display: grid;
+        justify-items: center;
+        white-space: nowrap;
+
+        & > * {
+            grid-area: 1 / 1;
+        }
+    }
+
+    & .pluto-readout__names {
+        height: 0;
+        visibility: hidden;
+
+        &::after {
+            content: attr(data-names);
+            white-space: pre;
+        }
+    }
+
+    /* The width of a number holds the padding of the content, so it covers it. */
+    & .pluto-readout__number {
+        flex-grow: 1;
+        place-self: stretch;
+        margin: 0 -1.5rem;
+    }
+
+    & .pluto-readout__units {
+        display: flex;
+        align-items: center;
+        height: 100%;
+        padding: 0 1rem;
+        text-align: center;
+    }
+}

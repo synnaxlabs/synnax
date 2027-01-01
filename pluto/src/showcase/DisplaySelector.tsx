@@ -1,0 +1,63 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
+import { strings } from "@synnaxlabs/x";
+
+import { DISPLAY } from "@/showcase/constants";
+
+interface DisplaySelectorProps {
+  display: (typeof DISPLAY)[number][];
+  setDisplay: (display: (typeof DISPLAY)[number][]) => void;
+}
+
+export const DisplaySelector = ({ display, setDisplay }: DisplaySelectorProps) => {
+  const handleSelectAll = () => setDisplay([...DISPLAY]);
+  const handleClearAll = () => setDisplay([]);
+
+  return (
+    <Flex.Box y gap="small">
+      <Flex.Box x gap="small" align="center">
+        <Text.Text level="p" weight={500}>
+          Select Components:
+        </Text.Text>
+        <Button.Button
+          variant="text"
+          size="small"
+          onClick={handleSelectAll}
+          disabled={display.length === DISPLAY.length}
+        >
+          Select All
+        </Button.Button>
+        <Button.Button
+          variant="text"
+          size="small"
+          onClick={handleClearAll}
+          disabled={display.length === 0}
+        >
+          Clear All
+        </Button.Button>
+        <Text.Text level="small" style={{ opacity: 0.6 }}>
+          {display.length} of {DISPLAY.length} selected
+        </Text.Text>
+      </Flex.Box>
+
+      <Select.Buttons multiple value={display} onChange={setDisplay}>
+        {DISPLAY.map((d) => (
+          <Select.Item key={d} itemKey={d}>
+            {strings.capitalize(d)}
+          </Select.Item>
+        ))}
+      </Select.Buttons>
+    </Flex.Box>
+  );
+};

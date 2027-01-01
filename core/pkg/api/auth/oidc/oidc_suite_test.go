@@ -1,0 +1,193 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package oidc_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+)
+
+func TestOIDC(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "API Auth OIDC Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	services    authtestutil.Services
+	db          *gorp.DB
+	authSvc     *auth.Service
+	passwordSvc *password.Service
+	apiKeySvc   *apikey.Service
+	rbacSvc     *rbac.Service
+	userSvc     *user.Service
+	rackSvc     *rack.Service
+	oidcSvc     *oidc.Service
+	inviteSvc   *invite.Service
+	clock       *timetestutil.Clock
+	provider    *testutil.Provider
+	apiSvc      *apioidc.Service
+	// pictures receives the link of each login whose picture the Core copies.
+	pictures = make(chan oidc.Link, 1024)
+	// These handlers run their routes as the API layer binds them.
+	linkOIDC          freighter.UnaryHandler[apioidc.LinkRequest, apioidc.LinkResponse]
+	retrieveOIDCLinks freighter.UnaryHandler[
+		apioidc.RetrieveRequest,
+		apioidc.RetrieveResponse,
+	]
+	unlinkOIDC   freighter.UnaryHandler[apioidc.UnlinkRequest, struct{}]
+	createInvite freighter.UnaryHandler[
+		apioidc.CreateInviteRequest,
+		apioidc.CreateInviteResponse,
+	]
+	retrieveInvites freighter.UnaryHandler[
+		apioidc.RetrieveInvitesRequest,
+		apioidc.RetrieveInvitesResponse,
+	]
+	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
+	createKey     func(context.Context, resource.ID) string
+	root          user.User
+	creds         = auth.Credentials{
+		Username: "api-oidc-suite-root",
+		Password: "synnax-password",
+	}
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	services = authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, userSvc = services.Password, services.User
+	apiKeySvc, rbacSvc, rackSvc = services.APIKey, services.RBAC, services.Rack
+	provider = testutil.NewProvider()
+	DeferCleanup(provider.Close)
+	clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+	inviteSvc = MustOpen(invite.OpenService(ctx, invite.ServiceConfig{
+		DB:    db,
+		Clock: clock,
+	}))
+	oidcSvc = MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
+		DB:          db,
+		User:        userSvc,
+		NewUserRole: rbacSvc.Builtin.ViewerKey,
+		Providers: []oidc.Provider{
+			{
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
+			},
+			{Name: "closed", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
+		},
+		CopyPicture: func(l oidc.Link, _ oidc.Account) { pictures <- l },
+	}))
+	StartRun(oidcSvc.Run)
+	authSvc = services.OpenAuth(ctx, oidcSvc)
+	createKey = services.CreateKey
+	apiSvc = newService(authSvc)
+	binder := services.NewBinder()
+	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
+	retrieveOIDCLinks = bind.Read(binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		req apioidc.RetrieveRequest,
+	) (apioidc.RetrieveResponse, error) {
+		return apiSvc.Retrieve(ctx, snap, req)
+	})
+	unlinkOIDC = bind.Write(binder, apiSvc.Unlink)
+	createInvite = bind.Write(binder, apiSvc.CreateInvite)
+	retrieveInvites = bind.Read(binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		req apioidc.RetrieveInvitesRequest,
+	) (apioidc.RetrieveInvitesResponse, error) {
+		return apiSvc.RetrieveInvites(ctx, snap, req)
+	})
+	deleteInvites = bind.Write(binder, apiSvc.DeleteInvites)
+})
+
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
+func newService(svc *auth.Service) *apioidc.Service {
+	GinkgoHelper()
+	return MustSucceed(apioidc.NewService(apioidc.ServiceConfig{
+		Auth:         svc,
+		OIDC:         oidcSvc,
+		Invite:       inviteSvc,
+		Password:     passwordSvc,
+		RootUsername: configuredRoot,
+		Session: MustSucceed(session.NewService(session.ServiceConfig{
+			DB:       db,
+			Auth:     svc,
+			Password: passwordSvc,
+			User:     userSvc,
+			Throttle: MustSucceed(throttle.New()),
+		})),
+	}))
+}
+
+func logIn(ctx context.Context, proof auth.Proof) string {
+	GinkgoHelper()
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+	return token
+}
+
+func requestCtx(ctx context.Context) freighter.Context {
+	return freighter.Context{Context: ctx, Params: freighter.Params{}}
+}
+
+func authed(ctx context.Context, token string) freighter.Context {
+	GinkgoHelper()
+	return authtestutil.Authed(ctx, authSvc, token)
+}
+
+func createUser(ctx context.Context, username string) user.User {
+	GinkgoHelper()
+	return services.CreateUser(ctx, username, "synnax-password")
+}
+
+func passwordProof(username, pwd string) auth.Proof {
+	return auth.Proof{Variant: auth.PasswordProof{
+		Username: username, Password: pwd,
+	}}
+}
+
+func keyProof(key string) auth.Proof {
+	return auth.Proof{Variant: auth.APIKeyProof{
+		APIKeyCredentials: auth.APIKeyCredentials{Key: key},
+	}}
+}

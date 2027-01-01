@@ -1,0 +1,68 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Draft release
+description: Creates a draft release under a tag with generated notes
+
+inputs:
+  tag:
+    description: The release tag, such as console/v0.59.0
+    required: true
+  title:
+    description: The release title
+    required: true
+  previous_tag:
+    description: The tag the generated notes start after, or empty for the first release
+    required: false
+    default: ""
+  notes:
+    description: Text placed above the generated notes
+    required: false
+    default: ""
+  config:
+    description:
+      The release notes config; PRs that match none of its categories are left out
+    required: false
+    default: .github/release.yml
+  prerelease:
+    description: Mark the release as a pre-release
+    required: false
+    default: "false"
+  token:
+    description:
+      A token that can write contents and workflows, such as a GitHub App's, for the
+      calls that change releases
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # A failed earlier run can leave a draft under the same tag, and GitHub lets a
+    # second release take a tag that another holds, so clear the tag first. The notes go
+    # in a file, since a long body passes the size limit of one argument. The release
+    # token cannot read pull requests, so the notes keep the Actions token.
+    - name: Draft release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+        TITLE: ${{ inputs.title }}
+        PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        NOTES: ${{ inputs.notes }}
+        PRERELEASE: ${{ inputs.prerelease }}
+        CONFIG: ${{ inputs.config }}
+      run: |
+        GH_TOKEN=$RELEASE_TOKEN .github/scripts/clear_release_drafts.sh "$TAG"
+        BODY=$(mktemp)
+        .github/scripts/release_notes.sh "$TAG" "$GITHUB_SHA" "$CONFIG" \
+          "$PREVIOUS_TAG" "$NOTES" > "$BODY"
+        ARGS=(--draft --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$BODY")
+        if [ "$PRERELEASE" = true ]; then ARGS+=(--prerelease); fi
+        GH_TOKEN=$RELEASE_TOKEN gh release create "$TAG" "${ARGS[@]}"

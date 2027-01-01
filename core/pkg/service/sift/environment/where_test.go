@@ -1,0 +1,70 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package environment_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Where", Ordered, func() {
+	var (
+		v       vectors.Vectors[environment.Environment, environment.Where]
+		whereDB *gorp.DB
+		svc     *environment.Service
+	)
+	v = MustSucceed(
+		vectors.Read[environment.Environment, environment.Where]("sift_environments"),
+	)
+
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		env := racktestutil.OpenServices(ctx)
+		whereDB = env.DB
+		var secrets *secret.Service
+		svc, secrets, _ = openService(ctx, whereDB, env.Status, env.Rack, nil)
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: uuid.New().String()},
+		}}
+		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
+		racks := vectors.Distinct(v, func(d environment.Environment) rack.Key {
+			return d.Rack
+		})
+		env.CreateRacks(ctx, racks...)
+		for _, d := range v.Records {
+			d.APIKey = new(apiKey.Base().Key)
+			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[environment.Key, *environment.Environment]().
+					Entry(&d).
+					Exec(ctx, tx)
+			})).To(Succeed())
+		}
+	})
+
+	vectors.DescribeCases(
+		v,
+		environment.MatchWhere,
+		func() environment.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
+	)
+
+	vectors.ItRejectsInvalidLines(environment.MatchWhere, "name")
+})

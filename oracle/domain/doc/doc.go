@@ -1,0 +1,288 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package doc provides utilities for extracting documentation from Oracle schemas.
+package doc
+
+import (
+	"strings"
+	"unicode"
+
+	"github.com/synnaxlabs/oracle/resolution"
+)
+
+// Get extracts documentation from a domain map. It looks for a "doc" domain and returns
+// the first expression's value or name. Returns an empty string if no documentation is
+// defined.
+func Get(domains map[string]resolution.Domain) string {
+	if domain, ok := domains["doc"]; ok {
+		if len(domain.Expressions) > 0 {
+			expr := domain.Expressions[0]
+			if len(expr.Values) > 0 {
+				return expr.Values[0].StringValue
+			}
+			return expr.Name
+		}
+	}
+	return ""
+}
+
+const maxLineWidth = 88
+
+// wrapText takes documentation text and wraps it to fit within the given width. It
+// normalizes internal newlines (single \n) into spaces, but preserves paragraph breaks
+// (double \n\n). Returns a slice of wrapped lines.
+func wrapText(text string, firstLineWidth, subsequentLineWidth int) []string {
+	if text == "" {
+		return nil
+	}
+
+	paragraphs := strings.Split(text, "\n\n")
+	var allLines []string
+
+	for pIdx, para := range paragraphs {
+		para = strings.ReplaceAll(para, "\n", " ")
+		// Collapse multiple spaces
+		words := strings.Fields(para)
+		if len(words) == 0 {
+			if pIdx > 0 {
+				allLines = append(allLines, "")
+			}
+			continue
+		}
+
+		var lines []string
+		var currentLine strings.Builder
+
+		for _, word := range words {
+			width := firstLineWidth
+			if len(allLines)+len(lines) > 0 {
+				width = subsequentLineWidth
+			}
+
+			switch {
+			case currentLine.Len() == 0:
+				currentLine.WriteString(word)
+			case currentLine.Len()+1+len(word) <= width:
+				currentLine.WriteString(" ")
+				currentLine.WriteString(word)
+			default:
+				lines = append(lines, currentLine.String())
+				currentLine.Reset()
+				currentLine.WriteString(word)
+			}
+		}
+		if currentLine.Len() > 0 {
+			lines = append(lines, currentLine.String())
+		}
+
+		if pIdx > 0 && len(lines) > 0 {
+			allLines = append(allLines, "")
+		}
+		allLines = append(allLines, lines...)
+	}
+
+	return allLines
+}
+
+// renderComment wraps doc to width and prints one comment line per wrapped
+// line: the first behind firstPrefix, blank lines behind blank, and the rest
+// behind subsequentPrefix.
+func renderComment(doc, firstPrefix, subsequentPrefix, blank string, width int) string {
+	lines := wrapText(doc, width-len(firstPrefix), width-len(subsequentPrefix))
+	if len(lines) == 0 {
+		return ""
+	}
+	var result []string
+	for i, line := range lines {
+		switch {
+		case i == 0:
+			result = append(result, firstPrefix+line)
+		case line == "":
+			result = append(result, blank)
+		default:
+			result = append(result, subsequentPrefix+line)
+		}
+	}
+	return strings.Join(result, "\n")
+}
+
+// FormatGo formats documentation for Go comments.
+//
+// Single-line: "// Name doc text"
+//
+// Multi-line: "// Name line1\n// line2\n// line3"
+//
+// Text is wrapped to 88 columns including the comment prefix and the display width of
+// the indentation the comment is emitted at (gofmt indents every comment line).
+func FormatGo(name, doc string, indent ...int) string {
+	if doc == "" {
+		return ""
+	}
+	width := maxLineWidth
+	if len(indent) > 0 {
+		width -= indent[0]
+	}
+	return renderComment(doc, "// "+name+" ", "// ", "//", width)
+}
+
+// FormatTS formats documentation for TypeScript JSDoc comments.
+//
+// Single-line: "/** Name doc text */"
+//
+// Multi-line: "/**\n * Name line1\n * line2\n */"
+//
+// Text is wrapped to 88 characters including the comment prefix and the indentation the
+// comment is emitted at (Prettier re-indents continuation lines to match).
+func FormatTS(name, doc string, indent ...int) string {
+	if doc == "" {
+		return ""
+	}
+	width := maxLineWidth
+	if len(indent) > 0 {
+		width -= indent[0]
+	}
+	firstPrefix := " * " + name + " "
+	lines := wrapText(doc, width-len(firstPrefix), width-len(" * "))
+	if len(lines) == 1 {
+		if single := "/** " + name + " " + lines[0] + " */"; len(single) <= width {
+			return single
+		}
+	}
+	body := renderComment(doc, firstPrefix, " * ", " *", width)
+	if body == "" {
+		return ""
+	}
+	return "/**\n" + body + "\n */"
+}
+
+// FormatCpp formats documentation for C++ Doxygen-style comments.
+//
+// Single-line: "/// @brief Name doc text"
+//
+// Multi-line: "/// @brief Name line1\n/// line2\n/// line3"
+//
+// Text is wrapped to 88 characters including the comment prefix and the indentation the
+// comment is emitted at (clang-format re-indents continuation lines to match).
+func FormatCpp(name, doc string, indent ...int) string {
+	if doc == "" {
+		return ""
+	}
+	width := maxLineWidth
+	if len(indent) > 0 {
+		width -= indent[0]
+	}
+	return renderComment(doc, "/// @brief "+name+" ", "/// ", "///", width)
+}
+
+// FormatProto formats documentation for Protobuf comments (same as Go style).
+//
+// Single-line: "// Name doc text"
+//
+// Multi-line: "// Name line1\n// line2\n// line3"
+//
+// Text is wrapped to 88 characters including the comment prefix and the indentation the
+// comment is emitted at (buf format re-indents continuation lines to match).
+func FormatProto(name, doc string, indent ...int) string {
+	return FormatGo(name, doc, indent...)
+}
+
+// FormatPyComment formats documentation as Python line comments, for a module-level
+// alias that cannot carry a docstring. It capitalizes the first letter, as Python docs
+// omit the identifier name, and keeps the line breaks of doc.
+func FormatPyComment(doc string) string {
+	if doc == "" {
+		return ""
+	}
+	lines := strings.Split(capitalize(doc), "\n")
+	for i := range lines {
+		lines[i] = "# " + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
+type FieldDoc struct {
+	Name string
+	Doc  string
+}
+
+// appendWrapped appends text to lines, capitalized and wrapped to maxLineWidth. The
+// first line starts with firstPrefix, and the others with contIndent unless empty.
+func appendWrapped(lines []string, text, firstPrefix, contIndent string) []string {
+	wrapped := wrapText(
+		capitalize(text),
+		maxLineWidth-len(firstPrefix),
+		maxLineWidth-len(contIndent),
+	)
+	for i, line := range wrapped {
+		switch {
+		case i == 0:
+			lines = append(lines, firstPrefix+line)
+		case line == "":
+			lines = append(lines, "")
+		default:
+			lines = append(lines, contIndent+line)
+		}
+	}
+	return lines
+}
+
+// FormatPyDocstringGoogle formats a Google-style class docstring with an Attributes
+// section, indented for a class body. Text is wrapped to 88 characters including
+// indentation.
+func FormatPyDocstringGoogle(classDoc string, fields []FieldDoc) string {
+	var fieldsWithDocs []FieldDoc
+	for _, f := range fields {
+		if f.Doc != "" {
+			fieldsWithDocs = append(fieldsWithDocs, f)
+		}
+	}
+
+	hasClassDoc := classDoc != ""
+	hasFieldDocs := len(fieldsWithDocs) > 0
+
+	if !hasClassDoc && !hasFieldDocs {
+		return ""
+	}
+
+	const bodyIndent = "    "
+	var lines []string
+
+	if hasClassDoc {
+		firstPrefix := bodyIndent + `"""`
+		lines = appendWrapped(lines, classDoc, firstPrefix, bodyIndent)
+	} else {
+		lines = append(lines, bodyIndent+`"""`)
+	}
+
+	if hasFieldDocs {
+		if hasClassDoc {
+			lines = append(lines, "")
+		}
+		const fieldIndent = "        "
+		const contIndent = "            "
+		lines = append(lines, bodyIndent+"Attributes:")
+		for _, f := range fieldsWithDocs {
+			lines = appendWrapped(lines, f.Doc, fieldIndent+f.Name+": ", contIndent)
+		}
+	}
+
+	lines = append(lines, bodyIndent+`"""`)
+
+	return strings.Join(lines, "\n")
+}

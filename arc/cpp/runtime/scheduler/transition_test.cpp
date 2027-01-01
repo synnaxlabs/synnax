@@ -1,0 +1,480 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <string>
+
+#include "gtest/gtest.h"
+
+#include "x/cpp/telem/telem.h"
+
+#include "arc/cpp/ir/ir.h"
+#include "arc/cpp/runtime/node/node.h"
+#include "arc/cpp/runtime/scheduler/scheduler.h"
+#include "arc/cpp/runtime/scheduler/testutil/testutil.h"
+
+namespace arc::runtime::scheduler {
+using namespace testutil;
+
+namespace {
+/// @returns a program whose root runs trigger, latch, and the sequential scope main.
+/// trigger activates main, which runs worker_a in step a, then moves to step b, which
+/// runs worker_b, when the output of latch fires.
+ir::IR latched_steps_program() {
+    auto a = node_scope("a", "worker_a");
+    auto b = node_scope("b", "worker_b");
+    const auto t_ab = output_transition("latch", step_key_target("b"));
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
+        {t_ab}
+    );
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+
+    auto program = program_of(
+        {ir_node("trigger", {"output"}),
+         ir_node("latch", {"output"}),
+         ir_node("worker_a"),
+         ir_node("worker_b")},
+        {},
+        root_scope(
+            {ir::node_member("trigger"),
+             ir::node_member("latch"),
+             ir::scope_member(std::move(main))}
+        )
+    );
+    return program;
+}
+}
+
+TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+    auto &second = mock("second_node");
+
+    auto first_scope = node_scope("first", "first_node");
+    auto second_scope = node_scope("second", "second_node");
+    const auto t = output_transition("first_node", step_key_target("second"));
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(first_scope)),
+         ir::scope_member(std::move(second_scope))},
+        {t}
+    );
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("second_node")},
+        std::move(main)
+    );
+    const auto s = build(std::move(ir));
+    s->next(tick(x::telem::MILLISECOND));
+    EXPECT_EQ(first.next_called, 1);
+    EXPECT_EQ(second.next_called, 0);
+
+    first.set_truthy(0);
+    s->next(tick(2 * x::telem::MILLISECOND));
+    EXPECT_EQ(second.next_called, 1);
+    EXPECT_EQ(second.reset_called, 1);
+}
+
+TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+
+    auto first_scope = node_scope("first", "first_node");
+    const auto t = output_transition("first_node", exit_target());
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(first_scope))},
+        {t}
+    );
+    auto ir = triggered_program({ir_node("first_node", {"output"})}, std::move(main));
+    const auto s = build(std::move(ir));
+    s->next(tick(x::telem::MILLISECOND));
+    // The exit trips on cycle 2; the one-shot trigger cannot re-activate main.
+    first.set_truthy(0);
+    s->next(tick(2 * x::telem::MILLISECOND));
+    const int count_at_exit = first.next_called;
+    s->next(tick(3 * x::telem::MILLISECOND));
+    EXPECT_EQ(first.next_called, count_at_exit);
+}
+
+TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+    auto &a = mock("a_node");
+    auto &b = mock("b_node");
+
+    auto first_scope = node_scope("first", "first_node");
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
+    const auto t1 = output_transition("first_node", step_key_target("a"));
+    const auto t2 = output_transition("first_node", step_key_target("b"));
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(first_scope)),
+         ir::scope_member(std::move(a_scope)),
+         ir::scope_member(std::move(b_scope))},
+        {t1, t2}
+    );
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("a_node"), ir_node("b_node")},
+        std::move(main)
+    );
+    const auto s = build(std::move(ir));
+    s->next(tick(x::telem::MILLISECOND));
+    first.set_truthy(0);
+    s->next(tick(2 * x::telem::MILLISECOND));
+    EXPECT_EQ(a.next_called, 1);
+    EXPECT_EQ(b.next_called, 0);
+}
+
+TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
+    mock("trigger", {true});
+    auto &s1 = mock("s1", {true});
+    auto &s2 = mock("s2", {true});
+    auto &s3 = mock("s3");
+
+    auto mk_step = [](const std::string &key, const std::string &node_key) {
+        return parallel_scope(key, {stratum_of({ir::node_member(node_key)})});
+    };
+    auto sc1 = mk_step("s1", "s1");
+    auto sc2 = mk_step("s2", "s2");
+    auto sc3 = mk_step("s3", "s3");
+    const auto t1 = output_transition("s1", step_key_target("s2"));
+    const auto t2 = output_transition("s2", step_key_target("s3"));
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(sc1)),
+         ir::scope_member(std::move(sc2)),
+         ir::scope_member(std::move(sc3))},
+        {t1, t2}
+    );
+    auto ir = triggered_program(
+        {ir_node("s1", {"output"}), ir_node("s2", {"output"}), ir_node("s3")},
+        std::move(main)
+    );
+    const auto s = build(std::move(ir));
+    s->next(tick(x::telem::MILLISECOND));
+    EXPECT_EQ(s1.next_called, 1);
+    EXPECT_EQ(s2.next_called, 1);
+    EXPECT_EQ(s3.next_called, 1);
+}
+
+TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    auto &second = mock("second_node");
+    second.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+    const auto s = build(two_step_program());
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(first.next_called, 1);
+    EXPECT_EQ(second.next_called, 1);
+    EXPECT_EQ(second.reset_called, 1);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(first.next_called, 1);
+    EXPECT_EQ(second.next_called, 2);
+}
+
+TEST_F(SchedulerTest, ExitsTheSequenceWhenItsTerminalNodeWithoutOutputsRuns) {
+    mock("trigger", {true});
+    auto &only = mock("only_node");
+    const auto s = build(terminal_step_program());
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(only.next_called, 1);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(only.next_called, 1);
+}
+
+TEST_F(SchedulerTest, AdvancesTheParentWhenANestedSequenceEndsInANodeWithoutOutputs) {
+    mock("trigger", {true});
+    auto &sink = mock("sink");
+    auto &after = mock("after_node");
+    auto body = node_scope("body", "sink");
+    auto inner = sequential_scope("inner", {ir::scope_member(std::move(body))});
+    auto after_scope = node_scope("after", "after_node");
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(inner)), ir::scope_member(std::move(after_scope))},
+        {done_transition("sink", step_key_target("after"))}
+    );
+    const auto s = build(
+        triggered_program({reader_node("sink"), ir_node("after_node")}, std::move(main))
+    );
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(sink.next_called, 1);
+    EXPECT_EQ(after.next_called, 1);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(sink.next_called, 1);
+}
+
+TEST_F(SchedulerTest, CascadesThroughConsecutiveNodesWithoutOutputsInOneCycle) {
+    mock("trigger", {true});
+    auto &a = mock("a_node");
+    auto &b = mock("b_node");
+    auto &c = mock("c_node");
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
+    auto c_scope = node_scope("c", "c_node");
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(a_scope)),
+         ir::scope_member(std::move(b_scope)),
+         ir::scope_member(std::move(c_scope))},
+        {done_transition("a_node", step_key_target("b")),
+         done_transition("b_node", step_key_target("c")),
+         done_transition("c_node", exit_target())}
+    );
+    const auto s = build(triggered_program(
+        {ir_node("a_node"), ir_node("b_node"), reader_node("c_node")},
+        std::move(main)
+    ));
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(a.next_called, 1);
+    EXPECT_EQ(b.next_called, 1);
+    EXPECT_EQ(c.next_called, 1);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(c.next_called, 1);
+}
+
+TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsMarksDone) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    first.suppress_auto_mark = true;
+    first.on_next = [&first](node::Context &ctx) {
+        ctx.mark_self_changed();
+        if (first.next_called == 2) ctx.mark_done();
+    };
+    auto &second = mock("second_node");
+    const auto s = build(two_step_program());
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(first.next_called, 1);
+    EXPECT_EQ(second.next_called, 0);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(first.next_called, 2);
+    EXPECT_EQ(second.next_called, 1);
+}
+
+TEST_F(SchedulerTest, InterleavesDoneAndOutputTransitions) {
+    mock("trigger", {true});
+    auto &first = mock("first_node");
+    auto &waiter = mock("waiter");
+    waiter.suppress_auto_mark = true;
+    waiter.on_next = [](node::Context &ctx) {
+        ctx.mark_self_changed();
+        ctx.mark_changed(0);
+    };
+    auto &last = mock("last_node");
+    auto first_scope = node_scope("first", "first_node");
+    auto wait_scope = node_scope("wait", "waiter");
+    auto last_scope = node_scope("last", "last_node");
+    ir::Transition t_wait;
+    t_wait.on = ir::Handle{"waiter", "output"};
+    t_wait.kind = ir::EdgeKind::Conditional;
+    t_wait.target = step_key_target("last");
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(first_scope)),
+         ir::scope_member(std::move(wait_scope)),
+         ir::scope_member(std::move(last_scope))},
+        {done_transition("first_node", step_key_target("wait")),
+         t_wait,
+         done_transition("last_node", exit_target())}
+    );
+    const auto s = build(triggered_program(
+        {ir_node("first_node"), ir_node("waiter", {"output"}), ir_node("last_node")},
+        std::move(main)
+    ));
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(first.next_called, 1);
+    EXPECT_EQ(waiter.next_called, 1);
+    EXPECT_EQ(last.next_called, 0);
+    waiter.set_truthy(0);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(waiter.next_called, 2);
+    EXPECT_EQ(last.next_called, 1);
+    s->next(tick(3 * x::telem::MICROSECOND));
+    EXPECT_EQ(waiter.next_called, 2);
+    EXPECT_EQ(last.next_called, 1);
+}
+
+// Sequential transitions must fire only when the source node called
+// MarkChanged with a truthy output this cycle. Nodes whose output cache
+// stays truthy across cycles (e.g., wait, interval, latched comparisons)
+// must not drive repeated transitions after their one-shot announcement.
+// This mirrors the conditional-edge firing semantic of the pre-Scope
+// scheduler.
+
+TEST_F(
+    SchedulerTest,
+    DoesNotFireTransitionWhenSourceIsTruthyButNeverCalledMarkChanged
+) {
+    mock("trigger", {true});
+    auto &latch = mock("latch", {true});
+    latch.suppress_auto_mark = true;
+    auto &worker = mock("worker");
+    worker.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+
+    auto body = node_scope("body", "worker");
+    const auto t_exit = output_transition("latch", exit_target());
+    auto main = sequential_scope("main", {ir::scope_member(std::move(body))}, {t_exit});
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+
+    auto program = program_of(
+        {ir_node("trigger", {"output"}),
+         ir_node("latch", {"output"}),
+         ir_node("worker")},
+        {},
+        root_scope(
+            {ir::node_member("trigger"),
+             ir::node_member("latch"),
+             ir::scope_member(std::move(main))}
+        )
+    );
+    const auto s = build(std::move(program));
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker"]->next_called, 1);
+    EXPECT_EQ(mocks["worker"]->reset_called, 1);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker"]->next_called, 2);
+    EXPECT_EQ(mocks["worker"]->reset_called, 1);
+}
+
+TEST_F(
+    SchedulerTest,
+    DoesNotReFireTransitionOnLaterCycleWhenSourceStaysTruthyButOnlyMarkedOnFirstCycle
+) {
+    mock("trigger", {true});
+    auto &latch = mock("latch", {true});
+    latch.suppress_auto_mark = true;
+    int marks = 0;
+    latch.on_next = [&marks](const node::Context &ctx) {
+        marks++;
+        ctx.mark_self_changed();
+        if (marks == 1) ctx.mark_changed(0);
+    };
+    mock("worker_a");
+    auto &worker_b = mock("worker_b");
+    worker_b.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+
+    const auto s = build(latched_steps_program());
+
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker_a"]->next_called, 1);
+    EXPECT_EQ(mocks["worker_b"]->next_called, 1);
+
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker_a"]->next_called, 1);
+    EXPECT_EQ(mocks["worker_b"]->next_called, 2);
+
+    s->next(tick(3 * x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker_a"]->next_called, 1);
+    EXPECT_EQ(mocks["worker_b"]->next_called, 3);
+}
+
+TEST_F(SchedulerTest, FiresTransitionAgainWhenSourceFreshlyMarksChangedOnLaterCycle) {
+    mock("trigger", {true});
+    auto &latch = mock("latch");
+    latch.suppress_auto_mark = true;
+    int cycle = 0;
+    latch.on_next = [&cycle, &latch](const node::Context &ctx) {
+        cycle++;
+        ctx.mark_self_changed();
+        if (cycle == 2) {
+            latch.set_truthy(0);
+            ctx.mark_changed(0);
+        }
+    };
+    mock("worker_a");
+    mock("worker_b");
+
+    const auto s = build(latched_steps_program());
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker_b"]->next_called, 0);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(mocks["worker_b"]->next_called, 1);
+}
+
+TEST_F(SchedulerTest, ResetsASequentialScopesStrataMembersOnActivation) {
+    mock("trigger", {true});
+    auto &v = mock("V");
+    auto &stage_node = mock("M");
+    auto stage = node_scope("stage", "M");
+    auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
+    main.strata.push_back(stratum_of({ir::node_member("V")}));
+    const auto s = build(
+        triggered_program({ir_node("V"), ir_node("M")}, std::move(main))
+    );
+    const int base = v.reset_called;
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(v.reset_called, base + 1);
+    EXPECT_EQ(stage_node.reset_called, 1);
+}
+
+TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
+    auto &trigger = mock("trigger", {true});
+    fire_on_cycles(trigger, {1, 3});
+    auto &src = mock("src");
+    src.on_next = [&src](node::Context &ctx) {
+        if (src.next_called == 1) ctx.mark_changed(0);
+    };
+    auto &v = mock("V");
+    v.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+    auto &stage_node = mock("A");
+    stage_node.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+    auto first = parallel_scope(
+        "first",
+        {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("V")})}
+    );
+    const auto t = output_transition("A", exit_target());
+    auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+    auto program = program_of(
+        {ir_node("trigger", {"output"}),
+         ir_node("src", {"output"}),
+         ir_node("V"),
+         ir_node("A", {"output"})},
+        {continuous_edge("src", "output", "V", "in")},
+        root_scope(
+            {ir::node_member("trigger"),
+             ir::node_member("src"),
+             ir::scope_member(std::move(main))}
+        )
+    );
+    const auto s = build(std::move(program));
+    const int base = v.reset_called;
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(v.reset_called, base + 1);
+    EXPECT_EQ(v.next_called, 1);
+    stage_node.set_truthy(0);
+    s->next(tick(2 * x::telem::MICROSECOND));
+    EXPECT_EQ(v.next_called, 2);
+    s->next(tick(3 * x::telem::MICROSECOND));
+    EXPECT_EQ(v.reset_called, base + 2);
+    EXPECT_EQ(v.next_called, 2);
+}
+
+TEST_F(SchedulerTest, IgnoresAStrataVariableMemberWithNoMatchingNode) {
+    mock("trigger", {true});
+    auto &m = mock("M");
+    auto stage = node_scope("stage", "M");
+    auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
+    main.strata.push_back(stratum_of({ir::node_member("ghost")}));
+    const auto s = build(triggered_program({ir_node("M")}, std::move(main)));
+    EXPECT_NO_THROW(s->next(tick(x::telem::MICROSECOND)));
+    EXPECT_EQ(m.next_called, 1);
+}
+}

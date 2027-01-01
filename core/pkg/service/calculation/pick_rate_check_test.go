@@ -1,0 +1,160 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package calculation_test
+
+import (
+	"slices"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Pick rate checks", func() {
+	var (
+		node     disttestutil.Node
+		channels *channel.Service
+		upgrade  pickUpgrade
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node = disttestutil.NewNode(ctx)
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+		groups := channeltestutil.OpenGroups(ctx, node.DB)
+		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
+		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      node.DB,
+			Channel: channels,
+		}))
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
+	})
+
+	start := 10 * telem.SecondTS
+	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+		GinkgoHelper()
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
+		return ch
+	}
+	// stored creates a channel whose index holds, in one stretch, a stamp at start and
+	// one more after each of intervals.
+	stored := func(
+		ctx SpecContext,
+		name string,
+		intervals ...telem.TimeSpan,
+	) channel.Channel {
+		GinkgoHelper()
+		index := createChannel(ctx, channel.Channel{
+			Name:     name + "_time",
+			DataType: telem.TimestampT,
+		})
+		data := createChannel(ctx, channel.Channel{
+			Name:     name,
+			DataType: telem.Float32T,
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			return nil
+		})).To(Succeed())
+		if len(intervals) > 0 {
+			stamps := make([]telem.TimeStamp, len(intervals)+1)
+			stamps[0] = start
+			for i, span := range intervals {
+				stamps[i+1] = stamps[i].Add(span)
+			}
+			storeV062(ctx, node.Storage.TS, index.Key(), data.Key(), stamps)
+		}
+		return data
+	}
+	repeat := func(n int, span telem.TimeSpan) []telem.TimeSpan {
+		return slices.Repeat([]telem.TimeSpan{span}, n)
+	}
+	// clockOf upgrades a calculation of expression and returns the clock that a record
+	// on its v0.62 index moves to. Neither the save nor the upgrade stores a primary.
+	clockOf := func(ctx SpecContext, expression string) channel.Key {
+		GinkgoHelper()
+		out, c := upgrade.create(ctx, expression)
+		Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
+		holder := upgrade.hold(ctx, out)
+		Expect(upgrade.run(ctx)).To(Succeed())
+		Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
+		return upgrade.held(ctx, holder)
+	}
+
+	DescribeTable("Should rate an input by the median of its newest 16 intervals", func(
+		ctx SpecContext,
+		intervals []telem.TimeSpan,
+		steadySpan telem.TimeSpan,
+		winner string,
+	) {
+		clocks := map[string]channel.Key{
+			"rated": upgrade.index(ctx, stored(ctx, "rated", intervals...)),
+			"steady": upgrade.index(
+				ctx, stored(ctx, "steady", repeat(16, steadySpan)...),
+			),
+		}
+		Expect(clockOf(ctx, "return rated + steady")).To(Equal(clocks[winner]))
+	},
+		// The mean of the intervals is about 719 ms, and the largest and the newest are
+		// 10 s.
+		Entry(
+			"with a pause that raises the mean, the largest, and the newest interval",
+			slices.Concat(
+				repeat(15, 100*telem.Millisecond),
+				repeat(1, 10*telem.Second),
+			),
+			500*telem.Millisecond,
+			"rated",
+		),
+		// The smallest and the newest interval are 10 ms.
+		Entry(
+			"with a short interval that lowers the smallest and the newest interval",
+			slices.Concat(repeat(15, telem.Second), repeat(1, 10*telem.Millisecond)),
+			500*telem.Millisecond,
+			"steady",
+		),
+		// The two middle intervals are 200 ms and 600 ms, so the median is 400 ms.
+		Entry(
+			"with two middle intervals whose mean is below the steady interval",
+			slices.Concat(
+				repeat(8, 200*telem.Millisecond),
+				repeat(8, 600*telem.Millisecond),
+			),
+			500*telem.Millisecond,
+			"rated",
+		),
+		Entry(
+			"with two middle intervals whose mean is above the steady interval",
+			slices.Concat(
+				repeat(8, 200*telem.Millisecond),
+				repeat(8, 600*telem.Millisecond),
+			),
+			300*telem.Millisecond,
+			"steady",
+		),
+	)
+
+	It(
+		"Should pick the first input in the text with no stored data, though its key is "+
+			"larger",
+		func(ctx SpecContext) {
+			a := stored(ctx, "a")
+			b := stored(ctx, "b")
+			Expect(b.Key()).To(BeNumerically(">", a.Key()))
+			clock := upgrade.index(ctx, b)
+			Expect(clockOf(ctx, "return b + a")).To(Equal(clock))
+		},
+	)
+})

@@ -1,0 +1,55 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The inset and the item size of the lists on the other Settings pages. */
+.console-keyboard__list {
+    /* Where the title of a heading starts, after its caret. */
+    --title: calc(3rem + round(2.666rem, 1px));
+
+    padding: 1rem;
+}
+
+/* As far from its first command as from the group above. A closed group has no
+   commands. */
+.console-keyboard__heading:not(:last-child) {
+    margin-bottom: 0.5rem;
+}
+
+/* The button of the keys is 4rem tall, so its fill has 0.75rem above, below, and after
+   it. */
+.console-keyboard__row {
+    min-height: 5.5rem;
+    padding: 0 0.75rem 0 var(--title);
+    border-radius: var(--pluto-border-radius-small);
+
+    &:hover {
+        background: var(--pluto-gray-l2);
+    }
+}
+
+.console-keyboard__keys--recording {
+    --pluto-bg: var(--pluto-primary-z-20);
+}
+
+.console-keyboard__key--off {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+
+/* Ends where the keys end, 1.5rem inside their button. */
+.console-keyboard__note,
+.console-keyboard__conflict {
+    padding: 0.25rem 2.25rem 1rem var(--title);
+}
+
+.console-keyboard__empty {
+    padding: 2rem 0;
+}

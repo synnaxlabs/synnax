@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { capture } from "@/index";
+
+import { openCreateDialog, selectItem, switchFor } from "./common/channel-dialog";
+
+/**
+ * Docs `client/channels/create`: click the "+" action in the Channels toolbar, create
+ * the channel tank_temperature with "Create more" on, then create tank_pressure as a
+ * float64 channel. Both channels land in the toolbar.
+ */
+export default async (session: capture.CaptureSession): Promise<void> => {
+  const { page } = session;
+  const { modal, name } = await openCreateDialog(session);
+
+  await session.click(name);
+  await session.type("tank_temperature");
+  await session.hold(400);
+  await session.click(switchFor(modal, "Create more"));
+  await session.hold(500);
+  await capture.clickButton(session, "Create");
+  await session.waitFor(
+    page.locator(".console-nav__drawer").getByText("tank_temperature", { exact: true }),
+  );
+  await session.hold(800);
+
+  await session.click(name);
+  await session.type("tank_pressure");
+  await session.hold(400);
+  await session.click(
+    modal.locator(".lyra-dialog__trigger").filter({ hasText: "float32" }).first(),
+  );
+  // float64 sits below the list's visible end, so filter to it.
+  await session.hold(400);
+  await session.type("float64");
+  await selectItem(session, "float64");
+  await session.hold(600);
+  await capture.clickButton(session, "Create");
+  session.endZoom();
+  await session.waitFor(
+    page.locator(".console-nav__drawer").getByText("tank_pressure", { exact: true }),
+  );
+  await session.hold(800);
+
+  await session.click(modal.getByRole("button", { name: "Close" }).first());
+  await session.waitForHidden(name);
+  await session.hold(2800);
+};

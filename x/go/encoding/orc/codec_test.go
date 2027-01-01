@@ -1,0 +1,174 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package orc_test
+
+import (
+	"bytes"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type testRecord struct {
+	ID   uint32
+	Name string
+}
+
+var _ orc.SelfCodec = (*testRecord)(nil)
+
+func (t *testRecord) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(t.ID)
+	w.String(t.Name)
+	return nil
+}
+
+func (t *testRecord) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if t.ID, err = r.Uint32(); err != nil {
+		return err
+	}
+	if t.Name, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+var errEncode = errors.New("encode failed")
+
+type failEncoder struct{}
+
+func (*failEncoder) EncodeOrc(w *orc.Writer) error { return errEncode }
+
+type errReader struct{ err error }
+
+func (e *errReader) Read([]byte) (int, error) { return 0, e.err }
+
+type jsonOnlyRecord struct {
+	ID   uint32 `json:"id"`
+	Name string `json:"name"`
+}
+
+var _ = Describe("Codec", func() {
+	Describe("Decode", func() {
+		It("Should reject empty data", func() {
+			Expect(orc.Codec.Decode([]byte{}, &testRecord{})).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("data was not encoded using ORC")),
+				))
+		})
+
+		It("Should reject data shorter than 3 bytes", func() {
+			Expect(orc.Codec.Decode([]byte{0x4F, 0x52}, &testRecord{})).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("data was not encoded using ORC")),
+				))
+		})
+
+		It("Should reject wrong magic bytes", func() {
+			Expect(
+				orc.Codec.Decode([]byte{0x00, 0x00, 0x00, 0x00}, &testRecord{}),
+			).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("data was not encoded using ORC")),
+				))
+		})
+
+		It("Should return an error for non-SelfDecoder values", func() {
+			data := MustSucceed(orc.Codec.Encode(&testRecord{ID: 1, Name: "a"}))
+			Expect(orc.Codec.Decode(data, &jsonOnlyRecord{})).
+				To(MatchError(ContainSubstring(
+					"*orc_test.jsonOnlyRecord does not implement orc.SelfDecoder",
+				)))
+		})
+	})
+
+	Describe("Encode", func() {
+		It("Should prepend the magic header", func() {
+			data := MustSucceed(orc.Codec.Encode(&testRecord{ID: 1, Name: "a"}))
+			Expect(data[:3]).To(Equal(magic[:]))
+		})
+
+		It("Should propagate encoder errors", func() {
+			Expect(orc.Codec.Encode(&failEncoder{})).Error().
+				To(MatchError(errEncode))
+		})
+
+		It("Should return an error for non-SelfEncoder values", func() {
+			Expect(orc.Codec.Encode(&jsonOnlyRecord{ID: 1, Name: "nope"})).Error().
+				To(MatchError(ContainSubstring(
+					"*orc_test.jsonOnlyRecord does not implement orc.SelfEncoder",
+				)))
+		})
+	})
+
+	Describe("Encode/Decode round-trip", func() {
+		It("Should round-trip a record", func() {
+			in := &testRecord{ID: 42, Name: "hello"}
+			data := MustSucceed(orc.Codec.Encode(in))
+			out := &testRecord{}
+			Expect(orc.Codec.Decode(data, out)).To(Succeed())
+			Expect(out).To(Equal(in))
+		})
+
+		It("Should round-trip an empty string", func() {
+			in := &testRecord{ID: 0, Name: ""}
+			data := MustSucceed(orc.Codec.Encode(in))
+			out := &testRecord{}
+			Expect(orc.Codec.Decode(data, out)).To(Succeed())
+			Expect(out).To(Equal(in))
+		})
+	})
+
+	Describe("EncodeStream/DecodeStream round-trip", func() {
+		It("Should round-trip through a buffer", func() {
+			in := &testRecord{ID: 99, Name: "stream"}
+			var buf bytes.Buffer
+			Expect(orc.Codec.EncodeStream(&buf, in)).To(Succeed())
+			out := &testRecord{}
+			Expect(orc.Codec.DecodeStream(&buf, out)).To(Succeed())
+			Expect(out).To(Equal(in))
+		})
+
+		It("Should propagate EncodeStream encoder errors", func() {
+			var buf bytes.Buffer
+			Expect(orc.Codec.EncodeStream(&buf, &failEncoder{})).
+				To(MatchError(errEncode))
+		})
+
+		It("Should propagate DecodeStream read errors", func() {
+			readErr := errors.New("read broken")
+			Expect(
+				orc.Codec.DecodeStream(&errReader{err: readErr}, &testRecord{}),
+			).To(MatchError(readErr))
+		})
+	})
+
+	Describe("Pool reuse", func() {
+		It(
+			"Should produce correct results across multiple encode/decode cycles",
+			func() {
+				for i := range 10 {
+					in := &testRecord{ID: uint32(i), Name: "iter"}
+					data := MustSucceed(orc.Codec.Encode(in))
+					out := &testRecord{}
+					Expect(orc.Codec.Decode(data, out)).To(Succeed())
+					Expect(out).To(Equal(in))
+				}
+			},
+		)
+	})
+})

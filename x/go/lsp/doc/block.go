@@ -1,0 +1,91 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package doc
+
+import (
+	"fmt"
+)
+
+// title renders a heading with an optional kind annotation.
+type title struct {
+	name string
+	kind string
+}
+
+// Title creates a title block with just a name.
+func Title(name string) Block {
+	return title{name: name}
+}
+
+// TitleWithKind creates a title block with a name and kind annotation.
+func TitleWithKind(name, kind string) Block {
+	return title{name: name, kind: kind}
+}
+
+// Render returns the markdown representation of the title.
+func (t title) Render() string {
+	if t.kind != "" {
+		return fmt.Sprintf("#### %s\n##### %s", t.name, t.kind)
+	}
+	return "#### " + t.name
+}
+
+// Paragraph is a simple text block.
+type Paragraph string
+
+// Render returns the paragraph text.
+func (p Paragraph) Render() string {
+	return string(p)
+}
+
+// code renders a fenced code block.
+type code struct {
+	language string
+	content  string
+}
+
+// Code creates a code block with a specified language.
+func Code(language, content string) Block {
+	return code{language: language, content: content}
+}
+
+// Render returns the markdown fenced code block.
+func (c code) Render() string {
+	return fmt.Sprintf("```%s\n%s\n```", c.language, c.content)
+}
+
+// detail renders a key-value line, optionally with code formatting for the value.
+type detail struct {
+	key   string
+	value string
+	code  bool
+}
+
+// Detail creates a detail with the given key, value, and code formatting flag.
+func Detail(key, value string, asCode bool) Block {
+	return detail{key: key, value: value, code: asCode}
+}
+
+// Render returns the markdown representation of the detail.
+func (d detail) Render() string {
+	if d.code {
+		return fmt.Sprintf("%s: `%s`", d.key, d.value)
+	}
+	return fmt.Sprintf("%s: %s", d.key, d.value)
+}
+
+// divider renders a horizontal rule.
+type divider struct{}
+
+// Divider creates a divider block.
+func Divider() Block { return divider{} }
+
+// Render returns the markdown horizontal rule.
+func (d divider) Render() string { return "---" }

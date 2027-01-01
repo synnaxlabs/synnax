@@ -1,0 +1,102 @@
+{
+  "auto_start": false,
+  "channels": [
+    {
+      "channel": 2010,
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
+      "disabled": false,
+      "key": "ch-v0-ai-voltage",
+      "name": "fixture_v0_ai_voltage",
+      "port": 1,
+      "range": {
+        "lower": -23.5,
+        "upper": 18.5
+      },
+      "scale": {
+        "raw_unit": "V",
+        "offset": 1.25,
+        "scaled_unit": "v0-custom",
+        "slope": 0.5,
+        "type": "linear"
+      },
+      "terminal_config": "RSE",
+      "type": "ai_voltage"
+    },
+    {
+      "channel": 2020,
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
+      "disabled": true,
+      "hysteresis": 0.125,
+      "key": "ch-v0-ai-freq",
+      "name": "fixture_v0_ai_frequency_voltage",
+      "port": 2,
+      "range": {
+        "lower": 1.5,
+        "upper": 10000.5
+      },
+      "threshold_level": 2.25,
+      "type": "ai_freq_voltage"
+    },
+    {
+      "channel": 2030,
+      "cjc": {
+        "port": 7,
+        "source": "chan"
+      },
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
+      "disabled": false,
+      "key": "ch-v0-ai-tc-chan",
+      "name": "fixture_v0_ai_thermocouple_chan",
+      "port": 3,
+      "range": {
+        "lower": -100.5,
+        "upper": 900.5
+      },
+      "thermocouple_type": "K",
+      "type": "ai_thermocouple",
+      "units": "DegC"
+    },
+    {
+      "channel": 2050,
+      "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
+      "disabled": false,
+      "gage_factor": 2.05,
+      "initial_bridge_voltage": 0.021,
+      "key": "ch-v0-ai-strain-kebab",
+      "lead_wire_resistance": 0.45,
+      "name": "fixture_v0_ai_strain_kebab",
+      "nominal_gage_resistance": 120.75,
+      "poisson_ratio": 0.31,
+      "port": 5,
+      "range": {
+        "lower": -0.002,
+        "upper": 0.002
+      },
+      "strain_config": "HalfBridgeII",
+      "type": "ai_strain_gauge",
+      "voltage_excit_source": "Internal",
+      "voltage_excit_val": 3.75
+    },
+    {
+      "channel": 2040,
+      "cjc": {
+        "source": "builtin"
+      },
+      "device": "76095c99-e8c0-567f-9c0f-d4a6628f1bd6",
+      "disabled": false,
+      "key": "ch-v0-ai-tc-builtin",
+      "name": "fixture_v0_ai_thermocouple_builtin",
+      "port": 4,
+      "range": {
+        "lower": 0.5,
+        "upper": 1500.5
+      },
+      "thermocouple_type": "J",
+      "type": "ai_thermocouple",
+      "units": "Kelvins"
+    }
+  ],
+  "data_saving_disabled": false,
+  "sample_rate": 1000.25,
+  "stream_rate": 50.5
+}

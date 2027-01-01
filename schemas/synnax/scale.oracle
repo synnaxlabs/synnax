@@ -1,0 +1,191 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/x/curve"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/scale"
+@go output  "core/pkg/service/scale"
+@pb
+@py output  "client/py/synnax/scale"
+@ts output  "client/ts/src/scale"
+
+Key = uuid {
+    @doc value "is the key of a scale."
+}
+
+Scale struct {
+    key           Key = create {
+        @doc value "is the key of the scale."
+        @key
+    }
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the scale in files, links, and scripts. It is unique in its project.
+        """
+        @index sibling project
+        @patch
+        @search
+    }
+    name          resource.Name    {
+        @doc value     "is the name of the scale."
+        @index sibling project
+        @index sorted
+        @patch
+        @search
+    }
+    raw_unit      string = "" {
+        @doc value "is the unit of the raw readings that the scale takes, such as V."
+        @patch
+    }
+    scaled_unit   string = "" {
+        @doc value "is the unit of the scaled values that the scale gives, such as psi."
+        @patch
+    }
+    curve         curve.Curve      {
+        @doc value "turns a raw reading into a scaled value."
+        @patch
+    }
+    serial_number string = "" {
+        @doc value "is the serial number of the sensor. Empty when it has none."
+        @patch
+        @search
+    }
+    calibrated    telem.TimeStamp? {
+        @doc value "is midnight UTC of the day of the last calibration."
+        @patch
+    }
+    due           telem.TimeStamp? {
+        @doc value "is midnight UTC of the day when the next calibration is due."
+        @patch
+    }
+    uses          resource.ID[]?   {
+        @doc value  """
+            are the resources that use the scale and that the caller can read, filled
+            only when a retrieve request asks for them.
+        """
+        @go marshal omit
+        @include
+    }
+    project       project.Key?     {
+        @cpp omit
+        @doc value     "is the project that holds the scale. Absent when global."
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+
+    action Create {
+        scale Scale
+
+        @doc value """
+            replaces the scale with the given created state. Emitted by the Core when a
+            scale is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        turns the raw reading of a sensor into a scaled value in its engineering unit.
+        An input holds its key, so one scale serves each input that reads the sensor. It
+        also records the calibration of the sensor.
+    """
+    @go entry
+    @go imex       body
+    @go marshal
+    @go migrate
+    @resource type "scale"
+    @retrieve
+}
+
+Where filter Scale {
+    key
+    handle
+    name
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the scales in any of the given projects."
+        @pb omit
+    }
+
+    @doc value         "is a filter that selects scales."
+    @go request_output "core/pkg/api/scale"
+}
+
+Inline struct {
+    channel     string       {
+        @doc value "is the key, within the config, of the channel that has the scale."
+    }
+    curve       curve.Curve? {
+        @doc value "is the curve of the scale. Absent when the scale was not finished."
+    }
+    raw_unit    string = "" {
+        @doc value """
+            is the unit of the raw readings that the scale takes, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+    scaled_unit string = "" {
+        @doc value """
+            is the unit of the scaled values that the scale gives, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+
+    @cpp omit
+    @doc value "is the scale of a channel from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+InlineList struct {
+    scales Inline[] = [] {
+        @doc value "are the scales, at most one for each channel."
+    }
+
+    @cpp omit
+    @doc value "holds the scales of a task config from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+RawReadings struct {
+    channel channel.Key = 0 {
+        @doc value     """
+            is the channel that the raw readings are written to. Zero until it exists.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  """
+        says where a task saves the raw readings of an input, before the scale and the
+        tare.
+    """
+    @go marshal
+}

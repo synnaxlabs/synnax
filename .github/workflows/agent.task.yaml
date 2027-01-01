@@ -1,0 +1,120 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts an agent on a task. Send a repository_dispatch with event type `agent-task`
+# and a client_payload of {prompt, agent?, output?, issue?}, or run it by hand.
+name: Agent - Task
+run-name: >-
+  agent-task ${{ github.event.client_payload.issue || inputs.issue }}
+
+on:
+  repository_dispatch:
+    types: [agent-task]
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Task for the agent"
+        type: string
+        required: true
+      agent:
+        description: "Agent. default uses the AGENT_DEFAULT variable."
+        type: choice
+        options: [default, claude, codex]
+        default: default
+      output:
+        description: "Output"
+        type: choice
+        options: [pr, report]
+        default: pr
+      issue:
+        description: "Linear issue (SY-####)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  task:
+    name: Task
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: |
+        ${{ github.event.client_payload.prompt || inputs.prompt }}
+
+        ${{ (github.event.client_payload.issue || inputs.issue) &&
+        format('The Linear issue is {0}.',
+        github.event.client_payload.issue || inputs.issue) || '' }}
+      agent:
+        ${{ github.event.client_payload.agent || inputs.agent != 'default' &&
+        inputs.agent || '' }}
+      output: ${{ github.event.client_payload.output || inputs.output || 'pr' }}
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  # With a PR, the wrapper comments there. The agent never gets the Linear secret.
+  tell-linear:
+    name: Tell the issue of held workflow changes
+    needs: [task]
+    if:
+      needs.task.outputs.held != '' && needs.task.outputs.pr-url == '' &&
+      (github.event.client_payload.issue || inputs.issue) != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Comment on the issue
+        env:
+          ISSUE: ${{ github.event.client_payload.issue || inputs.issue }}
+          BODY: ${{ needs.task.outputs.held }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+        run: python3 .github/scripts/linear_comment.py "$ISSUE"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [task, tell-linear]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true

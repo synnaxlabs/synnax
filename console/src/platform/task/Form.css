@@ -1,0 +1,132 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-task-configure {
+    height: 100%;
+    align-items: center;
+    container-type: size;
+    contain: layout size style;
+    background: var(--pluto-gray-l0);
+
+    /* The buttons rise into the top padding, so the rack under them adds no height. */
+    .console-task-configure__header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "name actions"
+            "name rack";
+        align-items: center;
+        column-gap: 2rem;
+    }
+
+    .console-task-configure__name {
+        grid-area: name;
+    }
+
+    .console-task-configure__actions {
+        grid-area: actions;
+        margin-top: -3rem;
+    }
+
+    /* The rack takes the width of the buttons and never widens their column. */
+    .console-task-configure__rack {
+        grid-area: rack;
+        display: flex;
+        justify-content: end;
+        min-width: 0;
+        contain: inline-size;
+
+        &:empty {
+            display: none;
+        }
+    }
+
+    /* A task whose channel table needs more room sets a larger maximum. */
+    > div {
+        padding: 5rem calc(5rem - var(--pluto-scrollbar-width)) 5rem 5rem;
+        max-width: var(--console-task-form-max-width, 1000px);
+        overflow-y: var(--pluto-scrollbar-overflow);
+        width: 100%;
+
+        .console-task-properties {
+            margin-top: 1rem;
+        }
+
+        /* In a short pane, the form scrolls before the channels get too low to use. */
+        > .console-task-channel-form-container {
+            min-height: 50rem;
+        }
+
+        .console-channel-list {
+            overflow: hidden;
+        }
+
+        .console-channel-list:only-child {
+            flex-grow: 1;
+        }
+
+        .console-channel-list__status {
+            margin: 1rem 2rem;
+        }
+
+        .console-details__form {
+            padding: var(--console-details-padding);
+            padding-right: calc(
+                var(--console-details-padding) - var(--pluto-scrollbar-width)
+            );
+            overflow: auto var(--pluto-scrollbar-overflow);
+            height: 100%;
+        }
+    }
+
+    .console-task__channel-name {
+        width: fit-content;
+        max-width: 100%;
+    }
+}
+
+@container (max-width: 600px) {
+    .console-task-configure {
+        > div {
+            padding: 3rem calc(2rem - var(--pluto-scrollbar-width)) 3rem 2rem;
+        }
+
+        /* The name takes a line of its own under the rack and the buttons. */
+        .console-task-configure__header {
+            grid-template-areas:
+                "rack actions"
+                "name name";
+            row-gap: 1rem;
+        }
+
+        .console-task-configure__actions {
+            margin-top: 0;
+        }
+
+        .console-task-configure__rack {
+            justify-content: start;
+        }
+
+        .console-state-channel {
+            display: none;
+        }
+    }
+
+    .console-task-controls {
+        flex-direction: column !important;
+
+        .console-task-status {
+            min-height: 10rem;
+            border-right: none !important;
+            border-bottom: var(--pluto-border);
+        }
+    }
+}

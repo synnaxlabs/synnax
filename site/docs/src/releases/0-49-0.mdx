@@ -1,0 +1,120 @@
+---
+title: "Role-based access control"
+version: "0.49.0"
+date: "Dec 9, 2025"
+breakingChanges: true
+---
+
+import { Hero } from "@synnaxlabs/site-common/hero";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+
+export const components = mdxOverrides;
+
+<Hero.Hero
+  image="releases/0-49-0/thumbnail"
+  extension="webp"
+  themed={false}
+  layout="framed"
+  tone="soft"
+  palette="teal-violet"
+  alt="The register user dialog with the role list open"
+/>
+
+<Divider.Divider x />
+
+### Role-based access control
+
+Instead of setting individual permissions for each user, you can now
+[assign users to one of four built-in roles](/reference/enterprise/users): Owner,
+Engineer, Operator, and Viewer. Each role has a set of permissions that determine what
+actions the user can perform.
+
+<Divider.Divider x />
+
+### Improved status handling for Drivers, devices, and tasks
+
+Statuses for all Drivers, devices, and tasks are now displayed in the status explorer,
+providing a unified view of your entire system's health.
+
+<Hero.Hero
+  image="releases/0-49-0/status-handling"
+  extension="webp"
+  themed={false}
+  layout="bleed"
+  inset
+  palette="red-orange"
+  alt="The status explorer with Driver and scanner statuses"
+/>
+
+#### OPC UA and Modbus status checking
+
+Our OPC UA and Modbus integrations now periodically check the connection status of every
+configured server, displaying results in the status explorer and devices toolbar.
+
+<Divider.Divider x />
+
+### Channel naming conventions and uniqueness
+
+Channel names are now validated to ensure they only contain letters, digits, and
+underscores, and cannot start with a digit. This ensures channels can be used as
+variables in Arc programs without errors.
+
+Channel names must also be unique, preventing potential mistakes when writing
+automations or analyzing data.
+
+Existing channels that do not conform to the new naming conventions will not be changed
+automatically, so we recommend updating your channels to the new conventions to avoid
+potential issues in the future.
+
+<Divider.Divider x />
+
+### Improved schematic editor tools
+
+The schematic editor toolbar now includes buttons for aligning, distributing, and
+rotating selected elements.
+
+<Flex.Box x justify="center">
+  <Image
+    style={{ width: "400px" }}
+    id="releases/0-49-0/spacing"
+    extension="webp"
+    themed={false}
+    alt="Selected schematic symbols and the align, spacing, and rotate buttons"
+  />
+</Flex.Box>
+
+<Divider.Divider x />
+
+### Minor improvements and bug fixes
+
+#### Console
+
+- Added the ability to hide the schematic legend.
+- Long notifications are now truncated to prevent overflow.
+- Console updates can now be checked without being connected to a cluster.
+- Fixed the "Add to new plot" button not working for ranges.
+- Fixed the CSV data exporting not working for long time ranges.
+- Fixed links on range metadata not opening correctly.
+- Fixed tags with long text overflowing their containers.
+- Fixed lists not paginating correctly.
+
+#### Streaming
+
+- Added a throttle rate parameter to streamers for limiting the rate at which telemetry
+  is received. This reduces network traffic when streaming high-frequency data.
+
+#### Core
+
+- Fixed deeply nested calculated channels not retrieving historical data correctly.
+- Fixed Arc automation statuses not being deleted when automations were removed.
+
+#### Driver
+
+- Fixed LabJack device scanning failing to detect connected devices.
+
+#### Documentation
+
+- Fixed inconsistencies in the Python client writer documentation.

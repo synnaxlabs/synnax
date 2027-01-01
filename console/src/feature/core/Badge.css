@@ -1,0 +1,58 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+:is(.console-core-badge__account, .console-core-badge__status) {
+    justify-content: center;
+    width: var(--pluto-height-medium);
+    height: var(--pluto-height-medium);
+    padding: 0;
+}
+
+/* The avatar sits inside its half as the status icon does, with no ring of its own. */
+.console-core-badge__avatar {
+    --pluto-avatar-size: 3rem;
+    --pluto-avatar-ring: 0px;
+    --pluto-avatar-radius: var(--pluto-border-radius-tiny);
+    --pluto-avatar-shadow: none;
+}
+
+.console-core-badge__menu {
+    width: 260px;
+
+    .console-core-badge__body {
+        padding: 1rem 1.5rem;
+    }
+
+    .console-core-badge__person {
+        min-width: 0;
+    }
+
+    .console-core-badge__state {
+        margin-left: auto;
+    }
+
+    .console-core-badge__address > p {
+        cursor: pointer;
+    }
+
+    /* The copy button shows on hover, or when the keyboard reaches it. */
+    .console-core-badge__address .lyra-btn {
+        opacity: 0;
+    }
+
+    .console-core-badge__address:is(:hover, :has(:focus-visible)) .lyra-btn {
+        opacity: 1;
+    }
+
+    .console-core-badge__actions {
+        padding: 0.5rem 1rem 1rem;
+    }
+}

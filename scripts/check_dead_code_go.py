@@ -1,0 +1,161 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Reports Go functions that no main package or test reaches.
+
+Runs `deadcode` in each Go module for each build in `BUILDS`. A function is dead only
+when no run that compiles its file reaches it, so a function that another module or
+platform calls is live. Fails on any dead function.
+
+    uv run --project scripts scripts/check_dead_code_go.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+MODULES = (
+    "alamos/go",
+    "arc/go",
+    "cesium",
+    "core",
+    "freighter/go",
+    "freighter/integration",
+    "gorp",
+    "oracle",
+    "x/go",
+)
+DEADCODE = "golang.org/x/tools/cmd/deadcode@v0.54.0"
+FILTER = r"^github\.com/synnaxlabs/"
+FILES = '{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}'
+"""The `go list` template that prints the path of each Go file a package compiles. With
+`-test`, only the test variants that the run builds list the test files."""
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Build:
+    goos: str
+    tags: str = ""
+
+
+BUILDS = (
+    Build(goos="linux"),
+    Build(goos="windows", tags="invariants"),
+    Build(goos="darwin"),
+)
+
+
+@dataclass(frozen=True, kw_only=True, order=True)
+class Function:
+    package: str
+    name: str
+    path: str
+    """The file that declares the function, relative to the repository."""
+    line: int
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.package}.{self.name} is unreachable"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Run:
+    """The result of `deadcode` in one module."""
+
+    dead: list[Function]
+    compiled: set[str]
+    """The files the run compiled, relative to the repository."""
+
+
+def parse_dead(output: str, root: Path, module: str) -> list[Function]:
+    """Returns the functions in the JSON output of `deadcode -json` run in module.
+    `deadcode` prints paths under the module relative to it."""
+    return [
+        Function(
+            package=pkg["Path"],
+            name=fn["Name"],
+            path=(root / module / fn["Position"]["File"]).relative_to(root).as_posix(),
+            line=fn["Position"]["Line"],
+        )
+        for pkg in json.loads(output) or []
+        for fn in pkg["Funcs"]
+    ]
+
+
+def parse_compiled(output: str, root: Path) -> set[str]:
+    """Returns the files under root among the absolute paths that `go list` prints."""
+    return {
+        Path(line).relative_to(root).as_posix()
+        for line in output.splitlines()
+        if Path(line).is_relative_to(root)
+    }
+
+
+def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
+    def go(*args: str) -> str:
+        return subprocess.run(
+            args,
+            cwd=root / module,
+            env={**os.environ, "GOOS": build.goos},
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        ).stdout
+
+    tags = f"-tags={build.tags}"
+    return Run(
+        dead=parse_dead(
+            go(str(deadcode), "-test", "-json", tags, "-filter", FILTER, "./..."),
+            root,
+            module,
+        ),
+        compiled=parse_compiled(
+            go("go", "list", "-deps", "-test", tags, "-f", FILES, "./..."), root
+        ),
+    )
+
+
+def combine(runs: Iterable[Run]) -> list[Function]:
+    """Returns the functions that every run that compiles their file reports dead."""
+    runs = list(runs)
+    compiles = Counter(p for r in runs for p in r.compiled)
+    reports = Counter(f for r in runs for f in r.dead)
+    return sorted(f for f, n in reports.items() if n == compiles[f.path])
+
+
+def main(
+    *,
+    root: Path = ROOT,
+    modules: Iterable[str] = MODULES,
+    builds: Iterable[Build] = BUILDS,
+) -> None:
+    """Runs the check in the repository at root. Exits with 1 when it fails."""
+    with tempfile.TemporaryDirectory() as bin_dir:
+        subprocess.run(
+            ["go", "install", DEADCODE],
+            env={**os.environ, "GOBIN": bin_dir},
+            check=True,
+        )
+        deadcode = Path(bin_dir) / ("deadcode.exe" if os.name == "nt" else "deadcode")
+        found = combine(analyze(root, m, b, deadcode) for m in modules for b in builds)
+    for f in found:
+        print(f)
+    if found:
+        print(f"{len(found)} dead functions. Remove them.", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

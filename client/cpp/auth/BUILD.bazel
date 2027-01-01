@@ -1,0 +1,60 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "subject",
+    srcs = ["subject.cpp"],
+    hdrs = ["subject.h"],
+    implementation_deps = ["//core/pkg/transport/grpc:auth_grpc"],
+    visibility = ["//visibility:public"],
+    deps = ["//client/cpp/resource"],
+)
+
+cc_library(
+    name = "auth",
+    srcs = ["auth.cpp"],
+    hdrs = [
+        "auth.h",
+        "json.gen.h",
+        "types.gen.h",
+    ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:auth_grpc",
+        "//freighter/cpp/grpc",
+        "@grpc//:grpc++",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":subject",
+        "//client/cpp/auth/apikey",
+        "//client/cpp/resource",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "auth_test",
+    srcs = ["auth_test.cpp"],
+    deps = [
+        "//client/cpp/auth",
+        "//core/pkg/transport/grpc:auth_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/grpc",
+        "//freighter/cpp/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+        "@grpc//:grpc++",
+    ],
+)

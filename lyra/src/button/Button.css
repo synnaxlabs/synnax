@@ -1,0 +1,551 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Reveals with clip-path rather than width so the fill never runs layout, and never
+   scales, which would distort the overlay's corner radius. */
+@keyframes delay {
+    0% {
+        clip-path: inset(0 100% 0 0);
+        background-color: rgb(0 0 0 / 40%);
+    }
+
+    99% {
+        clip-path: inset(0 0 0 0);
+        background-color: rgb(0 0 0 / 40%);
+    }
+
+    100% {
+        clip-path: inset(0 0 0 0);
+        background-color: transparent;
+    }
+}
+
+/* Scoped to the button itself, so a bordered box inside one keeps its own color. */
+@property --pluto-btn-border-color {
+    syntax: "*";
+    inherits: false;
+}
+
+/* :where adds no specificity, so a component built on a button overrides these defaults
+   even when a bundler loads a second copy of this file after it. */
+:where(.lyra-btn) {
+    position: relative;
+    cursor: pointer;
+    width: fit-content;
+    border: none;
+    transition: var(--pluto-btn-transition);
+
+    /* Variants and consumers set the rest, hover, and active inputs. Only state rules
+       write these outputs. */
+    --pluto-btn-bg: var(--pluto-bg);
+    --pluto-btn-border-color: var(--pluto-border-color);
+
+    background: var(--pluto-btn-bg);
+    border-radius: var(--pluto-border-radius);
+    text-decoration: none;
+    padding: 0 2rem;
+
+    /* We give the button a fixed z-index to ensure that we maintain a consistent
+    stacking context even when increasing the z-index on hover. This prevents strange
+    layout shifting of internal content (especially icons) */
+    z-index: 1;
+}
+
+/* A button label sits a step heavier than body text. Inputs, switches, list items, menu
+   items, tabs, and select triggers reuse the button and keep their text's weight. */
+.lyra-btn:is(.lyra-text--p, .lyra-text--small):where(
+        :not(
+            .lyra-input,
+            .lyra-input__switch,
+            .lyra-list__item,
+            .lyra-menu-item,
+            .lyra-tabs__tab,
+            .lyra-dialog__trigger,
+            .lyra-select-multiple-trigger-placeholder,
+            .lyra-select-btns *
+        )
+    ) {
+    font-weight: 450;
+}
+
+.lyra-btn {
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: var(--pluto-focus-ring-offset);
+        z-index: 2;
+    }
+
+    &.lyra--direction-x {
+        align-items: center;
+    }
+
+    &.lyra--rounded {
+        border-radius: var(--pluto-border-radius);
+    }
+
+    &.lyra--height-huge {
+        padding: 0 2.5rem;
+    }
+
+    &.lyra--height-small {
+        padding: 0 1.5rem;
+    }
+
+    &.lyra--height-tiny {
+        padding: 0 1rem;
+    }
+
+    /* Cap content that outgrows the square sizes the row past the caps themselves, so
+       pin them to the row's right edge and every hint ends on the same edge. */
+    .lyra-btn__shortcut > .lyra-text {
+        justify-content: flex-end;
+    }
+
+    &.lyra-btn--filled {
+        border-radius: var(--pluto-border-radius-small);
+
+        .lyra-text {
+            color: var(--pluto-btn-text-color, var(--pluto-text-on-primary));
+        }
+
+        .lyra-text--keyboard {
+            color: color-mix(in srgb, currentcolor 88%, transparent);
+        }
+
+        color: var(--pluto-btn-text-color, var(--pluto-text-on-primary));
+
+        &.lyra--status-success {
+            color: var(--pluto-text-on-primary);
+        }
+
+        /* A gray chip vanishes on the primary fill, so the chip and its glyphs mix the
+           label's color, and a disabled button dims them with its label. */
+        --pluto-keycap-bg: color-mix(in srgb, currentcolor 28%, transparent);
+        --pluto-keycap-border-color: color-mix(in srgb, currentcolor 22%, transparent);
+        --pluto-bg: var(--pluto-primary-z);
+        --pluto-hover-bg: var(--pluto-primary-p1);
+        --pluto-active-bg: var(--pluto-primary-m1);
+        --pluto-border-color: var(--pluto-primary-z);
+        --pluto-hover-border-color: var(--pluto-primary-p1);
+        --pluto-active-border-color: var(--pluto-primary-m1);
+
+        &.lyra-btn--custom-color {
+            --pluto-bg: rgb(var(--pluto-btn-color), 1);
+            --pluto-hover-bg: rgb(var(--pluto-btn-color), 0.85);
+            --pluto-active-bg: rgb(var(--pluto-btn-color), 0.6);
+            --pluto-border-color: rgb(var(--pluto-btn-color), 1);
+            --pluto-hover-border-color: rgb(var(--pluto-btn-color), 0.85);
+            --pluto-active-border-color: rgb(var(--pluto-btn-color), 0.7);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-text-on-warning);
+
+            :where(.lyra-text) {
+                color: var(--pluto-text-on-warning);
+            }
+
+            --pluto-bg: var(--pluto-warning-z);
+            --pluto-hover-bg: var(--pluto-warning-p1);
+            --pluto-active-bg: var(--pluto-warning-m1);
+            --pluto-border-color: var(--pluto-warning-z);
+            --pluto-hover-border-color: var(--pluto-warning-p1);
+            --pluto-active-border-color: var(--pluto-warning-m1);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-text-on-primary);
+
+            --pluto-bg: var(--pluto-error-z);
+            --pluto-hover-bg: var(--pluto-error-p1);
+            --pluto-active-bg: var(--pluto-error-m1);
+            --pluto-border-color: var(--pluto-error-z);
+            --pluto-hover-border-color: var(--pluto-error-p1);
+            --pluto-active-border-color: var(--pluto-error-m1);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+
+            --pluto-bg: var(--pluto-gray-l3);
+            --pluto-color: var(--pluto-text-disabled);
+            --pluto-border-color: var(--pluto-gray-l6);
+        }
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            border-radius: var(--pluto-border-radius);
+            clip-path: inset(0 100% 0 0);
+        }
+
+        &.lyra--pressed::after {
+            animation: delay var(--pluto-btn-delay) linear;
+            clip-path: inset(0 0 0 0);
+        }
+    }
+
+    &:not(.lyra--square) .lyra-btn__shortcut {
+        margin-left: auto;
+    }
+
+    &.lyra--square {
+        padding: 0;
+
+        /* A disclosure caret keeps its one size. */
+        & .lyra-icon:where(:not(.lyra-caret-disclosure)) {
+            width: round(1.1em, 1px);
+            height: round(1.1em, 1px);
+        }
+
+        &.lyra--height-large .lyra-icon:where(:not(.lyra-caret-disclosure)) {
+            width: round(1.2em, 1px);
+            height: round(1.2em, 1px);
+        }
+
+        .lyra-btn__shortcut {
+            opacity: 0;
+            display: block;
+            position: absolute;
+            top: 0;
+            right: 0;
+            transform: translate(45%, -45%);
+            z-index: 10;
+            transition: opacity 0.1s ease-in-out;
+
+            /* The badge floats clear of the button, over any surface, so it wears the
+               tooltip's fill and hairline, even on a filled button. */
+            & .lyra-shortcut__keys {
+                background: var(--pluto-gray-l2);
+                box-shadow: 0 0 0 var(--pluto-border-width) var(--pluto-gray-l6);
+                color: var(--pluto-gray-l9);
+            }
+        }
+
+        /* A disabled button ignores its keys, so the hint stays hidden rather than
+           advertising a dead shortcut. */
+        &:hover:not(.lyra--disabled) .lyra-btn__shortcut {
+            opacity: 1;
+        }
+    }
+
+    &.lyra-btn--outlined {
+        --pluto-bg: var(--pluto-fill-rest);
+        --pluto-hover-bg: var(--pluto-fill-hover);
+        --pluto-active-bg: var(--pluto-fill-press);
+        --pluto-border-color: var(--pluto-gray-l7);
+        --pluto-hover-border-color: var(--pluto-gray-l8);
+        --pluto-active-border-color: var(--pluto-gray-l8);
+
+        &.lyra-btn--custom-color {
+            --pluto-border-color: rgb(var(--pluto-btn-color), 1);
+            --pluto-hover-border-color: rgb(var(--pluto-btn-color), 0.6);
+            --pluto-active-border-color: rgb(var(--pluto-btn-color), 1);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-warning-z);
+
+            --pluto-border-color: var(--pluto-warning-z);
+            --pluto-hover-border-color: var(--pluto-warning-p1);
+            --pluto-active-border-color: var(--pluto-warning-m1);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-error-p1);
+
+            --pluto-border-color: var(--pluto-error-z);
+            --pluto-hover-border-color: var(--pluto-error-p1);
+            --pluto-active-border-color: var(--pluto-error-m1);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+
+            --pluto-bg: var(--pluto-gray-l2);
+            --pluto-border-color: var(--pluto-gray-l4);
+        }
+    }
+
+    /* A field that reads as its value: no box at rest, the outlined box on hover and
+       press. An open shadow button keeps its box, so its dialog points at it. A status
+       colors only the text. */
+    &.lyra-btn--shadow {
+        --pluto-bg: transparent;
+        --pluto-hover-bg: var(--pluto-fill-hover);
+        --pluto-active-bg: var(--pluto-fill-press);
+        --pluto-border-color: transparent;
+        --pluto-hover-border-color: var(--pluto-gray-l7);
+        --pluto-active-border-color: var(--pluto-gray-l8);
+
+        &[aria-expanded="true"] {
+            --pluto-bg: var(--pluto-fill-hover);
+            --pluto-border-color: var(--pluto-gray-l7);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-warning-z);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-error-p1);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+        }
+    }
+
+    /* A large pane that stacks an icon tile over a title and a description. It rests
+       half a step above the canvas, so a row of cards does not read as heavy. */
+    &.lyra-btn--card {
+        gap: 2rem;
+        padding: 2.5rem;
+        text-align: start;
+
+        --pluto-border-radius: var(--pluto-border-radius-medium);
+        --pluto-bg: var(--pluto-gray-l1-l2);
+        --pluto-hover-bg: var(--pluto-gray-l2-l3);
+        --pluto-active-bg: var(--pluto-gray-l3);
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l7);
+        --pluto-active-border-color: var(--pluto-gray-l7);
+
+        & .lyra-icon-tile {
+            --pluto-icon-tile-bg: var(--pluto-gray-l3);
+            --pluto-icon-tile-border-color: var(--pluto-gray-l5);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+
+            --pluto-border-color: var(--pluto-gray-l4);
+
+            & .lyra-icon-tile,
+            & .lyra-text {
+                color: var(--pluto-text-disabled);
+            }
+        }
+    }
+
+    &.lyra-btn--text {
+        /* Grounded, not inherited: custom props cascade, so an undeclared bg would
+           repaint a host row's selection fill inside the nested button. An undeclared
+           state border color is worse: the shared hover and active rules below blank
+           --pluto-border-color for the whole subtree. */
+        --pluto-bg: transparent;
+        --pluto-hover-bg: var(--pluto-fill-hover);
+        --pluto-active-bg: var(--pluto-fill-press);
+        --pluto-border-color: var(--pluto-gray-l0);
+        --pluto-hover-border-color: var(--pluto-gray-l0);
+        --pluto-active-border-color: var(--pluto-gray-l0);
+
+        /* A shade reads as de-emphasis, so hover restores full text color. A crude
+           color is semantic and sets an inline style, which this cannot override. */
+        &:hover:not(.lyra--status-warning, .lyra--status-error, .lyra--disabled) {
+            color: var(--pluto-text-color);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-warning-p1);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-error-p1);
+        }
+    }
+
+    &.lyra--selected {
+        --pluto-bg: var(--pluto-selected-bg);
+        --pluto-hover-bg: var(--pluto-selected-hover-bg);
+        --pluto-active-bg: var(--pluto-selected-active-bg);
+        --pluto-border-color: var(--pluto-selected-border-color);
+        --pluto-hover-border-color: var(--pluto-selected-border-color);
+        --pluto-active-border-color: var(--pluto-selected-border-color);
+
+        color: var(--pluto-selected-color);
+    }
+
+    /* Placed after the selected block so a preview strips the selected chassis too: the
+       value reads as plain text, never as a still-active control. */
+    &.lyra-btn--preview {
+        cursor: default;
+        pointer-events: none;
+        padding: 0;
+        transition: none;
+
+        --pluto-bg: transparent;
+        --pluto-hover-bg: transparent;
+        --pluto-active-bg: transparent;
+        --pluto-border-color: transparent;
+        --pluto-hover-border-color: transparent;
+        --pluto-active-border-color: transparent;
+
+        &.lyra--selected {
+            color: var(--pluto-text-color);
+        }
+
+        &:focus-visible {
+            outline: none;
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-warning-p1);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-error-p1);
+        }
+    }
+
+    /* Placed after the variant blocks: their text colors would otherwise outrank these,
+       leaving a trigger hint at full contrast. */
+    &.lyra--disabled {
+        cursor: not-allowed;
+
+        & * {
+            cursor: not-allowed;
+        }
+
+        & .lyra-text {
+            color: var(--pluto-text-disabled);
+        }
+    }
+
+    /* Inline glyph action: a chassis-nested micro-button (tab close, tag close). No
+       fill feedback; the glyph alone carries hover and press. The bg re-point shields
+       it from the host chassis's inherited fill vars. */
+    &.lyra-btn--glyph {
+        --pluto-bg: transparent;
+        --pluto-hover-bg: transparent;
+        --pluto-active-bg: transparent;
+        --pluto-glyph-fill: var(--pluto-gray-l9);
+
+        &:hover {
+            --pluto-glyph-fill: var(--pluto-gray-l11);
+        }
+
+        &.lyra--destructive.lyra--pressed {
+            --pluto-glyph-fill: var(--pluto-error-z);
+        }
+
+        & svg {
+            fill: var(--pluto-glyph-fill);
+            transition:
+                transform 0.1s ease-out,
+                fill 0.1s ease-out;
+        }
+    }
+
+    &.lyra-btn--close {
+        position: absolute;
+        left: 0.25rem;
+        top: 50%;
+        transform: translateY(-50%);
+        min-height: 0;
+        width: 3rem;
+        height: 3rem;
+        padding: 0;
+
+        & svg {
+            width: 2rem;
+            height: 2rem;
+            flex-shrink: 0;
+        }
+
+        .lyra--reveals:not(:hover) &:not(:focus-visible) svg {
+            transform: scale(0.9);
+        }
+    }
+
+    /* A drop target keeps its own fill under the tint and ring that overlay any other
+       target. A background layer draws them, so the pseudo-elements stay free. */
+    &[data-droppable] {
+        background-image: linear-gradient(
+            var(--pluto-drop-region-background),
+            var(--pluto-drop-region-background)
+        );
+        box-shadow: inset 0 0 0 var(--pluto-border-width)
+            var(--pluto-drop-region-border-color);
+    }
+
+    /* A small target under the cursor gets an accent edge on its border, with no gap,
+       so it does not read as the offset focus ring. A wide row needs only the ring. */
+    &[data-drag-over]:not(.lyra-list__item) {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: 0;
+        z-index: 2;
+    }
+
+    /* We use the flex selector that is always present in order to increase specificity
+     of the hover and active states. */
+
+    /* lyra--focus-frozen marks a control whose pointer states freeze while it holds
+       focus: hover and press swap nothing until it blurs. */
+    &:not(.lyra-btn--prevent-click, .lyra--disabled) {
+        &:is(:hover, .lyra--hovered, [data-context-menu-open]):not(
+                .lyra--focus-frozen:focus-within
+            ) {
+            --pluto-btn-bg: var(--pluto-hover-bg);
+            --pluto-btn-border-color: var(--pluto-hover-border-color);
+        }
+
+        &.lyra--pressed:not(.lyra--focus-frozen:focus-within) {
+            --pluto-btn-bg: var(--pluto-active-bg);
+            --pluto-btn-border-color: var(--pluto-active-border-color);
+        }
+    }
+}
+
+.lyra--pack .lyra-btn:is(:focus, :focus-within, :active, :hover) {
+    z-index: 3;
+}
+
+/* Wins the negative-margin border collapse against unselected neighbors. */
+.lyra--pack .lyra-btn.lyra--selected {
+    z-index: 2;
+}
+
+/* A lyra--reveals container hides marked child actions until hovered. Keyboard
+   focus always shows one, so reveal never hides the only keyboard path. */
+.lyra--reveals .lyra--reveal {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.1s ease-out;
+}
+
+.lyra--reveals:hover .lyra--reveal {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Reveal comes from the nearest container: an un-hovered inner one (a tag in a
+   hovered row) keeps its own actions hidden. */
+.lyra--reveals:not(:hover) .lyra--reveal {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* A checkbox takes the focus on the input inside its label. */
+.lyra--reveals .lyra--reveal:is(:focus-visible, :has(:focus-visible)) {
+    opacity: 1;
+    pointer-events: auto;
+}

@@ -1,0 +1,215 @@
+{
+  "description": "A missing value takes the field's default, scaled like a document value, and a field with none fails.",
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "temp",
+            "scale": 2,
+            "offset": 1,
+            "units": "",
+            "pointer": "/temp",
+            "type": "float",
+            "default": 20.5
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "count",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/count",
+            "type": "integer",
+            "default": "4"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000003",
+            "name": "state",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/state",
+            "type": "string",
+            "default": "idle"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000004",
+            "name": "armed",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/armed",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000005",
+            "name": "time",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/ts",
+            "type": "timestamp",
+            "time_format": "unix_ms",
+            "default": {
+              "type": "constant",
+              "value": "1000000"
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000006",
+            "name": "id",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/id",
+            "type": "integer"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000007",
+            "name": "device",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/device",
+            "type": "uuid",
+            "default": {
+              "type": "constant",
+              "value": "6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90"
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000008",
+            "name": "config",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/config",
+            "type": "json",
+            "default": "{\"mode\": \"auto\"}"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000009",
+            "name": "raw",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/raw",
+            "type": "bytes",
+            "default": "AQI="
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "int64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "data_type": "string"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "data_type": "uint8"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000006",
+          "data_type": "int64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000007",
+          "data_type": "uuid"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000008",
+          "data_type": "json"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000009",
+          "data_type": "bytes"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": {
+        "id": 1
+      },
+      "message": "reading",
+      "samples": [
+        42,
+        4,
+        "idle",
+        1,
+        1000000,
+        1,
+        "6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90",
+        { "mode": "auto" },
+        "AQI="
+      ]
+    },
+    {
+      "document": {
+        "temp": 1,
+        "count": 2,
+        "state": "run",
+        "armed": false,
+        "ts": 5,
+        "id": 2,
+        "device": "0b9d2c41-7e3f-4a6b-9c1d-2e4f6a8b0c13",
+        "config": { "mode": "manual" },
+        "raw": "/w=="
+      },
+      "message": "reading",
+      "samples": [
+        3,
+        2,
+        "run",
+        0,
+        5000000,
+        2,
+        "0b9d2c41-7e3f-4a6b-9c1d-2e4f6a8b0c13",
+        { "mode": "manual" },
+        "/w=="
+      ]
+    },
+    {
+      "document": {
+        "temp": 1
+      },
+      "message": "reading",
+      "samples": [
+        3,
+        4,
+        "idle",
+        1,
+        1000000,
+        null,
+        "6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90",
+        { "mode": "auto" },
+        "AQI="
+      ],
+      "failures": [
+        {
+          "binding": 5,
+          "missing": true,
+          "error": "field id: no value at /id: validation error"
+        }
+      ]
+    }
+  ]
+}

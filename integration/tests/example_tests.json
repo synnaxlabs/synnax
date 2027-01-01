@@ -1,0 +1,20 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "Matrix_Example",
+      "sequence_order": "asynchronous",
+      "pool_size": 4,
+      "tests": [
+        {
+          "case": "example_basic",
+          "parameters": { "wait_time": [1, 3] },
+          "timeout": 10
+        },
+        {
+          "case": "example_retry"
+        }
+      ]
+    }
+  ]
+}

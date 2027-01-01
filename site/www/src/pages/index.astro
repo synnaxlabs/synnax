@@ -1,0 +1,99 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import Layout from "@/layouts/Layout.astro";
+import Hero from "@/components/hero/Hero.astro";
+import Integrations from "@/components/integrations/Integrations.astro";
+import Automate from "@/components/automate/Automate.astro";
+import Visualize from "@/components/visualize/Visualize.astro";
+import Review from "@/components/review/Review.astro";
+import SDKs from "@/components/sdks/SDKs.astro";
+import StreamProcess from "@/components/stream/StreamProcess.astro";
+import CalcChannels from "@/components/stream/CalcChannels.astro";
+import Alarms from "@/components/stream/Alarms.astro";
+import Contact from "@/components/contact/Contact.astro";
+import RigettiBanner from "@/components/rigetti/Banner.astro";
+
+import { DOWNLOAD_URL } from "@/download";
+import { Divider } from "@synnaxlabs/lyra/divider";
+import logo from "@synnaxlabs/lyra/static/logo/icon-white-favicon.svg";
+
+const DESCRIPTION =
+    "Synnax is one platform for real-time data acquisition, hardware control, visualization, and analysis, built for teams that test and operate advanced hardware.";
+const organization = {
+    "@type": "Organization",
+    "@id": "https://www.synnaxlabs.com/#organization",
+    name: "Synnax Labs",
+    url: "https://www.synnaxlabs.com",
+    logo: new URL(logo.src, Astro.site).href,
+    sameAs: [
+        "https://github.com/synnaxlabs/synnax",
+        "https://www.linkedin.com/company/synnaxlabs/",
+    ],
+};
+const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+        organization,
+        {
+            "@type": "SoftwareApplication",
+            name: "Synnax Desktop",
+            description: DESCRIPTION,
+            applicationCategory: "DeveloperApplication",
+            operatingSystem: "macOS, Windows",
+            url: "https://www.synnaxlabs.com",
+            downloadUrl: DOWNLOAD_URL,
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+            softwareHelp: {
+                "@type": "CreativeWork",
+                url: "https://docs.synnaxlabs.com",
+            },
+            publisher: { "@id": organization["@id"] },
+        },
+    ],
+};
+---
+
+<Layout description={DESCRIPTION}>
+    <script
+        slot="head"
+        type="application/ld+json"
+        set:html={JSON.stringify(structuredData).replaceAll("<", "\\u003c")}
+    />
+    <Hero />
+    <Divider.Divider direction="x" />
+    <div class="partnership-placement" id="partnership">
+        <RigettiBanner />
+    </div>
+    <Visualize />
+    <Divider.Divider direction="x" />
+    <Automate />
+    <Divider.Divider direction="x" />
+    <Review />
+    <Divider.Divider direction="x" />
+    <StreamProcess />
+    <CalcChannels />
+    <Alarms />
+    <Divider.Divider direction="x" />
+    <Integrations />
+    <Divider.Divider direction="x" />
+    <SDKs />
+    <Divider.Divider direction="x" />
+    <Contact />
+</Layout>
+
+<style>
+    .partnership-placement {
+        max-width: var(--max-width);
+        margin: 0 auto;
+        padding: var(--space-xl) var(--content-padding) 0;
+        scroll-margin-top: calc(var(--nav-height) + 24px);
+    }
+</style>

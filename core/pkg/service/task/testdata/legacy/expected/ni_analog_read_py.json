@@ -1,0 +1,100 @@
+{
+  "auto_start": false,
+  "channels": [
+    {
+      "channel": 3010,
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
+      "disabled": false,
+      "key": "ch-py-ai-charge",
+      "name": "",
+      "port": 0,
+      "range": {
+        "lower": -1e-6,
+        "upper": 1e-6
+      },
+      "terminal_config": "Diff",
+      "type": "ai_charge",
+      "units": "PicoCoulombs"
+    },
+    {
+      "channel": 3020,
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
+      "disabled": false,
+      "hysteresis": 0.125,
+      "key": "ch-py-ai-freq-voltage",
+      "name": "",
+      "port": 1,
+      "range": {
+        "lower": 45.5,
+        "upper": 65.5
+      },
+      "threshold_level": 0.5,
+      "type": "ai_freq_voltage"
+    },
+    {
+      "a": 0.001129241,
+      "b": 0.000234126,
+      "c": 8.76741e-8,
+      "channel": 3030,
+      "current_excit_source": "Internal",
+      "current_excit_val": 0.00015,
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
+      "disabled": true,
+      "key": "ch-py-ai-thermistor-iex",
+      "name": "",
+      "port": 2,
+      "range": {
+        "lower": -40.5,
+        "upper": 150.5
+      },
+      "resistance_config": "4Wire",
+      "type": "ai_thermistor_iex",
+      "units": "DegC"
+    },
+    {
+      "a": 0.001028444,
+      "b": 0.000239243,
+      "c": 1.561926e-7,
+      "channel": 3040,
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
+      "disabled": false,
+      "key": "ch-py-ai-thermistor-vex",
+      "name": "",
+      "port": 3,
+      "r1": 0,
+      "range": {
+        "lower": 233.5,
+        "upper": 423.5
+      },
+      "resistance_config": "2Wire",
+      "type": "ai_thermistor_vex",
+      "units": "Kelvins",
+      "voltage_excit_source": "External",
+      "voltage_excit_val": 2.5
+    },
+    {
+      "channel": 3050,
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
+      "disabled": false,
+      "key": "ch-py-ai-voltage-rms",
+      "name": "",
+      "port": 4,
+      "range": {
+        "lower": -4.83333333333,
+        "upper": 5.16666666667
+      },
+      "scale": {
+        "raw_unit": "V",
+        "offset": -0.25,
+        "scaled_unit": "vrms-custom",
+        "slope": 1.5,
+        "type": "linear"
+      },
+      "terminal_config": "RSE",
+      "type": "ai_voltage_rms"
+    }
+  ],
+  "data_saving_disabled": false,
+  "sample_rate": 1000,
+  "stream_rate": 50
+}

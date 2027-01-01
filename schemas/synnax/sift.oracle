@@ -1,0 +1,167 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/label"
+import "schemas/synnax/ranger"
+import "schemas/synnax/secret"
+import "schemas/synnax/sift_environment"
+import "schemas/synnax/task"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/sift"
+@py output "client/py/synnax/sift"
+@ts output "client/ts/src/sift"
+
+Properties struct {
+    uri     string = "" {
+        @doc value """
+            is the address of the Sift gRPC API, as host:port. A local host connects
+            without TLS.
+        """
+    }
+    api_key secret.Key {
+        @doc value "is the key of the secret that holds the Sift API key."
+    }
+
+    @doc value "configures the connection to a Sift device."
+}
+
+ScanConfig struct extends task.ScanConfig {
+    @doc value  "configures a Sift scan task."
+    @go entry   "sift_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+    @patch
+}
+
+StreamConfig struct extends task.StartConfig {
+    device   sift_environment.Key? {
+        @doc value     "is the key of the Sift environment the task sends to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    asset    string = "" {
+        @doc value "is the name of the Sift asset that receives the data."
+    }
+    channels channel.Key[]         {
+        @doc value     "are the channels the task sends."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    labels   label.Key[]           {
+        @doc value     """
+            are the labels that make a range a Sift run. A range with any of them
+            becomes a run once Sift has its data. Empty makes no runs.
+        """
+        @ref kind      use
+        @ref on_delete detach
+    }
+
+    @doc value           "configures a task that streams live data to Sift."
+    @go entry            "sift_stream_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+Position struct {
+    channel channel.Key     {
+        @doc value "is the channel the position belongs to."
+    }
+    time    telem.TimeStamp {
+        @doc value """
+            is the time before which Sift confirmed every sample of the channel.
+        """
+    }
+
+    @doc value "is how far a transfer to Sift has reached on one channel."
+}
+
+UploadDetails struct {
+    device     sift_environment.Key {
+        @doc value "is the key of the Sift environment the upload sends to."
+    }
+    range      ranger.Key?          {
+        @doc value """
+            is the key of the range whose data the upload sends. An upload of a plain
+            time span has none.
+        """
+    }
+    time_range telem.TimeRange      {
+        @doc value "is the span of data the upload sends."
+    }
+    channels   channel.Key[]        {
+        @doc value "are the channels the upload sends."
+    }
+    asset      string               {
+        @doc value "is the name of the Sift asset that receives the data."
+    }
+    positions  Position[]           {
+        @doc value """
+            holds, for each channel that the upload sends, how far Sift has confirmed
+            it.
+        """
+    }
+    samples    uint64 = 0 {
+        @doc value "is the number of values Sift has confirmed."
+        @ts type   "number"
+    }
+    ended      bool = false {
+        @doc value """
+            is true once the upload has ended. A warning on an upload that has not ended
+            means that it retries.
+        """
+    }
+
+    @doc value "is the state of an upload to Sift, held in the details of its status."
+}
+
+Fill struct {
+    channel    channel.Key     {
+        @doc value "is the channel whose data arrived late."
+    }
+    time_range telem.TimeRange {
+        @doc value "is the span of the late data."
+    }
+
+    @doc value """
+        is a span of data that was stored behind the position of a stream, and that Sift
+        has not confirmed.
+    """
+}
+
+StreamDetails struct {
+    start        telem.TimeStamp {
+        @doc value """
+            is the time the task started to send from, so a range that ends at or before
+            it gets no run.
+        """
+    }
+    positions    Position[]      {
+        @doc value """
+            holds, for each channel that the task sends, how far Sift has confirmed it.
+        """
+    }
+    runs_through telem.TimeStamp {
+        @doc value "is the time before which every labeled range that ended has a run."
+    }
+    fills        Fill[]          {
+        @doc value """
+            holds the late data that Sift has not confirmed. It is empty while no data
+            arrives behind the positions.
+        """
+    }
+
+    @doc value "is the progress of a stream to Sift, held in the details of its status."
+}

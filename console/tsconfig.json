@@ -1,0 +1,17 @@
+{
+  "extends": "@synnaxlabs/tsconfig/base.json",
+  "compilerOptions": {
+    "types": ["node", "react", "react-dom", "pluralize"],
+    "paths": { "@/*": ["./src/*"] },
+    "declaration": false,
+    "declarationMap": false,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "src/**/*",
+    "scripts/**/*.ts",
+    "bench/**/*.ts",
+    "eslint.config.ts",
+    "stylelint.config.ts"
+  ]
+}

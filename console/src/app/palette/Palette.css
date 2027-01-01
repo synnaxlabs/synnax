@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-palette__content {
+    --pluto-dialog-min-width: 0;
+    --pluto-dialog-max-width: 1200px;
+    --pluto-dialog-overflow: visible;
+
+    /* The outline and every divider inside the palette share one bright line. */
+    --console-palette-line-color: var(--pluto-gray-l8);
+
+    /* The room a short window leaves the body: the background pads 3rem above and
+       below, and the input with its line and the outline take 51 px. */
+    --console-palette-room: calc(100dvh - 6rem - 51px);
+
+    container: palette / inline-size;
+    width: 95vw;
+    border-color: var(--console-palette-line-color);
+
+    & .lyra-list__scroll--empty {
+        min-height: 20rem;
+    }
+}

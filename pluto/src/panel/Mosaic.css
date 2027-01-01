@@ -1,0 +1,205 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A sticky box stops at its containing block's content edge, so a shadow, not the
+   box, covers the strip's end padding. A wider box would add scrollable width. */
+.pluto-panel-mosaic__cap {
+    --surface: var(--pluto-gray-l0);
+    --spill: 1rem;
+
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    flex-shrink: 0;
+    margin-left: auto;
+    align-self: stretch;
+    background: var(--surface);
+    box-shadow: var(--spill) 0 0 var(--spill) var(--surface);
+
+    &::before {
+        content: "";
+        position: absolute;
+        right: 100%;
+        inset-block: calc(-1 * var(--spill));
+        width: 3rem;
+        background: linear-gradient(to right, transparent, var(--surface));
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.1s ease-out;
+    }
+}
+
+/* The fade is inactive while the tabs fit. */
+.lyra-tabs__selector--scrollable .pluto-panel-mosaic__cap::before {
+    opacity: 1;
+}
+
+/* Anchored on the frame, outside the scrollport, so it hugs the strip's true left
+   edge instead of pinning inside its padding. Height matches the strip's min-height
+   set below. */
+.pluto-mosaic__leaf > .lyra-tabs::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 5rem;
+    width: 3rem;
+    background: linear-gradient(to right, var(--pluto-gray-l0), transparent);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.1s ease-out;
+    z-index: 2;
+}
+
+/* Shows only while tabs are hidden past the start. */
+.pluto-mosaic__leaf > .lyra-tabs:has(> .lyra-tabs__selector--clipped-start)::before {
+    opacity: 1;
+}
+
+.pluto-panel-mosaic__create {
+    border-radius: var(--pluto-border-radius-small);
+
+    &.lyra-btn.lyra--square > .lyra-icon {
+        width: round(2.25rem, 1px);
+        height: round(2.25rem, 1px);
+    }
+}
+
+/* Built from l11, the frame's focus-glow tone, so chip and frame read as one light.
+   The repeated variant classes outrank the text variant's own fill vars. */
+.lyra-btn.lyra-btn--text.pluto-panel-mosaic__overlaid-exit {
+    border-radius: var(--pluto-border-radius-small);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l11-30);
+    color: var(--pluto-gray-l11);
+
+    --pluto-bg: var(--pluto-gray-l11-10);
+    --pluto-hover-bg: var(--pluto-gray-l11-15);
+    --pluto-active-bg: var(--pluto-gray-l11-20);
+}
+
+.pluto-panel-mosaic__overlaid-exit {
+    align-self: flex-end;
+    margin-left: auto;
+    margin-bottom: calc((var(--pluto-tabs-tab-height) - var(--pluto-height)) / 2);
+}
+
+.pluto-panel-mosaic__portal-out {
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+.pluto-panel-mosaic__overlaid-leaf {
+    height: 100%;
+}
+
+/* Grid sizes the content row from the leaf's own height, so the panel's 100% resolves
+   in one pass. Under flex the row came from flex-grow, forcing a second layout of the
+   whole panel subtree per resize frame. */
+.pluto-mosaic__leaf > .lyra-tabs,
+.lyra-flex.pluto-panel-mosaic__overlaid-leaf {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Spares WebKit a level of per-frame flex re-measurement while a pane resizes. */
+.pluto-mosaic__leaf > .lyra-tabs > .lyra-tabs__content,
+.pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__content {
+    display: block;
+}
+
+/* No bottom divider, so chips sit flush with the content edge. A selected pane's tab
+   reads a step quieter than the focused tab, which re-points its own color. */
+.pluto-mosaic__leaf > .lyra-tabs > .lyra-tabs__selector--default.lyra--direction-x,
+.pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__selector--default.lyra--direction-x {
+    /* The strip's fade mask would also fade the sticky cap at the masked edge; the
+       cap and start-fade gradients carry the overflow fades here instead. */
+    mask-image: none;
+    min-height: 5rem;
+
+    --pluto-tabs-tab-height: round(4.3333rem, 1px);
+    --pluto-tabs-tab-align: flex-end;
+    --pluto-tabs-selected-text-color: var(--pluto-gray-l10);
+
+    /* With its icon and margins, a tab is 100 to 200 px wide. */
+    --pluto-tabs-tab-min-width: round(16.6667rem, 1px);
+    --pluto-tabs-name-max-width: round(26.6667rem, 1px);
+}
+
+.pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__selector--default.lyra--direction-x {
+    --pluto-selected-subtle-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-subtle-hover-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-subtle-active-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-subtle-border-color: var(--pluto-gray-l11-30);
+    --pluto-selected-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-hover-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-active-bg: var(--pluto-gray-l11-10);
+    --pluto-selected-border-color: var(--pluto-gray-l11-30);
+}
+
+.pluto-panel-mosaic__overlaid-leaf
+    .lyra-tabs__selector
+    > .lyra-tabs__tab.lyra--selected {
+    --pluto-tabs-selected-text-color: var(--pluto-gray-l11);
+
+    &.lyra--alt-color {
+        --pluto-tabs-selected-text-color: var(--pluto-gray-l11);
+
+        > .lyra-icon {
+            color: var(--pluto-gray-l11);
+        }
+    }
+}
+
+/* Holds at full strength, then fades. A stop's timing function runs to the next stop. */
+@keyframes pluto-panel-mosaic-flash {
+    0%,
+    13% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+.pluto-panel-mosaic__flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: pluto-panel-mosaic-flash 0.7s ease-out forwards;
+}
+
+.pluto-panel-mosaic__flash--tab {
+    border-radius: inherit;
+    background: var(--pluto-primary-z-35);
+    box-shadow: inset 0 0 0 1.5px var(--pluto-primary-z);
+}
+
+.pluto-panel-mosaic__flash--leaf {
+    /* Over the content of a leaf and its shield, and under a hovering drawer (200). */
+    z-index: 160;
+    border-radius: var(--pluto-border-radius-large);
+    box-shadow: inset 0 0 0 1px var(--pluto-primary-z-40);
+}
+
+/* A mark holds the look of a flash while the user points at the tab's resource. */
+.pluto-panel-mosaic__flash--held {
+    animation: none;
+}
+
+/* The flash is the only sign that an open worked, so it stays, with no fade. */
+@media (prefers-reduced-motion: reduce) {
+    .pluto-panel-mosaic__flash {
+        animation-timing-function: step-end;
+    }
+}

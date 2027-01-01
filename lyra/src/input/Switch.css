@@ -1,0 +1,139 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-input__item {
+    & .lyra-input__switch {
+        width: 100%;
+    }
+}
+
+.lyra-input__switch {
+    --pluto-switch-width: 5rem;
+    --pluto-switch-height: 2.5rem;
+    --pluto-switch-gap: 0.25rem;
+    --pluto-switch-on-track: var(--pluto-primary-m1);
+    --pluto-switch-on-knob: var(--pluto-primary-p1);
+
+    /* Travel = width - knob - both gaps, which reduces to width - height. */
+    --pluto-switch-travel: calc(var(--pluto-switch-width) - var(--pluto-switch-height));
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    /* stylelint-disable-next-line declaration-no-important -- a switch keeps the
+       pointer in every button state */
+    cursor: pointer !important;
+    padding: 0;
+
+    &:has(:focus-visible) {
+        .lyra-input__switch-indicator {
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: var(--pluto-focus-ring-offset);
+        }
+    }
+
+    &:not(.lyra--disabled).lyra-btn--prevent-click input {
+        cursor: pointer;
+    }
+
+    input {
+        position: absolute;
+        width: 100%;
+        opacity: 0;
+        height: 100%;
+        z-index: 100;
+    }
+
+    .lyra-input__switch-indicator {
+        position: relative;
+        display: inline-block;
+        width: var(--pluto-switch-width);
+        height: var(--pluto-switch-height);
+
+        /* Half the track height: the pill shape holds at every scale. */
+        border-radius: calc(var(--pluto-switch-height) / 2);
+        background: var(--pluto-gray-l4);
+        cursor: pointer;
+        transition: 0.15s;
+    }
+
+    .lyra-input__switch-indicator::before {
+        position: absolute;
+        content: "";
+        height: calc(var(--pluto-switch-height) - 2 * var(--pluto-switch-gap));
+        width: calc(var(--pluto-switch-height) - 2 * var(--pluto-switch-gap));
+        left: var(--pluto-switch-gap);
+        bottom: var(--pluto-switch-gap);
+        background: var(--pluto-gray-l7);
+        transition: 0.15s;
+        cursor: pointer;
+        border-radius: 50%;
+    }
+
+    input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator {
+        background: var(--pluto-switch-on-track);
+    }
+
+    input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator::before {
+        transform: translateX(var(--pluto-switch-travel));
+        background: var(--pluto-switch-on-knob);
+    }
+
+    /* A held switch carries its knob to the other side over the delay. */
+    &.lyra--held .lyra-input__switch-indicator::before {
+        transform: translateX(var(--pluto-switch-travel));
+        transition: transform var(--pluto-switch-delay) linear;
+    }
+
+    &.lyra--held
+        input:checked:not(:indeterminate)
+        ~ .lyra-input__switch-indicator::before {
+        transform: none;
+    }
+
+    /* The knob rests between the two sides, so the switch reads as neither. */
+    &.lyra--indeterminate .lyra-input__switch-indicator::before {
+        transform: translateX(calc(var(--pluto-switch-travel) / 2));
+    }
+
+    &.lyra--disabled {
+        * {
+            /* stylelint-disable-next-line declaration-no-important -- every part of a
+               disabled switch shows the not-allowed cursor */
+            cursor: not-allowed !important;
+        }
+
+        .lyra-input__switch-indicator {
+            background: var(--pluto-gray-l3-50);
+        }
+
+        .lyra-input__switch-indicator::before {
+            background: var(--pluto-gray-l6-70);
+        }
+
+        input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator {
+            background: color-mix(
+                in srgb,
+                var(--pluto-gray-l3),
+                var(--pluto-switch-on-track)
+            );
+        }
+
+        input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator::before {
+            background: color-mix(
+                in srgb,
+                var(--pluto-gray-l6),
+                var(--pluto-switch-on-knob)
+            );
+        }
+    }
+}

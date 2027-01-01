@@ -1,38 +1,84 @@
-name: Temporary - menu demo pictures
+name: Temporary - native menu
 on:
   push:
     branches: [tmp-core-menu-demo]
 permissions:
   contents: read
 jobs:
-  shots:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-27]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm check-types:manager
+      - if: always()
+        run: pnpm lint:manager
+      - if: always()
+        run: pnpm cycles:manager
+      - if: always()
+        working-directory: manager
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - if: always()
+        run: pnpm exec turbo build --filter "@synnaxlabs/manager^..."
+      - if: always()
+        working-directory: manager
+        run: pnpm exec vitest run
+  shell:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
-          persist-credentials: false
-      - working-directory: menu_demo
-        run: |
-          sw_vers
-          swiftc -Onone main.swift -o menu_demo
-          for theme in Dark Light; do
-            if [ $theme = Dark ]; then defaults write -g AppleInterfaceStyle Dark; else defaults delete -g AppleInterfaceStyle; fi
-            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $([ $theme = Dark ] && echo true || echo false)" || true
-            sleep 2
-            for look in plain icons; do
-              SHOOT=$look perl -e 'alarm 60; exec @ARGV' ./menu_demo || true
-              mkdir -p shots; for f in $look-*.png; do [ -e "$f" ] && mv "$f" "shots/$theme-$f"; done
-            done
-          done
-          ls -la shots
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: false
+          rust-src-dir: manager/src-tauri
+      - shell: bash
+        run: mkdir -p manager/dist && touch manager/dist/index.html
+      - if: runner.os == 'macOS'
+        working-directory: manager/src-tauri
+        run: cargo fmt --check
+      - if: always()
+        working-directory: manager/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - if: always()
+        working-directory: manager/src-tauri
+        run: cargo test --locked
+  pictures:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      SYNNAX_TS_ENV: prod
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      LONG: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: false
+          rust-src-dir: manager/src-tauri
+      - run: pnpm exec turbo build --filter "@synnaxlabs/manager^..."
+      - working-directory: manager
+        run: pnpm exec tauri build --debug --no-bundle
+      - run: native_shots/shots.sh "$PWD/manager/src-tauri/target/debug/synnax-manager"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: menu-shots-${{ matrix.os }}
-          path: menu_demo/shots
+          name: native-menu
+          path: native_shots/shots
           retention-days: 3

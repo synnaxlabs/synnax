@@ -1,0 +1,61 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.rack;
+
+import "core/pkg/api/rack/pb/rack.proto";
+import "core/pkg/service/rack/pb/rack.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/rack";
+
+service RackCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service RackRetrieveService {
+  rpc Exec(RetrieveRequest) returns (api.rack.pb.RetrieveResponse);
+}
+
+service RackDeleteService {
+  rpc Exec(DeleteRequest) returns (google.protobuf.Empty);
+}
+
+service RackDispatchService {
+  rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
+}
+
+message CreateRequest {
+  repeated service.rack.pb.Rack racks = 1;
+}
+
+message CreateResponse {
+  repeated service.rack.pb.Rack racks = 1;
+}
+
+message RetrieveRequest {
+  reserved 1, 2, 3, 4;
+  reserved "keys", "names", "integration", "include_status";
+  api.rack.pb.RetrieveRequest request = 5;
+}
+
+message DeleteRequest {
+  repeated uint32 keys = 1;
+}
+
+// DispatchRequest applies actions to one rack.
+message DispatchRequest {
+  uint32 key = 1;
+  string dispatch_key = 2;
+  // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
+  // route takes, such as {"type": "set", "set": {...}}.
+  repeated bytes actions = 3;
+}

@@ -1,0 +1,290 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Text } from "@synnaxlabs/lyra/text";
+import Arrow from "@/components/common/Arrow.astro";
+import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
+import { cdn } from "@/cdn";
+import { contactHref } from "@/components/contact/link";
+import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
+---
+
+<div class="hero-wrapper">
+    <div class="hero-bg-field"></div>
+    <div class="hero-clip">
+        <Flex.Box el="section" className="hero" gap={10}>
+            <Flex.Box className="hero-text" gap="large">
+                <Text.Text level="h1" className="hero-title">
+                    Unified mission control and data review for hardware operations
+                </Text.Text>
+                <Flex.Box gap={6}>
+                    <Text.Text
+                        level="h5"
+                        className="hero-description section-description"
+                    >
+                        Next generation engineering teams build and operate the world's
+                        most advanced hardware using Synnax. Control every system live
+                        and keep every sample, at full rate, in one place.
+                    </Text.Text>
+                    <Flex.Box gap={2} className="hero-actions">
+                        <Flex.Box x gap="small" wrap className="hero-actions__computer">
+                            <Button.Button
+                                variant="filled"
+                                href={DOWNLOAD_URL}
+                                data-event="desktop_download_clicked"
+                                data-location="hero"
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Download Synnax Desktop
+                                <Arrow direction="down" />
+                            </Button.Button>
+                            <Button.Button
+                                href={contactHref("hero")}
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Talk to an engineer
+                                <Arrow direction="right" />
+                            </Button.Button>
+                        </Flex.Box>
+                        <Flex.Box x gap="small" wrap className="hero-actions__phone">
+                            <Button.Button
+                                variant="filled"
+                                href={contactHref("hero")}
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Talk to an engineer
+                                <Arrow direction="right" />
+                            </Button.Button>
+                            <Button.Button
+                                href={EMAIL_DOWNLOAD_URL}
+                                data-event="desktop_link_email_clicked"
+                                data-location="hero"
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Email me the download link
+                                <Arrow direction="right" />
+                            </Button.Button>
+                        </Flex.Box>
+                        <Text.Text level="p" color={8}>
+                            Free for any use, including commercial use. macOS and
+                            Windows.
+                        </Text.Text>
+                    </Flex.Box>
+                </Flex.Box>
+            </Flex.Box>
+            <div class="screenshot-frame-outer">
+                <div class="screenshot-frame">
+                    <CdnPicture
+                        class="hero-screenshot"
+                        src={cdn("images/console-screenshot.png")}
+                        alt="Synnax Console"
+                        sizes="(max-width: 1300px) 100vw, 1240px"
+                        priority
+                    />
+                </div>
+            </div>
+        </Flex.Box>
+    </div>
+</div>
+
+<style is:global>
+    .hero-wrapper {
+        position: relative;
+        z-index: 0;
+        max-height: 120vh;
+        overflow: hidden;
+        margin-top: calc(-1 * var(--nav-height));
+        padding-top: var(--nav-height);
+    }
+
+    .hero-clip {
+        max-width: var(--max-width);
+        margin: 0 auto;
+        padding: 0 var(--content-padding);
+    }
+
+    .hero-bg-field {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+            radial-gradient(
+                ellipse 60% 50% at 15% 75%,
+                rgb(40 90 180 / 12%) 0%,
+                transparent 60%
+            ),
+            radial-gradient(
+                ellipse 50% 45% at 80% 20%,
+                rgb(70 130 220 / 9%) 0%,
+                transparent 55%
+            );
+    }
+
+    .hero-bg-field::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+        mix-blend-mode: overlay;
+        pointer-events: none;
+    }
+
+    .hero {
+        padding-top: clamp(8rem, 4rem + 8vw, 17.5rem);
+        padding-bottom: 0;
+
+        .hero-title {
+            max-width: 1100px;
+            text-align: left;
+            animation: text-reveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0s both;
+        }
+
+        .hero-description {
+            max-width: 650px;
+            color: var(--pluto-gray-l9);
+            animation: text-reveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+        }
+
+        .hero-actions {
+            animation: text-reveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
+
+            /* The arrow carries its own blank space on the right. */
+            .hero-action {
+                padding: 0 3rem 0 3.5rem;
+                font-size: 2.5rem;
+                font-weight: 550;
+                border-radius: var(--pluto-border-radius-small);
+            }
+        }
+
+        .screenshot-frame-outer {
+            position: relative;
+            width: 100%;
+            padding: 6px;
+            border-radius: 1.8rem;
+            border: var(--pluto-border);
+            background: rgb(255 255 255 / 3%);
+            animation: screenshot-reveal 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+            mask-image: linear-gradient(to bottom, #000 0%, #000 65%, transparent 100%);
+        }
+
+        /* Gradient behind both rings */
+        .screenshot-frame-outer::before {
+            content: "";
+            position: absolute;
+            inset: -20px;
+            z-index: -1;
+            border-radius: 2.4rem;
+            background: conic-gradient(
+                from 45deg at 50% 50%,
+                rgb(55 116 208 / 15%) 0%,
+                rgb(80 160 240 / 10%) 25%,
+                rgb(55 116 208 / 5%) 50%,
+                rgb(100 140 220 / 10%) 75%,
+                rgb(55 116 208 / 15%) 100%
+            );
+            pointer-events: none;
+        }
+
+        .screenshot-frame {
+            position: relative;
+            width: 100%;
+            padding: 6px;
+            border-radius: 1.4rem;
+            border: var(--pluto-border);
+            background: rgb(255 255 255 / 4%);
+        }
+
+        .hero-screenshot {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            height: auto;
+            border-radius: 1rem;
+            border: none;
+            outline: var(--pluto-border);
+            outline-offset: -1px;
+            box-shadow:
+                0 1px 1px rgb(0 0 0 / 8%),
+                0 2px 4px rgb(0 0 0 / 8%),
+                0 8px 16px rgb(0 0 0 / 8%),
+                0 24px 48px rgb(0 0 0 / 12%),
+                0 48px 96px rgb(0 0 0 / 16%);
+        }
+    }
+
+    .hero .hero-actions__phone {
+        display: none;
+    }
+
+    @media (width <= 600px) {
+        .hero .hero-actions,
+        .hero .hero-actions__computer,
+        .hero .hero-actions__phone {
+            width: 100%;
+        }
+
+        .hero .hero-actions .hero-action {
+            width: 100%;
+            justify-content: center;
+        }
+    }
+
+    /* Desktop does not run on phones and tablets. A narrow window on a computer keeps
+       the download. */
+    @media (pointer: coarse) {
+        .hero .hero-actions__computer {
+            display: none;
+        }
+
+        .hero .hero-actions__phone {
+            display: flex;
+        }
+    }
+
+    @keyframes text-reveal {
+        from {
+            opacity: 0;
+            filter: blur(8px);
+            transform: translateY(12px);
+        }
+
+        to {
+            opacity: 1;
+            filter: blur(0);
+            transform: translateY(0);
+        }
+    }
+
+    @keyframes screenshot-reveal {
+        from {
+            opacity: 0;
+            filter: blur(12px);
+            transform: scale(0.96) translateY(20px);
+        }
+
+        to {
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(1) translateY(0);
+        }
+    }
+</style>

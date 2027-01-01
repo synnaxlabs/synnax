@@ -1,0 +1,63 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A box is a frame around other symbols, so only its border catches the pointer. */
+.pluto-schematic .react-flow__node:has(.pluto-box) {
+    /* stylelint-disable-next-line declaration-no-important -- outranks the
+       pointer-events React Flow sets inline on nodes */
+    pointer-events: none !important;
+
+    .react-flow__resize-control {
+        pointer-events: auto;
+    }
+}
+
+/* The child selector outranks the bounds a thumbnail puts on a whole drawing. */
+.pluto-box > .pluto-box__drawing {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    pointer-events: none;
+}
+
+.pluto-box path {
+    stroke: none;
+}
+
+.pluto-box__ring {
+    fill: var(--pluto-symbol-display);
+}
+
+/* The schematic fills the tint while the box is selected. */
+.pluto-box__tint {
+    fill: none;
+}
+
+.pluto-box-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+
+    /* Below the resize controls, handles, and label, so they win the border. */
+    z-index: -1;
+    overflow: visible;
+
+    & rect {
+        fill: none;
+
+        /* Transparent, not none, so the outer half of the band is hit-tested. */
+        stroke: transparent;
+        stroke-width: calc(8px / var(--pluto-diagram-zoom, 1));
+        pointer-events: stroke;
+    }
+}

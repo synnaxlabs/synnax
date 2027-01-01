@@ -1,0 +1,41 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-ethercat-configure__frame:not(.console-device-connect-frame) {
+    width: 110rem;
+    max-width: 94vw;
+
+    &.console--wide {
+        width: 200rem;
+    }
+}
+
+.console-ethercat-sync__cycle {
+    width: 24rem;
+}
+
+.console-ethercat-sync__badge {
+    margin-left: auto;
+}
+
+/* As tall as an idea, so the icon centers on the first line of ideas. */
+.console-ethercat-configure__ideas-icon {
+    height: var(--pluto-height-small);
+}
+
+/* The columns stack where they do not fit side by side: in a narrow window, and as a
+   step of the connect flow. */
+.console-ethercat-configure__columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(83rem, 100%), 1fr));
+    gap: 5rem 10rem;
+    align-items: start;
+}

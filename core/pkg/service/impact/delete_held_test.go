@@ -1,0 +1,283 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package impact_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() {
+	var (
+		layer *service.Layer
+		db    *gorp.DB
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		layer, db = openLayer(ctx)
+	})
+
+	taskExists := func(ctx SpecContext, k task.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(layer.Task.NewRetrieve().
+			Where(task.MatchKeys(k)).
+			Exists(ctx, db))
+	}
+	keyWithPrefix := func(prefix string) task.Key {
+		return uuid.MustParse(fmt.Sprintf("%s-%012x", prefix, rand.Uint64()>>16))
+	}
+	// createModbusTask creates a modbus task of typ ("modbus_read" or "modbus_write")
+	// with key that holds each of chs. A nil key takes a random one.
+	createModbusTask := func(
+		ctx SpecContext,
+		typ string,
+		key task.Key,
+		chs ...channel.Key,
+	) task.Task {
+		GinkgoHelper()
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		entries := make([]any, len(chs))
+		for i, ch := range chs {
+			entries[i] = map[string]any{
+				"type":    "coil",
+				"key":     fmt.Sprintf("coil-%d", i),
+				"address": i,
+				"channel": ch,
+			}
+		}
+		tsk := task.Task{
+			Key:  key,
+			Name: typ + "_" + uuid.New().String(),
+			Type: typ,
+			Config: msgpack.EncodedJSON{
+				"device":   dev.Key,
+				"channels": entries,
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		return tsk
+	}
+	createTask := func(ctx SpecContext, chs ...channel.Key) task.Task {
+		GinkgoHelper()
+		return createModbusTask(ctx, "modbus_read", uuid.Nil(), chs...)
+	}
+	deleteOf := func(keys ...channel.Key) []resource.ID {
+		return channel.ResourceIDsFromKeys(keys)
+	}
+	apply := func(
+		ctx SpecContext,
+		picks map[string]impact.Effect,
+		keys ...channel.Key,
+	) (applied impact.Plan, err error) {
+		err = db.WithTx(ctx, func(tx gorp.Tx) error {
+			applied, err = layer.Impact.Apply(
+				ctx,
+				tx,
+				deleteOf(keys...),
+				impact.ApplyOptions{Picks: picksOf(picks)},
+			)
+			return err
+		})
+		return applied, err
+	}
+	// deleteManyErr returns the error of the delete that the channel route ran before
+	// it went through Apply, in a transaction that it then aborts.
+	deleteManyErr := func(ctx SpecContext, keys ...channel.Key) error {
+		GinkgoHelper()
+		tx := db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		return Delete(ctx, layer.Channel, tx, keys...)
+	}
+
+	Describe("Built-in channel", func() {
+		It("Should refuse a built-in channel that a task holds as DeleteMany does",
+			func(ctx SpecContext) {
+				var internal []channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchBuiltin(true)).
+					Entries(&internal).
+					Exec(ctx, db)).To(Succeed())
+				builtins := channel.KeysFromChannels(internal)
+				Expect(builtins).ToNot(BeEmpty())
+				builtin := builtins[0]
+				tsk := createTask(ctx, builtin)
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
+					})).To(Succeed())
+				})
+				want := deleteManyErr(ctx, builtin)
+				Expect(want).To(MatchError(ContainSubstring("can't delete built-in")))
+				Expect(apply(ctx, nil, builtin)).Error().To(MatchError(want.Error()))
+			})
+
+		It("Should leave a task picked for delete in place when Apply through the DB "+
+			"fails on a built-in channel", func(ctx SpecContext) {
+			var internal []channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchBuiltin(true)).
+				Entries(&internal).
+				Exec(ctx, db)).To(Succeed())
+			builtin := channel.KeysFromChannels(internal)[0]
+			tsk := createTask(ctx, builtin)
+			DeferCleanup(func(ctx SpecContext) {
+				if taskExists(ctx, tsk.Key) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
+					})).To(Succeed())
+				}
+			})
+			id := task.ResourceID(tsk.Key).String()
+			Expect(apply(
+				ctx,
+				map[string]impact.Effect{id: impact.EffectDelete},
+				builtin,
+			)).Error().To(MatchError(ContainSubstring("can't delete built-in channel")))
+			Expect(channelsExist(ctx, db, layer, builtin)).To(BeTrue())
+			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
+		})
+	})
+
+	Describe("Restrict error", func() {
+		It("Should name the target that DeleteMany names for one task that holds "+
+			"two deleted channels", func(ctx SpecContext) {
+			a := createChannel(ctx, db, layer)
+			b := createChannel(ctx, db, layer)
+			createTask(ctx, a.Key(), b.Key())
+			want := deleteManyErr(ctx, b.Key(), a.Key())
+			Expect(want).To(MatchError(ContainSubstring("cannot delete channel")))
+			Expect(apply(ctx, nil, b.Key(), a.Key())).Error().
+				To(MatchError(want.Error()))
+		})
+
+		It("Should name the holder that DeleteMany names for two tasks of two types",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx, db, layer)
+				createModbusTask(
+					ctx,
+					"modbus_read",
+					keyWithPrefix("ffffffff-ffff-4fff-bfff"),
+					ch.Key(),
+				)
+				createModbusTask(
+					ctx,
+					"modbus_write",
+					keyWithPrefix("00000000-0000-4000-8000"),
+					ch.Key(),
+				)
+				want := deleteManyErr(ctx, ch.Key())
+				Expect(want).To(MatchError(ContainSubstring("cannot delete channel")))
+				Expect(apply(ctx, nil, ch.Key())).Error().To(MatchError(want.Error()))
+			})
+	})
+
+	Describe("Drop", func() {
+		// entryKeysOf returns the key of each channel entry of the task with k.
+		entryKeysOf := func(ctx SpecContext, k task.Key) []string {
+			GinkgoHelper()
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(k)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			entries, ok := t.Config["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			keys := make([]string, len(entries))
+			for i, e := range entries {
+				fields, ok := e.(map[string]any)
+				Expect(ok).To(BeTrue())
+				keys[i], ok = fields["key"].(string)
+				Expect(ok).To(BeTrue())
+			}
+			return keys
+		}
+		dropFrom := func(tsk task.Task) map[string]impact.Effect {
+			return map[string]impact.Effect{
+				task.ResourceID(tsk.Key).String(): impact.EffectDrop,
+			}
+		}
+
+		It(
+			"Should offer cancel, drop, and delete on a task that reads the channel",
+			func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, db, layer)
+				tsk := createTask(ctx, ch.Key())
+				p := MustSucceed(layer.Impact.Plan(
+					ctx,
+					db,
+					deleteOf(ch.Key()),
+					impact.PlanOptions{},
+				))
+				Expect(p.Entries).To(ContainElement(SatisfyAll(
+					HaveField("Record", task.ResourceID(tsk.Key)),
+					HaveField("Choices", Equal([]impact.Effect{
+						impact.EffectCancel,
+						impact.EffectDrop,
+						impact.EffectDelete,
+					})),
+				)))
+			},
+		)
+
+		It("Should remove the entry of each deleted channel and keep the task", func(
+			ctx SpecContext,
+		) {
+			a := createChannel(ctx, db, layer)
+			b := createChannel(ctx, db, layer)
+			kept := createChannel(ctx, db, layer)
+			tsk := createTask(ctx, a.Key(), b.Key(), kept.Key())
+			MustSucceed(apply(ctx, dropFrom(tsk), a.Key(), b.Key()))
+			Expect(channelsExist(ctx, db, layer, a.Key())).To(BeFalse())
+			Expect(channelsExist(ctx, db, layer, b.Key())).To(BeFalse())
+			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
+			Expect(entryKeysOf(ctx, tsk.Key)).To(Equal([]string{"coil-2"}))
+		})
+
+		It("Should keep a task that loses its only channel", func(ctx SpecContext) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createTask(ctx, ch.Key())
+			MustSucceed(apply(ctx, dropFrom(tsk), ch.Key()))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(taskExists(ctx, tsk.Key)).To(BeTrue())
+			Expect(entryKeysOf(ctx, tsk.Key)).To(BeEmpty())
+		})
+
+		It("Should stop a task that a pick drops from", func(ctx SpecContext) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createTask(ctx, ch.Key())
+			Expect(
+				layer.Impact.Stopping(ctx, db, deleteOf(ch.Key()), impact.ApplyOptions{
+					Picks: picksOf(dropFrom(tsk)),
+				}),
+			).To(Equal([]resource.ID{task.ResourceID(tsk.Key)}))
+		})
+	})
+})

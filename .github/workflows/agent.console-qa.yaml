@@ -1,0 +1,195 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Calls an agent that explores the web Console against a live Core and files its
+# findings as one `console-qa` issue, then posts the issue to Slack.
+
+name: Agent - Console QA
+
+on:
+  schedule:
+    - cron: "0 7 * * 2,5" # Tuesdays and Fridays, 7am UTC
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Write the report in the run log and file no issue"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: agent-console-qa
+  cancel-in-progress: false
+
+jobs:
+  prompt:
+    name: Write the prompt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      prompt: ${{ steps.prompt.outputs.prompt }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        id: sparse-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Write the prompt
+        id: prompt
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          EOF=$(openssl rand -hex 16)
+          {
+            echo "prompt<<$EOF"
+            cat .github/agents/console-qa.md
+            printf '\nTime budget: explore for 60 minutes, then write the report.\n'
+            if [ "$DRY_RUN" = true ]; then
+              printf 'This is a dry run. Print the report in your last message.\n'
+            fi
+            echo "$EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent
+    needs: prompt
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: ${{ needs.prompt.outputs.prompt }}
+      agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
+      output: report
+      setup: integration/qa/up.sh
+      timeout-minutes: 120
+      licensed: true
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  slack:
+    name: Post to Slack
+    needs: agent
+    if: ${{ !cancelled() && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
+      - name: Post the issue link
+        if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.agent.result }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --label console-qa \
+            --state all --limit 10 --json title,url,body \
+            --jq "(map(select(.body | contains(\"$RUN_URL\")))[0] // empty)
+              | \"<\(.url)|\(.title)>\"")
+          text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
+          if [ "$RESULT" != success ]; then
+            jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+            text="Console QA: the run failed${issue:+ after it filed $issue}."
+            text+=" <$RUN_URL|Run>"$'\n'"$jobs"
+          fi
+          jq -n --arg text "$text" '{text: $text}' | curl --fail --silent \
+            --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [prompt, agent, slack]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true

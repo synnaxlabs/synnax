@@ -1,0 +1,158 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//go:build linux
+
+package service
+
+import (
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/cert"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/version"
+)
+
+const flagAutoStart = "auto-start"
+
+// NewCmd returns the command group that manages the Core as a systemd service.
+func NewCmd() *cobra.Command {
+	group := &cobra.Command{
+		Use:   "service",
+		Short: "Manage the Core as a systemd service",
+		Long: "Install, uninstall, start, stop, restart, and show the Core as a " +
+			"systemd service named synnax. The service runs as the synnax system user, " +
+			"starts when the computer boots, and starts again after a failure.",
+		Args: cobra.NoArgs,
+	}
+	group.AddCommand(
+		newInstallCmd(),
+		&cobra.Command{
+			Use:   "uninstall",
+			Short: "Uninstall the systemd service",
+			Long:  "Stops the service and removes it. The config file stays.",
+			Args:  cobra.NoArgs,
+			RunE:  runUninstall,
+		},
+		&cobra.Command{
+			Use:   "start",
+			Short: "Start the systemd service",
+			Args:  cobra.NoArgs,
+			RunE:  runStart,
+		},
+		&cobra.Command{
+			Use:   "stop",
+			Short: "Stop the systemd service",
+			Long:  "Stops the systemd service and waits until the Core exits.",
+			Args:  cobra.NoArgs,
+			RunE:  runStop,
+		},
+		&cobra.Command{
+			Use:   "restart",
+			Short: "Restart the systemd service",
+			Long: "Stops the systemd service, waits until the Core exits, and starts " +
+				"it again.",
+			Args: cobra.NoArgs,
+			RunE: runRestart,
+		},
+		&cobra.Command{
+			Use:   "status",
+			Short: "Show the status of the systemd service",
+			Long: "Shows whether the service is installed and running, its " +
+				"configuration, and the last warnings and errors when it is not " +
+				"running.",
+			Args: cobra.NoArgs,
+			RunE: runStatus,
+		},
+		newSupportFileCmd(),
+	)
+	return group
+}
+
+func newInstallCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "install [flags]",
+		Short: "Install the Core as a systemd service",
+		Long: "Installs the Core as a systemd service. Run it as root. The command " +
+			"creates the synnax system user and writes the start flags to " +
+			"/etc/synnax/config.yaml, where you can change them later. It keeps " +
+			"a config file that exists.",
+		Example: "sudo synnax service install --listen synnax.example.com:9090 " +
+			"--auto-cert --license-file /etc/synnax/license.lic",
+		Args:    cobra.NoArgs,
+		PreRunE: syncFlagsToViper,
+		RunE:    runInstall,
+	}
+	cmd.Flags().Bool(
+		flagAutoStart,
+		true,
+		"Start the service when the computer boots",
+	)
+	cmdstart.AddFlags(cmd)
+	return cmd
+}
+
+func runInstall(c *cobra.Command, _ []string) error {
+	c.SilenceUsage = true
+	if err := install(c.OutOrStderr(), viper.GetBool(flagAutoStart)); err != nil {
+		return err
+	}
+	c.Printf("Installed service %s.\n", name)
+	c.Printf("Configuration saved to: %s\n", ConfigPath())
+	c.Printf("Use 'synnax service start' to start %s.\n", name)
+	return nil
+}
+
+func runUninstall(c *cobra.Command, _ []string) error {
+	c.SilenceUsage = true
+	if err := uninstall(); err != nil {
+		return err
+	}
+	c.Printf("Uninstalled service %s.\n", name)
+	return nil
+}
+
+func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
+	if err := viper.BindPFlags(cmd.Flags()); err != nil {
+		return err
+	}
+	viper.SetDefault(cmdstart.FlagData, filepath.Join(home, "data"))
+	viper.SetDefault(cert.FlagCertsDir, filepath.Join(home, "certs"))
+	return nil
+}
+
+// FormatStatus prints the status of the service.
+func FormatStatus(c *cobra.Command, info StatusInfo) {
+	c.Printf("Service: %s\n", name)
+	c.Printf("Version: %s\n", version.Get())
+	switch {
+	case !info.Installed:
+		c.Println("Status:  Not installed")
+	case info.ProcessID > 0:
+		c.Printf("Status:  %s (PID: %d)\n", info.State, info.ProcessID)
+	case info.ExitStatus != 0:
+		c.Printf("Status:  %s\n", info.State)
+		c.Printf("Exit:    Status %d\n", info.ExitStatus)
+	default:
+		c.Printf("Status:  %s\n", info.State)
+	}
+	formatConfig(c, info.configInfo)
+	if !info.Installed || info.ProcessID > 0 {
+		return
+	}
+	if lines, err := recentLogs(info.LogFile); err == nil && len(lines) > 0 {
+		c.Println()
+		c.Println("Recent warnings/errors:")
+		for _, line := range lines {
+			c.Printf("  %s\n", line)
+		}
+	}
+}

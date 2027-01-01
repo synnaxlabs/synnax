@@ -1,0 +1,110 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts an agent on each agent-ready Linear issue whose blockers are done, at most the
+# cap of open agent issues per Linear project. The bugs that the weekly recording triage
+# files have no project, so they share one cap. A push to main runs it because a merged
+# PR can unblock the next phase. Runs queue instead of overlapping, so an issue the last
+# run moved to In Progress is never dispatched twice.
+
+name: Dispatch - Agents
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Print the issues to dispatch without starting agents
+        type: boolean
+        default: true
+      cap:
+        description: Most open agent issues per Linear project
+        type: number
+        default: 3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select issues
+    if: github.repository == 'synnaxlabs/synnax'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      count: ${{ steps.select.outputs.count }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Select issues
+        id: select
+        working-directory: .github/scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          CAP: ${{ inputs.cap || 3 }}
+          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: |
+          read -ra dry_run <<< "$DRY_RUN"
+          uv run dispatch_agents.py --cap "$CAP" --output "$GITHUB_OUTPUT" \
+            "${dry_run[@]}"
+
+  agent:
+    name: Agent for ${{ matrix.issue }}
+    needs: select
+    # A failed select step still hands off the issues it moved to In Progress.
+    if: ${{ !cancelled() && needs.select.outputs.count > 0 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: ${{ matrix.prompt }}
+      agent: claude
+      output: pr
+      title: ${{ matrix.title }}
+      timeout-minutes: 90
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  relay-failure:
+    name: Relay the failure
+    needs: [select, agent]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true
+      report: true

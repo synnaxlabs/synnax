@@ -1,0 +1,125 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/lineplot/toolbar/Toolbar.css";
+
+import { lineplot } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { Access, LinePlot, Panel, Project } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
+
+import { Download } from "@/feature/lineplot/download";
+import { Axes } from "@/feature/lineplot/toolbar/Axes";
+import { Data } from "@/feature/lineplot/toolbar/Data";
+import { Lines } from "@/feature/lineplot/toolbar/Lines";
+import { Properties } from "@/feature/lineplot/toolbar/Properties";
+import { Rules } from "@/feature/lineplot/toolbar/Rules";
+import { Core } from "@/platform/core";
+import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
+import { Export } from "@/platform/export";
+import { Toolbar as Base } from "@/platform/toolbar";
+import { Session } from "@/session";
+
+const Internal = (): ReactElement => {
+  const key = LinePlot.useKey();
+  const name = LinePlot.useName();
+  const project = LinePlot.useProject();
+  const dispatch = Session.useDispatch();
+  const activeTab = Session.LinePlot.useSelectActiveToolbarTab();
+  const hasUpdatePermission = Access.useUpdateGranted(lineplot.resourceID(key));
+  const handleTabSelect = (tabKey: string): void => {
+    dispatch(
+      Session.LinePlot.setActiveToolbarTab({
+        key,
+        tab: tabKey as Session.LinePlot.ToolbarTab,
+      }),
+    );
+  };
+  const download = Download.usePlot(key);
+  const x1 = LinePlot.useXAxis({ axisKey: "x1" });
+  const relative = LinePlot.isRelative(x1);
+  return (
+    <Base.Content className={CSS.B("line-plot-toolbar")}>
+      <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
+        <Base.Header>
+          <Base.Title>
+            <Icon.LinePlot />
+            {name}
+          </Base.Title>
+          <Flex.Box x align="center" empty>
+            <Flex.Box
+              x
+              gap="small"
+              className={CSS.BE("line-plot", "toolbar", "actions")}
+            >
+              {!relative && (
+                <Button.Button
+                  tooltip="Download data"
+                  size="medium"
+                  variant="text"
+                  onClick={() => download()}
+                >
+                  <Icon.DownloadData />
+                </Button.Button>
+              )}
+              <Export.ToolbarButton id={lineplot.resourceID(key)} />
+              <Core.CopyLinkToolbarButton
+                name={name}
+                resourceID={lineplot.resourceID(key)}
+              />
+            </Flex.Box>
+            {hasUpdatePermission && (
+              <Tabs.Selector sizing="content">
+                <Tabs.Tab itemKey="data">Data</Tabs.Tab>
+                <Tabs.Tab itemKey="lines">Lines</Tabs.Tab>
+                <Tabs.Tab itemKey="axes">Axes</Tabs.Tab>
+                <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
+                <Tabs.Tab itemKey="rules">Rules</Tabs.Tab>
+              </Tabs.Selector>
+            )}
+          </Flex.Box>
+        </Base.Header>
+        {hasUpdatePermission ? (
+          <Project.DocumentProvider value={project}>
+            <Tabs.Content itemKey="data">
+              <Data />
+            </Tabs.Content>
+            <Tabs.Content itemKey="lines">
+              <Lines />
+            </Tabs.Content>
+            <Tabs.Content itemKey="axes">
+              <Axes />
+            </Tabs.Content>
+            <Tabs.Content itemKey="properties">
+              <Properties />
+            </Tabs.Content>
+            <Tabs.Content itemKey="rules">
+              <Rules />
+            </Tabs.Content>
+          </Project.DocumentProvider>
+        ) : (
+          <Empty.Action message={`${name} is not editable`} />
+        )}
+      </Tabs.Frame>
+    </Base.Content>
+  );
+};
+
+export const Toolbar = (): ReactElement => {
+  const { key } = Panel.useTabResource();
+  return (
+    <LinePlot.Suspended linePlotKey={key}>
+      <Internal />
+    </LinePlot.Suspended>
+  );
+};

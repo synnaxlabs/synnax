@@ -1,0 +1,45 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-description {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 1rem 4rem;
+    margin: 0;
+
+    .lyra-description__item {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+
+        /* A label or value that starts with an icon has the icon's baseline, so the
+           pair centers instead. */
+        align-items: center;
+    }
+
+    .lyra-description__label,
+    .lyra-description__value {
+        margin: 0;
+    }
+
+    .lyra-description__value {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        -webkit-user-select: text;
+        user-select: text;
+    }
+
+    &.lyra-description--between .lyra-description__value {
+        justify-self: end;
+        justify-content: flex-end;
+        text-align: end;
+    }
+}

@@ -1,0 +1,530 @@
+---
+title: "NI counter read task"
+description:
+  "Read frequency, edge counts, pulse widths, and encoder positions from NI counters
+  into channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Channel } from "@/components/channel";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+An NI counter read task reads the counter inputs of NI devices into channels. A counter
+measures digital pulses: their frequency, their count, their width, or the position and
+speed of an encoder. For example, it can record the speed of a flow meter on `ctr0` of a
+USB-6343.
+
+Before you start, you need
+[configured devices](/reference/hardware/ni/configure-device).
+
+<Divider.Divider x />
+
+## Counters and timing
+
+Each channel reads one counter, set by its **Port**: port 0 is `ctr0`. The pulses come
+in on a PFI terminal. Set **Input terminal** to choose the terminal, or leave it empty
+to use the default terminal of the counter. The device manual lists the counters and
+their terminals.
+
+The Driver reads the counters on the computer clock, at the **Sample rate**. See
+[timing](/reference/hardware/tasks#timing).
+
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
+
+<Divider.Divider x />
+
+## Create an NI counter read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click a device and select **Create counter read task**.
+   To read several devices in one task, select them first. The Console configures each
+   device that is not configured yet.
+2. Set **Sample rate** and **Stream rate**.
+3. The task starts with one channel on each device. To add more, click **Add channel**,
+   or select **Ports** above the channel list and click a free counter. See
+   [ports](/reference/hardware/tasks#ports).
+4. Select a channel. In **Source**, select the **Device**, then click a counter in the
+   **Port** grid.
+5. In **Signal**, select the **Channel type**, then set its fields. See the
+   [channel reference](#channel-reference).
+6. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `dev1`, counter 0 gives
+`dev1_ctr_0`.
+
+<Video
+  id="hardware/ni/counter-read-task"
+  label="Create and start an NI counter read task"
+/>
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
+
+```python
+import synnax as sy
+from synnax import ni
+from x import spatial
+
+dev = client.ni.devices.retrieve(key="<device key>")
+flow = client.channels.create(name="flow_meter_hz", data_type=sy.DataType.FLOAT64)
+
+task = ni.CounterReadTask(
+    name="Flow meter",
+    sample_rate=100,
+    stream_rate=10,
+    channels=[
+        ni.CIFrequencyChannel(
+            port=0,
+            range=spatial.ClosedBounds(lower=1, upper=1000),
+            channel=flow.key,
+            device=dev.key,
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+Python puts the task on the Driver of the devices that its channels use. All the devices
+must be on the same Driver.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first, as in the Python
+example.
+
+```typescript
+import { ni } from "@synnaxlabs/client";
+
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
+const task = await client.tasks.configure({
+  name: "Flow meter",
+  rack: dev.rack,
+  type: "ni_counter_read",
+  config: ni.counterReadConfigZ.parse({
+    sampleRate: 100,
+    streamRate: 10,
+    channels: [
+      {
+        type: "ci_frequency",
+        device: dev.key,
+        port: 0,
+        range: { lower: 1, upper: 1000 },
+        channel: flow.key,
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Tare channels
+
+Tare sets the current value of a channel to zero. The task must be running.
+
+1. In the channel list, click **Tare** on a channel. To tare several channels, select
+   them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                                    |
+| ---------------------- | ------- | ------------------------------------------------------------------------ |
+| `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
+| `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                             |
+
+<Divider.Divider x />
+
+## Channel reference
+
+Every channel has a `channel`, the Synnax channel that records the value, a `device`,
+the key of the device, and a `port`, the counter number.
+
+The **Notes** column lists the values that code uses. The Console shows the same values
+in plain words. Every type also has a [`scale`](#scale).
+
+<Channel.Types>
+
+<Channel.Type
+  name="Frequency"
+  type="ci_frequency"
+  group="Pulse"
+  python="CIFrequencyChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1gad7f76a3c13cd1acceb5015cbb57c5743.html" }}
+>
+  <Icon.Wave.Square slot="icon" />
+
+Measures the frequency of a digital signal.
+
+| Field         | Default        | Notes                                                                         |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| `range`       | `2` to `100`   | In `units`.                                                                   |
+| `edge`        | `"Rising"`     | `Rising`, `Falling`.                                                          |
+| `units`       | `"Hz"`         | `Hz`, `Ticks`.                                                                |
+| `terminal`    | `""`           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `meas_method` | `"DynamicAvg"` | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
+| `meas_time`   | `6µs`          | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
+| `divisor`     | `4`            | Shows for `LargeRng2Ctr`.                                                     |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Edge count"
+  type="ci_edge_count"
+  group="Pulse"
+  python="CIEdgeCountChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1ga898d4d3101b616a681bc31199ae37d5f.html" }}
+>
+  <Icon.Value slot="icon" />
+
+Counts the edges of a digital signal.
+
+| Field             | Default     | Notes                                                                         |
+| ----------------- | ----------- | ----------------------------------------------------------------------------- |
+| `active_edge`     | `"Rising"`  | `Rising`, `Falling`.                                                          |
+| `count_direction` | `"CountUp"` | `CountUp`, `CountDown`, `ExternallyControlled`.                               |
+| `terminal`        | `""`        | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `initial_count`   | `0`         | The count when the task starts.                                               |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Period"
+  type="ci_period"
+  group="Pulse"
+  python="CIPeriodChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1gafff33171661e94431afbd5a0abf4f73e.html" }}
+>
+  <Icon.Time slot="icon" />
+
+Measures the period of a digital signal.
+
+| Field           | Default             | Notes                                                                         |
+| --------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`         | `0.000001` to `0.1` | In `units`.                                                                   |
+| `starting_edge` | `"Rising"`          | `Rising`, `Falling`.                                                          |
+| `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `meas_method`   | `"DynamicAvg"`      | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
+| `meas_time`     | `1ms`               | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
+| `divisor`       | `4`                 | Shows for `LargeRng2Ctr`.                                                     |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Pulse width"
+  type="ci_pulse_width"
+  group="Pulse"
+  python="CIPulseWidthChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1gab7c2c214f995c0b0a065940d739b3168.html" }}
+>
+  <Icon.AutoFitWidth slot="icon" />
+
+Measures the width of a pulse.
+
+| Field           | Default             | Notes                                                                         |
+| --------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`         | `0.000001` to `0.1` | In `units`.                                                                   |
+| `starting_edge` | `"Rising"`          | `Rising`, `Falling`.                                                          |
+| `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Semi period"
+  type="ci_semi_period"
+  group="Pulse"
+  python="CISemiPeriodChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1ga7ee9e61ab68edc4c6c72e9bc347a623f.html" }}
+>
+  <Icon.Range slot="icon" />
+
+Measures the time between each edge of a digital signal and the next edge.
+
+| Field      | Default             | Notes                                                                         |
+| ---------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`    | `0.000001` to `0.1` | In `units`.                                                                   |
+| `units`    | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal` | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Two edge separation"
+  type="ci_two_edge_sep"
+  group="Pulse"
+  python="CITwoEdgeSepChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1ga48a4f962e8752504edea1a0de6e39c74.html" }}
+>
+  <Icon.AutoFitWidth slot="icon" />
+
+Measures the time from an edge on one input to an edge on a second input.
+
+| Field             | Default           | Notes                             |
+| ----------------- | ----------------- | --------------------------------- |
+| `range`           | `0.000001` to `1` | In `units`.                       |
+| `units`           | `"Seconds"`       | `Seconds`, `Ticks`.               |
+| `first_edge`      | `"Rising"`        | `Rising`, `Falling`.              |
+| `second_edge`     | `"Falling"`       | `Rising`, `Falling`.              |
+| `first_terminal`  | `""`              | The terminal of the first input.  |
+| `second_terminal` | `""`              | The terminal of the second input. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Duty cycle"
+  type="ci_duty_cycle"
+  group="Pulse"
+  python="CIDutyCycleChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1ga038bacad83c2aa098da70bf6ce810c10.html" }}
+>
+  <Icon.Wave.Square slot="icon" />
+
+Measures the duty cycle of a digital signal.
+
+| Field         | Default        | Notes                                                                         |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| `range`       | `2` to `10000` | The frequency of the signal, in hertz.                                        |
+| `active_edge` | `"Rising"`     | `Rising`, `Falling`.                                                          |
+| `terminal`    | `""`           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Position linear"
+  type="ci_position_linear"
+  group="Encoder"
+  python="CIPositionLinearChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels__position_1ga90a24201a424fd7f4a436f45c726c618.html" }}
+>
+  <Icon.Linear slot="icon" />
+
+Measures linear position from an encoder.
+
+| Field             | Default        | Notes                                               |
+| ----------------- | -------------- | --------------------------------------------------- |
+| `initial_pos`     | `0`            | The position when the task starts.                  |
+| `dist_per_pulse`  | `0.000001`     | The distance for each encoder pulse.                |
+| `units`           | `"Meters"`     | `Meters`, `Inches`, `Ticks`.                        |
+| `terminal_a`      | `""`           | The terminal of the A signal.                       |
+| `terminal_b`      | `""`           | The terminal of the B signal.                       |
+| `decoding_type`   | `"X4"`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
+| `z_index_enabled` | `false`        | Resets the position at each Z index pulse.          |
+| `z_index_val`     | `0`            | The position at a Z index pulse.                    |
+| `z_index_phase`   | `"AHighBHigh"` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
+| `terminal_z`      | `""`           | The terminal of the Z index signal.                 |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Position angular"
+  type="ci_position_angular"
+  group="Encoder"
+  python="CIPositionAngularChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels__position_1ga942ca714baeb63c64fc0136bf61f3c6b.html" }}
+>
+  <Icon.Rotate slot="icon" />
+
+Measures angular position from an encoder.
+
+| Field             | Default        | Notes                                               |
+| ----------------- | -------------- | --------------------------------------------------- |
+| `pulses_per_rev`  | `24`           | Encoder pulses for each revolution.                 |
+| `initial_angle`   | `0`            | The angle when the task starts.                     |
+| `units`           | `"Degrees"`    | `Degrees`, `Radians`, `Ticks`.                      |
+| `terminal_a`      | `""`           | The terminal of the A signal.                       |
+| `terminal_b`      | `""`           | The terminal of the B signal.                       |
+| `decoding_type`   | `"X4"`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
+| `z_index_enabled` | `false`        | Resets the angle at each Z index pulse.             |
+| `z_index_val`     | `0`            | The angle at a Z index pulse.                       |
+| `z_index_phase`   | `"AHighBHigh"` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
+| `terminal_z`      | `""`           | The terminal of the Z index signal.                 |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Velocity linear"
+  type="ci_velocity_linear"
+  group="Encoder"
+  python="CIVelocityLinearChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1gaffd68d2994c51dfd10ec8d61f723983f.html" }}
+>
+  <Icon.Linear slot="icon" />
+
+Measures linear velocity from an encoder.
+
+| Field            | Default    | Notes                                |
+| ---------------- | ---------- | ------------------------------------ |
+| `range`          | `0` to `1` | In `units`.                          |
+| `units`          | `"m/s"`    | `m/s`, `in/s`.                       |
+| `dist_per_pulse` | `0.001`    | The distance for each encoder pulse. |
+| `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.        |
+| `terminal_a`     | `""`       | The terminal of the A signal.        |
+| `terminal_b`     | `""`       | The terminal of the B signal.        |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Velocity angular"
+  type="ci_velocity_angular"
+  group="Encoder"
+  python="CIVelocityAngularChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__counter__input__channels_1ga6bf192a1dff614bfb0055bc94149c860.html" }}
+>
+  <Icon.Rotate slot="icon" />
+
+Measures angular velocity from an encoder.
+
+| Field            | Default    | Notes                               |
+| ---------------- | ---------- | ----------------------------------- |
+| `range`          | `0` to `1` | In `units`.                         |
+| `units`          | `"RPM"`    | `RPM`, `Radians/s`, `Degrees/s`.    |
+| `pulses_per_rev` | `24`       | Encoder pulses for each revolution. |
+| `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.       |
+| `terminal_a`     | `""`       | The terminal of the A signal.       |
+| `terminal_b`     | `""`       | The terminal of the B signal.       |
+
+</Channel.Type>
+
+</Channel.Types>
+
+### Scale
+
+A [scale](/reference/hardware/scales) turns the raw reading of a channel into a scaled
+value, such as the frequency of a flow meter into liters per minute. In the Console,
+pick it in the **Scaling** section of the channel. In code, set `scale` to its key. The
+scale takes the raw reading in the `units` of the channel. Two types have no `units`: an
+**Edge count** channel reads a number of edges, and a **Duty cycle** channel reads from
+0 to 1. A channel can also
+[save its raw readings](/reference/hardware/scales#save-raw-readings).
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Another channel uses ctr0"}>
+<Problem.Cause>
+
+Two enabled channels use the same counter of one device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the port of one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device has no counter ctr0"}>
+<Problem.Cause>
+
+The channel uses a counter that the device does not have.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Click a counter in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Must be between ... and ..."}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ctr0 does not take ... channels"}>
+<Problem.Cause>
+
+The counter cannot read the channel type.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a **Channel type** that the counter takes, or use another counter.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device argument of this task is removed..."}>
+<Problem.Cause>
+
+A Python task has a `device`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `device` on each channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the devices of task ... must be on one rack, but they are on racks ..."}>
+<Problem.Cause>
+
+The channels use devices on two Drivers.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create one task for each Driver.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... has no control authority - it is currently held by ..."}>
+<Problem.Cause>
+
+Another running task writes to the same channel. The error names that task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or move its channels into this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see
+[Configure an NI device](/reference/hardware/ni/configure-device#troubleshooting) and
+[Troubleshoot hardware](/reference/hardware/troubleshooting).

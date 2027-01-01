@@ -1,0 +1,92 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { rack } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import type { Flux } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
+
+import {
+  formPath,
+  type formSchema,
+  type RetrieveQuery,
+  useForm,
+  ZERO_FORM_VALUES,
+} from "@/feature/logix/controller/queries";
+import { SCANNER, testConnection } from "@/feature/logix/controller/scan";
+import { Address } from "@/platform/address";
+import { Device } from "@/platform/device";
+
+/** The name a rack lists in its integrations when it connects to Logix controllers. */
+const INTEGRATION_KEY = rack.integrationZ.enum.logix;
+
+const NAME = "Allen-Bradley";
+
+const TITLE = "Allen-Bradley controller";
+
+// Matches the port that the Driver takes for an absent one.
+const DEFAULT_PORT = 44818;
+
+const beforeValidate = ({
+  get,
+  set,
+}: Flux.BeforeValidateParams<RetrieveQuery, typeof formSchema>) => {
+  set(formPath.address.host, get(formPath.address.host).value.trim());
+  set(formPath.path, get(formPath.path).value.replace(/\s/g, ""));
+};
+
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: NAME,
+  initialValues: ZERO_FORM_VALUES,
+  beforeValidate,
+  test: testConnection,
+});
+
+/** The connect form of a Logix controller. Closes with the key of the controller. */
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
+  return (
+    <Device.ConnectForm
+      {...result}
+      icon={<Icon.Logo.Rockwell />}
+      title={TITLE}
+      namePlaceholder="Controller name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <Address.Field path={formPath.address} defaultPort={DEFAULT_PORT} />
+        <Form.TextField
+          path={formPath.path}
+          label="Path"
+          helpText="1,0 is slot 0 of the backplane. The slot is the second number."
+        />
+      </Form.Section>
+    </Device.ConnectForm>
+  );
+};
+
+/** Opens the connect form of a new Logix controller, or of the one with the key. */
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
+
+export const NETWORK: Device.Network = {
+  key: INTEGRATION_KEY,
+  name: NAME,
+  title: TITLE,
+  description: "Read and write the tags of ControlLogix and CompactLogix controllers.",
+  icon: <Icon.Logo.Rockwell />,
+  make: "logix",
+  scanType: SCANNER.scanType,
+  location: { shape: "address" },
+  Connect,
+};

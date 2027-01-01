@@ -1,0 +1,258 @@
+---
+title: "Rename and delete channels"
+description: "Rename channels, or delete them and their data."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
+export const components = mdxOverrides;
+
+Rename a [channel](/reference/channels) to give it a clearer name. Delete a channel to
+remove it and all of its data.
+
+<Divider.Divider x />
+
+## Rename channels
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Right-click the channel in the channels toolbar, or in a list where you choose a
+channel, and select **Rename**. Type the new name and press <Keys keys="Enter" />. When
+the rename changes other records, such as the text of an Arc automation, a dialog lists
+them. Click **Rename** to apply the change. You can also rename the channel on its page:
+right-click it and select **Open**.
+
+<Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+# One channel
+client.channels.rename(tank_pressure.key, "ox_tank_pressure")
+
+# Many channels
+client.channels.rename(
+    [tank_pressure.key, tank_temperature.key],
+    ["ox_tank_pressure", "ox_tank_temperature"],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// One channel
+await client.channels.rename(tankPressure.key, "ox_tank_pressure");
+
+// Many channels
+await client.channels.rename(
+  [tankPressure.key, tankTemperature.key],
+  ["ox_tank_pressure", "ox_tank_temperature"],
+);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The new name must follow the [name rules](/reference/channels#names). A rename does not
+change the data of the channel.
+
+### What a rename changes
+
+Plots, schematics, and tasks refer to channels by key. They continue to work after a
+rename.
+
+Calculated channels and Arc automations refer to channels by name or path. After a
+rename, Synnax changes the expression of each calculated channel and the text of each
+Arc automation in the text editor that uses the old name, also when the text has a
+syntax error. Synnax puts the new name in single quotes where Arc needs them (see
+[folders and paths](/reference/channels#folders-and-paths)). A raw format string
+(`rf"..."`) cannot hold a name with a `"`. That text keeps the old name and shows an
+error. Edit it to use the new name. A script that uses the old name no longer finds the
+channel. Update it to the new name.
+
+<Note.Note variant="info">
+  In an Arc editor, **Rename symbol** on a channel name renames the channel in Synnax.
+  Synnax then changes the other Arc automations and calculated channels that use the
+  channel.
+</Note.Note>
+
+### Edit a channel with dispatch
+
+To make more than one change to a channel, send actions to `dispatch`. The Core applies
+the actions in order, in one transaction. If the Core refuses one action, it applies
+none of them. A `set` action can change only the folder (`group`), the description, and
+the data type (`data_type`) of a channel.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.rename(sy.channel.RenamePayload(name="ox_tank_pressure")),
+        sy.channel.set(
+            sy.channel.SetPayload(path=["description"], value="Ox tank pressure")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(tankPressure.key, [
+  channel.rename({ name: "ox_tank_pressure" }),
+  channel.set({ path: ["description"], value: "Ox tank pressure" }),
+]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Two actions change the [unit](/reference/channels/reference#properties) of a channel,
+and neither changes a number. `set_unit` sets the unit of its new samples, and the
+stored ones stay in their own. `label_unit` corrects a unit of samples that the channel
+has, by its key in `units`. This example gives the stored samples of a channel their
+first unit. New samples take it too, because they have the same key.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.label_unit(
+            sy.channel.LabelUnitPayload(key=tank_pressure.unit_key, unit="psi")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(
+  tankPressure.key,
+  channel.labelUnit({ key: tankPressure.unitKey, unit: "psi" }),
+);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Delete channels
+
+<Note.Note variant="warning">
+  Deleting a channel also deletes all of its data. You cannot undo a delete.
+</Note.Note>
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Select one or more channels in the channels toolbar. Right-click the selection and
+select **Delete**. A dialog lists the records that the delete touches, such as the
+channels that it deletes too and the text that still names the channel. Click **Delete**
+to apply the change.
+
+A task that blocks the delete shows under **Blocks the delete**. Select **Remove from
+task** to keep the task without the entries that use the channel, or **Delete task** to
+delete the task too. **Remove from task** stops a running task, and the task stays
+stopped. **Delete task** stops a running task before it deletes the task.
+
+<Video id="client/channels/delete" label="Delete a channel in the channels toolbar" />
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Use one of these four calls.
+
+```python
+# By key
+client.channels.delete(tank_pressure.key)
+client.channels.delete([tank_pressure.key, tank_temperature.key])
+
+# By name
+client.channels.delete("tank_pressure")
+client.channels.delete(["tank_pressure", "tank_temperature"])
+```
+
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+[pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
+their keys. `delete` raises a `NotFoundError` when a name matches no channel. A key that
+matches no channel raises no error.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Use one of these four calls.
+
+```typescript
+// By key
+await client.channels.delete(tankPressure.key);
+await client.channels.delete([tankPressure.key, tankTemperature.key]);
+
+// By name
+await client.channels.delete("tank_pressure");
+await client.channels.delete(["tank_pressure", "tank_temperature"]);
+```
+
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+[pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
+their keys. `delete` throws a `NotFoundError` when a name matches no channel. A key that
+matches no channel throws no error.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### Before you delete
+
+- **Hardware tasks** -> Synnax does not delete a channel that a hardware task reads or
+  writes. Remove the channel from the task, or delete the task, first. The Console can
+  do this in the delete dialog. See
+  [the error](/reference/channels/reference#task-uses-channel).
+- **Open writers** -> Synnax does not delete a channel while a writer has it open. Stop
+  the tasks and scripts that write to the channel first. A read of the channel does not
+  stop the delete.
+- **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
+  channels before a delete. After the delete, they fail or show an error, so update them
+  first.
+- **Calculated channels** -> deleting the output deletes its calculation. To keep the
+  channel and delete only the calculation, see
+  [delete a calculation](/reference/channels/calculated#delete-a-calculation).
+
+To delete the data in a time range and keep the channel, see
+[delete data](/reference/client/delete-data).

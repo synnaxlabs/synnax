@@ -1,0 +1,284 @@
+---
+title: "Connect a Kafka cluster"
+description:
+  "Connect an Apache Kafka cluster to Synnax, with its brokers, TLS, and SASL
+  authentication."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+The Kafka integration moves records between an [Apache Kafka](https://kafka.apache.org/)
+cluster and Synnax channels. In Synnax, a Kafka cluster is a list of brokers with their
+TLS and authentication settings. The [read task](/reference/hardware/kafka/read-task)
+records the values in the records of a topic, and the
+[write task](/reference/hardware/kafka/write-task) sends commands to a topic as records.
+
+Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack "Node
+1", and it runs Kafka tasks wherever the Core runs, Docker included.
+
+<Divider.Divider x />
+
+## Prerequisites
+
+<Platforms integration="kafka" />
+
+- A Kafka cluster with JSON, text, or binary records, or a topic that a write task can
+  send records to.
+- A Core that can reach every broker on the network. Synnax Desktop runs one for you.
+- The advertised listeners of each broker give an address that the Core can reach. The
+  Core reads the broker addresses from the cluster after it connects to the first one.
+
+<Divider.Divider x />
+
+## Connect a cluster
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **Kafka cluster**. You can also run
+   the "Connect Kafka cluster" command.
+2. Enter a name for the cluster.
+3. In **Connect from**, keep **Node 1**. The Console selects it for you.
+4. Enter the **Host** and **Port** of a broker, such as `localhost` and `9092`. To add
+   more brokers, click **Add broker**.
+5. Under **Security**, set the [authentication](#authentication) and the
+   [encryption](#tls) that the brokers use.
+6. Click **Connect**.
+
+Before it saves, the Console has the Core connect to the cluster. If the test fails, the
+dialog shows the reason and keeps your entries. To save a cluster that is off, click
+**Save anyway**.
+
+<Video
+  id="hardware/kafka/connect-cluster"
+  label="Connect a Kafka cluster in the Console"
+/>
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from synnax import kafka
+from x import net
+
+rack = client.racks.retrieve_embedded("kafka")
+cluster = client.kafka.clusters.create(
+    kafka.cluster.Cluster(
+        name="Plant cluster",
+        rack=rack.key,
+        brokers=[net.Address(host="broker-1", port=9092)],
+    )
+)
+```
+
+Python does not test the connection. The Core checks it within 5 seconds, and the
+cluster status shows the result.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rack = await client.racks.retrieveEmbedded("kafka");
+const cluster = await client.kafka.clusters.create({
+  name: "Plant cluster",
+  rack: rack.key,
+  brokers: [{ host: "broker-1", port: 9092 }],
+});
+```
+
+TypeScript does not test the connection. The Core checks it within 5 seconds, and the
+cluster status shows the result.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## TLS
+
+Set **Encryption** to **TLS** when every broker listener uses TLS. Then set **Trust**:
+
+- **System roots** -> the default. The Core checks the certificate of each broker
+  against the system roots.
+- **Certificate authority** -> for brokers with certificates from a private certificate
+  authority. Select the certificate of the authority, or create one.
+- **Any server** -> the Core accepts any certificate. Use this only to troubleshoot.
+
+When the brokers require a client certificate, select one that has a private key in
+**Client certificate**.
+
+In code, `transport` is `kafka.cluster.TLSTransport()`, which trusts the system roots.
+To trust one authority, pass
+`server_trust=sy.tls.CertificateAuthorityServerTrust(certificate=ca.key)`, where `ca` is
+a certificate that Synnax keeps.
+
+<Divider.Divider x />
+
+## Authentication
+
+Select the SASL mechanism that the broker listener uses in **Authentication**:
+
+| Mechanism     | Sends                                                          |
+| ------------- | -------------------------------------------------------------- |
+| None          | No credentials. The default.                                   |
+| PLAIN         | The **Username** and **Password** as plain text. Use with TLS. |
+| SCRAM-SHA-256 | The **Username** and **Password** in a SCRAM exchange.         |
+| SCRAM-SHA-512 | The **Username** and **Password** in a SCRAM exchange.         |
+
+Synnax keeps the password as a secret, and the cluster holds the key of the secret. In
+code, create the secret first, then set `auth` to one of these:
+
+```python
+password = client.secrets.create(name="Plant cluster password", value="secret")
+kafka.cluster.NoneAuth()
+kafka.cluster.PlainAuth(username="synnax", password=password.key)
+kafka.cluster.ScramSha256Auth(username="synnax", password=password.key)
+kafka.cluster.ScramSha512Auth(username="synnax", password=password.key)
+```
+
+<Divider.Divider x />
+
+## Connection settings
+
+| Field       | Default                 | Notes                                                                                           |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `brokers`   |                         | **Host** and **Port** in the Console. One row for each broker. A broker with no port uses 9092. |
+| `rack`      |                         | **Connect from** in the Console. The rack of the Core, "Node 1".                                |
+| `transport` | `{"type": "plaintext"}` | See [TLS](#tls).                                                                                |
+| `auth`      | `{"mechanism": "none"}` | See [authentication](#authentication).                                                          |
+
+<Divider.Divider x />
+
+## Cluster status
+
+The Core checks each cluster every 5 seconds and shows the result as its status in the
+devices toolbar:
+
+- **Cluster connected** -> the Core reached the cluster.
+- **Failed to connect** -> the Core did not reach the cluster. The description gives the
+  reason.
+
+To change the brokers or the security settings, right-click the cluster and select
+**Edit connection**. The Core checks the new settings within 5 seconds.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Failed to reach broker"}>
+<Problem.Cause>
+
+The Core cannot open a connection to a broker. The description says which address
+failed:
+
+- **Could not reach** -> the **Host** or **Port** of a broker under **Connection** is
+  wrong, or the network of the Core cannot reach it.
+- **The cluster advertises broker** -> the Core reached the first broker, but not the
+  address that the cluster gives for another broker.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- **Could not reach** -> check the address and port of each broker.
+- **The cluster advertises broker** -> set the advertised listeners of each broker to an
+  address that the Core can reach. A broker in Docker often advertises `localhost`.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Authentication failed"}>
+<Problem.Cause>
+
+The broker rejected the SASL credentials.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the mechanism in **Authentication**, the **Username**, and the **Password**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Not authorized to read metadata"}>
+<Problem.Cause>
+
+The user can log in, but it cannot read the metadata of the cluster.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give the user the Describe operation on the cluster in the ACLs of the cluster.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Broker did not answer"}>
+<Problem.Cause>
+
+The broker accepted the connection, but did not answer within 5 seconds. Most often, the
+TLS or SASL settings do not match the listener.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Match **Encryption** and **Authentication** to the listener on that port.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Certificate not trusted", "Certificate not valid"]}>
+<Problem.Cause>
+
+The certificate of the broker is not signed by a trusted authority, or it is out of
+date.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set **Trust** to **Certificate authority** and select the authority that signed the
+certificate, or replace the certificate of the broker.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Certificate does not match the address"}>
+<Problem.Cause>
+
+The certificate of the broker does not name the **Host** of the broker under
+**Connection**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Connect with a host name that the certificate names.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Server does not use TLS", "TLS handshake failed"]}>
+<Problem.Cause>
+
+**Encryption** is **TLS**, but the listener on that port does not use TLS.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set **Encryption** to **None**, or connect to the TLS port of the broker.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see [Troubleshoot hardware](/reference/hardware/troubleshooting).

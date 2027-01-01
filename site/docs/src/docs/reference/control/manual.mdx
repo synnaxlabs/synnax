@@ -1,0 +1,271 @@
+---
+title: "Control hardware by hand"
+description:
+  "Take control, command valves and buttons, and release control from a schematic or a
+  table."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Edition } from "@/components/edition";
+import ControlIcon from "@/components/console/ControlIcon.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+export const components = mdxOverrides;
+
+An operator commands hardware by clicking symbols on a
+[schematic](/reference/visualize/schematics), or cells in a
+[table](/reference/visualize/tables#command-hardware-from-a-cell). The schematic or the
+table writes to the command channel, and a write task sends the command to the device.
+This page describes a schematic. [Tables](#control-hardware-from-a-table) work the same
+way, with fewer options.
+
+Before you start:
+
+- Add actuator symbols, such as valves and buttons, to a schematic, and set the command
+  channel and state channel of each. For a valve, pump, or switch, see
+  [connect a valve to hardware](/reference/visualize/schematics#connect-a-valve-to-hardware).
+  For a button, setpoint, text input, or select, see the
+  [control tab](/reference/visualize/schematics#control-tab).
+- Make sure that a [write task](/reference/hardware/tasks#write-tasks) listens on each
+  command channel.
+
+<Edition.Enterprise>
+
+Your role decides what you can do:
+
+- **Owner** and **Engineer** can take control and
+  [set the schematic authority](#set-the-schematic-authority).
+- **Operator** can take control, but cannot edit schematics. For an Operator, editing is
+  always off, so the first click on a symbol takes control. The schematic always writes
+  at authority 1, and the **Control** tab does not show.
+- **Viewer** cannot control hardware, and the control button does not show.
+
+See [users and roles](/reference/enterprise/users#roles).
+
+</Edition.Enterprise>
+
+<Divider.Divider x />
+
+## Take control and command a valve
+
+1. Move the pointer over the schematic, then click the control button (<Icon.Circle />)
+   in the top-right corner. Its tooltip is **Acquire control**. The button shows only
+   when a symbol on the schematic has a command channel.
+
+   Editing turns off, and the schematic takes control of the command channel of each
+   symbol that no other writer controls. A blue person icon, its
+   [control icon](#control-icons), shows next to each of these symbols.
+
+2. Click a valve. The schematic writes to the command channel of the valve. When the
+   state channel reports the new value, the valve shows as open.
+3. When you are done, click the control button again. Its tooltip is **Release
+   control**. The writer with the next highest authority gets control of each channel.
+
+<Video
+  id="console/schematics/valve"
+  label="Take control of a schematic and open a valve"
+/>
+
+When editing is off and the schematic does not have control, a click on a symbol takes
+control first, then sends the command. You can also right-click an empty part of the
+schematic and select **Take control** or **Return control**. Closing the schematic also
+releases control. To release control and edit at the same time, click **Release control
+and enable editing** in the component toolbar.
+
+When a different writer controls a symbol, a click on the symbol sends nothing. Its icon
+flashes, and a tooltip shows who has control. To command the symbol, take control of it
+first.
+
+<Divider.Divider x />
+
+## Take control of one symbol
+
+1. Click the [control icon](#control-icons) next to the symbol. The schematic takes
+   control of only that symbol, and the icon turns into a blue person.
+2. To return control, click the icon again. The writer with the next highest authority
+   gets control.
+
+The click takes control at one authority above the writer that has it, or at the
+schematic authority if that is higher, but never above 254. If that writer raises its
+authority later, it takes control back.
+
+While the schematic has control of any symbol, the tooltip of its control button is
+**Release control**. To take the rest of the symbols too, click the button twice.
+
+### Take absolute control
+
+Absolute control is authority 255, the highest. An automation can also write at 255,
+such as in an abort stage. Then the writer that
+[opened first](/reference/control/authority#how-authority-works) controls a data
+channel. On a [virtual channel](/reference/channels#virtual-channels), both can write.
+
+<Note.Note variant="warning">
+  Do not take absolute control of a valve that an abort must move. If the schematic took
+  control before the automation started, and the command channel is a data channel, the
+  abort cannot move the valve. Click the icon to take control instead. That is at most
+  254.
+</Note.Note>
+
+- To take it, right-click the symbol and select **Take absolute control**. The icon
+  turns solid.
+- To return it, click the icon, or right-click the symbol and select **Return control**.
+
+An automation or a script that does not set an authority has absolute control. Give it a
+lower authority on each channel that an operator must be able to take. See
+[control authority](/reference/control/authority#set-authority).
+
+<Video
+  id="control/manual/absolute-control"
+  label="Take absolute control of one symbol from its context menu"
+/>
+
+<Divider.Divider x />
+
+## Set the schematic authority
+
+Each schematic writes at one authority, from 0 to 255. The default is 1, so almost every
+other writer can take control from it.
+
+1. Turn on editing for the schematic.
+2. In the component toolbar, select the **Control** tab.
+3. Set **Control authority**.
+4. Take control again.
+
+Each Console keeps its own authority for each schematic. The value is not saved with the
+schematic, so another Console that opens the same schematic writes at 1.
+
+<Divider.Divider x />
+
+## Set a value and read back the device state
+
+A **Setpoint**, **Text input**, or **Select** symbol writes a value when you click
+**Set**.
+
+1. Type a number or text, or select an option. The **Set** button shows while you have
+   an edit that you did not send.
+2. Click **Set**. The schematic writes the value to the command channel. The button
+   stays until the command channel reports the new value.
+
+If a setpoint has a **Step**, click the button on a side of the field to change the
+number by that step, then click **Set**. The step buttons wait while the field holds a
+number that you typed and did not send.
+
+The field shows the last value on the command channel, from you or from a different
+writer. If a write fails, the field keeps your value and **Set** stays.
+
+To see the value that the device reports, set a
+[state channel](/reference/visualize/schematics#show-the-device-state-on-a-control) on
+the symbol. The reported value shows under the field. A select shows the name of the
+option that matches the value. A check follows the value while it is what you asked for:
+the same text or option, or a number within 5% of the change that you asked for. When no
+new sample arrives within the staleness **Timeout** of the symbol, the symbol shows the
+stale indicator.
+
+To send the last value again, type it or select it again, then click **Set**.
+
+<Divider.Divider x />
+
+## Wait for the device to respond
+
+When a control has a state channel, it shows you whether the device did what you asked.
+This works for valves and other symbols that you click, and for buttons, setpoints, text
+inputs, and selects, on a schematic and in a table.
+
+1. Press the control. When the device does not respond within 0.2 seconds, a light goes
+   round the control.
+2. Wait for the light to stop. It stops when the device responds: a valve reports its
+   new state, a button reports that it is on, or a number is within 5% of the change
+   that you asked for. It stops after 5 seconds at the latest.
+
+If the value did not start to move by then, the control shows the **Not applied**
+indicator. The indicator goes away when the value arrives or when you send another
+command.
+
+The light shows only for your own commands on this Console. A command from a sequence or
+from another person shows only the state that the device reports. The light also stops
+when another writer takes control or sends a different command.
+
+<Divider.Divider x />
+
+## What each symbol writes
+
+| Symbol                                       | Writes                                                       | When                   |
+| -------------------------------------------- | ------------------------------------------------------------ | ---------------------- |
+| Valve, pump, other toggles, and switch cells | `1` when the symbol shows inactive, `0` when it shows active | On click               |
+| Button, Fire mode                            | `1`                                                          | On release             |
+| Button, Momentary mode                       | `1` on press, then `0` on release                            | On press and release   |
+| Button, Pulse mode                           | `1`, then `0` at once                                        | On press               |
+| Setpoint                                     | The number you type                                          | When you click **Set** |
+| Select                                       | The number mapped to the option you choose, not its label    | When you click **Set** |
+| Text input                                   | The text you type                                            | When you click **Set** |
+
+A toggle shows as active when its state channel has a value of at least 0.9 and less
+than 1.1. When the toggle cannot tell its state, a click opens a menu of its two
+commands, such as **Close** and **Open**. It does so when the state channel has no data,
+or when the last value on the command channel does not match the state. A toggle with no
+state channel always shows inactive. A click writes `1`, unless the last value on the
+command channel is at least 0.9 and less than 1.1. Then the click opens the menu.
+
+If the **Delay** field of a symbol is set, you must press and hold the symbol for that
+duration, such as `500ms`, before it writes. **Momentary** buttons have no delay. Set
+the fields in the [control tab](/reference/visualize/schematics#control-tab).
+
+<Divider.Divider x />
+
+## Control icons
+
+The icon next to an actuator symbol shows who has control of it: a person, or an
+automation such as an Arc sequence or a script. The icon is also a button.
+
+| Icon                                                                     | Who has control                                             | A click                |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------- | ---------------------- |
+| <ControlIcon variant="yours" /> <ControlIcon variant="yours-absolute" /> | You. A solid icon is absolute control.                      | Returns control.       |
+| <ControlIcon variant="automation" /> <ControlIcon variant="person" />    | An automation, or a different person, in the color of each. | Takes control.         |
+| <ControlIcon variant="automation-absolute" />                            | Someone else, with absolute control.                        | Shows who has control. |
+| <ControlIcon variant="free" />                                           | Nobody. Shows only in the **Controls** lens.                | Takes control.         |
+
+Move the pointer over an icon to see who has control and what a click does. When someone
+takes control of a symbol from you, a ring stays around its icon until you point at it.
+
+To hide the icon of a symbol, turn off the **Control icon** switch in the control tab of
+the symbol. A hidden icon still shows in the **Controls** lens, and for 3 seconds after
+you click a symbol that a different writer controls.
+
+<Divider.Divider x />
+
+## Control hardware from a table
+
+Button, switch, setpoint, and select cells of a
+[table](/reference/visualize/tables#command-hardware-from-a-cell) take control, send
+commands, and show who has control as symbols do. These parts differ:
+
+- A table always writes at authority 1. A click on the icon of a cell takes control of
+  that cell above the writer that has it, as on a schematic.
+- A table has no lenses and no control legend, and you cannot hide the icon of a cell.
+- A switch cell writes what a toggle writes. It shows on only at exactly `1` and off
+  only at exactly `0`. With any other value, no data, or no state channel, its knob
+  rests in the middle, and a click opens a menu of **Off** and **On**.
+- The state of a setpoint or a select shows beside the field, not under it.
+
+<Divider.Divider x />
+
+## Control legend
+
+The control legend lists each writer that has control of a symbol on the schematic, with
+its icon and the number of symbols it controls. Absolute control has a line of its own:
+
+- **You** is this schematic.
+- **A different schematic** shows as the name of the person who uses it.
+- **An Arc automation** shows as its Arc name when it runs on the Core, and as its task
+  name when it runs on a Driver.
+- **A Python script** shows as the `name` of its
+  [controller](/reference/control/python/controller).
+
+Point at a line to highlight its symbols and fade the rest. Click its icon to take or
+return control of all of them. To change the color of a writer, click its name. To move
+the legend, drag it.
+
+The legend hides while you edit the schematic. To hide it all the time, turn off the
+**Show control state legend** switch in the **Control** tab of the component toolbar.

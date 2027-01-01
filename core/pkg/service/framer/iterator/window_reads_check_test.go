@@ -1,0 +1,221 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator_test
+
+import (
+	"math"
+	"slices"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// Every read of a table entry reads the data that the other table of history reads
+// stores. A windowed average can also give a value in the middle of a window, at the
+// end of a step, so the table checks the value of each stamp that it gives, and that
+// the last stamp of each window is there.
+var _ = Describe(
+	"Check: each history read of joins on a slow input and of windows gives its samples",
+	func() {
+		var (
+			node        testutil.Node
+			iteratorSvc *iterator.Service
+			channelSvc  *channel.Service
+			creator     calctestutil.Creator
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
+			creator.DB, creator.Channel = node.DB, channelSvc
+		})
+		DescribeTable(
+			"Should give each stored stamp once, with the value of its samples",
+			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
+				in := createTurned(ctx, node, channelSvc, "table_in", false)
+				slow := createTurned(ctx, node, channelSvc, "table_slow", false)
+				storeTurns(ctx, node, in, 1, turns)
+				storeTurns(ctx, node, slow, 100, slowTurns)
+				stored := storedSeconds(turns)
+				type sample struct {
+					at    float64
+					value float32
+				}
+				// average returns the mean of scale times the stored seconds from the
+				// start of the 4 s window of at to at.
+				average := func(at float64, scale float32) float32 {
+					from := float64(int(at/4)) * 4
+					var sum, n float32
+					for _, s := range stored {
+						if s >= from && s <= at {
+							sum, n = sum+scale*float32(s), n+1
+						}
+					}
+					return sum / n
+				}
+				slowStored := storedSeconds(slowTurns)
+				var onSlow []sample
+				for _, at := range slowStored {
+					last := -1
+					for i, s := range stored {
+						if s <= at {
+							last = i
+						}
+					}
+					if last >= 0 {
+						onSlow = append(onSlow, sample{
+							at, float32(stored[last]) + 100*float32(at),
+						})
+					}
+				}
+				window := calculation.Window{Duration: new(4 * telem.Second)}
+				avg := func(w calculation.Window) []calculation.Operation {
+					return []calculation.Operation{{
+						Variant: calculation.AvgOperation{Window: w},
+					}}
+				}
+				type calc struct {
+					name, expression, primary string
+					operations                []calculation.Operation
+					// samples holds each sample of the calculation, or value gives the
+					// value at a stamp of a windowed one.
+					samples []sample
+					value   func(at float64) float32
+				}
+				var (
+					names = make(map[channel.Key]string)
+					byKey = make(map[channel.Key]calc)
+					keys  channel.Keys
+					named = map[string]channel.Key{
+						"table_in": in.Key(), "table_slow": slow.Key(),
+					}
+				)
+				for _, c := range []calc{
+					{
+						name: "on_slow", expression: "table_in + table_slow",
+						primary: "table_slow", samples: onSlow,
+					},
+					{
+						name: "window", expression: "table_in * 2", operations: avg(window),
+						value: func(at float64) float32 { return average(at, 2) },
+					},
+					{
+						name: "window_nested", expression: "window + 1",
+						value: func(at float64) float32 { return average(at, 2) + 1 },
+					},
+					{name: "window_input", expression: "table_in * 3"},
+					{
+						name: "window_of", expression: "window_input * 1",
+						operations: avg(window),
+						value:      func(at float64) float32 { return average(at, 3) },
+					},
+				} {
+					cfg := calctestutil.Calculation{
+						Name:       c.name,
+						DataType:   telem.Float32T,
+						Expression: "return " + c.expression,
+						Operations: c.operations,
+					}
+					if c.primary != "" {
+						cfg.Primary = new(named[c.primary])
+					}
+					ch := MustSucceed(creator.Create(ctx, cfg))
+					named[c.name] = ch.Key()
+					if c.value == nil && c.samples == nil {
+						continue
+					}
+					names[ch.Key()], byKey[ch.Key()] = c.name, c
+					keys = append(keys, ch.Key())
+				}
+				checkReads(
+					ctx, iteratorSvc, readSets(keys, 4), names, nil,
+					entry*windowReadStride/4, windowReadStride,
+					func(
+						key channel.Key,
+						r historyRead,
+						stamps []telem.TimeStamp,
+						values []float32,
+					) (wantStamps []telem.TimeStamp, wantValues []float32) {
+						for _, s := range byKey[key].samples {
+							if s.at >= r.from && s.at < r.to {
+								wantStamps = append(wantStamps, secs(s.at))
+								wantValues = append(wantValues, s.value)
+							}
+						}
+						value := byKey[key].value
+						if value == nil {
+							return wantStamps, wantValues
+						}
+						for i, s := range stored {
+							if s < r.from || s >= r.to {
+								continue
+							}
+							last := i+1 == len(stored) || stored[i+1] >= r.to ||
+								int(stored[i+1]/4) != int(s/4)
+							at := slices.Index(stamps, secs(s))
+							if at < 0 && !last {
+								continue
+							}
+							wantStamps = append(wantStamps, secs(s))
+							want := value(s)
+							if at >= 0 && math.Abs(float64(values[at]-want)) < 1e-3 {
+								want = values[at]
+							}
+							wantValues = append(wantValues, want)
+						}
+						return wantStamps, wantValues
+					},
+				)
+			},
+			Entry("of one session", SpecTimeout(time.Minute), 0,
+				[]readTurn{{0, span(1, 40)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of one session with gaps", SpecTimeout(time.Minute), 1,
+				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2,
+				[]readTurn{
+					{0, span(1, 7)},
+					{1, span(8, 12)},
+					{0, span(13, 13)},
+					{1, span(14, 14)},
+					{0, span(15, 23)},
+					{1, span(24, 29)},
+					{0, span(30, 40)},
+				},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute), 3,
+				[]readTurn{
+					{0, span(1, 6)},
+					{1, span(9, 11)},
+					{2, span(12, 12)},
+					{0, span(20, 27)},
+					{1, span(28, 33)},
+					{2, span(40, 45)},
+				},
+				[]readTurn{
+					{0, everyTwo(0, 4)},
+					{1, everyTwo(5, 12)},
+					{0, everyTwo(13, 13)},
+					{1, everyTwo(14, 30)},
+				},
+			),
+		)
+	},
+)

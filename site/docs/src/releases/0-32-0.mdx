@@ -1,0 +1,43 @@
+---
+title: "Multi-device NI analog read tasks"
+version: "0.32.0"
+date: "Oct 9, 2024"
+---
+
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+<Hero.Hero
+  image="releases/0-32-0/thumbnail"
+  extension="webp"
+  layout="framed"
+  tone="deep"
+  palette="violet-blue"
+  alt="The channels of an NI analog read task"
+/>
+
+<Divider.Divider x />
+
+### Summary
+
+Synnax version 0.32 makes an improvement to
+[NI analog read tasks](/reference/hardware/ni/analog-read-task). The new version allows
+you to acquire data from multiple devices in a single task. This is useful in one of two
+scenarios:
+
+1. You have multiple devices and you want to acquire data from all of them
+   synchronously.
+2. You have many different cards on a single chassis (e.g. cDAQ-9174) and you need to
+   avoid hitting the maximum number of allowed tasks.
+
+Instead of choosing the device at the top level of the task, you can now specify the
+device for each channel.
+
+<Divider.Divider x />
+
+### Breaking changes
+
+This release does **not** introduce any breaking changes. Previous NI analog read tasks
+will be migrated to the new format automatically.

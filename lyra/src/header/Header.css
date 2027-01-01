@@ -1,0 +1,37 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-header {
+    padding: 1rem 1.5rem;
+
+    /* Room for a small action button, so headers keep one height whether or
+       not actions render (previews hide them). */
+    min-height: calc(var(--pluto-height-small) + 2rem);
+
+    .lyra-header__text,
+    .lyra-breadcrumb {
+        overflow: hidden;
+    }
+
+    /* A clickable title sits and reads like a title: hover brightens its text instead
+       of filling a box. */
+    .lyra-btn.lyra-header-button-title {
+        flex-grow: 1;
+        padding-left: 0;
+
+        --pluto-hover-bg: transparent;
+        --pluto-active-bg: transparent;
+
+        &:hover {
+            --pluto-text-color: var(--pluto-gray-l11);
+        }
+    }
+}

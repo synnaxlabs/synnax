@@ -1,0 +1,75 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { panel } from "@synnaxlabs/client";
+
+import { capture, fixtures } from "@/index";
+
+import {
+  fitOperator,
+  openOperator,
+  operationsLayout,
+  startColdflow,
+  zoomPressures,
+} from "./common/coldflow";
+import { styleStand } from "./common/panels";
+
+export const viewport = { width: 1280, height: 800 };
+
+/** Each tab moved, the tab whose leaf it splits, and the edge of that leaf it takes. */
+const MOVES = [
+  ["Operator", "Fuel Pressures", "top"],
+  ["Sequence Logs", "Fuel Pressures", "left"],
+  ["OX Pressures", "Thermocouples", "top"],
+] as const;
+
+/**
+ * Still for the hero of the v0.60 release notes: the TPC stand's Operations panel
+ * partway through a coldflow, with the plot over the table on the left and the
+ * schematic over the log on the right. Each panel in the selector carries its own icon
+ * and color.
+ */
+export default async (session: capture.CaptureSession): Promise<void> => {
+  const world = await fixtures.testStand({ now: () => session.now() });
+  const client = fixtures.connect();
+  try {
+    const { page } = session;
+    await styleStand(client);
+    const layout = await operationsLayout(client);
+    for (const [name, beside, location] of MOVES)
+      await layout.move(name, beside, location);
+    const parent = async (name: string): Promise<number> =>
+      (await layout.path(name)) >> 1;
+    await layout.resize(panel.ROOT_NODE_KEY, 0.42);
+    await layout.resize(await parent("OX Pressures"), 0.56);
+    await layout.resize(await parent("Operator"), 0.66);
+
+    await capture.logIn(session, world.project);
+    const diagram = page.locator(".pluto-diagram:visible").first();
+
+    await openOperator(session);
+    await capture.control(diagram, "edit-off").click();
+    await fitOperator(session);
+
+    await startColdflow(session, world, client);
+    // Released, the schematic's controls fade out instead of staying pinned.
+    await capture.control(diagram, "circle").click();
+    await fitOperator(session);
+
+    // Partway through the coldflow, the OX tank pressure swings with its regulation.
+    await session.settle(3000);
+    // From just before pressurization, so both range labels fit.
+    await zoomPressures(session, 0.35);
+
+    await capture.stillWindow(session);
+  } finally {
+    await client.close();
+    await world.stop();
+  }
+};

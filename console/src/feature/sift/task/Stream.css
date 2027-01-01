@@ -1,0 +1,38 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The channels at the side, as in a task with a channel list, beside the rest. */
+.console-sift-stream {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 60rem) minmax(0, 1fr);
+    flex: 1 1 0;
+    min-width: 0;
+
+    & > :first-child {
+        min-height: 0;
+        border-right: var(--pluto-border);
+    }
+
+    @container (max-width: 700px) {
+        grid-template: 45rem minmax(max-content, 1fr) / minmax(0, 1fr);
+        overflow-y: auto;
+
+        & > :first-child {
+            border-right: none;
+            border-bottom: var(--pluto-border);
+        }
+    }
+}
+
+.console-sift-stream__details {
+    padding: 3.5rem calc(3.5rem - var(--pluto-scrollbar-width)) 3.5rem 3.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
+}

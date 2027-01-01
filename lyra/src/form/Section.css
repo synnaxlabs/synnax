@@ -1,0 +1,365 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Stacked: one grid for every section, so every label shares the first column, which
+   fits the widest label, and every control fills the rest. The four columns after the
+   second hold the later fields of rows, and are empty when no row uses them. The
+   second never shrinks below the first control of a row, so wide later fields make
+   the grid overflow instead of covering a label. */
+.lyra-form-sections.lyra--direction-y {
+    display: grid;
+    grid-template-columns:
+        var(--pluto-form-label-column, max-content) minmax(min-content, 1fr)
+        repeat(4, max-content);
+    gap: 2.5rem 4rem;
+    align-items: start;
+    align-content: start;
+
+    & > .lyra-form-section,
+    .lyra-form-section__body,
+    .lyra-form-section__column,
+    .lyra-input__item {
+        display: contents;
+    }
+
+    & > .lyra-form-section + .lyra-form-section > .lyra-form-section__header {
+        margin-top: 5rem;
+    }
+
+    .lyra-form-section__header,
+    .lyra-form-section__body > :not(.lyra-input__item, .lyra-form-section__column),
+    .lyra-form-section__column > :not(.lyra-input__item),
+    .lyra-input__item:not(:has(> .lyra-input-label)) > * {
+        grid-column: 1 / -1;
+    }
+
+    .lyra-input__item > .lyra-input-label + * {
+        grid-column: 2 / -1;
+    }
+
+    .lyra-form-section__body > .lyra-form-section__aligned {
+        grid-column: 2 / -1;
+    }
+
+    /* A group of tags asks for the width of all its tags, but folds them into a count,
+       so it never widens the control column. */
+    .lyra-input__item > .lyra-input-label + *:has(> .lyra-dialog__frame > .lyra-tags) {
+        contain: inline-size;
+    }
+
+    /* A number or a duration holds a short value, so it keeps its control width. */
+    .lyra-input__item
+        > .lyra-input-label
+        + *
+        > :is(
+            .lyra-input--numeric,
+            .lyra-input__container:has(> .lyra-input--numeric),
+            .lyra-time-editor.lyra--inline
+        ) {
+        width: var(--pluto-control-width);
+    }
+
+    /* A row (an x flex) of up to three fields stays on one line. The first label stays
+       in the label column. Each later field takes a label and control column pair at
+       the end, at its control width, so the later fields of all rows line up. The row
+       adds no specificity, so a narrow container can fold it. */
+    :where(.lyra-form-section__body > .lyra-flex.lyra--direction-x) {
+        & > .lyra-input__item:first-child:nth-last-child(2) > .lyra-input-label + * {
+            grid-column: 2 / -3;
+        }
+
+        & > .lyra-input__item:first-child:nth-last-child(3) > .lyra-input-label + * {
+            grid-column: 2 / -5;
+        }
+
+        & > .lyra-input__item:nth-last-child(2):not(:first-child) {
+            & > .lyra-input-label {
+                grid-column: -5 / -4;
+            }
+
+            & > .lyra-input-label + * {
+                grid-column: -4 / -3;
+            }
+        }
+
+        & > .lyra-input__item:last-child:not(:first-child) {
+            & > .lyra-input-label {
+                grid-column: -3 / -2;
+            }
+
+            & > .lyra-input-label + * {
+                grid-column: -2 / -1;
+            }
+        }
+
+        & > .lyra-input__item:not(:first-child) {
+            /* A form can put the label of a later field closer to its own control
+               than to the field before it. */
+            & > .lyra-input-label {
+                margin-right: calc(var(--pluto-form-row-label-gap, 4rem) - 4rem);
+            }
+
+            & > .lyra-input-label + * > * {
+                width: var(--pluto-control-width, auto);
+            }
+        }
+    }
+
+    /* The first field keeps the label and control columns. The second starts right
+       after it, at the same place in every pair, with one width for its label. */
+    .lyra-form-section__pair {
+        display: grid;
+        grid-template-columns: subgrid;
+        align-items: start;
+
+        & > .lyra-input__item > * {
+            grid-row: 1;
+        }
+
+        & > .lyra-input__item > .lyra-input-label + * {
+            width: 24rem;
+        }
+
+        & > .lyra-input__item:nth-child(2) {
+            display: grid;
+            grid-row: 1;
+            grid-column: 2 / -1;
+            grid-template-columns: 13rem 24rem;
+            gap: 2rem;
+            justify-self: start;
+            margin-left: 27rem;
+        }
+    }
+
+    /* Two equal controls, whatever they hold. The label of the second is close to its
+       own control and has one width, so the second controls of all lines line up. */
+    .lyra-form-section__halves {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(max-content, 13rem) minmax(0, 1fr);
+        gap: 2.5rem 2rem;
+        align-items: start;
+
+        & > .lyra-input__item > * {
+            grid-column: auto;
+        }
+
+        & > .lyra-input__item > .lyra-input-label {
+            margin-left: 3rem;
+        }
+    }
+
+    /* Narrow: every field has its own line, and a long group of buttons wraps. */
+    @container form (width < 100rem) {
+        grid-template-columns:
+            var(--pluto-form-label-column, max-content)
+            minmax(0, 1fr);
+
+        .lyra-form-section__body > .lyra-flex.lyra--direction-x > .lyra-input__item {
+            & > .lyra-input-label {
+                grid-column: 1;
+                margin-right: 0;
+            }
+
+            & > .lyra-input-label + * {
+                grid-column: 2;
+            }
+        }
+
+        .lyra-form-section__pair,
+        .lyra-form-section__pair > .lyra-input__item:nth-child(2) {
+            display: contents;
+        }
+
+        .lyra-form-section__pair > .lyra-input__item > * {
+            grid-row: auto;
+        }
+
+        .lyra-form-section__halves {
+            grid-template-columns: max-content minmax(0, 1fr);
+
+            & > :first-child {
+                grid-column: 1 / -1;
+            }
+
+            & > .lyra-input__item > .lyra-input-label {
+                margin-left: 0;
+            }
+        }
+
+        .lyra-select-btns {
+            flex-wrap: wrap;
+        }
+    }
+}
+
+/* Side by side: each section is as wide as its content. Fields fill three rows, then
+   flow into a further label and control column pair, whatever the strip's height.
+   A control that declares --pluto-control-width is laid out at that width; any
+   other keeps its natural size. The strip scrolls when the sections outgrow it. */
+.lyra-form-sections.lyra--direction-x {
+    display: flex;
+    align-items: stretch;
+
+    /* WebKit leaves a percent height inside a stretched flex item unresolved, which
+       size containment turns into zero, so a flex parent's strip grows instead. */
+    flex-grow: 1;
+    height: 100%;
+    overflow-x: auto;
+    container-type: size;
+
+    & > .lyra-form-section {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        padding: 1.5rem calc(2rem - var(--pluto-scrollbar-width, 0px)) 1.5rem 2rem;
+        overflow-y: var(--pluto-scrollbar-overflow, auto);
+    }
+
+    /* Dividers sit between sections only, never against the strip's own edge. */
+    & > :where(:not(:first-child)) {
+        border-left: var(--pluto-border-l6);
+    }
+
+    /* A color field is as wide as a number, so the two line up in a column. */
+    .lyra-color-input {
+        --pluto-control-width: 24rem;
+
+        & .lyra-color-hex-text {
+            flex-grow: 1;
+        }
+    }
+
+    .lyra-form-section__header {
+        margin-bottom: 1.5rem;
+
+        /* An action, such as Reset, fits the header, so its arrival moves nothing. */
+        min-height: var(--pluto-height-small);
+
+        /* The body's negative margin overlaps the header; keep the header clickable. */
+        position: relative;
+        z-index: 1;
+
+        &::after {
+            display: none;
+        }
+    }
+
+    .lyra-form-section__body {
+        display: grid;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(3, max-content);
+        grid-auto-columns: max-content;
+
+        /* Rows space by margin, not row-gap: a gap would also open between the empty
+           rows of a section with fewer than three fields. */
+        column-gap: 4rem;
+        margin-top: -2rem;
+        align-items: start;
+
+        /* A dissolved row's fields are grid items too. */
+        & > *,
+        &
+            > .lyra-flex.lyra--direction-x:not(.lyra-input__item):has(
+                > .lyra-input__item
+            )
+            > * {
+            grid-column: span 2;
+            margin-top: 2rem;
+        }
+
+        & > .lyra-input__item,
+        & > .lyra-flex > .lyra-input__item,
+        & > .lyra-form-section__column > .lyra-input__item {
+            display: grid;
+            grid-template-columns: subgrid;
+
+            /* A subgrid's own gap wins over the inherited one. */
+            column-gap: 3rem;
+            align-items: start;
+
+            & > .lyra-flex {
+                align-items: start;
+
+                & > * {
+                    width: var(--pluto-control-width, auto);
+                }
+            }
+        }
+
+        /* A column spans the three rows and sizes its own, so its fields keep their
+           heights whatever the columns beside it hold. */
+        & > .lyra-form-section__column {
+            grid-row: 1 / -1;
+            display: grid;
+            grid-template-columns: subgrid;
+            grid-auto-rows: max-content;
+            align-content: start;
+            gap: 2rem 3rem;
+
+            & > * {
+                grid-column: 1 / -1;
+            }
+        }
+    }
+}
+
+.lyra-form-section {
+    /* A field's switch starts at the edge of its label. A table cell keeps it
+       centered. */
+    .lyra-input__switch:not(td *) {
+        justify-content: flex-start;
+    }
+
+    /* A row's fields become items of the section's grid. */
+    .lyra-form-section__body
+        > .lyra-flex.lyra--direction-x:not(.lyra-input__item):has(> .lyra-input__item) {
+        display: contents;
+    }
+
+    /* The hairline runs between the title and the actions. */
+    .lyra-form-section__header {
+        margin-bottom: 1rem;
+
+        & > :first-child {
+            order: 0;
+        }
+
+        &::after {
+            content: "";
+            order: 1;
+            flex-grow: 1;
+            height: var(--pluto-border-width);
+            background: var(--pluto-gray-l6);
+        }
+
+        & > :where(:not(:first-child)) {
+            order: 2;
+        }
+    }
+
+    .lyra-input__item {
+        & > .lyra-input-label {
+            height: var(--pluto-height-medium);
+            display: flex;
+            align-items: center;
+        }
+
+        /* A table's first line (header row, or the add button when empty) is a
+           small-height band; the label centers against it, not a medium one. */
+        &:has(.lyra-input__table) > .lyra-input-label {
+            height: var(--pluto-height-small);
+        }
+
+        & .lyra-input-help-text:empty {
+            display: none;
+        }
+    }
+}

@@ -1,0 +1,213 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "names",
+    hdrs = ["names.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//client/cpp/rack"],
+)
+
+cc_library(
+    name = "store",
+    hdrs = ["store.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/ni/chassis",
+        "//client/cpp/ni/device",
+        "//driver/common",
+        "//x/cpp/errors",
+        "//x/cpp/patch",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "ni",
+    srcs = [
+        "alias.cpp",
+        "factory.cpp",
+        "probe.cpp",
+        "resources.cpp",
+        "scan_task.cpp",
+    ],
+    hdrs = [
+        "alias.h",
+        "ni.h",
+        "probe.h",
+        "read_task.h",
+        "resources.h",
+        "scan_task.h",
+        "write_task.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":names",
+        ":store",
+        "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//client/cpp/ni",
+        "//client/cpp/ni/chassis",
+        "//client/cpp/ni/device",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/common:holders",
+        "//driver/common:input",
+        "//driver/common:output",
+        "//driver/errors",
+        "//driver/ni/channel",
+        "//driver/ni/daqmx",
+        "//driver/ni/errors",
+        "//driver/ni/hardware",
+        "//driver/ni/syscfg",
+        "//driver/pipeline",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/lib",
+        "//x/cpp/loop",
+        "//x/cpp/spatial",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/thread/rt",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "ni_test",
+    srcs = [
+        "digital_write_check_test.cpp",
+        "factory_test.cpp",
+        "read_task_test.cpp",
+        "write_task_test.cpp",
+    ],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/common:holders",
+        "//driver/common:testutil",
+        "//driver/errors",
+        "//driver/ni",
+        "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//x/cpp/curve",
+        "//x/cpp/defer",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "alias_test",
+    srcs = ["alias_test.cpp"],
+    deps = [
+        "//driver/ni",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "probe_test",
+    srcs = ["probe_test.cpp"],
+    deps = [
+        "//client/cpp/ni/device",
+        "//driver/ni",
+        "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "scan_task_test",
+    srcs = ["scan_task_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":store",
+        "//client/cpp/ni/chassis",
+        "//client/cpp/ni/device",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//driver/ni",
+        "//driver/ni/daqmx",
+        "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/lib",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "store_test",
+    srcs = ["store_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":store",
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//x/cpp/filter",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "resources_test",
+    srcs = ["resources_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":store",
+        "//client/cpp/ni/chassis",
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/ni",
+        "//x/cpp/filter",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

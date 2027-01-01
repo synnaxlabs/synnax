@@ -1,0 +1,611 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package impact_test
+
+import (
+	"fmt"
+	"slices"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Delete", Ordered, func() {
+	var (
+		layer *service.Layer
+		db    *gorp.DB
+		proj  project.Project
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		layer, db = openLayer(ctx)
+		proj = project.Project{Name: "Impact"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+	})
+
+	createPlot := func(ctx SpecContext, chs ...channel.Key) lineplot.LinePlot {
+		GinkgoHelper()
+		plot := defaults.Fill(lineplot.LinePlot{
+			Name: uuid.New().String(), Project: &proj.Key,
+		})
+		plot.Channels.Y1 = chs
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		})).To(Succeed())
+		return plot
+	}
+	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Schematic {
+		GinkgoHelper()
+		var value schematic.ReadoutNodeConfig
+		value.SetDefaults()
+		value.Channel = ch
+		sch := schematic.Schematic{
+			Name:    uuid.New().String(),
+			Project: &proj.Key,
+			Nodes: []schematic.Node{{
+				Key:    "value",
+				Config: schematic.NodeConfig{Variant: value},
+			}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		return sch
+	}
+	deleteOf := func(keys ...channel.Key) []resource.ID {
+		return channel.ResourceIDsFromKeys(keys)
+	}
+	applyTo := func(
+		ctx SpecContext,
+		records []resource.ID,
+		opts impact.ApplyOptions,
+	) (applied impact.Plan, err error) {
+		err = db.WithTx(ctx, func(tx gorp.Tx) error {
+			applied, err = layer.Impact.Apply(ctx, tx, records, opts)
+			return err
+		})
+		return applied, err
+	}
+	apply := func(
+		ctx SpecContext,
+		opts impact.ApplyOptions,
+		keys ...channel.Key,
+	) (impact.Plan, error) {
+		return applyTo(ctx, deleteOf(keys...), opts)
+	}
+	entry := func(id resource.ID, effect impact.Effect) impact.Entry {
+		e := impact.Entry{Record: id, Effect: effect}
+		if effect == impact.EffectRestrict {
+			e.Choices = []impact.Effect{impact.EffectCancel}
+			if id.Type == resource.TypeTask {
+				e.Choices = append(e.Choices, impact.EffectDrop)
+			}
+			e.Choices = append(e.Choices, impact.EffectDelete)
+			e.Default = new(impact.EffectCancel)
+		}
+		return e
+	}
+
+	It(
+		"Should return one entry for each record that a delete changes and count the rest",
+		func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createReadTask(ctx, db, layer, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
+			plot := createPlot(ctx, ch.Key())
+			createSchematic(ctx, ch.Key())
+			owner := channel.ResourceID(ch.Key())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Owner:   &owner,
+					Name:    "reading",
+					Variant: status.VariantSuccess,
+					Message: "ok",
+					Time:    telem.Now(),
+				})
+			})).To(Succeed())
+			var st status.Status[any]
+			Expect(layer.Status.NewRetrieve[any]().
+				Where(status.MatchOwners[any](owner)).
+				Entry(&st).
+				Exec(ctx, db)).To(Succeed())
+			p := MustSucceed(apply(ctx, impact.ApplyOptions{
+				Picks: picksOf(map[string]impact.Effect{
+					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
+				}),
+			}, ch.Key()))
+			Expect(p.Entries).To(ConsistOf(
+				entry(task.ResourceID(tsk.Key), impact.EffectRestrict),
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
+				entry(status.ResourceID(st.Key), impact.EffectCascade),
+			))
+			Expect(p.Kept).To(Equal(uint32(2)))
+			Expect(p.Records).To(Equal(deleteOf(ch.Key())))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(tsk.Key)).
+				Exists(ctx, db)).To(BeFalse())
+			var stored lineplot.LinePlot
+			Expect(layer.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(BeEmpty())
+		},
+	)
+
+	It(
+		"Should refuse a delete with no picks and no token with today's restrict error",
+		func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createReadTask(ctx, db, layer, ch.Key())
+			Expect(apply(ctx, impact.ApplyOptions{}, ch.Key())).Error().
+				To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", ch.Key()),
+					Holder:    gorp.NewTarget("modbus_read_config", tsk.Key),
+					Reference: "channels.channel",
+				}))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should apply the defaults with no token when nothing restricts the delete",
+		func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			tared := createTaredTask(ctx, layer, db, ch.Key())
+			plot := createPlot(ctx, ch.Key())
+			sch := createSchematic(ctx, ch.Key())
+			applied := MustSucceed(apply(ctx, impact.ApplyOptions{}, ch.Key()))
+			Expect(applied).To(Equal(impact.Plan{Records: deleteOf(ch.Key())}))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			var stored lineplot.LinePlot
+			Expect(layer.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(BeEmpty())
+			var kept schematic.Schematic
+			Expect(layer.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(sch.Key)).
+				Entry(&kept).
+				Exec(ctx, db)).To(Succeed())
+			value, ok := kept.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(value.Channel).To(Equal(ch.Key()))
+		},
+	)
+
+	It(
+		"Should delete a task picked for delete with the channel in one transaction",
+		func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createReadTask(ctx, db, layer, ch.Key())
+			id := task.ResourceID(tsk.Key).String()
+			Expect(apply(ctx, impact.ApplyOptions{
+				Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
+			}, ch.Key())).Error().ToNot(HaveOccurred())
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(tsk.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		},
+	)
+
+	It("Should ignore a pick for no entry", func(ctx SpecContext) {
+		ch := createChannel(ctx, db, layer)
+		applied := MustSucceed(apply(ctx, impact.ApplyOptions{
+			Picks: picksOf(map[string]impact.Effect{"task:none": impact.EffectDelete}),
+		}, ch.Key()))
+		Expect(applied.Entries).To(BeEmpty())
+		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+	})
+
+	DescribeTable("Should refuse a pick of a word that is only an effect",
+		func(ctx SpecContext, word impact.Effect) {
+			ch := createChannel(ctx, db, layer)
+			Expect(layer.Impact.Plan(ctx, db, deleteOf(ch.Key()), impact.PlanOptions{
+				Picks: picksOf(map[string]impact.Effect{"task:none": word}),
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("%q is not a choice", word)),
+			))
+		},
+		Entry("restrict", impact.EffectRestrict),
+		Entry("cascade", impact.EffectCascade),
+		Entry("detach", impact.EffectDetach),
+		Entry("rename", impact.EffectRename),
+		Entry("update_text", impact.EffectUpdateText),
+	)
+
+	It("Should refuse a pick that its entry does not allow", func(ctx SpecContext) {
+		ch := createChannel(ctx, db, layer)
+		id := task.ResourceID(createTaredTask(ctx, layer, db, ch.Key()).Key).String()
+		Expect(apply(ctx, impact.ApplyOptions{
+			Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
+		}, ch.Key())).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("entry "+id+" cannot take delete")),
+		))
+		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+	})
+
+	DescribeTable("Should delete a task and the channel it uses that a change names",
+		func(ctx SpecContext, taskFirst bool) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createReadTask(ctx, db, layer, ch.Key())
+			records := []resource.ID{
+				channel.ResourceID(ch.Key()),
+				task.ResourceID(tsk.Key),
+			}
+			if taskFirst {
+				slices.Reverse(records)
+			}
+			p := MustSucceed(layer.Impact.Plan(ctx, db, records, impact.PlanOptions{}))
+			Expect(p.Entries).To(BeEmpty())
+			Expect(applyTo(ctx, records, impact.ApplyOptions{})).
+				To(Equal(impact.Plan{Records: records}))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(tsk.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		},
+		Entry("channel first", false),
+		Entry("task first", true),
+	)
+
+	It("Should refuse a task key that is not a UUID in a plan and an apply", func(
+		ctx SpecContext,
+	) {
+		bad := []resource.ID{{Type: resource.TypeTask, Key: "abc"}}
+		refused := And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`invalid task key "abc"`)),
+		)
+		Expect(layer.Impact.Plan(ctx, db, bad, impact.PlanOptions{})).
+			Error().To(refused)
+		Expect(applyTo(ctx, bad, impact.ApplyOptions{})).Error().To(refused)
+	})
+
+	It("Should name the pick with the smallest record among the picks it refuses", func(
+		ctx SpecContext,
+	) {
+		ch := createChannel(ctx, db, layer)
+		invalid := make(map[resource.ID]impact.Effect, 8)
+		for c := 'a'; c <= 'h'; c++ {
+			id := resource.ID{Type: resource.TypeTask, Key: string(c)}
+			invalid[id] = impact.Effect(
+				fmt.Sprintf("keep_%c", c),
+			)
+		}
+		for range 32 {
+			Expect(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Picks: invalid},
+			)).Error().To(MatchError(ContainSubstring("\"keep_a\" is not a choice")))
+			Expect(apply(ctx, impact.ApplyOptions{Picks: invalid}, ch.Key())).
+				Error().To(MatchError(ContainSubstring("\"keep_a\" is not a choice")))
+		}
+		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+	})
+
+	Describe("Kept", func() {
+		// noSchematics is an Allowed that hides each schematic.
+		noSchematics := func(id resource.ID) (bool, error) {
+			return id.Type != resource.TypeSchematic, nil
+		}
+
+		It("Should count only the weak holders that Allowed accepts", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			createSchematic(ctx, ch.Key())
+			Expect(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{},
+			)).To(HaveField("Kept", Equal(uint32(1))))
+			planned := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Allowed: noSchematics},
+			))
+			Expect(planned.Kept).To(BeZero())
+			applied := MustSucceed(apply(
+				ctx,
+				impact.ApplyOptions{Token: planned.Token, Allowed: noSchematics},
+				ch.Key(),
+			))
+			Expect(applied.Kept).To(BeZero())
+		})
+
+		It("Should fail with the error of Allowed", func(ctx SpecContext) {
+			ch := createChannel(ctx, db, layer)
+			createSchematic(ctx, ch.Key())
+			failed := errors.New("cannot check")
+			Expect(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{
+					Allowed: func(resource.ID) (bool, error) { return false, failed },
+				},
+			)).Error().To(MatchError(failed))
+		})
+	})
+
+	Describe("Plan and token", func() {
+		plan := func(ctx SpecContext, keys ...channel.Key) impact.Plan {
+			GinkgoHelper()
+			return MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(keys...),
+				impact.PlanOptions{},
+			))
+		}
+
+		It("Should give one state one token and a new holder a new token", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			first := plan(ctx, ch.Key())
+			Expect(first.Token).To(HaveLen(16))
+			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
+			createTaredTask(ctx, layer, db, ch.Key())
+			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
+		})
+
+		It("Should give two records in either order one token", func(
+			ctx SpecContext,
+		) {
+			a := createChannel(ctx, db, layer)
+			b := createChannel(ctx, db, layer)
+			Expect(plan(ctx, b.Key(), a.Key()).Token).
+				To(Equal(plan(ctx, a.Key(), b.Key()).Token))
+		})
+
+		It("Should refuse a stale token with the new plan and write nothing", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			stale := plan(ctx, ch.Key())
+			tared := createTaredTask(ctx, layer, db, ch.Key())
+			applied, err := apply(
+				ctx,
+				impact.ApplyOptions{Token: stale.Token},
+				ch.Key(),
+			)
+			Expect(applied).To(BeZero())
+			Expect(err).To(MatchError("the records that the change touches changed"))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
+			}))
+			Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+		})
+
+		It("Should refuse a stale token with the new plan when a picked entry is gone",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx, db, layer)
+				tsk := createReadTask(ctx, db, layer, ch.Key())
+				picks := picksOf(map[string]impact.Effect{
+					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
+				})
+				picked := MustSucceed(layer.Impact.Plan(
+					ctx,
+					db,
+					deleteOf(ch.Key()),
+					impact.PlanOptions{Picks: picks},
+				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
+				})).To(Succeed())
+				_, err := apply(
+					ctx,
+					impact.ApplyOptions{Token: picked.Token, Picks: picks},
+					ch.Key(),
+				)
+				changed, ok := errors.AsType[impact.PlanChangedError](err)
+				Expect(ok).To(BeTrue(), "%v", err)
+				Expect(changed.Plan.Entries).To(BeEmpty())
+				Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+			},
+		)
+
+		It("Should refuse a stale token when a picked entry takes a new name, and "+
+			"write nothing", func(ctx SpecContext) {
+			ch := createChannel(ctx, db, layer)
+			tsk := createReadTask(ctx, db, layer, ch.Key())
+			picks := picksOf(map[string]impact.Effect{
+				task.ResourceID(tsk.Key).String(): impact.EffectDelete,
+			})
+			picked := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Picks: picks},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Task.NewWriter(tx).Apply(
+					ctx,
+					tsk.Key,
+					task.NewSetAction(task.SetPayload{
+						Path:  []string{"name"},
+						Value: "renamed_read",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			applied, err := apply(
+				ctx,
+				impact.ApplyOptions{Token: picked.Token, Picks: picks},
+				ch.Key(),
+			)
+			Expect(applied).To(BeZero())
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Entries).To(Equal(picked.Entries))
+			Expect(changed.Plan.Token).ToNot(Equal(picked.Token))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(tsk.Key)).
+				Exists(ctx, db)).To(BeTrue())
+		})
+
+		It("Should leave a pick that the plan does not reach out of the plan and its "+
+			"token", func(ctx SpecContext) {
+			ch := createChannel(ctx, db, layer)
+			createTaredTask(ctx, layer, db, ch.Key())
+			tsk := createReadTask(ctx, db, layer, createChannel(ctx, db, layer).Key())
+			picked := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Picks: picksOf(map[string]impact.Effect{
+					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
+				})},
+			))
+			Expect(picked).To(Equal(plan(ctx, ch.Key())))
+		})
+
+		It("Should plan and apply a current token with no picks", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, db, layer)
+			tared := createTaredTask(ctx, layer, db, ch.Key())
+			current := plan(ctx, ch.Key())
+			applied := MustSucceed(apply(
+				ctx,
+				impact.ApplyOptions{Token: current.Token},
+				ch.Key(),
+			))
+			Expect(applied.Entries).To(Equal([]impact.Entry{
+				entry(task.ResourceID(tared.Key), impact.EffectDetach),
+			}))
+			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+		})
+
+		planOf := func(ctx SpecContext, id resource.ID) impact.Plan {
+			GinkgoHelper()
+			return MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				[]resource.ID{id},
+				impact.PlanOptions{},
+			))
+		}
+		taskKey := func(id resource.ID) task.Key {
+			GinkgoHelper()
+			return MustSucceed(task.KeysFromResourceIDs([]resource.ID{id}))[0]
+		}
+		DescribeTable("Should refuse a stale token with the record's new name and "+
+			"write nothing",
+			func(
+				ctx SpecContext,
+				create func(SpecContext) resource.ID,
+				change func(SpecContext, gorp.Tx, resource.ID) (string, error),
+			) {
+				id := create(ctx)
+				stale := planOf(ctx, id)
+				Expect(planOf(ctx, id)).To(Equal(stale))
+				var name string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					name, err = change(ctx, tx, id)
+					return err
+				})).To(Succeed())
+				applied, err := applyTo(
+					ctx,
+					[]resource.ID{id},
+					impact.ApplyOptions{Token: stale.Token},
+				)
+				Expect(applied).To(BeZero())
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(stale.Token))
+				Expect(changed.Plan).To(Equal(planOf(ctx, id)))
+				Expect(MustSucceed(layer.Resource.Names(ctx, db, []resource.ID{id}))).
+					To(Equal([]string{name}))
+			},
+			Entry("when another viewer renames a channel",
+				func(ctx SpecContext) resource.ID {
+					return channel.ResourceID(
+						createChannel(ctx, db, layer).Key(),
+					)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					name := UniqueChannelName()
+					key := MustSucceed(channel.ParseKey(id.Key))
+					return name, layer.Channel.NewWriter(tx).
+						Rename(ctx, key, name, false)
+				},
+			),
+			Entry("when another viewer renames a task",
+				func(ctx SpecContext) resource.ID {
+					ch := createChannel(ctx, db, layer)
+					return task.ResourceID(createReadTask(ctx, db, layer, ch.Key()).Key)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					name := uuid.New().String()
+					_, err := layer.Task.NewWriter(tx).Apply(
+						ctx,
+						taskKey(id),
+						task.NewSetAction(task.SetPayload{
+							Path:  []string{"name"},
+							Value: name,
+						}),
+					)
+					return name, err
+				},
+			),
+			Entry("when another viewer deletes a task",
+				func(ctx SpecContext) resource.ID {
+					ch := createChannel(ctx, db, layer)
+					return task.ResourceID(createReadTask(ctx, db, layer, ch.Key()).Key)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					return "", layer.Task.NewWriter(tx).Delete(ctx, taskKey(id), false)
+				},
+			),
+		)
+	})
+})

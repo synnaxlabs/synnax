@@ -1,0 +1,1093 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Test - Go
+
+on:
+  workflow_call:
+    inputs: &inputs
+      directory:
+        description: The directory containing the Go module to test
+        required: true
+        type: string
+      ginkgo_flags:
+        description:
+          Additional flags for ginkgo run, such as --label-filter. The suites build
+          before the run, so a build flag here has no effect.
+        required: false
+        type: string
+        default: ""
+      shards:
+        description:
+          How many jobs split the test suites and the lint on each OS, from 1 to 6
+        required: false
+        type: number
+        default: 1
+      coverage_flag:
+        description: The codecov flag for this module
+        required: true
+        type: string
+      install_antlr4:
+        description:
+          Whether to install antlr4 before running `go generate`. Required for modules
+          with `//go:generate antlr4 ...` directives (arc, oracle).
+        required: false
+        type: boolean
+        default: false
+      install_buf:
+        description:
+          Whether to install buf on Ubuntu, for tests that run `buf generate` (oracle)
+        required: false
+        type: boolean
+        default: false
+      install_pnpm:
+        description:
+          Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
+          run the TypeScript tools of the repository (oracle)
+        required: false
+        type: boolean
+        default: false
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
+      macos:
+        description: Whether to test on macOS
+        required: false
+        type: boolean
+        default: false
+      ubuntu:
+        description: Whether to test on Ubuntu
+        required: false
+        type: boolean
+        default: true
+      windows:
+        description: Whether to test on Windows
+        required: false
+        type: boolean
+        default: false
+      warm:
+        description:
+          Whether to build the packages that the suites import instead of testing, in
+          one job for each OS, and save that build for warmed runs to restore. A warm
+          run deletes the older cache of each kind before it saves, which needs actions
+          write.
+        required: false
+        type: boolean
+        default: false
+      warmed:
+        description:
+          Whether warm.go.yaml saves a build cache of this module on Ubuntu, which a
+          Ginkgo run on Ubuntu then restores. Its lint and fix caches then save only in
+          the warm run.
+        required: false
+        type: boolean
+        default: false
+      root_suites:
+        description:
+          The suites, such as ./cmd/update, that run a second time as root on Ubuntu,
+          for specs that skip without root. Separate them with spaces.
+        required: false
+        type: string
+        default: ""
+      full_sweep:
+        description:
+          Whether checks run the full size of each sweep, such as every run key of a
+          crash check. testutil.Sweep reads it.
+        required: false
+        type: boolean
+        default: false
+      actiongraph:
+        description:
+          Whether the warm build starts from an empty cache and reports the compile CPU
+          of each package from the Go action graph. Needs warm.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+  # The compile CPU measure of the warm build runs it by hand.
+  workflow_dispatch:
+    inputs: *inputs
+
+# A warm run deletes the older cache of each kind before it saves, so each job that saves
+# asks for actions write. A called workflow gets no more than its caller grants, so each
+# caller grants it too.
+
+# A warm dispatch that saves, on main and without actiongraph, queues with warm.go.yaml,
+# or its delete and save race a warm run of main. A group holds one pending run, so a
+# run that saves nothing stays out of it. A called run takes the caller's workflow name,
+# so only a dispatch of this workflow joins that queue.
+concurrency:
+  group:
+    ${{ github.workflow == 'Test - Go' && github.ref == 'refs/heads/main' && inputs.warm
+    && !inputs.actiongraph && 'warm-go' || format('test-go-{0}-{1}', github.run_id,
+    inputs.coverage_flag) }}
+  cancel-in-progress: false
+
+# The proxy drops streams at times, so a failed fetch falls back to the source.
+env:
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  # Every GOOS lints on Ubuntu, because the Windows runner does not have the disk space
+  # for a cold lint. A full run lints each GOOS in its own job, which keeps each
+  # runner's cache to one GOOS. Other runs lint only for Linux, and that job also
+  # type-checks a module with no OS-specific code for Windows and macOS. Without a
+  # limit, a hung lint holds the runner for up to 6 hours. The merge queue skips lint,
+  # because the pull request ran it, unless a lint input changed on main after the pull
+  # request branched. When the queue skips it, a Windows or macOS type-check error shows
+  # only in Nightly.
+  lint:
+    name:
+      Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
+      inputs.shards) || '' }})
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        goos:
+          ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
+          "darwin"]' || '["linux"]') }}
+        shard: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - shard: ${{ inputs.shards < 2 && 2 }}
+          - shard: ${{ inputs.shards < 3 && 3 }}
+          - shard: ${{ inputs.shards < 4 && 4 }}
+          - shard: ${{ inputs.shards < 5 && 5 }}
+          - shard: ${{ inputs.shards < 6 && 6 }}
+    env:
+      # These modules have old code over the complexity limits.
+      NEW_COMPLEXITY_ONLY: >-
+        ${{ contains(fromJSON('["arc/go", "cesium", "core", "oracle"]'),
+        inputs.directory) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # golangci-lint reads the diff of a module whose complexity counts on new lines
+      # only. When Git cannot fetch an old file of it, every line counts as new.
+      - name: Fetch the history
+        env:
+          MODULE: ${{ inputs.directory }}
+        run: |
+          if [ "$NEW_COMPLEXITY_ONLY" = true ]; then
+            .github/scripts/fetch_history.sh origin/main "$MODULE"
+          else
+            .github/scripts/fetch_history.sh
+          fi
+
+      # A module with code that only some operating systems build skips the type-check
+      # for Windows and macOS, which a full run lints instead.
+      - name: Find OS-specific code
+        id: os
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: |
+          os='aix|android|darwin|dragonfly|freebsd|illumos|ios|js|linux|netbsd|openbsd'
+          os="$os|plan9|solaris|unix|wasip1|windows"
+          tag="^//go:build(.*[^A-Za-z0-9_])?($os)([^A-Za-z0-9_]|$)"
+          found=$(
+            {
+              git ls-files -z -- '*.go' ':(exclude)**/testdata/**' |
+                tr '\0' '\n' | grep -E "_($os)(_[a-z0-9]+)?(_test)?\.go$" || true
+              git grep -lE "$tag" -- '*.go' ':(exclude)**/testdata/**' || true
+            } | sort -u
+          )
+          if [ -n "$found" ]; then
+            echo "These files build only on some operating systems:"
+            echo "$found"
+            echo "specific=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+
+      # This workflow file salts the key, so a cache saved under an older layout of the
+      # job never restores into the new one. Each shard keeps its own cache.
+      - name: Key the Go caches
+        id: key
+        shell: bash
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          GOOS: ${{ matrix.goos }}
+          SHARD:
+            ${{ inputs.shards > 1 && format('{0}-of-{1}-', matrix.shard, inputs.shards)
+            || '' }}
+          SUM:
+            ${{ hashFiles(format('{0}/go.sum', inputs.directory),
+            '.github/workflows/test.go.yaml') }}
+        run: |
+          echo "module=go-lint-$GOOS-$SHARD$DIRECTORY-" >> "$GITHUB_OUTPUT"
+          echo "sum=go-lint-$GOOS-$SHARD$DIRECTORY-$SUM-" >> "$GITHUB_OUTPUT"
+
+      # A run reads the caches of its own branch and of main, never those of another
+      # pull request, so only main saves them. A changed go.sum falls back to an older
+      # cache of the module.
+      - name: Restore the Go caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: &lint-cache |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.sum }}
+            ${{ steps.key.outputs.module }}
+
+      # Go and golangci-lint refresh the mtime of an entry they use only when that
+      # mtime is over an hour old, so the restored entries get one two hours old.
+      - name: Mark the start of the build
+        id: start
+        run: |
+          start=$(date +%s)
+          for dir in ~/.cache/go-build ~/.cache/golangci-lint; do
+            if [ -d "$dir" ]; then
+              find "$dir" -type f -exec touch -d '2 hours ago' {} +
+            fi
+          done
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
+
+      - name: Download the Go modules
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: .github/scripts/go_mod_download.sh "$DIRECTORY"
+
+      # A download adds missing go.sum entries, so a changed go.mod or go.sum means the
+      # committed ones were not tidy. Tidiness does not depend on GOOS.
+      - name: Check that go.mod and go.sum are tidy
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: |
+          git diff --exit-code -- go.mod go.sum
+          go mod tidy -diff
+
+      # golangci-lint drops each report on a line that a //nolint directive names,
+      # including a report about the directive itself, so a grep forbids them.
+      - name: Forbid //nolint directives
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: "! git grep -nE '//[/ ]*nolint( |:|$)' -- '*.go'"
+
+      # A package with Ginkgo specs and no RunSpecs call never runs them, and a parallel
+      # Ginkgo run then times out. Lint cannot report it, because it drops reports in
+      # generated files, and the specs of such a package can all be generated.
+      - name: Forbid Ginkgo specs without a suite
+        if: matrix.goos == 'linux' && matrix.shard == 1
+        working-directory: ${{ inputs.directory }}
+        run: |
+          go -C "$GITHUB_WORKSPACE/x/go" build -o "$RUNNER_TEMP/ginkgosuite" \
+            ./cmd/ginkgosuite
+          "$RUNNER_TEMP/ginkgosuite" .
+
+      # Each job and GOOS restores its own module cache from an earlier run, and a
+      # download checks go.sum only for modules it fetches.
+      - name: Verify the Go module cache
+        working-directory: ${{ inputs.directory }}
+        run: go mod verify
+
+      # Code with no build constraint can still use an API that some operating systems
+      # lack, so a module with no OS-specific code type-checks for the others. Main runs
+      # it too, so the cache it saves holds the objects that pull requests build.
+      - name: Type-check for Windows and macOS
+        if: >-
+          ${{ steps.os.outputs.specific != 'true' && matrix.goos == 'linux' &&
+          matrix.shard == 1 && (github.ref == 'refs/heads/main' || !inputs.windows &&
+          !inputs.macos) }}
+        working-directory: ${{ inputs.directory }}
+        env:
+          CGO_ENABLED: "0"
+        # go vet would also report on generated files, so the test binaries are built,
+        # and run with `true` in place of the binary.
+        run: |
+          GOOS=windows go test -exec=true -run='^$' ./...
+          GOOS=darwin go test -exec=true -run='^$' ./...
+
+      - name: Build the custom golangci-lint binary
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: ${{ inputs.directory }}
+          install-only: true
+          # The matchers register in install(), before install-only returns, so they
+          # annotate the custom-gcl run below. That run needs --path-mode=abs to make
+          # the paths resolve, which the action adds only to a lint it runs itself.
+          problem-matchers: true
+
+      # The config reports only lines changed since the merge base, which the
+      # complexity linters need until the old findings of a module are split (SY-6110).
+      # Every other linter, and each linter in a module with no such findings, reports
+      # the whole module, so a run still catches a finding on a line no change touched.
+      # Lint compiles the export data of each package, and four compiles of the Core at
+      # once fill the 16 GB of the runner, which then stops. Lint reads only the export
+      # data, so the compiler sends the object code, which is 98% of each output, to
+      # /dev/null. The cache then holds 0.5 GB, not 24 GB, which a runner with a slow
+      # disk unpacks in under a minute, not 25 min.
+      - name: Lint
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
+          GOOS: ${{ matrix.goos }}
+          COMPLEXITY: funlen,gocognit,maintidx,nestif
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+        # Each shard lints every nth package in path order. Linters that build SSA, such
+        # as unparam and gosec, sometimes panic on a nil type in go/ssa and pass on a
+        # rerun of the same commit, so a lint that panics there runs one more time.
+        run: |
+          lint() {
+            local log status=0
+            log=$(mktemp)
+            ./custom-gcl run --path-mode=abs "$@" 2>&1 | tee "$log" || status=$?
+            if ((status != 0)) && grep -q 'nil pointer dereference' "$log" &&
+              grep -q 'golang.org/x/tools[^ ]*/go/ssa/' "$log"; then
+              echo "::warning::golangci-lint panicked in go/ssa. Linting again."
+              status=0
+              ./custom-gcl run --path-mode=abs "$@" || status=$?
+            fi
+            rm -f "$log"
+            return "$status"
+          }
+          ./custom-gcl config verify
+          packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
+            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          read -ra packages <<< "${packages//$'\n'/ }"
+          if [ "$NEW_COMPLEXITY_ONLY" = true ]; then
+            lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+            lint --enable-only "$COMPLEXITY" "${packages[@]}"
+          else
+            lint --new-from-merge-base= "${packages[@]}"
+          fi
+
+      # Each save holds every entry it restored, so stale builds pile up until their
+      # extraction fills the disk. An entry with an mtime from before the build did not
+      # serve this lint. Only Linux saves: the store has no room for the caches of the
+      # other GOOS, which only full runs use.
+      - name: Trim the Go caches
+        if: &save-lint >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
+        env:
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          du -sh ~/.cache/go-build ~/.cache/golangci-lint
+          find ~/.cache/go-build ~/.cache/golangci-lint -type f \
+            -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
+          du -sh ~/.cache/go-build ~/.cache/golangci-lint
+
+      # A failed lint leaves a cache that pull requests would restore, so only a
+      # passing lint on main saves.
+      - name: Save the Go caches
+        if: *save-lint
+        uses: ./.github/actions/save-cache
+        with:
+          delete-older: ${{ inputs.warm }}
+          path: *lint-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # go fix -diff prints the fixes that the modernizers suggest and fails if there are
+  # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
+  # cache, because lint compiles with other flags, so go fix cannot use its entries. The
+  # merge queue skips it, as it does lint.
+  fix:
+    name: Go fix (${{ matrix.goos }})
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        goos:
+          ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
+          "darwin"]' || '["linux"]') }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+
+      - name: Key the Go caches
+        id: key
+        shell: bash
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          GOOS: ${{ matrix.goos }}
+          SUM:
+            ${{ hashFiles(format('{0}/go.sum', inputs.directory),
+            '.github/workflows/test.go.yaml') }}
+        run: |
+          {
+            echo "module=go-fix-$GOOS-$DIRECTORY-"
+            echo "sum=go-fix-$GOOS-$DIRECTORY-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: *lint-cache
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.sum }}
+            ${{ steps.key.outputs.module }}
+
+      - name: Mark the start of the build
+        id: start
+        run: |
+          start=$(date +%s)
+          if [ -d ~/.cache/go-build ]; then
+            find ~/.cache/go-build -type f -exec touch -d '2 hours ago' {} +
+          fi
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
+
+      - name: Download the Go modules
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: .github/scripts/go_mod_download.sh "$DIRECTORY"
+
+      - name: Verify the Go module cache
+        working-directory: ${{ inputs.directory }}
+        run: go mod verify
+
+      - name: Check that go fix has no fixes
+        working-directory: ${{ inputs.directory }}
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+        run: go fix -diff ./...
+
+      # An entry with an mtime from before the build did not serve this run, and go fix
+      # uses no golangci-lint entry.
+      - name: Trim the Go caches
+        if: &save-fix >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
+        env:
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          mkdir -p ~/.cache/go-build ~/.cache/golangci-lint
+          du -sh ~/.cache/go-build
+          find ~/.cache/go-build ~/.cache/golangci-lint -type f \
+            -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
+          du -sh ~/.cache/go-build
+
+      - name: Save the Go caches
+        if: *save-fix
+        uses: ./.github/actions/save-cache
+        with:
+          delete-older: ${{ inputs.warm }}
+          path: *lint-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  test:
+    name:
+      Test (${{ matrix.os }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
+      inputs.shards) || '' }})
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        shard: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - os: ${{ !inputs.macos && 'macos-latest' }}
+          - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
+          - os: ${{ !inputs.windows && 'windows-latest' }}
+          - shard: ${{ (inputs.shards < 2 || inputs.warm) && 2 }}
+          - shard: ${{ (inputs.shards < 3 || inputs.warm) && 3 }}
+          - shard: ${{ (inputs.shards < 4 || inputs.warm) && 4 }}
+          - shard: ${{ (inputs.shards < 5 || inputs.warm) && 5 }}
+          - shard: ${{ (inputs.shards < 6 || inputs.warm) && 6 }}
+        include:
+          - os: ubuntu-latest
+            shard: 1
+            codegen: true
+    runs-on: ${{ matrix.os }}
+    # Tests read no DWARF, and race reports get function names and lines without it.
+    # Dropping it cuts compile time and halves link time. The Core's own packages build
+    # without inlining, which cuts the compile of its suites by about a fifth. The
+    # standard library and other modules keep it, because specs check allocation
+    # counts that depend on their inlining.
+    env:
+      GOFLAGS:
+        -gcflags=all=-dwarf=false
+        '-gcflags=github.com/synnaxlabs/synnax/...=-dwarf=false -l' -ldflags=-w
+      SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
+      # A filter leaves most suites with no specs, so a filtered run counts the specs
+      # that ran, and the specs job fails it when no suite of an OS ran one.
+      FILTERED:
+        &filtered ${{ !inputs.warm && (contains(inputs.ginkgo_flags, '-focus') ||
+        contains(inputs.ginkgo_flags, '-skip') || contains(inputs.ginkgo_flags,
+        '-label-filter')) }}
+      # A run on main or in the merge queue builds the code that main holds, so only
+      # those runs on Linux record the build and run time of each suite for
+      # go_suite_times.py. No workflow writes the times into go-suite-times.
+      RECORD:
+        ${{ matrix.os == 'ubuntu-latest' && (github.ref == 'refs/heads/main' ||
+        github.event_name == 'merge_group') }}
+      # The relative path of each package that has tests.
+      SUITE:
+        "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
+        .Module.Path)}}{{end}}"
+    # The build and the specs each have a step timeout, and this holds both.
+    timeout-minutes: 240
+    steps:
+      # The matrix holds six shards, so a larger count would skip suites.
+      - name: Check the shard count
+        if: inputs.shards < 1 || inputs.shards > 6
+        run: |
+          echo "::error::shards must be from 1 to 6, not ${{ inputs.shards }}."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Go keeps its caches and build scratch on the OS disk (C:), whose ~14GB of
+      # free space a --race --cover build of a large module overflows. RUNNER_TEMP
+      # sits on the far larger workspace drive. Runs before setup-go so its cache
+      # restores into the moved paths.
+      - name: Move the Go caches off the OS disk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
+          Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
+      # Ginkgo keeps every --race --cover test binary of the Core until its last suite
+      # ends. A change to a module that the Core imports also rebuilds most of the Core
+      # next to the restored cache. The toolchains that these tests never use can leave
+      # too little room for both.
+      - name: Free disk space
+        if: runner.os == 'Linux' && inputs.directory == 'core'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+
+      # This workflow file salts the key: cache archives store absolute paths, so one
+      # saved before a cache-path move would restore to the old spot. On Ubuntu, a
+      # Ginkgo run of a warmed module restores the warm cache before a Ginkgo one,
+      # because the warm run saves it on each merge.
+      - name: Key the Go caches
+        id: key
+        shell: bash
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          WARM: ${{ inputs.warm }}
+          WARMED: ${{ inputs.warmed && !inputs.warm && runner.os == 'Linux' }}
+          SUM:
+            ${{ hashFiles(format('{0}/go.sum', inputs.directory),
+            '.github/workflows/test.go.yaml') }}
+        run: |
+          module="go-ginkgo-$RUNNER_OS-$DIRECTORY-"
+          warm="go-warm-$RUNNER_OS-$DIRECTORY-"
+          if [ "$WARM" = true ]; then
+            module=$warm
+          fi
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "module=$module"
+            echo "sum=$module$SUM-"
+            if [ "$WARMED" = true ]; then
+              echo "warm_module=$warm"
+              echo "warm_sum=$warm$SUM-"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+      # A run reads the caches of its own branch and of main, never those of another
+      # pull request, so only main saves them. A changed go.sum falls back to an older
+      # cache of the module. The warm keys are empty unless the module is warmed.
+      - name: Restore the Go caches
+        id: cache
+        if: ${{ !inputs.actiongraph }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.key.outputs.build }}
+            ${{ steps.key.outputs.modules }}
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.warm_sum }}
+            ${{ steps.key.outputs.warm_module }}
+            ${{ steps.key.outputs.sum }}
+            ${{ steps.key.outputs.module }}
+
+      # Go refreshes the mtime of an entry it uses only when that mtime is over an hour
+      # old, so the restored entries get one two hours old. Go deletes entries unused
+      # for five days, so an older time would lose them.
+      - name: Mark the start of the build
+        id: start
+        shell: bash
+        env:
+          BUILD: ${{ steps.key.outputs.build }}
+        run: |
+          start=$(date +%s)
+          if [ -d "$BUILD" ]; then
+            find "$BUILD" -type f -exec perl -e \
+              '$t = time - 7200; utime $t, $t, @ARGV' {} +
+          fi
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
+
+      - name: Download the Go modules
+        shell: bash
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: .github/scripts/go_mod_download.sh "$DIRECTORY"
+
+      - name: Verify the Go module cache
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        run: go mod verify
+
+      - name: Install antlr4
+        if: matrix.codegen && inputs.install_antlr4
+        run: |
+          scripts/install_antlr4.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up buf
+        if: inputs.install_buf && runner.os == 'Linux'
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
+        with:
+          version: 1.75.0
+          setup_only: true
+          github_token: ${{ github.token }}
+
+      - name: Set up pnpm and Node
+        if: inputs.install_pnpm && runner.os == 'Linux'
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Verify `go generate` is up to date
+        if: matrix.codegen
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: scripts/check_go_generate.sh "$DIRECTORY"
+
+      # Ginkgo adds cover counters only to the package of each suite, so it reuses
+      # these builds of the packages that the suites import, test helpers included.
+      # go list -export compiles them and links nothing. go test links every test
+      # binary, and the binaries wait on disk for their turn to run, which fills it.
+      # A go command keeps a copy of each package it compiles in its work directory
+      # until it exits, so the packages build in groups of one go command each. With
+      # one command, the restored cache, the new cache entries, and their copies
+      # overflow the disk when a change to Cesium rebuilds the Core.
+      - name: Build the packages that the Ginkgo suites import
+        if: inputs.warm
+        shell: bash
+        env:
+          GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          PARTS: 8
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        # Bash sets GROUPS to the group IDs of the user, and macOS has Bash 3.2, which
+        # has no mapfile.
+        run: |
+          packages=()
+          while IFS= read -r package; do
+            packages+=("$package")
+          done < <(go list ./...)
+          size=$(( (${#packages[@]} + PARTS - 1) / PARTS ))
+          for ((i = 0; i * size < ${#packages[@]}; i++)); do
+            read -ra flags <<< "$RACE"
+            if [[ -n $GRAPH ]]; then
+              flags+=("-debug-actiongraph=$GRAPH/actiongraph-$i.json")
+            fi
+            go list "${flags[@]}" -test -deps -export "${packages[@]:i*size:size}" \
+              > /dev/null
+            df -h / | tail -1
+          done
+        working-directory: ${{ inputs.directory }}
+
+      # go test vets the packages that a suite imports, and it caches their vet facts
+      # only under the flags and the import graph of a test build. One go test per
+      # package caches the facts of each package that some test imports. go vet adds
+      # -json to its flags, and a package that go test names keeps full vet results,
+      # so neither caches the same entries. The linker rejects the flag, so no test
+      # binary links. The step before reports compile errors, and Ginkgo reports vet
+      # errors.
+      - name: Vet the packages that the Ginkgo suites import
+        if: inputs.warm
+        shell: bash
+        env:
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        run: |
+          # The linker rejects -nolink for each package that reaches the link. Any
+          # other failure means the vet did not run, so the step shows it.
+          # shellcheck disable=SC2016 # sh -c expands the script.
+          go list ./... | xargs -P 4 -I {} sh -c '
+            out=$(go test $RACE -c -ldflags=-nolink "$1" 2>&1) && exit 0
+            case $out in
+              *"flag provided but not defined: -nolink"*) ;;
+              *) printf "::warning title=Vet warm::%s did not reach the link\n%s\n" \
+                   "$1" "$out" ;;
+            esac' sh {}
+        working-directory: ${{ inputs.directory }}
+
+      - name: Report the compile CPU
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        shell: bash
+        env:
+          GRAPH: ${{ runner.temp }}
+        run: |
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH"/actiongraph-*.json \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the action graph
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actiongraph-${{ runner.os }}
+          path: ${{ runner.temp }}/actiongraph-*.json
+
+      # A run that restores the warm cache, or a run of a module that is not warmed and
+      # has a file in go-suite-times, takes a run of suites in path order, so suites
+      # that import the same changed packages share one build of them. The cuts balance
+      # the build and run times that the module's file in go-suite-times records, and a
+      # suite longer than a shard's share runs in parts by test file over several
+      # shards. Other runs restore the cache that only shard 1 saves, so each shard
+      # takes every nth suite in path order, and shard 1 builds most of the packages the
+      # others import. On Linux and Windows, one link per CPU of a --race --cover Core
+      # suite runs the runner out of memory. The suites build before Ginkgo runs them,
+      # so its timeout does not count a slow build. ginkgo run strips the symbols of the
+      # binaries it builds, but ginkgo build keeps them unless told. On Linux, a script
+      # runs the same go test -c builds as ginkgo build and records the time of each,
+      # which go-suite-times takes.
+      - name: Build the Ginkgo suites
+        id: build
+        if: ${{ !inputs.warm }}
+        timeout-minutes: 150
+        shell: bash
+        env:
+          FLAGS:
+            ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
+            --race' }}
+          DIRECTORY: ${{ inputs.directory }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          SUITE_FILES: .github/go-suite-times/${{ inputs.directory }}.files.json
+          SUITE_TIMES: .github/go-suite-times/${{ inputs.directory }}.json
+          TIMES: ${{ runner.temp }}/suite-times/build-${{ matrix.shard }}.tsv
+          WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
+          WARMED_MODULE: ${{ inputs.warmed }}
+        # A line of runs with a space is one part of a suite: its path and its filter.
+        run: |
+          times=$GITHUB_WORKSPACE/$SUITE_TIMES
+          if [[ $WARMED == true || $WARMED_MODULE != true && -f $times ]]; then
+            args=(--times="$times" --prefix="$DIRECTORY")
+            if [[ -f $GITHUB_WORKSPACE/$SUITE_FILES ]]; then
+              args+=(--files="$GITHUB_WORKSPACE/$SUITE_FILES")
+            fi
+            # On Windows, Python ends each line with CRLF.
+            runs=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
+              "${args[@]}" "$SHARD" "$SHARDS" | tr -d '\r')
+          else
+            runs=$(go list -f "$SUITE" ./... |
+              awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          fi
+          suites=$(awk 'NF && !seen[$1]++ { print $1 }' <<< "$runs")
+          {
+            echo "suites=${suites//$'\n'/ }"
+            echo "runs<<RUNS_END"
+            echo "$runs"
+            echo "RUNS_END"
+          } >> "$GITHUB_OUTPUT"
+          read -ra flags <<< "$FLAGS"
+          read -ra suites <<< "${suites//$'\n'/ }"
+          if [[ $RUNNER_OS == Linux ]]; then
+            python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_build_suites.py" \
+              --jobs=2 --times="$TIMES" --flag=-cover --flag=-race \
+              '--flag=-ldflags=-s -w' "${suites[@]}"
+          else
+            go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          fi
+        working-directory: ${{ inputs.directory }}
+
+      # A suite that fails to build fails the job, and the suites that built still run.
+      # The whole suites run in one Ginkgo call, and each part of a suite in its own,
+      # because a file filter holds for every suite of a call. Each call writes its own
+      # cover profile and report. The part with a --skip-file filter runs the specs
+      # that no other part runs, and it may hold none.
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
+        timeout-minutes: 75
+        shell: bash
+        env:
+          FLAGS:
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
+            inputs.ginkgo_flags }}
+          COVER: ${{ runner.os != 'macOS' }}
+          # The race detector sleeps 1 s when each suite exits, to catch a race in a
+          # goroutine that still runs. The queue skips the sleep; the other runs keep it.
+          GORACE: ${{ github.event_name == 'merge_group' && 'atexit_sleep_ms=0' || '' }}
+          BUILT: ${{ steps.build.outcome == 'success' }}
+          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
+          RUNS: ${{ steps.build.outputs.runs }}
+        # A suite with no binary fails the job, unless the build step failed it.
+        run: |
+          binary() { echo "$1/$(cd "$1" && basename "$PWD").test"; }
+          whole=()
+          parts=()
+          missing=0
+          while IFS= read -r line; do
+            [[ -n $line ]] || continue
+            dir=${line%% *}
+            if [[ ! -d $dir ]] || [[ ! -f $(binary "$dir") && $BUILT == true ]]; then
+              echo "::error::The suite $dir has no test binary."
+              missing=1
+              continue
+            fi
+            [[ -f $(binary "$dir") ]] || continue
+            if [[ $line == *" "* ]]; then
+              parts+=("$line")
+            else
+              whole+=("$(binary "$line")")
+            fi
+          done <<< "$RUNS"
+          ((${#whole[@]} + ${#parts[@]} > 0)) || exit 1
+          status=$missing
+          call=0
+          run_ginkgo() {
+            local empty=$1 extra=()
+            shift
+            call=$((call + 1))
+            read -ra extra <<< "$FLAGS"
+            if [[ $COVER == true ]]; then
+              extra+=("--coverprofile=cover-$call.out")
+            fi
+            if [[ $FILTERED == true || $RECORD == true ]]; then
+              extra+=("--json-report=ginkgo-$call.json")
+            fi
+            if [[ $FILTERED != true && $empty == fail ]]; then
+              extra+=(--fail-on-empty)
+            fi
+            go tool ginkgo "${extra[@]}" --randomize-suites --keep-going --trace \
+              --timeout=1h --github-output "$@" || status=1
+          }
+          if ((${#whole[@]} > 0)); then
+            run_ginkgo fail "${whole[@]}"
+          fi
+          for part in "${parts[@]}"; do
+            filter=${part#* }
+            empty=fail
+            [[ $filter == --skip-file=* ]] && empty=pass
+            run_ginkgo "$empty" "$filter" "$(binary "${part%% *}")"
+          done
+          profiles=$(compgen -G 'cover-*.out' || true)
+          if [[ -n $profiles ]]; then
+            { head -n 1 "${profiles%%$'\n'*}"; tail -q -n +2 cover-*.out; } > cover.out
+            rm cover-*.out
+          fi
+          if [[ $FILTERED == true ]]; then
+            mkdir -p "$(dirname "$COUNT")"
+            # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
+            jq -s '[.[][].PreRunStats.SpecsThatWillRun] | add // 0' ginkgo-*.json |
+              tr -d '\r' > "$COUNT"
+          fi
+          exit "$status"
+        working-directory: ${{ inputs.directory }}
+
+      # sudo runs the binary and not Ginkgo, because root has no Go on its PATH and would
+      # leave its files in the Go caches. Each shard runs the suites that it built.
+      - name: Test as root
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && inputs.root_suites != '' &&
+          steps.build.outputs.suites != '' && env.FILTERED != 'true' }}
+        timeout-minutes: 15
+        shell: bash
+        env:
+          ROOT_SUITES: ${{ inputs.root_suites }}
+          SUITES: ${{ steps.build.outputs.suites }}
+        # A suite with no binary failed to build, which fails the job already. One shard can
+        # hold every listed suite, so their timeouts together fit in that of the step.
+        run: |
+          status=0
+          read -ra roots <<< "$ROOT_SUITES"
+          for suite in "${roots[@]}"; do
+            suite=${suite%/}
+            suite=./${suite#./}
+            if ! compgen -G "$suite/*_test.go" > /dev/null; then
+              echo "::error::root_suites names $suite, which has no tests."
+              status=1
+              continue
+            fi
+            binary=./$(basename "$suite").test
+            [[ " $SUITES " == *" $suite "* && -f $suite/$binary ]] || continue
+            profile=$RUNNER_TEMP/cover-root.out
+            (cd "$suite" && sudo "$binary" --test.timeout=3m \
+              --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
+              --ginkgo.github-output) || status=1
+            if [[ -f $profile ]]; then
+              # Only root can read a profile that root wrote.
+              sudo chmod a+r "$profile"
+              [[ -f cover.out ]] || head -n 1 "$profile" > cover.out
+              tail -n +2 "$profile" >> cover.out
+              sudo rm "$profile"
+            fi
+          done
+          exit "$status"
+        working-directory: ${{ inputs.directory }}
+
+      # A suite that fails records no run time, because a failure can end it early.
+      - name: Record the run times
+        if: >-
+          ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
+          && hashFiles(format('{0}/ginkgo-*.json', inputs.directory)) != '' }}
+        shell: bash
+        env:
+          FILES: ${{ runner.temp }}/suite-times/files-${{ matrix.shard }}.tsv
+          SPLIT: .github/go-suite-times/${{ inputs.directory }}.files.json
+          TIMES: ${{ runner.temp }}/suite-times/run-${{ matrix.shard }}.tsv
+        run: |
+          mkdir -p "$(dirname "$TIMES")"
+          python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_suite_times.py" record \
+            --split="$GITHUB_WORKSPACE/$SPLIT" --files-out="$FILES" ginkgo-*.json \
+            > "$TIMES"
+        working-directory: ${{ inputs.directory }}
+
+      - name: Upload the suite times
+        if: >-
+          ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
+          }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: suite-times-${{ inputs.coverage_flag }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/suite-times
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload the spec count
+        if: env.FILTERED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: specs-${{ runner.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/specs
+          retention-days: 1
+
+      # Each save holds every entry it restored, so stale builds pile up until their
+      # extraction fills the disk. An entry with an mtime from before the build did not
+      # serve this run. A size budget below the size of one build deletes entries that
+      # the run used. A failed run used only a part of the cache, so only a run that
+      # passes trims and saves. A Ginkgo run that restored the warm cache saves
+      # nothing, because the warm run keeps that cache at the head of main. The store
+      # has no room for the Windows cache of a warmed module.
+      - name: Trim the Go build cache
+        if: &save-test >-
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.warm || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-') &&
+          !(inputs.warmed && runner.os == 'Windows')) }}
+        shell: bash
+        env:
+          BUILD: ${{ steps.key.outputs.build }}
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          cd "$BUILD"
+          du -sh .
+          find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
+          du -sh .
+
+      # The shards of a Ginkgo run restore the same cache and save under one key, so
+      # only the first saves. Its cache holds no test build of the other shards: it
+      # holds most of the packages they import.
+      - name: Save the Go caches
+        if: *save-test
+        uses: ./.github/actions/save-cache
+        with:
+          delete-older: ${{ inputs.warm }}
+          path: |
+            ${{ steps.key.outputs.build }}
+            ${{ steps.key.outputs.modules }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload coverage
+        if: runner.os != 'macOS' && !inputs.warm
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: ${{ inputs.coverage_flag }}
+          directory: ${{ inputs.directory }}
+
+  specs:
+    name: Specs
+    needs: test
+    if: *filtered
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download the spec counts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: specs-*
+          merge-multiple: true
+          path: specs
+
+      - name: Check that each OS ran a spec
+        shell: bash
+        run: |
+          shopt -s nullglob
+          declare -A ran
+          for file in specs/*; do
+            os=${file#specs/}
+            os=${os%-*}
+            ran[$os]=$((${ran[$os]:-0} + $(<"$file")))
+          done
+          status=0
+          for os in "${!ran[@]}"; do
+            if ((ran[$os] == 0)); then
+              echo "::error::The filter in ginkgo_flags matched no spec on $os."
+              status=1
+            fi
+          done
+          exit "$status"

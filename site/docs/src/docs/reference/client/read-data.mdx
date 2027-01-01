@@ -1,0 +1,636 @@
+---
+title: "Read data"
+description:
+  "Read stored samples with the Python and TypeScript clients: a time range, the latest
+  samples, fewer samples, CSV and TDMS exports, and large time ranges with an iterator."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Field } from "@/components/field";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Read the samples that a Core stores. A read loads all of its samples into memory. For a
+time range that is too large for memory, use an [iterator](#read-large-time-ranges). To
+get samples as they arrive, [stream data](/reference/client/stream-data).
+
+<Divider.Divider x />
+
+## Read a time range
+
+Give `read` a time range and one or more channels. The time range includes its start and
+excludes its end, as [Time types](/reference/client/time-types#timerange) shows.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+from datetime import datetime, timezone
+
+import synnax as sy
+
+tr = sy.TimeRange(
+    datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc),
+    datetime(2026, 10, 3, 14, 0, tzinfo=timezone.utc),
+)
+
+# One channel gives a MultiSeries.
+temperature = client.read(tr, "temperature")
+print(temperature.to_numpy())
+
+# A list of channels gives a Frame.
+frame = client.read(tr, ["temperature", "pressure"])
+# The columns are the channel names, in the order you request them. The index, "time",
+# is the UTC timestamps of the samples.
+df = frame.to_df()
+# The timestamps of one channel.
+stamps = frame.time("temperature")
+```
+
+A channel that you retrieved also has `read`:
+
+```python
+channel = client.channels.retrieve("temperature")
+temperature = channel.read(tr)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { TimeRange } from "@synnaxlabs/client";
+
+const tr = new TimeRange(
+  new Date("2026-10-03T12:00:00Z"),
+  new Date("2026-10-03T14:00:00Z"),
+);
+
+// One channel gives a MultiSeries.
+const temperature = await client.read(tr, "temperature");
+console.log(Array.from(temperature));
+
+// A list of channels gives a Frame.
+const frame = await client.read(tr, ["temperature", "pressure"]);
+const pressure = frame.get("pressure");
+// The timestamps of one channel.
+const stamps = frame.time("pressure");
+```
+
+A channel that you retrieved also has `read`:
+
+```typescript
+const channel = await client.channels.retrieve("temperature");
+const samples = await channel.read(tr);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A list of channels always gives a `Frame`, even a list of one channel. When a channel
+has no data in the time range, one channel gives an empty `MultiSeries`, and a list
+gives an empty series for that channel. In Python, `to_df` indexes the rows by time. For
+a `min_max` read, it numbers them instead. In Python, a frame that you read by key also
+finds a channel by its name. To work with the result, see
+[Series and frames](/reference/client/series-and-frames).
+
+When several projects have a channel with the name that you read, give `project` the key
+or the name of the project. See
+[channels in a project](/reference/channels#channels-in-a-project).
+
+<Divider.Divider x />
+
+## Read the latest samples
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# The last sample of one channel.
+last = client.read_latest("temperature")
+
+# The last 10 samples of each channel.
+frame = client.read_latest(["temperature", "pressure"], n=10)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// The last sample of one channel.
+const last = await client.readLatest("temperature", 1);
+
+// The last 10 samples of each channel.
+const frame = await client.readLatest(["temperature", "pressure"], 10);
+```
+
+To read the newest or oldest samples of a time range, give `latest` or `earliest` to
+`read`:
+
+```typescript
+const newest = await client.read(tr, ["temperature"], { latest: 10 });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When a channel has fewer than `n` samples, the read returns the samples that exist.
+
+<Divider.Divider x />
+
+## Find when a channel has samples
+
+`times_with_data` (`timesWithData` in TypeScript) gives the time ranges in which a
+channel holds stored samples, without a read of the samples. Use it to find when a task
+recorded, or to skip the time when nothing did.
+
+<Client.Tabs
+  unavailable={{
+    console: "A line plot shows where a channel has samples.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+for recorded in client.times_with_data(tr, "temperature"):
+    print(recorded.start, recorded.end)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const recorded = await client.timesWithData(tr, "temperature");
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A new time range starts each time a writer opens, or a task starts again after it lost
+its device. A delete splits the time range that it cuts. A pause of one open writer does
+not end the time range. A virtual channel gives an empty list. A calculated channel
+stores no samples, so the call fails.
+
+<Divider.Divider x />
+
+## Read fewer samples
+
+A reduction tells the Core to send fewer samples. Use one to load a long time range for
+a plot or a quick check.
+
+| Reduction | Keeps                                        | Accepted by                    |
+| --------- | -------------------------------------------- | ------------------------------ |
+| Stride    | Every `factor`-th sample of each channel.    | `read`, iterators, and exports |
+| Limit     | About `point_limit` points for each channel. | `read` and iterators           |
+
+A stride above 1 fails on stored video, because a video frame needs each frame before
+it. A limit returns every frame.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# Every 10th sample.
+frame = client.read(
+    tr, ["temperature"], reduction=sy.StrideReduction(factor=10)
+)
+
+# About 2,000 points: the lowest and highest sample of each group.
+frame = client.read(
+    tr,
+    ["temperature"],
+    reduction=sy.LimitReduction(aggregation="min_max", point_limit=2_000),
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// Every 10th sample.
+const strided = await client.read(tr, ["temperature"], {
+  reduction: { variant: "stride", factor: 10 },
+});
+
+// About 2,000 points: the lowest and highest sample of each group.
+const limited = await client.read(tr, ["temperature"], {
+  reduction: { variant: "limit", aggregation: "min_max", pointLimit: 2_000 },
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A limit splits each channel into groups. The aggregation sets the points that each group
+gives:
+
+- `min_max` -> the lowest and highest sample, in the order they occurred. The Python
+  client uses it when you give no aggregation.
+- `average` -> the mean of the samples.
+- `decimate` -> the first sample.
+
+A limit does not reduce string, JSON, UUID, or bytes channels.
+
+<Divider.Divider x />
+
+## Read in another unit
+
+A read gives the samples of each channel in the
+[unit of the channel](/reference/channels/reference), also the samples that were
+recorded in another unit of the same kind. To get another unit, name it:
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# Every sample in kPa.
+pressure = client.read(tr, "pressure", unit="kPa")
+
+# One channel in kPa, and the other in its own unit.
+frame = client.read(tr, ["pressure", "temperature"], unit={"pressure": "kPa"})
+
+# Each sample as it was recorded.
+recorded = client.read(tr, "pressure", unit="stored")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// Every sample in kPa.
+const pressure = await client.read(tr, "pressure", { unit: "kPa" });
+
+// One channel in kPa, and the other in its own unit.
+const frame = await client.read(tr, ["pressure", "temperature"], {
+  unit: { pressure: "kPa" },
+});
+
+// Each sample as it was recorded.
+const recorded = await client.read(tr, "pressure", { unit: "stored" });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Each series of the result has the `unit` of its samples. Integers that convert come as
+`float64`.
+
+Samples in volts do not convert to kPa. They come as they were recorded, and a read of
+the whole channel as one array fails and names both units. To get them, read each series
+on its own. The `target_unit` of such a series (`targetUnit` in TypeScript) is the unit
+that the read asked for, and it is empty on every other series. Samples with no unit
+also come as they were recorded.
+
+<Divider.Divider x />
+
+## Export to CSV
+
+The Core writes the CSV file, so your code never holds the whole export in memory:
+
+<Client.Tabs
+  unavailable={{
+    console: "To export a CSV file in the Console, see Export data under Ranges.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+client.read_csv(tr, ["temperature", "pressure"], dest="tank.csv")
+```
+
+The filename must end in `.csv`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+`readCSV` returns a stream of the CSV bytes:
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { Writable } from "node:stream";
+
+const csv = await client.readCSV(tr, ["temperature", "pressure"]);
+await csv.pipeTo(Writable.toWeb(createWriteStream("tank.csv")));
+```
+
+To export only the newest or oldest rows, give `latest` or `earliest` in the options, as
+in `client.readCSV(tr, channels, { latest: 100 })`. `readTDMS` takes the same options.
+
+  </Fragment>
+
+</Client.Tabs>
+
+The first line holds `time`, then the channel names. Each line holds one timestamp, in
+nanoseconds since the Unix epoch (UTC), then the samples of each channel at that
+timestamp, in time order. A cell is empty where its channel has no sample at that
+timestamp. A channel named `time` takes its key after its name, as in `time (1048577)`.
+Lines end in `\n`.
+
+A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
+front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
+[Export a range](/reference/ranges/export) for the full rule.
+
+To export fewer samples, give a stride as the `reduction`. An export does not take a
+limit. A virtual channel stores no samples, so it makes the export fail.
+
+A file holds each channel in one unit: its own, or the `unit` that you name. An export
+of samples that do not convert to it fails and names both units.
+
+<Divider.Divider x />
+
+## Export to TDMS
+
+Export samples to an NI TDMS file:
+
+<Client.Tabs
+  unavailable={{
+    console: "To export a TDMS file in the Console, see Export data under Ranges.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+client.read_tdms(tr, ["temperature", "pressure"], dest="tank.tdms")
+```
+
+The filename must end in `.tdms`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { Writable } from "node:stream";
+
+const tdms = await client.readTDMS(tr, ["temperature", "pressure"]);
+await tdms.pipeTo(Writable.toWeb(createWriteStream("tank.tdms")));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The `time` group holds a `time` channel with one timestamp per row, then the float
+channels. A float channel holds NaN where it has no sample, and NI tools read NaN as no
+value. Each channel of a different data type gets a group of its own, with a `time`
+channel of the timestamps of its samples, then the samples. Reductions and virtual
+channels work as in a [CSV export](#export-to-csv).
+
+<Divider.Divider x />
+
+## Read large time ranges
+
+An iterator reads a time range in chunks, so your code holds one chunk in memory at a
+time:
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+with client.open_iterator(tr, ["temperature"]) as iterator:
+    for frame in iterator:
+        print(len(frame["temperature"]))
+```
+
+The `with` block closes the iterator, also when the code raises an error.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await using iterator = await client.openIterator(tr, ["temperature"]);
+for await (const frame of iterator) {
+  console.log(frame.get("temperature").length);
+}
+```
+
+`await using` closes the iterator when the block ends, also when the code throws an
+error. It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later, unless your
+build tool compiles it to older JavaScript. Elsewhere, call `close` in a `finally`
+block.
+
+  </Fragment>
+
+</Client.Tabs>
+
+Each chunk holds up to 100,000 samples of each channel by default. Set the chunk size
+when you open the iterator:
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+iterator = client.open_iterator(tr, ["temperature"], chunk_size=10_000)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const iterator = await client.openIterator(tr, ["temperature"], {
+  chunkSize: 10_000,
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+### Move the iterator yourself
+
+A loop reads the time range from start to end. To move in other ways, call the methods
+below. Each returns false when no data is there. A seek only moves the iterator: call
+`next` or `prev` after it to read. They put the data that they read in `iterator.value`,
+a frame.
+
+| Python           | TypeScript      | Does                                                         |
+| ---------------- | --------------- | ------------------------------------------------------------ |
+| `seek_first()`   | `seekFirst()`   | Moves to the start of the time range's data. Reads nothing.  |
+| `seek_last()`    | `seekLast()`    | Moves to the end of the time range's data. Reads nothing.    |
+| `seek_ge(stamp)` | `seekGE(stamp)` | Moves to `stamp`, or the first data after it. Reads nothing. |
+| `seek_le(stamp)` | `seekLE(stamp)` | Moves to `stamp`, or the last data before it. Reads nothing. |
+| `next(span)`     | `next(span)`    | Reads forward by `span`.                                     |
+| `prev(span)`     | `prev(span)`    | Reads backward by `span`.                                    |
+| `valid()`        | `valid()`       | Returns true when `value` holds data.                        |
+
+With `sy.AUTO_SPAN` as the span, `next` and `prev` read one chunk. In TypeScript, the
+span is optional, and one chunk is the default.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+with client.open_iterator(tr, ["temperature"]) as iterator:
+    iterator.seek_first()
+    while iterator.next(sy.TimeSpan.MINUTE):
+        print(iterator.value["temperature"].to_numpy().mean())
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { TimeSpan } from "@synnaxlabs/client";
+
+await using iterator = await client.openIterator(tr, ["temperature"]);
+await iterator.seekFirst();
+while (await iterator.next(TimeSpan.MINUTE))
+  console.log(iterator.value.get("temperature").length);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+This code reads the time range one minute at a time. The loop stops at the first minute
+that has no data. To read past gaps, use `sy.AUTO_SPAN` in Python, or no span in
+TypeScript.
+
+### Iterate with asyncio in Python
+
+`open_async_iterator` gives an iterator for `asyncio` code. It has the same options and
+methods as `open_iterator`, and you await each method:
+
+```python
+async with await client.open_async_iterator(tr, ["temperature"]) as iterator:
+    async for frame in iterator:
+        print(len(frame["temperature"]))
+```
+
+Make one call at a time. When a call is canceled, for example by `asyncio.timeout`, the
+position of the iterator is unknown, so each later call raises a `RuntimeError`. Close
+the iterator and open a new one.
+
+Another task can close the iterator while a loop reads it. The loop then raises
+`sy.StreamClosed`, so it never looks complete when it is not.
+
+### Iterator options
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
+
+  <Fragment slot="python">
+
+<Field.List>
+
+<Field.Item name="chunk_size" id="python-chunk-size" type="int" default="100000">
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
+</Field.Item>
+
+<Field.Item name="reduction" id="python-reduction" type="Reduction" default="None">
+  Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
+  With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item name="unit" id="python-unit" type="str | dict">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another unit](#read-in-another-unit).
+</Field.Item>
+
+<Field.Item
+  name="project"
+  id="python-project"
+  type="UUID | str | Project"
+  default="None"
+>
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
+</Field.List>
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+<Field.List>
+
+<Field.Item name="chunkSize" id="typescript-chunk-size" type="number" default="100000">
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
+</Field.Item>
+
+<Field.Item name="reduction" id="typescript-reduction" type="Reduction">
+  Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
+  With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another unit](#read-in-another-unit).
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
+</Field.List>
+
+  </Fragment>
+
+</Client.Tabs>

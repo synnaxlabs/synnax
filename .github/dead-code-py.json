@@ -1,0 +1,104 @@
+{
+  "client/py/examples/opcua/sim.py": ["unused variable 'iserver'"],
+  "client/py/synnax/channel/client.py": [
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/color/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/lineplot/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/log/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/rack/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/retention/client.py": [
+    "unused variable 'has_target'",
+    "unused variable 'has_target'",
+    "unused variable 'has_target'"
+  ],
+  "client/py/synnax/schematic/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/schematic/symbol/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/table/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "client/py/synnax/video/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
+  "freighter/py/freighter/stream.py": [
+    "unused variable 'req_t'",
+    "unused variable 'req_t'"
+  ],
+  "freighter/py/freighter/websocket.py": ["unused variable 'req_t'"],
+  "scripts/runners/cost.py": [
+    "unused variable 'EndTime'",
+    "unused variable 'EndTime'",
+    "unused variable 'Granularity'",
+    "unused variable 'Granularity'",
+    "unused variable 'GroupBy'",
+    "unused variable 'MaxResults'",
+    "unused variable 'MetricDataQueries'",
+    "unused variable 'NextPageToken'",
+    "unused variable 'NextToken'",
+    "unused variable 'ProductDescriptions'",
+    "unused variable 'ServiceCode'",
+    "unused variable 'TimePeriod'",
+    "unused variable 'TimePeriod'"
+  ],
+  "scripts/runners/logins.py": ["unused variable 'operation_name'"],
+  "scripts/runners/tests/test_cost.py": [
+    "unused variable 'EndTime'",
+    "unused variable 'Granularity'",
+    "unused variable 'Granularity'",
+    "unused variable 'GroupBy'",
+    "unused variable 'MaxResults'",
+    "unused variable 'MaxResults'",
+    "unused variable 'NextPageToken'",
+    "unused variable 'ProductDescriptions'",
+    "unused variable 'ServiceCode'",
+    "unused variable 'ServiceCode'",
+    "unused variable 'TimePeriod'",
+    "unused variable 'TimePeriod'"
+  ]
+}

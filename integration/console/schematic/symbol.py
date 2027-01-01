@@ -1,0 +1,421 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import re
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import TypedDict
+
+from playwright.sync_api import FloatRect, Locator, Page, expect
+
+import synnax as sy
+from console.context_menu import ContextMenu
+from console.layout import LayoutClient
+from console.notifications import click_past
+from x.control import Authority
+from x.notation import Notation
+
+
+class Properties(TypedDict, total=False):
+    """The values a schematic or one of its symbols shows in its Console forms. Forms
+    show channels by name, not by key."""
+
+    channel: str
+    state_channel: str
+    command_channel: str
+    activation_delay: float
+    show_control_icon: bool
+    mode: sy.vis.ButtonMode
+    notation: Notation
+    precision: int
+    averaging_window: int
+    stale_timeout: int
+    control_authority: Authority
+    show_control_legend: bool
+
+
+def edit_toggle(page: Page, name: str) -> Locator:
+    """Return the edit toggle of the diagram controls, labeled name. The toolbar of a
+    schematic that is not editable shows an action of the same name.
+    """
+    return page.locator(".console-controls").get_by_role(
+        "button", name=name, exact=True
+    )
+
+
+def enable_editing(page: Page) -> None:
+    """Make the schematic editable with its edit toggle, if it is not."""
+    enable = edit_toggle(page, "Enable editing")
+    if enable.count() == 0:
+        return
+    click_past(enable)
+    edit_toggle(page, "Disable editing").wait_for(state="visible", timeout=3000)
+
+
+def disable_editing(page: Page) -> None:
+    """Make the schematic not editable with its edit toggle, if it is."""
+    disable = edit_toggle(page, "Disable editing")
+    if disable.count() == 0:
+        return
+    click_past(disable)
+    edit_toggle(page, "Enable editing").wait_for(state="visible", timeout=3000)
+
+
+def open_properties_form_tab(page: Page, tab: str) -> None:
+    """Open the tab of the properties form with the given key, such as "style"."""
+    # The toolbar has its own Control tab, which renders before the form's.
+    locator = page.locator(f"[data-tab-key='{tab}']").last
+    locator.wait_for(state="visible", timeout=5000)
+    click_past(locator)
+
+
+def option_text(value: float) -> str:
+    """Return the text of an option value, with no digits lost and no trailing ".0"."""
+    return repr(value).removesuffix(".0")
+
+
+def box_left(box: FloatRect) -> float:
+    return box["x"]
+
+
+def box_right(box: FloatRect) -> float:
+    return box["x"] + box["width"]
+
+
+def box_top(box: FloatRect) -> float:
+    return box["y"]
+
+
+def box_bottom(box: FloatRect) -> float:
+    return box["y"] + box["height"]
+
+
+class Symbol(ABC):
+    """Base class for all schematic symbols"""
+
+    page: Page
+    layout: LayoutClient
+    locator: Locator
+    symbol_id: str | None
+    label: str
+    _symbol_type: str
+    # The key of the form tab that holds the enumeration picker of the symbol.
+    _enumeration_tab: str = "telemetry"
+
+    def __init__(self, *, label: str, symbol_type: str):
+        """Initialize a symbol with configuration parameters.
+
+        The symbol is not yet attached to a schematic. Call
+        schematic.create_symbol(symbol) to add it to the schematic.
+
+        :param label: Display label for the symbol
+        :param symbol_type: The type of symbol (e.g., "Valve", "Button", "Three way")
+        """
+        if label.strip() == "":
+            raise ValueError("Label cannot be empty")
+
+        self.label = label
+        self._symbol_type = symbol_type
+        self.symbol_id = None
+
+    def create(self, layout: LayoutClient) -> None:
+        """Add this symbol to the schematic with the SymbolToolbar (called by
+        Schematic.create_symbol).
+
+        :param layout: LayoutClient for UI interactions (includes notifications)
+        """
+        from console.schematic.symbol_toolbar import SymbolToolbar
+
+        self.page = layout.page
+        self.layout = layout
+        self.notifications = layout.notifications
+
+        toolbar = SymbolToolbar(self.layout)
+        self.symbol_id = toolbar.add_symbol(self._symbol_type)
+        self.locator = self.page.get_by_test_id(self.symbol_id)
+        self.set_label(self.label)
+        self._apply_properties()
+
+    @abstractmethod
+    def _apply_properties(self) -> None:
+        """Apply the configuration of the symbol with set_properties() after the symbol
+        is added to the schematic."""
+
+    def _disable_edit_mode(self) -> None:
+        # Callers press or hold the symbol next, which goes through the hit test.
+        self.notifications.close_all()
+        disable_editing(self.page)
+
+    def enable_edit_mode(self) -> None:
+        # Callers then click or drag the symbol through the hit test.
+        self.notifications.close_all()
+        enable_editing_link = self.page.get_by_text("enable editing", exact=False)
+        if enable_editing_link.count() > 0:
+            click_past(enable_editing_link)
+            edit_toggle(self.page, "Disable editing").wait_for(
+                state="visible", timeout=2000
+            )
+            return
+        enable_editing(self.page)
+
+    def click(self) -> None:
+        """Click the symbol to select it."""
+        self.locator.wait_for(state="visible", timeout=5000)
+        self.layout.click(self.locator)
+
+    def shift_click(self) -> None:
+        """Click the symbol with Shift held, to add it to the selection or remove it."""
+        self.layout.shift_click(self.locator)
+
+    def set_label(self, label: str) -> None:
+        """Name the symbol, which its label draws."""
+        self.layout.show_visualization_toolbar()
+        self.open_form_tab("label")
+        self.layout.form_item("Label", "Name").locator("input").fill(label)
+        self.label = label
+
+    def channel_trigger(self, section: str) -> Locator:
+        """The channel select in the form section with the given title."""
+        return self.layout.form_section(section).locator(".pluto-channel__trigger")
+
+    def set_channel(self, *, section: str, channel_name: str) -> None:
+        self._pick_channel(self.layout.form_section(section), channel_name)
+
+    def open_form_tab(self, tab: str) -> None:
+        """Select the symbol and open a tab of its form.
+
+        :param tab: The key of the tab, such as "telemetry", "control", "style", or
+            "label".
+        """
+        self.click()
+        self.open_properties_tab()
+        open_properties_form_tab(self.page, tab)
+
+    def bind_state(
+        self, *, channel: str | None = None, command: str | None = None
+    ) -> None:
+        """Bind the one state of a symbol node to a channel and a command channel.
+
+        :param channel: The name of the channel that the state reads.
+        :param command: The name of the channel that its commands write.
+        """
+        if channel is not None:
+            self.open_form_tab("telemetry")
+            self._pick_channel(self.layout.form_section("Source"), channel)
+        if command is not None:
+            self.open_form_tab("control")
+            self._pick_channel(self.layout.form_item("Command", "Channel"), command)
+
+    def state_channels(self) -> tuple[str, str]:
+        """Return the names of the channel and the command channel that the one state
+        of a symbol node is bound to."""
+        self.open_form_tab("telemetry")
+        channel = self._channel_name(self.layout.form_section("Source"))
+        self.open_form_tab("control")
+        command = self._channel_name(self.layout.form_item("Command", "Channel"))
+        return channel, command
+
+    def choose_command(self, name: str) -> None:
+        """Pick a command in the menu that a click opens while the symbol's state is
+        unknown.
+
+        :param name: The name of the command, such as "Open".
+        """
+        menu = self.page.get_by_label("Commands", exact=True)
+        click_past(menu.get_by_role("menuitem", name=name, exact=True))
+
+    def _pick_channel(self, container: Locator, name: str) -> None:
+        click_past(container.locator(".pluto-channel__trigger"))
+        self.layout.select_from_dropdown(name, placeholder="Search", exact=True)
+
+    @staticmethod
+    def _channel_name(container: Locator) -> str:
+        return container.locator(".pluto-channel__trigger").inner_text().strip()
+
+    def bind_output(self, *, command: str, state: str | None) -> None:
+        """Bind a symbol that writes values to its channels, and name it after the
+        command channel.
+
+        :param command: The name of the channel that the symbol writes.
+        :param state: The name of the channel that it reads back, if any.
+        """
+        self.set_label(command)
+        self.open_form_tab("control")
+        self.set_channel(section="Command", channel_name=command)
+        if state is not None:
+            self.set_channel(section="State", channel_name=state)
+
+    def press(self) -> None:
+        """Click the symbol outside edit mode, which actuates it."""
+        self._disable_edit_mode()
+        self.click()
+
+    @contextmanager
+    def hold(self) -> Iterator[None]:
+        """Press and hold the symbol, releasing on exit."""
+        self._disable_edit_mode()
+        self.page.mouse.move(*self.center)
+        self.page.mouse.down()
+        try:
+            yield
+        finally:
+            self.page.mouse.up()
+
+    def press_and_hold(self, *, delay: sy.TimeSpan = sy.TimeSpan.SECOND) -> None:
+        """Press the symbol, hold for ``delay``, then release."""
+        with self.hold():
+            self.page.wait_for_timeout(int(delay.milliseconds))
+
+    def move(self, *, delta_x: int, delta_y: int) -> None:
+        """Move the symbol by the specified number of pixels using drag"""
+        start_x, start_y = self.center
+        target_x = start_x + delta_x
+        target_y = start_y + delta_y
+
+        self.page.mouse.move(start_x, start_y)
+        self.page.mouse.down()
+        self.page.mouse.move(target_x, target_y, steps=10)
+        self.page.mouse.up()
+        sy.sleep(0.1)  # CI flakiness
+
+    @property
+    def position(self) -> FloatRect:
+        """Get the symbol's bounding box for alignment checks.
+
+        :raises RuntimeError: If the symbol's bounding box cannot be retrieved
+        """
+        box = self.locator.bounding_box()
+        if not box:
+            raise RuntimeError(
+                f"Could not get bounding box for symbol {self.symbol_id}"
+            )
+        return box
+
+    @property
+    def center(self) -> tuple[float, float]:
+        """The x and y of the center of the symbol's bounding box."""
+        box = self.position
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    @property
+    def stale_indicator(self) -> Locator:
+        """The indicator the symbol shows while its data is stale."""
+        return self.locator.get_by_role("img", name="Stale")
+
+    def delete(self) -> None:
+        self.click()
+        self.layout.press_delete()
+
+    def take_absolute_control(self) -> None:
+        """Take absolute control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Take absolute control")
+
+    def return_control(self) -> None:
+        """Return control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Return control")
+
+    def _open_control_menu(self) -> ContextMenu:
+        self._disable_edit_mode()
+        return ContextMenu(self.page).open_on(self.locator)
+
+    def get_properties(self) -> Properties:
+        """
+        Get the current properties of the symbol.
+
+        Base implementation selects the symbol and opens its form. Subclasses open the
+        tab of the form that holds their properties.
+
+        :returns: Empty dict - subclasses should populate with actual properties
+        """
+        self.click()
+        self.open_properties_tab()
+        return {}
+
+    def open_properties_tab(self) -> None:
+        # The setters that follow click the form through the hit test.
+        self.notifications.close_all()
+        click_past(self.page.get_by_text("Properties"))
+
+    def _enumeration_picker(self) -> Locator:
+        """Open the tab of the symbol's form that holds its enumeration picker, and
+        return the picker."""
+        self.enable_edit_mode()
+        self.open_form_tab(self._enumeration_tab)
+        return self.page.get_by_role("button", name=re.compile(r"^Enumeration\b"))
+
+    def set_enumeration(self, name: str) -> None:
+        """Make a symbol that draws states draw the entries of an enumeration.
+
+        :param name: The name of the enumeration to pick.
+        """
+        click_past(self._enumeration_picker())
+        self.layout.select_from_dropdown(
+            name, placeholder="Search enumerations", exact=True
+        )
+
+    def rename_entry(self, enumeration: str, *, row: int, name: str) -> None:
+        """Rename an entry of an enumeration from the Edit view of the symbol's
+        enumeration picker.
+
+        :param enumeration: The name of the enumeration.
+        :param row: The row of the entry, from 1.
+        :param name: The new name.
+        """
+        click_past(self._enumeration_picker())
+        dialog = self.layout.dialog
+        option = dialog.get_by_role("option", name=enumeration, exact=True)
+        option.click(button="right")
+        click_past(self.page.get_by_role("menuitem", name="Edit", exact=True))
+        self._commit(f"Name {row}", name)
+        self._close_dialog()
+
+    def create_enumeration(
+        self, name: str, entries: list[sy.enumeration.Entry]
+    ) -> None:
+        """Create an enumeration in the create modal that the picker opens, which the
+        symbol then draws.
+
+        :param name: The name of the new enumeration.
+        :param entries: Its entries, in order. A new enumeration starts with one blank
+            entry, which takes the first.
+        """
+        picker = self._enumeration_picker()
+        click_past(picker)
+        click_past(
+            self.layout.dialog.get_by_role(
+                "option", name="Create enumeration", exact=True
+            )
+        )
+        modal = self.page.locator(self.layout.MODAL_SELECTOR)
+        modal.wait_for(state="visible", timeout=5000)
+        modal.get_by_label("Enumeration name", exact=True).fill(name)
+        for row, entry in enumerate(entries, start=1):
+            if row > 1:
+                click_past(modal.get_by_role("button", name="Add entry", exact=True))
+            self._commit(f"Name {row}", entry.name)
+            self._commit(f"Value {row}", option_text(entry.value))
+        click_past(modal.get_by_role("button", name="Create", exact=True))
+        modal.wait_for(state="hidden", timeout=5000)
+        expect(picker).to_contain_text(name, timeout=5000)
+
+    def _close_dialog(self) -> None:
+        """Press Escape until the open dropdown closes. A view in it closes first."""
+        dialog = self.layout.dialog
+        for _ in range(3):
+            if not dialog.is_visible():
+                return
+            self.page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden(timeout=5000)
+
+    def _commit(self, label: str, text: str) -> None:
+        """Type into a cell of the entries grid, then blur it to commit the text."""
+        cell = self.page.get_by_label(label, exact=True)
+        cell.fill(text)
+        cell.blur()

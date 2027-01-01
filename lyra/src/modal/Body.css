@@ -1,0 +1,78 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-modal__body {
+    --pluto-status-inset: 0rem;
+
+    padding: 3rem
+        calc(var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width, 0px)) 6rem
+        var(--pluto-modal-body-inset);
+    min-height: 0;
+    overflow-y: var(--pluto-scrollbar-overflow, auto);
+
+    /* Centers content when the modal is taller than it, but falls back to a
+    scrollable start alignment when the modal is height-constrained. A justify prop
+    on Body takes precedence via the lyra--justify-* classes. */
+    justify-content: safe center;
+}
+
+.lyra-modal__body.lyra--field-gap {
+    gap: var(--pluto-field-gap);
+
+    /* A field's help text draws inside the gap below the field, so a message moves
+       nothing. The min height leaves out the gap above the help text. */
+    & > .lyra-input__item:not(.lyra--direction-x),
+    & > .lyra-flex.lyra--direction-x > .lyra-input__item:not(.lyra--direction-x) {
+        &:has(> .lyra-flex > .lyra-input-help-text) {
+            margin-bottom: calc(-1 * var(--pluto-field-gap));
+
+            & > .lyra-flex > .lyra-input-help-text {
+                min-height: calc(var(--pluto-field-gap) - 1rem / 3);
+            }
+        }
+    }
+}
+
+/* A heading input that opens a body is its title. Its text starts on the content edge,
+   and --pluto-modal-title-gap follows it, a section gap by default. The error message of
+   a title in a field fills a section gap, so at the default no field moves. */
+.lyra-modal__body.lyra--field-gap > :first-child {
+    &.lyra-input.lyra-btn--text:is(.lyra-text--h1, .lyra-text--h2, .lyra-text--h3) {
+        margin-bottom: calc(var(--pluto-modal-title-gap) - var(--pluto-field-gap));
+
+        & > input {
+            padding-left: 0;
+        }
+    }
+
+    &.lyra-input__item:has(
+            > .lyra-flex
+                > .lyra-input.lyra-btn--text:is(
+                    .lyra-text--h1,
+                    .lyra-text--h2,
+                    .lyra-text--h3
+                )
+        ) {
+        &:not(:has(> .lyra-flex > .lyra-input-help-text)) {
+            margin-bottom: calc(var(--pluto-modal-title-gap) - var(--pluto-field-gap));
+        }
+
+        & > .lyra-flex > .lyra-input > input {
+            padding-left: 0;
+        }
+
+        & > .lyra-flex > .lyra-input-help-text {
+            align-items: flex-start;
+            min-height: calc(var(--pluto-section-gap) - 1rem / 3);
+            margin-left: 0;
+        }
+    }
+}

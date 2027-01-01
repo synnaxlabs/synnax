@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package index
+
+import (
+	"context"
+	"slices"
+	"sync"
+)
+
+// Lookup is an exact-match index from values of type V to the primary keys of type K
+// that hold them. Lookup is safe for concurrent use.
+type Lookup[S Scope, K, V comparable] struct {
+	// mu guards forward, reverse, and population.err. Populate holds it for writing
+	// until the load finishes.
+	mu         sync.RWMutex
+	population population
+	forward    map[V][]K
+	reverse    map[K]V
+	overlay    overlay[S, *delta[K, V]]
+}
+
+// NewLookup returns an empty Lookup that waits for its bulk load. retained is as in
+// NewMulti.
+func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
+	l := &Lookup[S, K, V]{
+		population: newPopulation(),
+		forward:    make(map[V][]K),
+		reverse:    make(map[K]V),
+	}
+	l.overlay.create, l.overlay.flush = newDelta[K, V](retained), l.flush
+	return l
+}
+
+// Populate starts the bulk load and locks the index until it finishes. insert adds a
+// committed mapping. finish ends the load and must be called exactly once; a non-nil
+// err makes the index invalid, and every later read returns err.
+func (l *Lookup[S, K, V]) Populate() (insert func(K, V), finish func(err error)) {
+	l.mu.Lock()
+	return l.put, func(err error) {
+		l.population.finish(err)
+		l.mu.Unlock()
+	}
+}
+
+// Wait blocks until the bulk load finishes or ctx is done. It returns the load's error
+// or ctx.Err().
+func (l *Lookup[S, K, V]) Wait(ctx context.Context) error {
+	return l.population.wait(ctx)
+}
+
+// setCommitted maps key to value in committed state, replacing any prior value of key.
+func (l *Lookup[S, K, V]) setCommitted(key K, value V) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.put(key, value)
+}
+
+func (l *Lookup[S, K, V]) deleteCommitted(key K) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.remove(key)
+}
+
+// Stage maps key to value in the changes of scope. The change applies to committed
+// state when scope commits.
+func (l *Lookup[S, K, V]) Stage(scope S, key K, value V) {
+	if isNone(scope) {
+		l.setCommitted(key, value)
+		return
+	}
+	l.overlay.load(scope).setOne(key, value)
+}
+
+// StageDelete removes key in the changes of scope. The removal applies to committed
+// state when scope commits.
+func (l *Lookup[S, K, V]) StageDelete(scope S, key K) {
+	if isNone(scope) {
+		l.deleteCommitted(key)
+		return
+	}
+	l.overlay.load(scope).delete(key)
+}
+
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
+func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
+	if len(values) == 0 {
+		return []K{}, nil
+	}
+	<-l.population.done
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if err := l.population.err; err != nil {
+		return nil, err
+	}
+	return orderedKeys(&l.overlay, scope, values, func(keys []K, v V) []K {
+		return append(keys, l.forward[v]...)
+	}), nil
+}
+
+// Value returns the value that key maps to, with the changes of scope applied, and
+// false when key maps to none. It blocks until the bulk load finishes, and returns the
+// load's error.
+func (l *Lookup[S, K, V]) Value(scope S, key K) (V, bool, error) {
+	var none V
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
+	}
+	if d, ok := l.overlay.get(scope); ok {
+		if s, staged := d.state[key]; staged {
+			if s.deleted {
+				return none, false, nil
+			}
+			return s.values[0], true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	v, ok := l.reverse[key]
+	return v, ok, nil
+}
+
+// Holder returns a key that maps to value, with the changes of scope applied, and false
+// when no key does. A non-nil skip is never returned. It blocks until the bulk load
+// finishes, and returns the load's error.
+func (l *Lookup[S, K, V]) Holder(scope S, value V, skip *K) (K, bool, error) {
+	var none K
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
+	}
+	other := func(k K) bool { return skip == nil || k != *skip }
+	d, staged := l.overlay.get(scope)
+	if staged {
+		h := d.forward[value]
+		if k, ok := h.find(other); ok {
+			return k, true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, k := range l.forward[value] {
+		if !other(k) {
+			continue
+		}
+		if staged {
+			// A staged key holds its staged value, which the delta search saw.
+			if _, ok := d.state[k]; ok {
+				continue
+			}
+		}
+		return k, true, nil
+	}
+	return none, false, nil
+}
+
+// Committing returns the keys that a transaction in its commit maps to any of values.
+// Get misses them until the commit flushes. The commit can fail, so a caller must check
+// each key against storage. Call Committing before Get: a scope leaves the overlay only
+// after its flush, so the two reads together miss no key.
+func (l *Lookup[S, K, V]) Committing(values ...V) []K {
+	return committingKeys(&l.overlay, values)
+}
+
+func (l *Lookup[S, K, V]) put(key K, value V) {
+	if prev, ok := l.reverse[key]; ok {
+		if prev == value {
+			return
+		}
+		l.removeFromForward(key, prev)
+	}
+	l.forward[value] = append(l.forward[value], key)
+	l.reverse[key] = value
+}
+
+func (l *Lookup[S, K, V]) remove(key K) {
+	prev, ok := l.reverse[key]
+	if !ok {
+		return
+	}
+	l.removeFromForward(key, prev)
+	delete(l.reverse, key)
+}
+
+func (l *Lookup[S, K, V]) removeFromForward(key K, value V) {
+	keys := l.forward[value]
+	if i := slices.Index(keys, key); i >= 0 {
+		keys = slices.Delete(keys, i, i+1)
+	}
+	if len(keys) == 0 {
+		delete(l.forward, value)
+		return
+	}
+	l.forward[value] = keys
+}
+
+func (l *Lookup[S, K, V]) flush(d *delta[K, V]) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, s := range d.state {
+		if s.deleted {
+			l.remove(k)
+			continue
+		}
+		l.put(k, s.values[0])
+	}
+}

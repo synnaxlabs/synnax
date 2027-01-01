@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "name": "hold the last value of x at or before each stamp",
+      "x": { "values": [10, 20], "seconds": [1, 2] },
+      "y": [1, 1.5, 2, 2.5],
+      "held": [10, 10, 20, 20]
+    },
+    {
+      "name": "give no point before x has a sample",
+      "x": { "values": [20], "seconds": [2] },
+      "y": [1, 2],
+      "held": [null, 20]
+    },
+    {
+      "name": "hold the samples of x that start after the first stamp of y",
+      "x": { "values": [7, 8], "seconds": [2, 3] },
+      "y": [1, 2, 3, 4],
+      "held": [null, 7, 8, 8]
+    },
+    {
+      "name": "hold x with one sample",
+      "x": { "values": [10], "seconds": [1] },
+      "y": [1, 1000],
+      "held": [10, 10]
+    },
+    {
+      "name": "hold a value over a gap of any length, then take the next one",
+      "x": { "values": [1, 2, 3, 80], "seconds": [1, 2, 3, 7200] },
+      "y": [3, 5, 7199, 7200, 9000],
+      "held": [3, 3, 3, 80, 80]
+    },
+    {
+      "name": "hold the look-back for the stamps before x's first sample",
+      "back": { "values": [7, 8], "seconds": [1, 2] },
+      "x": { "values": [100], "seconds": [10] },
+      "y": [2.5, 9, 10.5],
+      "held": [8, 8, 100]
+    },
+    {
+      "name": "hold x's samples over the look-back's once x has one",
+      "back": { "values": [7, 8, 9], "seconds": [-1.5, -1, -0.5] },
+      "x": { "values": [100, 101], "seconds": [0, 1] },
+      "y": [0.5, 1.5, 7200],
+      "held": [100, 101, 101]
+    }
+  ]
+}

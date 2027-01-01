@@ -1,0 +1,109 @@
+---
+title: "Create and open projects"
+description: "Create, open, rename, and delete projects in the Console."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
+export const components = mdxOverrides;
+
+<Hero.Hero
+  still="console/projects/hero"
+  layout="bleed"
+  tone="soft"
+  palette="teal-violet"
+  alt="The visualizations toolbar next to a line plot, a schematic, a table, and a log"
+/>
+
+A project holds your panels and the line plots, schematics, tables, logs, and video
+views in them. The Console always has one project open. Make one project for each test
+stand, campaign, or operator station. To arrange the visualizations in a project, see
+[panels and tabs](/reference/visualize/panels).
+
+<Divider.Divider x />
+
+## Create a project
+
+1. At the top of the left bar, click the project selector. It shows the initials of the
+   open project.
+2. Click **Create project**.
+3. Enter a name, then click **Create**.
+
+The Console opens the new project. It has one panel, **New panel**, with a **Create
+component** tab.
+
+You can also run the "Create project" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette). To
+create a project from a Python or TypeScript script, see
+[visualizations in code](/reference/visualize/code#create-a-project).
+
+<Video id="console/workspaces/create" label="Create a project in the Console" />
+
+<Divider.Divider x />
+
+## Open a project
+
+1. At the top of the left bar, click the project selector.
+2. Select the project.
+
+The Console shows the panels of the selected project.
+
+When no project is open, the Console shows the **Projects** list. Select a project, or
+click **Create project**.
+
+<Video id="console/workspaces/load" label="Open a project from the projects list" />
+
+<Divider.Divider x />
+
+## Find a visualization
+
+Press <Keys keys="Alt+W" />, or click **Visualizations** in the left bar, to open the
+visualizations toolbar. It lists the folders of the open project, then the line plots,
+schematics, tables, logs, and video views in no folder. Double-click a visualization to
+open it in a tab. The toolbar shows only the open project. To see another project's
+visualizations, open that project. When you select a visualization of another project in
+the [search palette](/reference/get-started/ui-overview#search-and-command-palette), the
+Console opens that project, then the visualization.
+
+To take a visualization out of its folder, drag it to the empty space below the list.
+
+<Divider.Divider x />
+
+## Move a visualization to another project
+
+1. Right-click the visualization in the visualizations toolbar.
+2. Select **Move to project**, then the project.
+
+The visualization leaves its folder and goes to the top of the other project. The
+project that holds it now shows checked. The item shows only when the Core has two or
+more projects.
+
+A visualization can use the records of its own project and global records, which are in
+no project. So a visualization that uses a channel, color, or symbol of its project
+cannot move to another project. The error names the records in the way.
+
+<Divider.Divider x />
+
+## Rename a project
+
+1. Right-click the project in the project selector.
+2. Select **Rename**.
+3. Type the new name, then press <Keys keys="Enter" />.
+
+<Divider.Divider x />
+
+## Delete a project
+
+1. Right-click the project in the project selector.
+2. Select **Delete**.
+3. Click **Delete** to confirm.
+
+A delete also deletes each record that the project holds: its panels and visualizations,
+and its channels, ICDs, colors, enumerations, symbols, tasks, Arc automations, and
+devices. It also deletes all data of those channels. Global records stay. You cannot
+undo a delete. When you delete the open project, the Console shows the **Projects**
+list.

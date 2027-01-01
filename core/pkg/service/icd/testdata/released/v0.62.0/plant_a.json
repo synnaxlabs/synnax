@@ -1,0 +1,201 @@
+{
+  "messages": [
+    {
+      "key": "1c06eaa9-c3b4-4241-85b6-85ca6299094c",
+      "name": "status",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "float",
+            "key": "d8e644fd-5b00-47f5-8605-99d35d4d45c2",
+            "name": "temp",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/temp",
+            "enum_values": [
+              {
+                "label": "LOW",
+                "value": 1.5
+              },
+              {
+                "label": "HIGH",
+                "value": 2.5
+              },
+              {
+                "label": "LO",
+                "value": 1.5
+              },
+              {
+                "label": "BAD",
+                "value": "NaN"
+              }
+            ]
+          },
+          {
+            "type": "integer",
+            "key": "887f6229-86a0-410d-af3a-e6dff281364e",
+            "name": "mode",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/mode",
+            "enum_values": [
+              {
+                "label": "OFF",
+                "value": "0"
+              },
+              {
+                "label": "ON",
+                "value": "1"
+              },
+              {
+                "label": "OFF",
+                "value": "2"
+              },
+              {
+                "label": "BIG",
+                "value": "9007199254740993"
+              }
+            ],
+            "default": "1"
+          },
+          {
+            "type": "unsigned",
+            "key": "f3299785-3e1e-4c2f-abb8-87ad5cad8417",
+            "name": "level",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/level",
+            "enum_values": [
+              {
+                "label": "EMPTY",
+                "value": "0"
+              },
+              {
+                "label": "FULL",
+                "value": "100"
+              }
+            ]
+          },
+          {
+            "type": "boolean",
+            "key": "7ce08716-1905-45c0-b4e8-28fd98171175",
+            "name": "on",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/on",
+            "enum_values": [
+              {
+                "label": "YES",
+                "value": true
+              },
+              {
+                "label": "NO",
+                "value": false
+              },
+              {
+                "label": "Y",
+                "value": true
+              }
+            ],
+            "default": true
+          },
+          {
+            "type": "integer",
+            "key": "08660ed6-2d0f-44e7-a1cb-de2a015be1e9",
+            "name": "count",
+            "scale": 2,
+            "offset": 1,
+            "units": "",
+            "pointer": "/count",
+            "enum_values": [
+              {
+                "label": "MAX",
+                "value": "10"
+              }
+            ],
+            "default": "3"
+          },
+          {
+            "type": "integer",
+            "key": "2435be06-0d8c-476d-ac54-c8ece86c4a1f",
+            "name": "ratio",
+            "scale": 0.5,
+            "offset": 0,
+            "units": "",
+            "pointer": "/ratio",
+            "enum_values": [
+              {
+                "label": "HALF",
+                "value": "1"
+              }
+            ],
+            "default": "3"
+          },
+          {
+            "type": "float",
+            "key": "a35e7bd9-5e28-4036-9386-e534e08fd94e",
+            "name": "pressure",
+            "scale": 0.5,
+            "offset": -10,
+            "units": "",
+            "pointer": "/pressure",
+            "enum_values": [
+              {
+                "label": "VENT",
+                "value": 0
+              }
+            ],
+            "default": 4
+          },
+          {
+            "type": "boolean",
+            "key": "7ae5ff70-4650-47bd-a907-a4eb0258ed3f",
+            "name": "valve",
+            "scale": 2,
+            "offset": 0,
+            "units": "",
+            "pointer": "/valve",
+            "enum_values": [
+              {
+                "label": "OPEN",
+                "value": true
+              },
+              {
+                "label": "SHUT",
+                "value": false
+              }
+            ],
+            "default": true
+          },
+          {
+            "type": "string",
+            "key": "f0d4ae42-30e7-46be-8454-62b6fa64487f",
+            "name": "state",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/state",
+            "enum_values": [
+              {
+                "label": "OPEN",
+                "value": "open"
+              },
+              {
+                "label": "SHUT",
+                "value": "closed"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "name": "Plant A",
+  "type": "icd",
+  "version": 0
+}

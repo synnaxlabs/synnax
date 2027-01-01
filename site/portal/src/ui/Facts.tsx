@@ -1,0 +1,36 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { PropsWithChildren, ReactElement } from "react";
+
+import { Panel } from "@/ui/Panel";
+
+/** Facts is a panel of labeled values laid out on a grid. */
+export const Facts = ({ children }: PropsWithChildren): ReactElement => (
+  <Panel className="portal-facts">{children}</Panel>
+);
+
+export interface FactProps {
+  label: string;
+  value: string;
+}
+
+/** Fact is one labeled value in {@link Facts}. */
+export const Fact = ({ label, value }: FactProps): ReactElement => (
+  <Flex.Box y gap="tiny" className="portal-fact">
+    <Text.Text level="small" color={9}>
+      {label}
+    </Text.Text>
+    <Text.Text level="h5" el="p" weight={500} color={11} overflow="fade">
+      {value}
+    </Text.Text>
+  </Flex.Box>
+);

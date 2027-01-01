@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { ethercat } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
+import { deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+import type { z } from "zod";
+
+import { Device } from "@/feature/ethercat/device";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import {
+  addressKey,
+  type Channel,
+  DIRECTIONS,
+  type EntryChannel,
+  getEntryLabel,
+  hasEntry,
+  isCalibrated,
+  type PDOType,
+  usableEntries,
+} from "@/feature/ethercat/task/types";
+
+const CHANNELS_PATH = deep.path<{ config: { channels: Channel[] } }>().config.channels;
+
+export interface SelectEntryFieldProps {
+  path: deep.Target<Channel>;
+  pdoType: PDOType;
+  schema: z.ZodType<EntryChannel>;
+}
+
+export const SelectEntryField = ({
+  path,
+  pdoType,
+  schema,
+}: SelectEntryFieldProps): ReactElement => {
+  const ch = Form.useFieldValue(path);
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
+  const entries = slave == null ? [] : usableEntries(slave, pdoType);
+  const used = new Set(entries.map(addressKey));
+  const reader =
+    slave == null
+      ? null
+      : (slave.pdos[pdoType]
+          .filter((e) => !used.has(addressKey(e)))
+          .map((e) => Device.Setup.onlyReaderOf(slave, e))
+          .find((r) => r != null) ?? null);
+  let emptyContent = `This device has no ${DIRECTIONS[pdoType]} entries. Scan the network again.`;
+  if (ch.device == null) emptyContent = "Select a device first.";
+  else if (reader != null) emptyContent = `Only ${reader} can use this device.`;
+  const channels = Form.useFieldValue(CHANNELS_PATH);
+  const inUse = new Set(
+    channels
+      .filter((o) => !o.disabled && o.key !== ch.key && o.device === ch.device)
+      .filter(hasEntry)
+      .map(addressKey),
+  );
+  return (
+    <Form.Field path={path} label="Entry" grow>
+      {({ value, onChange }) => (
+        <Select.Simple<string>
+          value={hasEntry(value) ? addressKey(value) : ""}
+          onChange={(key: string) => {
+            const entry = entries.find((e) => addressKey(e) === key);
+            if (entry == null) throw new Error(`No entry has the key ${key}`);
+            const { index, subIndex, dataType } = entry;
+            const calibrated =
+              slave != null && pdoType === "inputs" && isCalibrated(slave, entry);
+            onChange(
+              schema.parse({
+                ...value,
+                type: "entry",
+                index,
+                subIndex,
+                dataType,
+                calibrated,
+              }),
+            );
+          }}
+          resourceName="entry"
+          allowNone={false}
+          emptyContent={emptyContent}
+        >
+          {entries.map((entry) => {
+            const label = getEntryLabel(entry);
+            const address = ethercat.formatAddress(entry);
+            return (
+              <Select.Item
+                key={addressKey(entry)}
+                itemKey={addressKey(entry)}
+                textValue={`${label} ${address}`}
+                justify="between"
+              >
+                <Text.Text>{label}</Text.Text>
+                <Text.Text level="small" color={9}>
+                  {inUse.has(addressKey(entry)) ? `${address} (in use)` : address}
+                </Text.Text>
+              </Select.Item>
+            );
+          })}
+        </Select.Simple>
+      )}
+    </Form.Field>
+  );
+};

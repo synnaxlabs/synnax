@@ -1,0 +1,41 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "channel": 7110,
+      "disabled": false,
+      "key": "ch-lj-py-ai",
+      "name": "",
+      "neg_chan": 3,
+      "port": "AIN2",
+      "range": 10,
+      "type": "analog"
+    },
+    {
+      "channel": 7130,
+      "cjc_offset": -0.25,
+      "cjc_slope": 1.125,
+      "cjc_source": "TEMPERATURE_AIR_K",
+      "disabled": true,
+      "key": "ch-lj-py-tc",
+      "name": "",
+      "neg_chan": 5,
+      "port": "AIN4",
+      "thermocouple_type": "E",
+      "type": "thermocouple",
+      "units": "F"
+    },
+    {
+      "channel": 7120,
+      "disabled": false,
+      "key": "ch-lj-py-di",
+      "name": "",
+      "port": "DIO6",
+      "type": "digital"
+    }
+  ],
+  "data_saving_disabled": true,
+  "device": "e206c2ab-7986-5a5f-9e49-8cd4579c4aa6",
+  "sample_rate": 875,
+  "stream_rate": 87
+}

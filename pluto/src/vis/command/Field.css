@@ -1,0 +1,204 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A field pairs an outlined input or select with filled Set and step buttons, and the
+   chosen color tints them all. Lyra buttons set their color inputs on themselves, so
+   the overrides target the buttons, not the field. A disabled field keeps Lyra's
+   look. */
+.pluto-command-field {
+    &:not(.pluto--disabled) .pluto-command-field__control {
+        background: var(--pluto-gray-l1);
+
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l6);
+        --pluto-active-border-color: var(--pluto-gray-l6);
+    }
+
+    .pluto-command-field__set {
+        margin-left: 0;
+        padding: 0 1.5rem;
+        border-left-width: 0;
+    }
+
+    /* As tall as all that stacks between the two. */
+    .pluto-command-field__step {
+        align-self: stretch;
+        height: auto;
+        padding: 0 1.25rem;
+        gap: 0.5rem;
+    }
+
+    /* Quieter than the sign and the number between the two. */
+    .pluto-command-field__step-size {
+        font-size: max(2rem, 0.85em);
+        font-weight: 450;
+        color: var(--pluto-gray-l9);
+    }
+
+    &:not(.pluto--disabled) :is(.pluto-command-field__set, .pluto-command-field__step) {
+        --pluto-bg: var(--pluto-gray-l3);
+        --pluto-hover-bg: var(--pluto-gray-l4);
+        --pluto-active-bg: var(--pluto-gray-l5);
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l6);
+        --pluto-active-border-color: var(--pluto-gray-l6);
+        --pluto-btn-text-color: var(--pluto-gray-l10);
+    }
+
+    /* A step that waits for the typed value keeps its surface. */
+    &:not(.pluto--disabled) .pluto-command-field__step[aria-disabled="true"] {
+        --pluto-btn-text-color: var(--pluto-gray-l7);
+
+        .pluto-command-field__step-size {
+            color: inherit;
+        }
+    }
+
+    &.pluto--colored:not(.pluto--disabled) {
+        .pluto-command-field__control {
+            background: color-mix(
+                in oklab,
+                var(--pluto-symbol-display) 8%,
+                var(--pluto-gray-l1)
+            );
+
+            --pluto-border-color: var(--pluto-symbol-display);
+            --pluto-hover-border-color: var(--pluto-symbol-display);
+            --pluto-active-border-color: var(--pluto-symbol-display);
+        }
+
+        .pluto-command-field__control:focus-within {
+            background: color-mix(
+                in oklab,
+                var(--pluto-symbol-display) 16%,
+                var(--pluto-gray-l1)
+            );
+
+            /* Keeps the focus ring in the chosen hue instead of primary. */
+            --pluto-btn-border-color: var(--pluto-symbol-display);
+        }
+
+        :is(.pluto-command-field__set, .pluto-command-field__step) {
+            --pluto-bg: color-mix(
+                in oklab,
+                var(--pluto-symbol-display) 20%,
+                var(--pluto-gray-l1)
+            );
+            --pluto-hover-bg: color-mix(
+                in oklab,
+                var(--pluto-symbol-display) 30%,
+                var(--pluto-gray-l1)
+            );
+            --pluto-active-bg: color-mix(
+                in oklab,
+                var(--pluto-symbol-display) 40%,
+                var(--pluto-gray-l1)
+            );
+            --pluto-border-color: var(--pluto-symbol-display);
+            --pluto-hover-border-color: var(--pluto-symbol-display);
+            --pluto-active-border-color: var(--pluto-symbol-display);
+            --pluto-btn-text-color: var(--pluto-gray-l11);
+        }
+    }
+
+    /* An edit not yet sent gives the Set button the emphasis. */
+    &.pluto--dirty:not(.pluto--disabled) .pluto-command-field__set {
+        --pluto-bg: var(--pluto-primary-z);
+        --pluto-hover-bg: var(--pluto-primary-p1);
+        --pluto-active-bg: var(--pluto-primary-p2);
+        --pluto-border-color: var(--pluto-primary-z);
+        --pluto-hover-border-color: var(--pluto-primary-p1);
+        --pluto-active-border-color: var(--pluto-primary-p2);
+        --pluto-btn-text-color: var(--pluto-text-on-primary);
+    }
+
+    /* A colored field fills the Set button with its color, like a button symbol. */
+    &.pluto--colored.pluto--dirty:not(.pluto--disabled) .pluto-command-field__set {
+        --pluto-bg: var(--pluto-symbol-display);
+        --pluto-hover-bg: oklch(from var(--pluto-symbol-display) l c h / 85%);
+        --pluto-active-bg: oklch(from var(--pluto-symbol-display) l c h / 60%);
+        --pluto-border-color: var(--pluto-symbol-display);
+        --pluto-hover-border-color: oklch(from var(--pluto-symbol-display) l c h / 85%);
+        --pluto-active-border-color: oklch(
+            from var(--pluto-symbol-display) l c h / 70%
+        );
+        --pluto-btn-text-color: var(--pluto-symbol-contrast);
+    }
+
+    /* Under the light the outline is gray, and the buttons keep their fill. */
+    &.pluto--colored.pluto--waiting:not(.pluto--disabled)
+        :is(
+            .pluto-command-field__control,
+            .pluto-command-field__set,
+            .pluto-command-field__step
+        ) {
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l6);
+        --pluto-active-border-color: var(--pluto-gray-l6);
+    }
+
+    /* Holds the light, which comes last in the stack. */
+    &.pluto--waiting {
+        position: relative;
+    }
+
+    .pluto-command-field__stack {
+        flex: 1 1 auto;
+        width: var(--pluto-command-field-width);
+        min-width: 0;
+
+        /* What stacks is one shape, whose corners the step buttons take. */
+        & > :first-child {
+            border-radius: inherit;
+        }
+
+        & > :not(:last-child, :has(+ .pluto-command-light)) {
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+        }
+
+        &:not(:only-child) > * {
+            border-radius: 0;
+        }
+    }
+
+    /* A narrow symbol grows while a person types in it. A cell has no width of its own,
+       and never grows. */
+    &.pluto-command-field--sized.pluto--dirty {
+        .pluto-command-field__stack,
+        .pluto-command-field__control:has(input) {
+            min-width: min-content;
+        }
+
+        /* A cut number can read as another number. A digit of one width is wider than
+           the zero that ch measures. */
+        .pluto-command-field__control input {
+            min-width: calc(
+                max(4, var(--pluto-command-field-digits, 0)) * 1.1ch + 1.5rem
+            );
+            padding-right: 0;
+        }
+    }
+
+    /* The input or select gives its room to the Set button, so the field keeps its
+       size. */
+    .pluto-command-field__control {
+        flex: 1 1 0;
+        min-width: 0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .pluto-command-field__control input {
+        flex: 1 1 0;
+        min-width: 0;
+        font-variant-numeric: inherit;
+    }
+}

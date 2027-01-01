@@ -1,0 +1,137 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/arc/program"
+import "schemas/synnax/versions/channel/v3"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/status/v2"
+
+Key = v0.Key
+
+Mode = v0.Mode
+
+Type = v4.Type
+
+Source = v4.Source
+
+Base struct extends v4.Base {
+    -directory
+    source
+    folder  uuid?             {
+        @doc value "is the key of the folder that holds the Arc."
+    }
+    handle  string = "" {
+        @doc value           """
+            names the Arc in files, links, and scripts. The handle of a module is the
+            last segment of its import path. It is unique in its folder. In a create, an
+            empty handle asks the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
+    }
+    reads   channel.Key[] = [] {
+        @doc value """
+            are the channels that the Arc reads, as the last compile of its source that
+            succeeded found them. A graph holds only the channels its functions read,
+            since each node config holds its own.
+        """
+    }
+    writes  channel.Key[] = [] {
+        @doc value """
+            are the channels that the Arc writes, as the last compile of its source that
+            succeeded found them. A graph holds only the channels its functions write,
+            since each node config holds its own.
+        """
+    }
+    units   channel.UnitUse[] = [] {
+        @doc value """
+            are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
+        """
+    }
+    project project.Key?      {
+        @doc value """
+            is the project that holds the Arc. Absent when the Arc is global.
+        """
+    }
+    name    resource.Name     {
+        @doc value           "is a human-readable name for the module."
+        @validate min_length 1
+    }
+}
+
+Status = status.Status<nil>
+
+ChangeKind enum {
+    changed = "changed"
+    added   = "added"
+    removed = "removed"
+
+    @doc value """
+        is how a piece of an automation's content differs from what its task last ran.
+    """
+}
+
+Change struct {
+    type Type       {
+        @doc value "is whether the automation's own text or a module changed."
+    }
+    path string = "" {
+        @doc value "is the import path of the module. Empty for the automation."
+    }
+    kind ChangeKind {
+        @doc value "is how the content differs from what the task last ran."
+    }
+
+    @doc value """
+        is one difference between an automation's content and what its task last ran.
+    """
+}
+
+Arc union on type Type extends Base {
+    automation {
+        program       program.Program?  {
+            @doc value  """
+                is the compiled module output including IR and WebAssembly bytecode.
+            """
+            @go marshal omit
+        }
+        program_units channel.UnitUse[] {
+            @doc value  """
+                is the unit that program reads and writes each of its channels in, and
+                is empty without program. A stream or a writer of the program names
+                these units, so a later unit of a channel does not change the numbers of
+                a running program.
+            """
+            @go marshal omit
+        }
+        changes       Change[]          {
+            @doc value  "is what changed in the automation since its task was deployed."
+            @go marshal omit
+        }
+
+        @doc value "is an Arc that runs on a rack as a task."
+    }
+    module {
+        status Status? {
+            @doc value  "is the result of the module's last compile on the Core."
+            @go marshal omit
+        }
+
+        @doc value "is an Arc that holds code for other Arcs to import."
+    }
+
+    @go entry
+    @go imex       hand
+    @go marshal
+    @go migrate
+    @resource type "arc"
+}

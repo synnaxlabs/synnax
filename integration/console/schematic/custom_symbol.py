@@ -1,0 +1,71 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Custom symbol class for user-created symbols."""
+
+from console.schematic.symbol import Symbol
+
+
+class CustomSymbol(Symbol):
+    """Symbol subclass for user-created custom symbols.
+
+    Custom symbols are created via the Symbol Editor (SVG upload) and stored
+    in user-created groups.
+
+    Custom symbols can be configured as actuators with command channels.
+    """
+
+    def __init__(
+        self,
+        *,
+        label: str,
+        symbol_name: str,
+        command_channel: str | None = None,
+    ):
+        """Initialize a custom symbol with configuration.
+
+        :param label: Display label for the symbol instance
+        :param symbol_name: Name of the custom symbol in the library
+        :param command_channel: Optional command channel name for actuator control (also
+            used as state channel)
+        """
+        super().__init__(label=label, symbol_type=symbol_name)
+        self.command_channel = command_channel
+
+    def _apply_properties(self) -> None:
+        if self.command_channel is not None:
+            self.set_properties(channel_name=self.command_channel)
+
+    def click(self) -> None:
+        """Click the symbol to select it. A click at the center of the node can miss
+        shapes with no fill.
+        """
+        self.locator.locator("div").first.click()
+
+    def set_label(self, label: str) -> None:
+        """Custom symbols don't have a standard label field in properties."""
+        self.label = label
+
+    def set_properties(
+        self,
+        *,
+        channel_name: str | None = None,
+    ) -> None:
+        """Bind the symbol's state to a channel for actuator control.
+
+        :param channel_name: Command channel name for actuator control (also used as
+            state)
+        """
+        if channel_name is not None:
+            self.bind_state(channel=channel_name, command=channel_name)
+
+    def press(self) -> None:
+        """Press the custom symbol to actuate it."""
+        self._disable_edit_mode()
+        self.layout.click(self.locator.locator(".pluto-symbol").first)

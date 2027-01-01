@@ -1,0 +1,487 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Lets a frame shrink past its tabs instead of shoving its siblings out. The frame
+   is also the scroll thumb's anchor, so the thumb can hang below the scrollport. */
+.lyra-tabs {
+    min-width: 0;
+    position: relative;
+}
+
+.lyra-tabs__content {
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+    flex-grow: 1;
+    min-height: 0;
+
+    /* Find in page can still reach the text of a panel hidden until found. */
+    &[hidden]:not([hidden="until-found"]) {
+        /* stylelint-disable-next-line declaration-no-important -- a hidden panel stays
+           hidden whatever display a rule sets */
+        display: none !important;
+    }
+}
+
+.lyra-tabs__selector {
+    position: relative;
+    max-width: 100%;
+    overflow: auto hidden;
+    scrollbar-width: none;
+
+    /* The scrollport clips an outset halo, so rings in the strip draw inset. */
+    --pluto-focus-ring-offset: -2px;
+    --pluto-tabs-tab-width: 30rem;
+    --pluto-tabs-tab-min-width: 11rem;
+    --pluto-tabs-name-max-width: none;
+
+    &::-webkit-scrollbar {
+        display: none;
+    }
+
+    &.lyra--direction-x:not(.lyra--wrap) {
+        /* stylelint-disable-next-line declaration-no-important -- the strip's height is
+           its min-height whatever Box modifiers it carries */
+        height: 0 !important;
+    }
+}
+
+/* Overlays the strip's bottom edge, so revealing it never shifts the tabs. The
+   Selector owns its geometry: width, left, and top are set from the scroll state. */
+.lyra-tabs__thumb {
+    position: absolute;
+    left: 0;
+    height: round(0.5rem, 1px);
+    border-radius: var(--pluto-border-radius-small);
+    background: var(--pluto-gray-l6);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        opacity 0.15s ease-in-out,
+        background 0.15s ease-in-out;
+    z-index: 1;
+
+    /* Extends the grab target above the sliver of visible thumb. */
+    &::before {
+        content: "";
+        position: absolute;
+        inset: round(-0.75rem, 1px) 0 0;
+    }
+
+    &:hover,
+    &.lyra-tabs__thumb--dragging {
+        background: var(--pluto-gray-l8);
+    }
+}
+
+/* The thumb's own hover keeps it alive once the pointer crosses off the strip. */
+.lyra-tabs__selector--scrollable:hover + .lyra-tabs__thumb,
+.lyra-tabs__thumb:hover,
+.lyra-tabs__thumb--dragging {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Registered so the mask's edge widths transition; unregistered custom properties
+   snap discretely. rem is not computationally independent, so an initial value cannot
+   use it. */
+@property --pluto-tabs-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --pluto-tabs-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0;
+}
+
+/* The Selector toggles the clipped classes from its scroll measurements, so an edge
+   fades only while tabs are hidden past it. */
+.lyra-tabs__selector.lyra--direction-x {
+    --pluto-tabs-fade-start: 0px;
+    --pluto-tabs-fade-end: 0px;
+
+    transition:
+        --pluto-tabs-fade-start 0.1s ease-out,
+        --pluto-tabs-fade-end 0.1s ease-out;
+    mask-image: linear-gradient(
+        to right,
+        transparent 0,
+        black var(--pluto-tabs-fade-start),
+        black calc(100% - var(--pluto-tabs-fade-end)),
+        transparent 100%
+    );
+
+    /* Nested so the clipped states outrank the two-class base rule above. */
+    &.lyra-tabs__selector--clipped-start {
+        --pluto-tabs-fade-start: 6rem;
+    }
+
+    &.lyra-tabs__selector--clipped-end {
+        --pluto-tabs-fade-end: 6rem;
+    }
+}
+
+/* A wrapping strip grows to hold every tab, so it never scrolls or fades. */
+.lyra-tabs__selector.lyra--wrap {
+    overflow: visible;
+    mask-image: none;
+}
+
+.lyra-tabs__selector--align-center .lyra-tabs__tab {
+    justify-content: center;
+    text-align: center;
+}
+
+.lyra-tabs__selector--align-start .lyra-tabs__tab {
+    justify-content: flex-start;
+    text-align: left;
+}
+
+/* Each tab grows from its smallest width until it fits its name, so a full strip cuts
+   the longest names first. */
+.lyra-tabs__selector--sizing-elastic .lyra-tabs__tab {
+    flex: 1 1 var(--pluto-tabs-tab-min-width);
+    min-width: var(--pluto-tabs-tab-min-width);
+    max-width: fit-content;
+    overflow: hidden;
+
+    .lyra-text {
+        max-width: var(--pluto-tabs-name-max-width);
+    }
+}
+
+/* A wrapping strip breaks its rows by the full names. */
+.lyra-tabs__selector--sizing-elastic.lyra--wrap .lyra-tabs__tab {
+    flex-basis: auto;
+}
+
+/* Wide enough for the icon and the start of the name. */
+.lyra-tabs__selector--sizing-fixed {
+    --pluto-tabs-tab-min-width: 20rem;
+}
+
+.lyra-tabs__selector--sizing-fixed .lyra-tabs__tab {
+    flex: 0 1 auto;
+    width: var(--pluto-tabs-tab-width);
+    min-width: var(--pluto-tabs-tab-min-width);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.lyra-tabs__selector--sizing-content .lyra-tabs__tab {
+    flex: 0 0 auto;
+}
+
+/* A vertical strip is a rail: it scrolls down, and each tab fills its width. It sits
+   after the sizing rules so it wins their ties. */
+.lyra-tabs__selector.lyra--direction-y {
+    flex-shrink: 0;
+    overflow: hidden auto;
+
+    --pluto-tabs-tab-width: 100%;
+
+    .lyra-tabs__tab {
+        flex: none;
+        width: 100%;
+        max-width: none;
+        height: var(--pluto-tabs-tab-height, var(--pluto-height-small));
+        justify-content: flex-start;
+    }
+}
+
+/* The slot a hauled tab would land in. An absolute child of a flex container takes its
+   cross-axis position from align-self, so the ghost lands where the tabs sit. */
+.lyra-tabs__ghost {
+    position: absolute;
+    align-self: var(--pluto-tabs-tab-align, auto);
+    pointer-events: none;
+    border-radius: var(--pluto-border-radius-small);
+    background: var(--pluto-primary-z-20);
+    box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-primary-z-35);
+
+    &.lyra--direction-x {
+        width: var(--pluto-tabs-tab-min-width);
+        height: var(--pluto-tabs-tab-height, var(--pluto-height-small));
+    }
+
+    &.lyra--direction-y {
+        left: 0;
+        right: 0;
+        height: var(--pluto-tabs-tab-height, var(--pluto-height-small));
+    }
+}
+
+.lyra-tabs__tab {
+    transition: transform 0.15s ease;
+}
+
+.lyra-tabs__tab--hauled {
+    opacity: 0;
+    transition: none;
+}
+
+/* A drag starting on an idle editable name would select text instead of hauling the
+   tab. Non-selectable until it enters edit mode keeps the whole tab a drag handle. */
+.lyra-tabs__tab .lyra-text--editable:not([contenteditable="true"]) {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Contexts re-point the selected color; a focused tab re-points its own to primary,
+   which wins over any inherited value. */
+.lyra-tabs__selector > .lyra-tabs__tab {
+    color: var(--pluto-gray-l9);
+
+    .lyra-text {
+        color: var(--pluto-gray-l9);
+    }
+
+    &.lyra--selected {
+        color: var(
+            --pluto-tabs-selected-text-color,
+            var(--pluto-selected-subtle-color)
+        );
+
+        .lyra-text {
+            color: var(
+                --pluto-tabs-selected-text-color,
+                var(--pluto-selected-subtle-color)
+            );
+        }
+
+        &.lyra--alt-color {
+            --pluto-tabs-selected-text-color: var(--pluto-primary-z);
+
+            > .lyra-icon {
+                color: var(--pluto-primary-z);
+            }
+        }
+    }
+}
+
+.lyra-tabs__selector--default {
+    .lyra-tabs__tab {
+        border: none;
+        padding: 0;
+        position: relative;
+        transition:
+            background 0.15s ease-in-out,
+            transform 0.15s ease;
+
+        &:not(:has(.lyra-text)) {
+            padding: 0 3rem;
+        }
+
+        .lyra-text {
+            margin: 0 2rem;
+            padding: 0 0.25rem;
+        }
+
+        > .lyra-icon {
+            flex-shrink: 0;
+            margin-left: 1.5rem;
+            margin-right: 1rem;
+            color: var(--pluto-gray-l9);
+            transition: opacity 0.1s ease-in-out;
+        }
+
+        &:not(.lyra--selected) {
+            &:hover {
+                background: var(--pluto-fill-hover);
+            }
+
+            &:active:not(:has(.lyra-tabs__close:active)) {
+                background: var(--pluto-fill-press);
+            }
+        }
+
+        /* A borderless tab draws its selected border as a ring. */
+        &.lyra--selected {
+            box-shadow: inset 0 0 0 var(--pluto-border-width)
+                var(--pluto-selected-subtle-border-color);
+
+            &.lyra--alt-color {
+                box-shadow: inset 0 0 0 var(--pluto-border-width)
+                    var(--pluto-selected-border-color);
+            }
+        }
+
+        &:has(> .lyra-icon) .lyra-text {
+            margin-left: 0;
+        }
+
+        &:has([contenteditable="true"]) .lyra-tabs__close {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        &:hover:has(.lyra-tabs__close):not(:has([contenteditable="true"]))
+            > .lyra-icon {
+            opacity: 0;
+        }
+    }
+
+    &.lyra--direction-x {
+        padding: 0 0.75rem;
+
+        .lyra-tabs__tab {
+            min-height: 0;
+            height: var(--pluto-tabs-tab-height, var(--pluto-height-small));
+            align-self: var(--pluto-tabs-tab-align, auto);
+            font-weight: 450;
+        }
+
+        /* A small strip's tabs are otherwise flush with the scrollport, and
+           WebKit snaps the masked strip's layer to whole pixels, eating a flush
+           tab's bottom border. The shorter tab leaves the clip half a pixel of
+           slack per edge. */
+        &.lyra--height-small {
+            --pluto-tabs-tab-height: calc(var(--pluto-height-small) - 1px);
+        }
+    }
+
+    &.lyra--direction-y {
+        height: 100%;
+        padding: 0.75rem 0.5rem;
+    }
+}
+
+/* A selected default, chip, or text tab fills in the subtle tier, outranking the
+   control-tier default. A focused one keeps the control tier. */
+:is(
+        .lyra-tabs__selector--default,
+        .lyra-tabs__selector--chip,
+        .lyra-tabs__selector--text
+    )
+    .lyra-tabs__tab.lyra--selected {
+    --pluto-bg: var(--pluto-selected-subtle-bg);
+    --pluto-hover-bg: var(--pluto-selected-subtle-hover-bg);
+    --pluto-active-bg: var(--pluto-selected-subtle-active-bg);
+
+    &.lyra--alt-color {
+        --pluto-bg: var(--pluto-selected-bg);
+        --pluto-hover-bg: var(--pluto-selected-hover-bg);
+        --pluto-active-bg: var(--pluto-selected-active-bg);
+    }
+}
+
+/* A text tab keeps the height its size gives it, with an even gap between its icon and
+   its name. Its icon keeps the small text size. */
+.lyra-tabs__selector--text {
+    --pluto-tabs-selected-text-color: var(--pluto-text-color);
+
+    &.lyra--direction-x {
+        padding: 0 0.75rem;
+
+        .lyra-tabs__tab {
+            gap: 1rem;
+        }
+    }
+
+    .lyra-tabs__tab {
+        padding: 0 1.5rem;
+
+        & > .lyra-icon {
+            flex-shrink: 0;
+            color: var(--pluto-gray-l9);
+            font-size: var(--pluto-small-size);
+        }
+
+        &.lyra--selected {
+            box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-gray-l6);
+        }
+    }
+}
+
+:is(.lyra-tabs__selector--pill, .lyra-tabs__selector--chip) .lyra-tabs__tab {
+    padding: 0 2rem;
+    transition:
+        background 0.15s ease-in-out,
+        border-color 0.15s ease-in-out,
+        transform 0.15s ease;
+
+    & > .lyra-icon {
+        flex-shrink: 0;
+        margin-right: 1rem;
+        color: var(--pluto-gray-l9);
+    }
+
+    &.lyra--selected > .lyra-icon {
+        color: var(--pluto-tabs-selected-text-color, var(--pluto-gray-l11));
+    }
+}
+
+.lyra-tabs__selector--pill .lyra-tabs__tab:not(.lyra--selected) {
+    border-color: var(--pluto-gray-l5);
+
+    --pluto-bg: var(--pluto-gray-l4);
+}
+
+.lyra-tabs__selector--pill .lyra-tabs__tab.lyra--selected {
+    --pluto-bg: var(--pluto-fill-rest);
+    --pluto-hover-bg: var(--pluto-fill-hover);
+    --pluto-active-bg: var(--pluto-fill-press);
+    --pluto-border-color: var(--pluto-gray-l7);
+    --pluto-hover-border-color: var(--pluto-gray-l8);
+    --pluto-active-border-color: var(--pluto-gray-l8);
+}
+
+/* An unselected chip rests on a low fill with a quiet outline, so it reads as a
+   tab while only the selected chip draws the eye. */
+.lyra-tabs__selector--chip .lyra-tabs__tab:not(.lyra--selected) {
+    --pluto-bg: var(--pluto-gray-l2);
+    --pluto-border-color: var(--pluto-gray-l4);
+    --pluto-hover-border-color: var(--pluto-gray-l6);
+    --pluto-active-border-color: var(--pluto-gray-l6);
+}
+
+.lyra-tabs__selector--chip .lyra-tabs__tab.lyra--selected {
+    --pluto-border-color: var(--pluto-selected-subtle-border-color);
+    --pluto-hover-border-color: var(--pluto-selected-subtle-border-color);
+    --pluto-active-border-color: var(--pluto-selected-subtle-border-color);
+
+    &.lyra--alt-color {
+        --pluto-border-color: var(--pluto-selected-border-color);
+        --pluto-hover-border-color: var(--pluto-selected-border-color);
+        --pluto-active-border-color: var(--pluto-selected-border-color);
+    }
+}
+
+/* A warning-status name (a deleted resource's corpse) escalates to the whole tab. */
+.lyra-tabs__selector > .lyra-tabs__tab:has(.lyra-text.lyra--status-warning) {
+    .lyra-text,
+    > .lyra-icon {
+        /* stylelint-disable-next-line declaration-no-important -- outranks the selected
+           and focused text tiers above */
+        color: var(--pluto-warning-z) !important;
+    }
+
+    &.lyra--selected {
+        --pluto-tabs-warning-bg: color-mix(
+            in srgb,
+            var(--pluto-warning-z) 15%,
+            var(--pluto-gray-l1)
+        );
+        --pluto-bg: var(--pluto-tabs-warning-bg);
+        --pluto-hover-bg: var(--pluto-tabs-warning-bg);
+        --pluto-active-bg: color-mix(
+            in srgb,
+            var(--pluto-warning-z) 20%,
+            var(--pluto-gray-l1)
+        );
+
+        box-shadow: inset 0 0 0 var(--pluto-border-width)
+            color-mix(in srgb, var(--pluto-warning-z) 65%, var(--pluto-gray-l1));
+    }
+}

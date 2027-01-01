@@ -1,0 +1,134 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <utility>
+#include <vector>
+
+#include "driver/common/factory.h"
+#include "driver/ni/daqmx/prod.h"
+#include "driver/ni/hardware/hardware.h"
+#include "driver/ni/ni.h"
+#include "driver/ni/read_task.h"
+#include "driver/ni/resources.h"
+#include "driver/ni/scan_task.h"
+#include "driver/ni/store.h"
+#include "driver/ni/syscfg/prod.h"
+#include "driver/ni/write_task.h"
+
+namespace driver::ni {
+Factory::Factory(
+    x::lib::Lazy<daqmx::SugaredAPI>::Loader load_dmx,
+    x::lib::Lazy<syscfg::SugaredAPI>::Loader load_syscfg,
+    std::shared_ptr<x::thread::rt::Manager> rt_manager,
+    const common::TimingConfig timing_cfg
+):
+    dmx(std::make_shared<x::lib::Lazy<daqmx::SugaredAPI>>(std::move(load_dmx))),
+    syscfg(std::make_shared<x::lib::Lazy<syscfg::SugaredAPI>>(std::move(load_syscfg))),
+    rt_manager(std::move(rt_manager)),
+    timing_cfg(timing_cfg) {}
+
+std::unique_ptr<Factory> Factory::create(
+    std::shared_ptr<x::thread::rt::Manager> rt_manager,
+    const common::TimingConfig timing_cfg
+) {
+    return std::make_unique<Factory>(
+        []() -> std::pair<std::shared_ptr<daqmx::SugaredAPI>, x::errors::Error> {
+            auto [dmx, err] = daqmx::ProdAPI::load();
+            if (err) return {nullptr, err};
+            return {std::make_shared<daqmx::SugaredAPI>(dmx), x::errors::NIL};
+        },
+        []() -> std::pair<std::shared_ptr<syscfg::SugaredAPI>, x::errors::Error> {
+            auto [syscfg, err] = syscfg::ProdAPI::load();
+            if (err) return {nullptr, err};
+            return {std::make_shared<syscfg::SugaredAPI>(syscfg), x::errors::NIL};
+        },
+        std::move(rt_manager),
+        timing_cfg
+    );
+}
+
+std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task,
+    const std::string &cmd_key,
+    x::breaker::Breaker &cancel
+) {
+    if (!task.type.starts_with(INTEGRATION_NAME)) return {nullptr, false};
+    std::pair<common::ConfigureResult, x::errors::Error> res;
+    if (task.type == SCAN_TASK_TYPE)
+        res = configure_scan(ctx, task);
+    else if (task.type == ANALOG_READ_TASK_TYPE)
+        res = configure<
+            hardware::daqmx::AnalogReader,
+            ReadTaskConfig,
+            ReadTaskSource<double>,
+            common::ReadTask>(ctx, task);
+    else if (task.type == DIGITAL_READ_TASK_TYPE)
+        res = configure<
+            hardware::daqmx::DigitalReader,
+            ReadTaskConfig,
+            ReadTaskSource<uint8_t>,
+            common::ReadTask>(ctx, task);
+    else if (task.type == COUNTER_READ_TASK_TYPE)
+        res = configure<
+            hardware::daqmx::CounterReader,
+            ReadTaskConfig,
+            ReadTaskSource<double>,
+            common::ReadTask>(ctx, task);
+    else if (task.type == ANALOG_WRITE_TASK_TYPE)
+        res = configure<
+            hardware::daqmx::AnalogWriter,
+            WriteTaskConfig,
+            WriteTaskSink<double>,
+            common::WriteTask>(ctx, task, this->rt_manager, task, this->outputs);
+    else if (task.type == DIGITAL_WRITE_TASK_TYPE)
+        res = configure<
+            hardware::daqmx::DigitalWriter,
+            WriteTaskConfig,
+            WriteTaskSink<uint8_t>,
+            common::WriteTask>(ctx, task, this->rt_manager, task, this->outputs);
+    return common::handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
+}
+
+std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
+Factory::configure_initial_tasks(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::rack::Rack &rack,
+    x::breaker::Breaker &cancel
+) {
+    return common::configure_initial_factory_tasks(
+        this,
+        ctx,
+        rack,
+        "NI Scanner",
+        SCAN_TASK_TYPE,
+        INTEGRATION_NAME,
+        cancel
+    );
+}
+
+std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task
+) {
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &cfg) {
+        return std::make_unique<Scanner>(
+            this->syscfg,
+            this->dmx,
+            cfg,
+            task,
+            std::make_unique<Resources>(
+                std::make_unique<ChassisStore>(ctx->client),
+                std::make_unique<DeviceStore>(ctx->client),
+                task.rack.value()
+            )
+        );
+    });
+}
+}

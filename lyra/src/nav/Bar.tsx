@@ -1,0 +1,101 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/nav/Bar.css";
+
+import { direction, location } from "@synnaxlabs/x";
+import type { FunctionComponent, ReactElement } from "react";
+
+import { CSS } from "@/css";
+import { Flex } from "@/flex";
+
+export interface BarProps extends Omit<Flex.BoxProps, "direction" | "size" | "ref"> {
+  location?: location.Crude;
+  size?: string | number;
+  bordered?: boolean;
+}
+
+const BaseBar = ({
+  location: propsLoc = "left",
+  size = "9rem",
+  className,
+  style: propsStyle,
+  bordered = false,
+  ...rest
+}: BarProps): ReactElement => {
+  const loc = location.construct(propsLoc);
+  const dir = location.direction(loc);
+  const oppositeDir = direction.swap(dir);
+  const dimension = direction.dimension(dir);
+  const style = { [dimension]: size, ...propsStyle };
+  return (
+    <Flex.Box
+      className={CSS.cls(
+        CSS.B("navbar"),
+        bordered && CSS.bordered(location.swap(loc)),
+        CSS.dir(oppositeDir),
+        CSS.loc(loc),
+        className,
+      )}
+      direction={oppositeDir}
+      style={style}
+      align="center"
+      empty
+      {...rest}
+    />
+  );
+};
+
+export interface BarContentProps extends Omit<Flex.BoxProps<"div">, "ref"> {}
+
+const createContent =
+  (
+    pos: location.Alignment | "" | "absolute-center",
+  ): FunctionComponent<BarContentProps> =>
+  ({ bordered = false, className, ...rest }: BarContentProps): ReactElement => (
+    <Flex.Box
+      className={CSS.cls(
+        CSS.BE("navbar", "content"),
+        pos === "absolute-center" ? CSS.M(pos) : CSS.align(pos),
+        pos !== "" && pos !== "absolute-center" && bordered && CSS.bordered(pos),
+        className,
+      )}
+      align="center"
+      {...rest}
+    />
+  );
+
+type BaseBarType = typeof BaseBar;
+
+const Start = createContent("start");
+Start.displayName = "NavbarStart";
+const End = createContent("end");
+End.displayName = "NavbarEnd";
+const Center = createContent("center");
+Center.displayName = "NavbarCenter";
+const Content = createContent("");
+Content.displayName = "NavbarContent";
+const AbsoluteCenter = createContent("absolute-center");
+AbsoluteCenter.displayName = "NavbarAbsoluteCenter";
+
+export interface BarType extends BaseBarType {
+  Start: typeof Start;
+  Center: typeof Center;
+  End: typeof End;
+  AbsoluteCenter: typeof AbsoluteCenter;
+  Content: typeof Content;
+}
+
+export const Bar = BaseBar as BarType;
+
+Bar.Start = Start;
+Bar.Center = Center;
+Bar.End = End;
+Bar.AbsoluteCenter = AbsoluteCenter;
+Bar.Content = Content;

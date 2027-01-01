@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-log-toolbar {
+    height: 100%;
+
+    .console-log-toolbar__actions {
+        width: 72px;
+    }
+
+    .console-log__toolbar-properties {
+        padding: 2rem;
+        gap: 5rem;
+
+        .console-log__timestamp-precision {
+            width: 90px;
+        }
+    }
+
+    /* Rows share the column tracks, so a control starts at one x in every row. */
+    .console-log__toolbar-channels {
+        display: grid;
+        grid-template-columns: 1fr auto 20rem auto;
+        align-content: start;
+        padding: 2rem calc(1rem - var(--pluto-scrollbar-width)) 2rem 1rem;
+        overflow: auto var(--pluto-scrollbar-overflow);
+        container-type: inline-size;
+
+        .console-log__channel-row,
+        .console-log__add-channel-row {
+            grid-column: 1 / -1;
+            padding: 0.25rem 3rem 0.25rem 1rem;
+            min-height: unset;
+        }
+
+        .console-log__channel-row {
+            display: grid;
+            grid-template-columns: subgrid;
+
+            /* The color swatch. A row without numeric or timestamp fields leaves
+             * their cells empty. */
+            > :last-child {
+                grid-column: 4;
+            }
+        }
+
+        /* A share of the toolbar, so every selector has the same width. */
+        .console-log__channel-select {
+            flex: 0 0 clamp(150px, 40cqi, 400px);
+            overflow: hidden;
+        }
+
+        .console-log__channel-alias {
+            flex: 1;
+            min-width: 0;
+            max-width: 200px;
+            overflow: hidden;
+        }
+
+        .console-log__channel-precision {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .console-log__channel-tz {
+            justify-self: start;
+        }
+    }
+}

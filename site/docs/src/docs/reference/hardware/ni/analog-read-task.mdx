@@ -1,0 +1,853 @@
+---
+title: "NI analog read task"
+description:
+  "Read voltages, currents, temperatures, and other sensor signals from NI devices into
+  channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Fragment } from "react";
+import { Channel } from "@/components/channel";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+An NI analog read task reads the analog inputs of NI devices into channels. Each channel
+has a type, such as voltage, current, thermocouple, or bridge, and NI-DAQmx converts the
+signal to the units of that type. For example, one task can record pressure transducers
+on an NI 9205 and thermocouples on an NI 9211 in the same chassis.
+
+Before you start, you need
+[configured devices](/reference/hardware/ni/configure-device).
+
+<Divider.Divider x />
+
+## Channels and timing
+
+Each channel reads one port of one device. A task can use the modules of one chassis,
+and all of them must be on the same Driver. The task samples every channel on the device
+clock, at the **Sample rate**. See [timing](/reference/hardware/tasks#timing).
+
+Only one running task can use the analog inputs of a module. A second task on the same
+module fails to start with an NI-DAQmx error that says the resource is reserved.
+
+<Divider.Divider x />
+
+## Create an NI analog read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click a device and select **Create analog read task**.
+   To read several devices in one task, select them first. The Console configures each
+   device that is not configured yet.
+2. Set **Sample rate** and **Stream rate**.
+3. The task starts with one channel on each device. To add more, click **Add channel**,
+   or select **Ports** above the channel list and click a free port. See
+   [ports](/reference/hardware/tasks#ports).
+4. Select a channel. In **Source**, select the **Device**, then click a port in the
+   **Port** grid.
+5. In **Signal**, select the **Channel type**, then set its fields. The list shows only
+   the types that the port takes. See the [channel reference](#channel-reference).
+6. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `dev1`, port 0 gives
+`dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`.
+
+<Video
+  id="hardware/ni/analog-read-task"
+  label="Create and start an NI analog read task"
+/>
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
+
+```python
+import synnax as sy
+from synnax import ni
+from x import spatial
+
+dev = client.ni.devices.retrieve(key="<device key>")
+pressure = client.channels.create(name="tank_pressure", data_type=sy.DataType.FLOAT32)
+
+task = ni.AnalogReadTask(
+    name="Tank sensors",
+    sample_rate=1000,
+    stream_rate=25,
+    channels=[
+        ni.AIVoltageChannel(
+            port=0,
+            range=spatial.ClosedBounds(lower=-10, upper=10),
+            channel=pressure.key,
+            device=dev.key,
+        ),
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+Python puts the task on the Driver of the devices that its channels use. All the devices
+must be on the same Driver.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
+
+```typescript
+import { ni } from "@synnaxlabs/client";
+
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
+const pressure = await client.channels.create({
+  name: "tank_pressure",
+  dataType: "float32",
+});
+
+const task = await client.tasks.configure({
+  name: "Tank sensors",
+  rack: dev.rack,
+  type: "ni_analog_read",
+  config: ni.analogReadConfigZ.parse({
+    sampleRate: 1000,
+    streamRate: 25,
+    channels: [
+      {
+        type: "ai_voltage",
+        device: dev.key,
+        port: 0,
+        range: { lower: -10, upper: 10 },
+        channel: pressure.key,
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Tare channels
+
+Tare sets the current value of a channel to zero. The task must be running.
+
+1. In the channel list, click **Tare** on a channel. To tare several channels, select
+   them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                                    |
+| ---------------------- | ------- | ------------------------------------------------------------------------ |
+| `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console. Each device has a minimum.            |
+| `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                             |
+
+<Divider.Divider x />
+
+## Channel settings
+
+### Range
+
+NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
+The range is in the unit of the raw reading, such as volts, also when the channel has a
+[scale](#scale). The Console checks the range of **Voltage** channels, and of
+**Current** channels whose shunt is not **External**, against the input ranges that the
+device reports.
+
+A **Voltage** or **Current** channel also shows a menu of the input ranges that the
+device reports, such as **±10 V**, beside **Range**. Select a range to set the minimum
+and the maximum to it. The menu shows **Custom** when the range matches none of them. A
+**Current** channel whose shunt is **External** does not show the menu.
+
+The default range in code is `0` to `1`. In the Console, a new **Voltage** channel
+starts at the widest input range of the device, or ±10 V when the device reports none. A
+channel changed to **Current** gets the widest current range of the device. A channel
+changed to a temperature type gets 0 to 100 °C, converted to its units.
+
+### Terminal configuration
+
+Select the configuration that matches the wiring of the sensor:
+
+| Console option              | Code value    | Use when                                                          |
+| --------------------------- | ------------- | ----------------------------------------------------------------- |
+| Default                     | `Cfg_Default` | You want what the port gives, such as **Default (Differential)**. |
+| Differential                | `Diff`        | The source is grounded, the signal is small, or wires are long.   |
+| Referenced single ended     | `RSE`         | The source floats, such as a battery. Measures against AI GND.    |
+| Non-referenced single ended | `NRSE`        | The source is grounded and you need more channels. Uses AI SENSE. |
+| Pseudo-Differential         | `PseudoDiff`  | The module is a dynamic signal module, such as for IEPE sensors.  |
+
+On E, M, and X Series devices and the NI 9204, 9205, and 9206, a differential channel on
+`ai0` also takes `ai8`. On the NI USB-6001, 6002, 6003, 6008, and 6009, it takes `ai4`.
+For a floating source in **Differential** or **NRSE**, connect bias resistors from the
+negative input to AI GND. See NI's
+[field wiring guide](https://www.ni.com/en/shop/data-acquisition/measurement-fundamentals/field-wiring-and-noise-considerations-for-analog-signals.html).
+
+<Note.Note variant="warning">
+
+Do not use **Referenced single ended** with a grounded source: it makes a ground loop.
+
+</Note.Note>
+
+<Divider.Divider x />
+
+## Channel reference
+
+Every channel has a `channel`, the Synnax channel that records the value, a `device`,
+the key of the device, and a `port`. The built-in temperature sensor has no port.
+
+The **Notes** column lists the values that code uses, such as `MetersPerSecondSquared`.
+The Console shows the same values as symbols, such as m/s². Every type also has a
+[`scale`](#scale).
+
+<Channel.Types>
+
+<Channel.Type
+  name="Voltage"
+  type="ai_voltage"
+  group="Electrical"
+  python="AIVoltageChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga94c83a5df8579b4164e638018b7ee89f.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Reads a voltage.
+
+| Field             | Default         | Notes                                                  |
+| ----------------- | --------------- | ------------------------------------------------------ |
+| `range`           | `0` to `1`      | In volts.                                              |
+| `terminal_config` | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Voltage RMS"
+  type="ai_voltage_rms"
+  group="Electrical"
+  python="AIVoltageRMSChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gae3c40696c94f896a2c60784e3baf3905.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Reads the RMS value of a voltage.
+
+| Field             | Default         | Notes                                                  |
+| ----------------- | --------------- | ------------------------------------------------------ |
+| `range`           | `0` to `1`      | In volts.                                              |
+| `terminal_config` | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Voltage with excitation"
+  type="ai_voltage_with_excit"
+  group="Electrical"
+  python="AIVoltageWithExcitChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga12a57904c16ebc47c62a788f5435ca0a.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Reads a voltage from a sensor that needs voltage excitation. The value can be scaled by
+the excitation.
+
+| Field                  | Default         | Notes                                                  |
+| ---------------------- | --------------- | ------------------------------------------------------ |
+| `range`                | `0` to `1`      | In volts.                                              |
+| `terminal_config`      | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+| `bridge_config`        | `"FullBridge"`  | `FullBridge`, `HalfBridge`, `QuarterBridge`.           |
+| `voltage_excit_source` | `"Internal"`    | `Internal`, `External`, `None`.                        |
+| `voltage_excit_val`    | `0`             | In volts.                                              |
+| `scaled_by_excitation` | `false`         | Scale the reading by the excitation voltage.           |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Current"
+  type="ai_current"
+  group="Electrical"
+  python="AICurrentChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gadc9361c4cad612aeae3abe022076f5eb.html" }}
+>
+  <Icon.Units.Current slot="icon" />
+
+Reads a current through a shunt resistor.
+
+| Field                    | Default         | Notes                                                  |
+| ------------------------ | --------------- | ------------------------------------------------------ |
+| `range`                  | `0` to `1`      | In amps.                                               |
+| `terminal_config`        | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+| `shunt_resistor_loc`     | `"Default"`     | `Default`, `Internal`, `External`.                     |
+| `ext_shunt_resistor_val` | `1`             | In ohms.                                               |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Current RMS"
+  type="ai_current_rms"
+  group="Electrical"
+  python="AICurrentRMSChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaef068e8b2360f0164842a72fd44f5374.html" }}
+>
+  <Icon.Units.Current slot="icon" />
+
+Reads the RMS value of a current through a shunt resistor.
+
+| Field                    | Default         | Notes                                                  |
+| ------------------------ | --------------- | ------------------------------------------------------ |
+| `range`                  | `0` to `1`      | In amps.                                               |
+| `terminal_config`        | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+| `shunt_resistor_loc`     | `"Default"`     | `Default`, `Internal`, `External`.                     |
+| `ext_shunt_resistor_val` | `1`             | In ohms.                                               |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Charge"
+  type="ai_charge"
+  group="Electrical"
+  python="AIChargeChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga4e2aeb0cb00398ba8f132c5407ea5d58.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Reads a raw charge.
+
+| Field             | Default         | Notes                                                  |
+| ----------------- | --------------- | ------------------------------------------------------ |
+| `range`           | `0` to `1`      | In `units`.                                            |
+| `terminal_config` | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+| `units`           | `"Coulombs"`    | `Coulombs`, `PicoCoulombs`.                            |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Resistance"
+  type="ai_resistance"
+  group="Electrical"
+  python="AIResistanceChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaa8454a1de839ded8669cce2b4b25cca4.html" }}
+>
+  <Icon.Units.Resistance slot="icon" />
+
+Reads a resistance, with current excitation.
+
+| Field                  | Default      | Notes                           |
+| ---------------------- | ------------ | ------------------------------- |
+| `range`                | `0` to `1`   | In ohms.                        |
+| `resistance_config`    | `"2Wire"`    | `2Wire`, `3Wire`, `4Wire`.      |
+| `current_excit_source` | `"Internal"` | `Internal`, `External`, `None`. |
+| `current_excit_val`    | `0`          | In amps.                        |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Frequency voltage"
+  type="ai_freq_voltage"
+  group="Electrical"
+  python="AIFreqVoltageChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gacfae87d4bb8abd35f8794543302fca06.html" }}
+>
+  <Icon.Units.Voltage slot="icon" />
+
+Reads the frequency of a voltage signal. A cycle counts each time the signal crosses the
+threshold level.
+
+| Field             | Default    | Notes                                      |
+| ----------------- | ---------- | ------------------------------------------ |
+| `range`           | `0` to `1` | In hertz.                                  |
+| `threshold_level` | `0`        | Voltage level at which a cycle is counted. |
+| `hysteresis`      | `0`        | In volts.                                  |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Thermocouple"
+  type="ai_thermocouple"
+  group="Temperature"
+  python="AIThermocoupleChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gab4d78206aa204316fecb740a123b38f7.html" }}
+>
+  <Icon.Units.Temperature slot="icon" />
+
+Reads temperature from a thermocouple, with cold-junction compensation (CJC).
+
+| Field               | Default     | Notes                                                                                  |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------- |
+| `range`             | `0` to `1`  | In `units`.                                                                            |
+| `units`             | `"DegC"`    | `DegC`, `DegF`, `Kelvins`, `DegR`.                                                     |
+| `thermocouple_type` | `"J"`       | `J`, `K`, `N`, `R`, `S`, `T`, `B`, `E`.                                                |
+| `cjc.source`        | `"builtin"` | `builtin`, `const_val`, or `chan`.                                                     |
+| `cjc.val`           | `0`         | The CJC temperature, for `const_val`.                                                  |
+| `cjc.port`          | `0`         | For `chan`: the position, from 0, of the CJC channel in the task, not a physical port. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="RTD"
+  type="ai_rtd"
+  group="Temperature"
+  python="AIRTDChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga3111dddf4f6eef35801096d09db7d574.html" }}
+>
+  <Icon.Units.Temperature slot="icon" />
+
+Reads temperature from an RTD.
+
+| Field                  | Default      | Notes                                                       |
+| ---------------------- | ------------ | ----------------------------------------------------------- |
+| `range`                | `0` to `1`   | In `units`.                                                 |
+| `units`                | `"DegC"`     | `DegC`, `DegF`, `Kelvins`, `DegR`.                          |
+| `rtd_type`             | `"Pt3750"`   | `Pt3750`, `Pt3851`, `Pt3911`, `Pt3916`, `Pt3920`, `Pt3928`. |
+| `r0`                   | `0`          | **R0 resistance** in the Console. At 0 °C, in ohms.         |
+| `resistance_config`    | `"2Wire"`    | `2Wire`, `3Wire`, `4Wire`.                                  |
+| `current_excit_source` | `"Internal"` | `Internal`, `External`, `None`.                             |
+| `current_excit_val`    | `0`          | In amps.                                                    |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Thermistor current excitation"
+  type="ai_thermistor_iex"
+  group="Temperature"
+  python="AIThermistorIExChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaf7dc57c48b676e22c788574fecb4f512.html" }}
+>
+  <Icon.Units.Temperature slot="icon" />
+
+Reads temperature from a thermistor with current excitation.
+
+| Field                  | Default      | Notes                                |
+| ---------------------- | ------------ | ------------------------------------ |
+| `range`                | `0` to `1`   | In `units`.                          |
+| `units`                | `"DegC"`     | `DegC`, `DegF`, `Kelvins`, `DegR`.   |
+| `resistance_config`    | `"2Wire"`    | `2Wire`, `3Wire`, `4Wire`.           |
+| `current_excit_source` | `"Internal"` | `Internal`, `External`, `None`.      |
+| `current_excit_val`    | `0`          | In amps.                             |
+| `a`                    | `0`          | **Steinhart-Hart A** in the Console. |
+| `b`                    | `0`          | **Steinhart-Hart B** in the Console. |
+| `c`                    | `0`          | **Steinhart-Hart C** in the Console. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Thermistor voltage excitation"
+  type="ai_thermistor_vex"
+  group="Temperature"
+  python="AIThermistorVExChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga79514ce1961338c419f0d6e1157e7b83.html" }}
+>
+  <Icon.Units.Temperature slot="icon" />
+
+Reads temperature from a thermistor with voltage excitation.
+
+| Field                  | Default      | Notes                                           |
+| ---------------------- | ------------ | ----------------------------------------------- |
+| `range`                | `0` to `1`   | In `units`.                                     |
+| `units`                | `"DegC"`     | `DegC`, `DegF`, `Kelvins`, `DegR`.              |
+| `resistance_config`    | `"2Wire"`    | `2Wire`, `3Wire`, `4Wire`.                      |
+| `voltage_excit_source` | `"Internal"` | `Internal`, `External`, `None`.                 |
+| `voltage_excit_val`    | `0`          | In volts.                                       |
+| `a`                    | `0`          | **Steinhart-Hart A** in the Console.            |
+| `b`                    | `0`          | **Steinhart-Hart B** in the Console.            |
+| `c`                    | `0`          | **Steinhart-Hart C** in the Console.            |
+| `r1`                   | `0`          | **Reference resistor** in the Console. In ohms. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Temperature built-in sensor"
+  type="ai_temp_builtin"
+  group="Temperature"
+  python="AITempBuiltinChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaaa6a97a78f05458c86bb1c1b86ed2781.html" }}
+>
+  <Icon.Units.Temperature slot="icon" />
+
+Reads the temperature of the built-in sensor of the device.
+
+| Field   | Default  | Notes                              |
+| ------- | -------- | ---------------------------------- |
+| `units` | `"DegC"` | `DegC`, `DegF`, `Kelvins`, `DegR`. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Bridge (load cell, pressure, torque)"
+  type="ai_bridge"
+  group="Bridge"
+  python="AIBridgeChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gab4d2a28bcc4212e7787808315471db67.html" }}
+>
+  <Icon.Bridge slot="icon" />
+
+Reads a bridge-based sensor, such as a load cell, a pressure sensor, or a torque sensor,
+as the ratio of its output voltage to the excitation voltage. To get a force, a
+pressure, or a torque, give the channel a [scale](#scale) with the numbers from the
+calibration sheet of the sensor.
+
+| Field                       | Default           | Notes                                        |
+| --------------------------- | ----------------- | -------------------------------------------- |
+| `range`                     | `0` to `1`        | In `units`.                                  |
+| `units`                     | `"mVoltsPerVolt"` | `mVoltsPerVolt`, `VoltsPerVolt`.             |
+| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
+| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.              |
+| `voltage_excit_val`         | `0`               | In volts.                                    |
+| `nominal_bridge_resistance` | `1`               | In ohms.                                     |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Strain gauge"
+  type="ai_strain_gauge"
+  group="Bridge"
+  python="AIStrainGaugeChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gab03c96b23cedb809011edc2df6fbef3e.html" }}
+>
+  <Icon.Units.Strain slot="icon" />
+
+Reads strain from a strain gauge.
+
+| Field                     | Default         | Notes                                                                                                               |
+| ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `range`                   | `0` to `1`      | As strain, with no unit.                                                                                            |
+| `strain_config`           | `"FullBridgeI"` | `FullBridgeI`, `FullBridgeII`, `FullBridgeIII`, `HalfBridgeI`, `HalfBridgeII`, `QuarterBridgeI`, `QuarterBridgeII`. |
+| `voltage_excit_source`    | `"Internal"`    | `Internal`, `External`, `None`.                                                                                     |
+| `voltage_excit_val`       | `0`             | In volts.                                                                                                           |
+| `gage_factor`             | `0`             |                                                                                                                     |
+| `initial_bridge_voltage`  | `0`             |                                                                                                                     |
+| `nominal_gage_resistance` | `0`             | In ohms.                                                                                                            |
+| `poisson_ratio`           | `0`             |                                                                                                                     |
+| `lead_wire_resistance`    | `0`             | In ohms.                                                                                                            |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Accelerometer"
+  type="ai_accel"
+  group="Vibration and sound"
+  python="AIAccelChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gafb775e5a6d567ec88f38192356b47eaf.html" }}
+>
+  <Icon.Units.Acceleration slot="icon" />
+
+Reads acceleration from an IEPE accelerometer.
+
+| Field                  | Default         | Notes                                                    |
+| ---------------------- | --------------- | -------------------------------------------------------- |
+| `range`                | `0` to `1`      | In `units`.                                              |
+| `terminal_config`      | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration).   |
+| `sensitivity`          | `0`             |                                                          |
+| `sensitivity_units`    | `"mVoltsPerG"`  | The units of `sensitivity`: `mVoltsPerG`, `VoltsPerG`.   |
+| `units`                | `"g"`           | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`. |
+| `current_excit_source` | `"Internal"`    | `Internal`, `External`, `None`.                          |
+| `current_excit_val`    | `0`             | In amps.                                                 |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Accelerometer 4-wire DC voltage"
+  type="ai_accel_4_wire_dc_voltage"
+  group="Vibration and sound"
+  python="AIAccel4WireDCVoltageChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaf3c2e5588e3464f607734acd27d52f79.html" }}
+>
+  <Icon.Units.Acceleration slot="icon" />
+
+Reads acceleration from a 4-wire DC-voltage accelerometer.
+
+| Field                  | Default         | Notes                                                    |
+| ---------------------- | --------------- | -------------------------------------------------------- |
+| `range`                | `0` to `1`      | In `units`.                                              |
+| `terminal_config`      | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration).   |
+| `units`                | `"g"`           | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`. |
+| `sensitivity`          | `0`             |                                                          |
+| `sensitivity_units`    | `"mVoltsPerG"`  | The units of `sensitivity`: `mVoltsPerG`, `VoltsPerG`.   |
+| `voltage_excit_source` | `"Internal"`    | `Internal`, `External`, `None`.                          |
+| `voltage_excit_val`    | `0`             | In volts.                                                |
+| `scaled_by_excitation` | `false`         | Scale the reading by the excitation voltage.             |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Accelerometer charge"
+  type="ai_accel_charge"
+  group="Vibration and sound"
+  python="AIAccelChargeChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga5d74e4c3c40c2aaef12c5dab3d8f8277.html" }}
+>
+  <Icon.Units.Acceleration slot="icon" />
+
+Reads acceleration from a charge-mode accelerometer.
+
+| Field               | Default              | Notes                                                                                                                             |
+| ------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `range`             | `0` to `1`           | In `units`.                                                                                                                       |
+| `terminal_config`   | `"Cfg_Default"`      | See [terminal configuration](#terminal-configuration).                                                                            |
+| `units`             | `"g"`                | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`.                                                                          |
+| `sensitivity`       | `0`                  |                                                                                                                                   |
+| `sensitivity_units` | `"PicoCoulombsPerG"` | The units of `sensitivity`: `PicoCoulombsPerG`, `PicoCoulombsPerMetersPerSecondSquared`, `PicoCoulombsPerInchesPerSecondSquared`. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Velocity IEPE"
+  type="ai_velocity_iepe"
+  group="Vibration and sound"
+  python="AIVelocityIEPEChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga0256a5337cbe48c93b7450f39f27386e.html" }}
+>
+  <Icon.Units.Velocity slot="icon" />
+
+Reads velocity from an IEPE velocity sensor.
+
+| Field                  | Default                              | Notes                                                                                         |
+| ---------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `range`                | `0` to `1`                           | In `units`.                                                                                   |
+| `units`                | `"MetersPerSecond"`                  | `MetersPerSecond`, `InchesPerSecond`.                                                         |
+| `terminal_config`      | `"Cfg_Default"`                      | See [terminal configuration](#terminal-configuration).                                        |
+| `sensitivity`          | `0`                                  |                                                                                               |
+| `sensitivity_units`    | `"MillivoltsPerMillimeterPerSecond"` | The units of `sensitivity`: `MillivoltsPerMillimeterPerSecond`, `MilliVoltsPerInchPerSecond`. |
+| `current_excit_source` | `"Internal"`                         | `Internal`, `External`, `None`.                                                               |
+| `current_excit_val`    | `0`                                  | In amps.                                                                                      |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Force IEPE"
+  type="ai_force_iepe"
+  group="Force"
+  python="AIForceIEPEChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaa6ff3418553a70767e450e29bc380256.html" }}
+>
+  <Icon.Units.Force slot="icon" />
+
+Reads force from an IEPE force sensor.
+
+| Field                  | Default             | Notes                                                            |
+| ---------------------- | ------------------- | ---------------------------------------------------------------- |
+| `range`                | `0` to `1`          | In `units`.                                                      |
+| `terminal_config`      | `"Cfg_Default"`     | See [terminal configuration](#terminal-configuration).           |
+| `units`                | `"Newtons"`         | `Newtons` or `Pounds`.                                           |
+| `sensitivity`          | `0`                 |                                                                  |
+| `sensitivity_units`    | `"mVoltsPerNewton"` | The units of `sensitivity`: `mVoltsPerNewton`, `mVoltsPerPound`. |
+| `current_excit_source` | `"Internal"`        | `Internal`, `External`, `None`.                                  |
+| `current_excit_val`    | `0`                 | In amps.                                                         |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Microphone"
+  type="ai_microphone"
+  group="Vibration and sound"
+  python="AIMicrophoneChannel"
+  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga5853b2284aa81bf45003a815c092c46f.html" }}
+>
+  <Icon.Sound slot="icon" />
+
+Reads sound pressure from a microphone.
+
+| Field                  | Default         | Notes                                                  |
+| ---------------------- | --------------- | ------------------------------------------------------ |
+| `terminal_config`      | `"Cfg_Default"` | See [terminal configuration](#terminal-configuration). |
+| `mic_sensitivity`      | `0`             | In mV/Pa.                                              |
+| `max_snd_press_level`  | `0`             | In decibels, referenced to 20 µPa.                     |
+| `current_excit_source` | `"Internal"`    | `Internal`, `External`, `None`.                        |
+| `current_excit_val`    | `0`             | In amps.                                               |
+
+</Channel.Type>
+
+</Channel.Types>
+
+### Scale
+
+A [scale](/reference/hardware/scales) turns the raw reading of a channel into a scaled
+value, such as volts into psi. In the Console, pick it in the **Scaling** section of the
+channel. In code, set `scale` to its key.
+
+Every channel type can have a scale. It takes the raw reading in the unit of the channel
+type. For example, the scale of a **Voltage** channel takes volts, and the scale of a
+**Thermocouple** channel takes the temperature in its `units`. A channel can also
+[save its raw readings](/reference/hardware/scales#save-raw-readings).
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Device would run at ... Hz"}>
+<Problem.Cause>
+
+The device cannot sample at the **Sample rate**. It would run at the rate in the
+message, and Synnax would give the samples wrong timestamps.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set the **Sample rate** to the rate in the message, or to another rate that the device
+takes.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task does not start, with an error that says the resource is reserved."}>
+<Problem.Cause>
+
+Another running task uses the analog inputs of the same module.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or move its channels into this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Another channel uses ai3", "Another channel uses ai11, its negative input", "ai3 is the negative input of another channel"]}>
+<Problem.Cause>
+
+Two enabled channels use the same port of one device. A differential channel also uses
+the port of its negative input.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the port of one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device has no port ai3"}>
+<Problem.Cause>
+
+The channel uses a port that the device does not have. The Console checks the ports when
+it knows the port list of the device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Click a port in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ai3 does not take ... channels"}>
+<Problem.Cause>
+
+The port cannot read the channel type, such as a thermocouple on a voltage module.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a **Channel type** that the port takes, or move the channel to a port of another
+module.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ai3 does not take ..."}>
+<Problem.Cause>
+
+The port does not support the **Terminal configuration** of the channel, such as
+differential.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a terminal configuration that the port takes, or **Default**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["... samples at least ... Hz", "... samples at most ... Hz"]}>
+<Problem.Cause>
+
+The **Sample rate** is outside the rates of the device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the **Sample rate** to the rate in the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... may not sample ... channels faster than ... Hz"} severity="warning">
+<Problem.Cause>
+
+The device shares its maximum rate between its channels. A device with thermocouple
+channels also scans two more channels. The task can start, but the device can fail to
+keep up.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Sample rate**, or move channels to another module.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device argument of this task is removed..."}>
+<Problem.Cause>
+
+A Python task has a `device`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `device` on each channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The network cannot keep up with the stream rate."}>
+<Problem.Cause>
+
+The Driver cannot send the samples fast enough. The task shows "Failed to read data",
+with this text in the description.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Stream rate**, so that each batch holds more samples.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see
+[Configure an NI device](/reference/hardware/ni/configure-device#troubleshooting) and
+[Troubleshoot hardware](/reference/hardware/troubleshooting).

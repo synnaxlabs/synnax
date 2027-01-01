@@ -1,0 +1,87 @@
+{
+  "description": "A read ignores a now or random default, which only a send generates, so a missing value fails its field. A constant default still fills.",
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "at",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/at",
+            "type": "timestamp",
+            "time_format": "unix_ms",
+            "default": { "type": "now" }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "id",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/id",
+            "type": "uuid",
+            "default": { "type": "random" }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000003",
+            "name": "since",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/since",
+            "type": "timestamp",
+            "time_format": "unix_ms",
+            "default": { "type": "constant", "value": "1000000" }
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "uuid"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "data_type": "timestamp"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": {},
+      "message": "reading",
+      "samples": [null, null, 1000000],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": true,
+          "error": "field at: no value at /at: validation error"
+        },
+        {
+          "binding": 1,
+          "missing": true,
+          "error": "field id: no value at /id: validation error"
+        }
+      ]
+    },
+    {
+      "document": {
+        "at": 1700000000000,
+        "id": "6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90",
+        "since": 5
+      },
+      "message": "reading",
+      "samples": [1700000000000000000, "6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90", 5000000]
+    }
+  ]
+}

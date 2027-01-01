@@ -1,0 +1,122 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Fuzz - Go
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Weekly, Monday 3am UTC
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The proxy drops streams at times, so a failed fetch falls back to the source.
+env:
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  plan:
+    name: Plan the shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Plan the shards
+        id: plan
+        run: |
+          matrix=$(python3 .github/scripts/fuzz_shards.py matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: Fuzz (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: |
+            ${{ matrix.module }}/go.mod
+            ${{ matrix.module }}/go.sum
+
+      - name: Download the Go modules
+        run: .github/scripts/go_mod_download.sh ${{ matrix.module }}
+
+      # The module cache comes from an earlier run, and a download checks go.sum only
+      # for modules it fetches.
+      - name: Verify the Go module cache
+        working-directory: ${{ matrix.module }}
+        run: go mod verify
+
+      # A step timeout fails the job, so the relay reports it. A job timeout cancels the
+      # job, and the relay and the report skip a cancelled run. The 10 minutes left fit
+      # a cold module download and the crash upload.
+      - name: Fuzz
+        timeout-minutes: 35
+        working-directory: ${{ matrix.module }}
+        env:
+          MODULE: ${{ matrix.module }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+          FUZZTIME: ${{ matrix.fuzztime }}
+        # go test -fuzz takes one package and one target, so the loop runs the targets
+        # one at a time. A failed target does not stop the loop, so one run reports
+        # every failure.
+        run: |
+          targets=$(python3 "$GITHUB_WORKSPACE/.github/scripts/fuzz_shards.py" \
+            targets "$MODULE" "$SHARD" "$SHARDS")
+          failed=()
+          while read -r pkg target; do
+            echo "::group::Fuzzing $pkg $target"
+            go test "$pkg" -fuzz="^${target}$" -fuzztime="$FUZZTIME" -run='^$' \
+              || failed+=("$pkg $target")
+            echo "::endgroup::"
+          done <<< "$targets"
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf 'failed fuzz targets:\n'
+            printf '  %s\n' "${failed[@]}"
+            exit 1
+          fi
+
+      - name: Upload crash corpus
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashes-${{ matrix.artifact }}-${{ matrix.shard }}
+          path: ${{ matrix.module }}/**/testdata/fuzz/
+
+  relay-failure:
+    name: Relay the failure
+    needs: [plan, fuzz]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

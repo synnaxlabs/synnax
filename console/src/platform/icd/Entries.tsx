@@ -1,0 +1,412 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { bus, DisconnectedError, icd } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
+import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { Tree } from "@synnaxlabs/lyra/tree";
+import { ICD, Synnax } from "@synnaxlabs/pluto";
+import { deep, payload } from "@synnaxlabs/x";
+import { type ReactElement, type RefObject, useRef, useState } from "react";
+
+import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
+import { MessageLabel } from "@/platform/icd/Bindings";
+import {
+  AddField,
+  FieldDetails,
+  MessageDetails,
+  MessageMark,
+  MessageSections,
+  type MessageSectionsProps,
+} from "@/platform/icd/Details";
+import {
+  type FormatForm,
+  messagesOf,
+  useAddDisabledReason,
+  useFormats,
+  useMessages,
+  WithFormats,
+} from "@/platform/icd/Formats";
+import { MessageFormatField } from "@/platform/icd/MessageFormatField";
+import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
+import { messageOf, type Messages, scalesOf } from "@/platform/icd/read";
+import { Requests } from "@/platform/icd/Requests";
+import { addHomeMessages, createNumbered, numberedName } from "@/platform/icd/sources";
+import { initialExpanded } from "@/platform/icd/tree/nodes";
+import { use } from "@/platform/icd/tree/use";
+import { Task } from "@/platform/task";
+
+/** The entries of every task form that reads ICD messages from a port or a socket. */
+const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
+
+const entryPath = (key: string): deep.Path<bus.ReadEntry> => ENTRIES[key];
+
+/** @returns the payload of each message that one of entries reads and its ICD holds. */
+const payloadsIn = (entries: bus.ReadEntry[], messages: Messages): icd.Payload[] =>
+  entries
+    .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
+    .filter((p) => p != null);
+
+const enabledIn = (entries: bus.ReadEntry[]): bus.ReadEntry[] =>
+  entries.filter(({ disabled }) => !disabled);
+
+// The Core reads the enabled entries of a task as one stream of one format.
+
+/**
+ * @returns an empty payload for a new message of entries, beside the messages of the
+ * enabled entries, else of any entry, else binary.
+ */
+const streamPayload = (entries: bus.ReadEntry[], messages: Messages): icd.Payload => {
+  const enabled = payloadsIn(enabledIn(entries), messages);
+  const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
+  return createSiblingPayload(siblings, "binary");
+};
+
+/**
+ * @returns the formats that the entry with key can read: the format of the other
+ * enabled entries, or every format when they read no message.
+ */
+const entryFormats = (
+  entries: bus.ReadEntry[],
+  key: string,
+  messages: Messages,
+): readonly payload.Format[] => {
+  const others = enabledIn(entries).filter((e) => e.key !== key);
+  const format = payloadsIn(others, messages)[0]?.format;
+  return format == null ? payload.FORMATS : [format];
+};
+
+interface EntryLabelProps {
+  icdKey: icd.Key;
+  /** The first message of the entry. */
+  message?: icd.MessageKey;
+}
+
+/** Names an entry by the format of its first message and the name of its ICD. */
+const EntryLabel = ({ icdKey, message }: EntryLabelProps): ReactElement => {
+  const ctx = useFormats().get(icdKey);
+  const name = Form.useFieldValue(ICD.formPath.name, { optional: true, ctx });
+  const format = Form.useFieldValue(
+    ICD.formPath.messages[message ?? ""].payload.format,
+    { optional: true, ctx },
+  );
+  return (
+    <Task.Views.ItemLabel
+      kind={format == null ? "" : FORMAT_KINDS[format]}
+      kindColor="var(--pluto-secondary-z)"
+    >
+      {name ?? ""}
+    </Task.Views.ItemLabel>
+  );
+};
+
+const EntryItem = (props: Tree.ItemRenderProps<string>) => {
+  const path = entryPath(props.itemKey);
+  const disabled = Form.useFieldValue(path.disabled, { optional: true });
+  const icdKey = Form.useFieldValue(path.icd, { optional: true });
+  const messages = Form.useFieldValue(path.messages, { optional: true });
+  if (disabled == null || icdKey == null || messages == null) return null;
+  return (
+    <Task.Views.TreeGroupItem
+      {...props}
+      label={<EntryLabel icdKey={icdKey} message={messages[0]?.message} />}
+      off={disabled}
+    >
+      <MessageMark icdKey={icdKey} messages={messages.map(({ message }) => message)} />
+      <Task.EnabledCheckbox path={path.disabled} />
+    </Task.Views.TreeGroupItem>
+  );
+};
+
+type MessageProps = Omit<MessageSectionsProps, "format">;
+
+/** @returns the props that the panels of a message of an entry share. */
+const messageProps = (entry: bus.ReadEntry, read: number): MessageProps => ({
+  path: entryPath(entry.key),
+  read,
+  sourceLabel: "Arrival time",
+});
+
+interface EntryDetailsProps {
+  /** The key of the entry. */
+  entry: string;
+  /** The key of each message that the task made. */
+  made: RefObject<Set<string>>;
+  /** The open form of the ICD of the entry. */
+  format?: FormatForm;
+  /** The props of the message of an entry that reads one. */
+  message?: MessageProps;
+  /** Adds a field to the message of an entry that reads one. */
+  onAddField: () => void;
+  /** Adds a message to the entry, for frames that its messages do not cover. */
+  onAddMessage: () => void;
+  /** Reads a message of an ICD instead of the one message that the entry reads. */
+  onFormatChange: (icdKey: icd.Key, message: icd.Message) => void;
+  /** Makes the entry read a new message of the format with no fields. */
+  onFormatCreate: (format: payload.Format) => void;
+}
+
+/**
+ * The details of an entry and its requests. An entry that reads one message also shows
+ * its format and timestamp, which each message of an entry that reads several shows on
+ * its own.
+ */
+const EntryDetails = ({
+  entry,
+  made,
+  format,
+  message,
+  onAddField,
+  onAddMessage,
+  onFormatChange,
+  onFormatCreate,
+}: EntryDetailsProps): ReactElement => {
+  const path = entryPath(entry);
+  const isPreview = Task.useIsPreview();
+  const entries = Form.useFieldValue(ENTRIES);
+  const messages = useMessages();
+  const reads = Form.useFieldValue(path.messages);
+  const entryFormat = payloadsIn(
+    entries.filter((e) => e.key === entry),
+    messages,
+  )[0]?.format;
+  const icdKey = Form.useFieldValue(path.icd);
+  const encoding = Form.useFieldValue(
+    ICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+    { optional: true, ctx: format },
+  );
+  return (
+    <Flex.Box y grow empty className={CSS.BE("details", "form")}>
+      <Form.Sections>
+        <Form.Section
+          title="Entry"
+          actions={
+            !isPreview && (
+              <>
+                {encoding != null && <AddField onClick={onAddField} />}
+                <Button.Button variant="text" size="small" onClick={onAddMessage}>
+                  <Icon.Add />
+                  Add message
+                </Button.Button>
+              </>
+            )
+          }
+        >
+          {reads.length === 1 && (
+            <MessageFormatField
+              icdKey={icdKey}
+              message={reads[0].message}
+              onChange={onFormatChange}
+              formats={entryFormats(entries, entry, messages)}
+              onCreate={onFormatCreate}
+              preview={isPreview}
+            />
+          )}
+        </Form.Section>
+        <Requests
+          entry={entry}
+          format={entryFormat ?? streamPayload(entries, messages).format}
+          made={made}
+        />
+        {format != null && message != null && (
+          <MessageSections {...message} format={format} />
+        )}
+      </Form.Sections>
+    </Flex.Box>
+  );
+};
+
+export interface EntriesProps {
+  /** The device of the entries. */
+  device: { name: string };
+}
+
+/** The entries as a tree, beside the details of the selected item. */
+const Panes = ({ device }: EntriesProps): ReactElement => {
+  const client = Synnax.use();
+  const ctx = Form.useContext();
+  const handleError = Status.useErrorHandler();
+  const formats = useFormats();
+  const entries = Form.useFieldValue(ENTRIES);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(() => initialExpanded(entries));
+  const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
+  const addDisabledReason = useAddDisabledReason(entries);
+  const {
+    tree,
+    handleSelect,
+    contextMenu,
+    renderItem,
+    current,
+    addField,
+    addMessage,
+    setMessage,
+    setNewMessage,
+  } = use({
+    sources: ENTRIES,
+    sourceOf: (entry) => entry,
+    pathOf: entryPath,
+    SourceItem: EntryItem,
+    messageName: (_, held) => numberedName(held),
+    fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),
+    made,
+    selected,
+    onSelect: setSelected,
+    expanded,
+    onExpand: setExpanded,
+    treeRef,
+    tareable: true,
+  });
+
+  /**
+   * Adds an entry that reads a new message with no fields, in the ICD that the most
+   * entries read, or in a new ICD named after the device when no entry reads one.
+   */
+  const add = async () => {
+    if (client == null) throw new DisconnectedError();
+    const current = ctx.get(ENTRIES).value;
+    const payload = streamPayload(current, messagesOf(formats));
+    const {
+      icd: icdKey,
+      messages: [message],
+    } = await addHomeMessages({
+      client,
+      formats,
+      sources: current,
+      name: device.name,
+      create: (held) => [createNumbered(held, payload)],
+    });
+    made.current.add(message.key);
+    const entry = bus.readEntryZ.parse({
+      icd: icdKey,
+      messages: [icd.readMessageZ.parse({ message: message.key })],
+    });
+    Form.fieldListUtils(ctx, ENTRIES).push(entry);
+    setSelected([entry.key]);
+    tree.expand(entry.key);
+    treeRef.current?.focus();
+  };
+  // Adds run one at a time, so a second click cannot make a second ICD.
+  const addExclusive = useExclusiveCallback(add);
+  const handleAdd = () => handleError(addExclusive, "Failed to add entry");
+  const isPreview = Task.useIsPreview();
+
+  const entry =
+    current == null ? undefined : entries.find(({ key }) => key === current.source);
+  const format = entry == null ? undefined : formats.get(entry.icd);
+  let details = null;
+  let title = null;
+  let detailsPath: deep.Target<unknown> | null = null;
+  if (entry != null && format != null && current?.kind === "field") {
+    const read = entryPath(entry.key).messages[current.read];
+    const i = entry.messages[current.read].bindings.findIndex(
+      ({ field }) => field === current.field.key,
+    );
+    detailsPath = i < 0 ? read : read.bindings[i];
+    title = (
+      <Text.Text level="p" weight={500} overflow="fade">
+        {current.field.name}
+      </Text.Text>
+    );
+    details = (
+      <FieldDetails
+        key={selected[0]}
+        path={entryPath(entry.key)}
+        read={current.read}
+        field={current.field}
+        format={format}
+        scales={scalesOf(entries)}
+        tareable
+      />
+    );
+  } else if (entry != null && format != null && current?.kind === "message") {
+    detailsPath = entryPath(entry.key).messages[current.read];
+    title = <MessageLabel path={entryPath(entry.key)} read={current.read} />;
+    details = (
+      <MessageDetails
+        key={selected[0]}
+        {...messageProps(entry, current.read)}
+        format={format}
+        matchTitle="Values"
+        anyLabel="Any value"
+        onAddField={() => addField(entry.key, current.read)}
+      />
+    );
+  } else if (entry != null) {
+    detailsPath = entryPath(entry.key);
+    title = <EntryLabel icdKey={entry.icd} message={entry.messages[0]?.message} />;
+    details = (
+      <EntryDetails
+        key={entry.key}
+        entry={entry.key}
+        made={made}
+        format={format}
+        message={entry.messages.length === 1 ? messageProps(entry, 0) : undefined}
+        onAddField={() => addField(entry.key, 0)}
+        onAddMessage={() => addMessage(entry.key)}
+        onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
+        onFormatCreate={(f) => setNewMessage(entry.key, f)}
+      />
+    );
+  }
+  return (
+    <Task.Views.Panes
+      listTitle="Entries"
+      list={
+        <Task.Views.TreeList
+          {...tree}
+          ref={treeRef}
+          onSelect={handleSelect}
+          menu={contextMenu}
+          emptyMessage="No entries"
+          addLabel="Add entry"
+          onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
+        >
+          {renderItem}
+        </Task.Views.TreeList>
+      }
+      detailsPath={detailsPath}
+      title={title ?? undefined}
+    >
+      {details ?? (
+        <Empty.Action
+          grow
+          message="No entry selected"
+          action={isPreview || addDisabledReason != null ? undefined : "Add entry"}
+          onClick={handleAdd}
+        />
+      )}
+    </Task.Views.Panes>
+  );
+};
+
+/**
+ * The entries of a task that reads ICD messages from a port, a socket, or a CAN bus, at
+ * `config.entries` of its form. Each entry reads messages of one ICD. It can send the
+ * device a start request each time the connection opens, and requests at their rates.
+ * A new entry with no ICD to join reads a new ICD named after the device. The channels
+ * that deploying creates start with the name of the device and the position of the
+ * entry, such as `port_2_pressure`.
+ */
+export const Entries = ({ device }: EntriesProps): ReactElement => {
+  const entries = Form.useFieldValue(ENTRIES);
+  return (
+    <WithFormats icdKeys={entries.map((e) => e.icd)}>
+      <Panes device={device} />
+    </WithFormats>
+  );
+};

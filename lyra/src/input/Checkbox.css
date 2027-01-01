@@ -1,0 +1,199 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-input__checkbox {
+    --pluto-checkbox-size: round(2.666rem, 1px);
+    --pluto-checkbox-radius: round(0.666rem, 1px);
+    --pluto-checkbox-target-size: var(--pluto-height-medium);
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    /* stylelint-disable declaration-no-important -- the box keeps the pointer and no
+       button fill in every button state */
+    cursor: pointer !important;
+    background: none !important;
+    /* stylelint-enable declaration-no-important */
+
+    /* Outranks the button's sized padding. */
+    &.lyra-btn {
+        padding: 0;
+    }
+
+    &:not(.lyra--disabled).lyra-btn--prevent-click input {
+        cursor: pointer;
+    }
+
+    &:has(:focus-visible) {
+        .lyra-input__checkbox-indicator {
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: var(--pluto-focus-ring-offset);
+        }
+    }
+
+    .lyra-input__checkbox-input {
+        position: relative;
+        cursor: pointer;
+        opacity: 0;
+        height: var(--pluto-checkbox-target-size);
+        width: var(--pluto-checkbox-target-size);
+    }
+
+    /* Whole-pixel sizes keep the box edges sharp. */
+    .lyra-input__checkbox-indicator {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        display: inline-block;
+        box-sizing: border-box;
+        width: var(--pluto-checkbox-size);
+        height: var(--pluto-checkbox-size);
+        background: var(--pluto-gray-l1);
+        border: 1px solid var(--pluto-gray-l8);
+        border-radius: var(--pluto-checkbox-radius);
+        transition:
+            background-color 0.1s ease,
+            border-color 0.1s ease,
+            outline-color 0.1s ease;
+
+        /* The input underneath takes the click. */
+        pointer-events: none;
+    }
+
+    &:not(.lyra--disabled, .lyra--icon):hover .lyra-input__checkbox-indicator {
+        border-color: var(--pluto-gray-l9);
+    }
+
+    /* A vector check stays sharp at every size, where a rotated border blurs. */
+    .lyra-input__checkbox-indicator::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        display: none;
+        background: var(--pluto-text-on-primary);
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.25l2.75 2.75L12 5.5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+            center / 100% no-repeat;
+    }
+
+    .lyra-input__checkbox-input:checked ~ .lyra-input__checkbox-indicator,
+    &.lyra--indeterminate .lyra-input__checkbox-indicator {
+        background: var(--pluto-primary-z);
+        border-color: var(--pluto-primary-z);
+    }
+
+    &:not(.lyra--disabled, .lyra--icon):hover
+        .lyra-input__checkbox-input:checked
+        ~ .lyra-input__checkbox-indicator,
+    &.lyra--indeterminate:not(.lyra--disabled, .lyra--icon):hover
+        .lyra-input__checkbox-indicator {
+        background: var(--pluto-primary-p1);
+        border-color: var(--pluto-primary-p1);
+    }
+
+    .lyra-input__checkbox-input:checked ~ .lyra-input__checkbox-indicator::after,
+    &.lyra--indeterminate .lyra-input__checkbox-indicator::after {
+        display: block;
+    }
+
+    &.lyra--indeterminate .lyra-input__checkbox-indicator::after {
+        mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    }
+
+    &.lyra--height-tiny {
+        --pluto-checkbox-size: 2rem;
+        --pluto-checkbox-radius: 0.5rem;
+        --pluto-checkbox-target-size: var(--pluto-height-small);
+    }
+
+    &.lyra--height-small {
+        --pluto-checkbox-size: round(2.333rem, 1px);
+        --pluto-checkbox-radius: 0.5rem;
+    }
+
+    &.lyra--height-large {
+        --pluto-checkbox-size: round(3.333rem, 1px);
+        --pluto-checkbox-target-size: var(--pluto-height-large);
+    }
+
+    &.lyra--height-huge {
+        --pluto-checkbox-size: 4rem;
+        --pluto-checkbox-radius: round(0.833rem, 1px);
+        --pluto-checkbox-target-size: var(--pluto-height-huge);
+    }
+
+    /* In a field, the box starts at the edge of its label. A cell of an input table
+       keeps it centered. */
+    .lyra-input__item &:not(.lyra-input__table *) {
+        justify-content: flex-start;
+
+        .lyra-input__checkbox-input {
+            width: var(--pluto-checkbox-size);
+        }
+
+        .lyra-input__checkbox-indicator {
+            left: calc(var(--pluto-checkbox-size) / 2);
+        }
+    }
+
+    /* Icon skin: the supplied glyph IS the indicator, so the box chrome and the
+       check glyph go away entirely. */
+    &.lyra--icon {
+        .lyra-input__checkbox-indicator,
+        .lyra-input__checkbox-input:checked ~ .lyra-input__checkbox-indicator {
+            width: auto;
+            height: auto;
+            background: none;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: round(2.333rem, 1px);
+        }
+
+        .lyra-input__checkbox-indicator::after,
+        .lyra-input__checkbox-input:checked ~ .lyra-input__checkbox-indicator::after {
+            display: none;
+        }
+    }
+
+    &.lyra--disabled {
+        * {
+            /* stylelint-disable-next-line declaration-no-important -- every part of a
+               disabled checkbox shows the not-allowed cursor */
+            cursor: not-allowed !important;
+        }
+
+        .lyra-input__checkbox-indicator {
+            background: var(--pluto-gray-l2);
+            border-color: var(--pluto-gray-l5);
+        }
+
+        .lyra-input__checkbox-input:checked ~ .lyra-input__checkbox-indicator,
+        &.lyra--indeterminate .lyra-input__checkbox-indicator {
+            background: color-mix(
+                in srgb,
+                var(--pluto-primary-z) 40%,
+                var(--pluto-gray-l3)
+            );
+            border-color: transparent;
+        }
+
+        .lyra-input__checkbox-indicator::after {
+            background: color-mix(
+                in srgb,
+                var(--pluto-text-on-primary) 70%,
+                transparent
+            );
+        }
+    }
+}

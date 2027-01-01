@@ -1,0 +1,69 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "cmd_channel": 2010,
+      "cmd_channel_name": "fixture_ao_voltage_cmd",
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
+      "disabled": false,
+      "key": "ch-ao-voltage",
+      "port": 0,
+      "range": {
+        "lower": -21.5,
+        "upper": 16.5
+      },
+      "scale": {
+        "raw_unit": "V",
+        "offset": 1.25,
+        "scaled_unit": "valve-percent",
+        "slope": 0.5,
+        "type": "linear"
+      },
+      "state_channel": 2011,
+      "state_channel_name": "fixture_ao_voltage_state",
+      "type": "ao_voltage"
+    },
+    {
+      "cmd_channel": 2020,
+      "cmd_channel_name": "fixture_ao_current_cmd",
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
+      "disabled": true,
+      "key": "ch-ao-current",
+      "port": 1,
+      "range": {
+        "lower": 0.00392064,
+        "upper": 0.0039232
+      },
+      "scale": {
+        "raw_unit": "A",
+        "scaled_unit": "percent-open",
+        "raw": {
+          "lower": 0.004,
+          "upper": 0.02
+        },
+        "scaled": {
+          "lower": 0.5,
+          "upper": 100.5
+        },
+        "type": "map"
+      },
+      "state_channel": 2021,
+      "state_channel_name": "fixture_ao_current_state",
+      "type": "ao_current"
+    },
+    {
+      "amplitude": 3.75,
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
+      "disabled": false,
+      "frequency": 12.5,
+      "key": "ch-ao-func-gen",
+      "offset": -0.625,
+      "port": 2,
+      "type": "ao_func_gen",
+      "wave_type": "Sawtooth"
+    }
+  ],
+  "data_saving_disabled": true,
+  "execution_rate": 0,
+  "state_rate": 123.5
+}

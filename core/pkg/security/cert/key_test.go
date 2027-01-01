@@ -1,0 +1,166 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cert_test
+
+import (
+	"crypto/mldsa"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"net"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("KeyAlgorithm", func() {
+	Describe("GenerateKey", func() {
+		DescribeTable("should generate a key of the algorithm's type",
+			func(algo cert.KeyAlgorithm, expected any) {
+				Expect(MustSucceed(algo.GenerateKey(testutil.SmallKeySize))).
+					To(BeAssignableToTypeOf(expected))
+			},
+			Entry("RSA", cert.KeyAlgorithmRSA, &rsa.PrivateKey{}),
+			Entry("ML-DSA-44", cert.KeyAlgorithmMLDSA44, &mldsa.PrivateKey{}),
+			Entry("ML-DSA-65", cert.KeyAlgorithmMLDSA65, &mldsa.PrivateKey{}),
+			Entry("ML-DSA-87", cert.KeyAlgorithmMLDSA87, &mldsa.PrivateKey{}),
+		)
+
+		DescribeTable("should generate the ML-DSA parameter set the name selects",
+			func(algo cert.KeyAlgorithm, expected mldsa.Parameters) {
+				key := MustSucceed(algo.GenerateKey(testutil.SmallKeySize))
+				mlKey, ok := key.(*mldsa.PrivateKey)
+				Expect(ok).To(BeTrue())
+				Expect(mlKey.PublicKey().Parameters()).To(Equal(expected))
+			},
+			Entry("ML-DSA-44", cert.KeyAlgorithmMLDSA44, mldsa.MLDSA44()),
+			Entry("ML-DSA-65", cert.KeyAlgorithmMLDSA65, mldsa.MLDSA65()),
+			Entry("ML-DSA-87", cert.KeyAlgorithmMLDSA87, mldsa.MLDSA87()),
+		)
+
+		It("should return a validation error for an unknown algorithm", func() {
+			Expect(cert.KeyAlgorithm("dilithium").GenerateKey(2048)).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("unsupported key algorithm")),
+					MatchError(ContainSubstring("dilithium")),
+				))
+		})
+	})
+})
+
+var _ = Describe("CreateAll", func() {
+	It("should create the CA and node pairs", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:      xfs.NewMem(),
+			Hosts:   []string{"synnaxlabs.com"},
+			KeySize: testutil.SmallKeySize,
+		}))
+		Expect(f.CreateAll()).To(Succeed())
+		node, _ := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(node.DNSNames).To(ConsistOf("synnaxlabs.com"))
+	})
+
+	It("should leave a covering node pair untouched", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:      xfs.NewMem(),
+			Hosts:   []string{"synnaxlabs.com"},
+			KeySize: testutil.SmallKeySize,
+		}))
+		Expect(f.CreateAll()).To(Succeed())
+		before, _ := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(f.CreateAll()).To(Succeed())
+		after, _ := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(after.SerialNumber).To(Equal(before.SerialNumber))
+	})
+})
+
+var _ = Describe("Factory key algorithms", func() {
+	DescribeTable("should sign a node certificate the CA can verify",
+		func(algo cert.KeyAlgorithm, expectedSigAlgo x509.SignatureAlgorithm) {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:           xfs.NewMem(),
+				Hosts:        []string{"synnaxlabs.com"},
+				KeySize:      testutil.SmallKeySize,
+				KeyAlgorithm: algo,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(f.CreateNodePair()).To(Succeed())
+			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+			node, _ := MustSucceed2(f.Loader.LoadNodePair())
+			Expect(ca.SignatureAlgorithm).To(Equal(expectedSigAlgo))
+			Expect(node.SignatureAlgorithm).To(Equal(expectedSigAlgo))
+			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
+		},
+		Entry("RSA", cert.KeyAlgorithmRSA, x509.SHA384WithRSA),
+		Entry("ML-DSA-44", cert.KeyAlgorithmMLDSA44, x509.MLDSA44),
+		Entry("ML-DSA-65", cert.KeyAlgorithmMLDSA65, x509.MLDSA65),
+		Entry("ML-DSA-87", cert.KeyAlgorithmMLDSA87, x509.MLDSA87),
+	)
+
+	It("should reject an unknown algorithm at construction", func() {
+		Expect(cert.NewFactory(cert.FactoryConfig{
+			FS:           xfs.NewMem(),
+			KeyAlgorithm: cert.KeyAlgorithm("dilithium"),
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("unsupported key algorithm")),
+		))
+	})
+})
+
+var _ = Describe("ML-DSA handshake", func() {
+	It("should negotiate an ML-DSA signature scheme in TLS 1.3", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:           fs,
+			Hosts:        []string{"synnaxlabs.com"},
+			KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
+		}))
+		Expect(f.CreateCAPair()).To(Succeed())
+		Expect(f.CreateNodePair()).To(Succeed())
+		nodeTLS := MustSucceed(f.Loader.LoadNodeTLS())
+		ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+		roots := x509.NewCertPool()
+		roots.AddCert(ca)
+
+		clientRaw, serverRaw := net.Pipe()
+		server := tls.Server(serverRaw, &tls.Config{
+			Certificates: []tls.Certificate{*nodeTLS},
+			MinVersion:   tls.VersionTLS13,
+		})
+		client := tls.Client(clientRaw, &tls.Config{
+			RootCAs:    roots,
+			ServerName: "synnaxlabs.com",
+			MinVersion: tls.VersionTLS13,
+		})
+		// Close the pipe ends, not the tls.Conns: a tls.Conn Close writes a
+		// closeNotify alert, and an unbuffered net.Pipe blocks with no reader left.
+		DeferClose(serverRaw)
+		DeferClose(clientRaw)
+
+		served := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			served <- server.HandshakeContext(ctx)
+		}()
+		Expect(client.HandshakeContext(ctx)).To(Succeed())
+		Eventually(served).Should(Receive(BeNil()))
+
+		state := client.ConnectionState()
+		Expect(state.Version).To(Equal(uint16(tls.VersionTLS13)))
+		Expect(state.PeerCertificates[0].SignatureAlgorithm).To(Equal(x509.MLDSA65))
+	})
+})

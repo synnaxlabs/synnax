@@ -1,0 +1,70 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { shallowEqual, useSelector } from "react-redux";
+
+import {
+  type Core,
+  SLICE_NAME,
+  type SliceState,
+  type StoreState,
+} from "@/session/core/slice";
+import { Select } from "@/session/select";
+
+const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
+
+const selectSelectedKey = (state: StoreState): string | undefined =>
+  selectSliceState(state).selected;
+
+export const useSelectSelectedKey = (): string | undefined =>
+  useSelector(selectSelectedKey);
+
+/** The Core stored under key, or nothing when key names none. */
+export const selectState = (state: StoreState, key?: string): Core | undefined =>
+  Select.byKey(selectSliceState(state).cores, key);
+
+export const useSelectState = (key?: string): Core | undefined =>
+  useSelector((s: StoreState) => selectState(s, key));
+
+export const selectSelected = (state: StoreState): Core | undefined =>
+  selectState(state, selectSelectedKey(state));
+
+export const useSelectSelected = (): Core | undefined => useSelector(selectSelected);
+
+/** The cluster the selected Core last connected to. */
+export const selectClusterKey = (state: StoreState): string | undefined =>
+  selectSelected(state)?.clusterKey;
+
+/**
+ * Whether no Core still names the cluster. Its stored state is unreachable once true.
+ * Ask after the change that dropped the name, not before.
+ */
+export const selectIsClusterOrphaned = (
+  state: StoreState,
+  clusterKey: string,
+): boolean =>
+  !Object.values(selectSliceState(state).cores).some(
+    (c) => c.clusterKey === clusterKey,
+  );
+
+const selectMany = (state: StoreState, keys?: string[]): Core[] =>
+  Select.byKeys(state.core.cores, keys);
+
+export const useSelectMany = (keys?: string[]): Core[] =>
+  useSelector((s: StoreState) => selectMany(s, keys), shallowEqual);
+
+const selectOrder = (state: StoreState): string[] => selectSliceState(state).order;
+
+/** The key of every Core, in the order the user arranged them. */
+export const useSelectOrder = (): string[] => useSelector(selectOrder);
+
+const selectIsAnySelected = (state: StoreState): boolean =>
+  selectSelectedKey(state) != null;
+
+export const useSelectIsAnySelected = (): boolean => useSelector(selectIsAnySelected);

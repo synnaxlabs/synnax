@@ -1,0 +1,106 @@
+{
+  "auto_start": true,
+  "device": "53c38531-3dbf-5212-8baa-93b72f8dac32",
+  "endpoints": [
+    {
+      "disabled": false,
+      "icd": "http_write",
+      "key": "ep-write-put",
+      "message": {
+        "bindings": [
+          {
+            "channel": 10110,
+            "field": "command_modeCode",
+            "name": "",
+            "type": "channel"
+          },
+          {
+            "field": "xApiKey",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-write-key-456"
+            }
+          },
+          {
+            "field": "dryRun",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "false"
+            }
+          }
+        ],
+        "disabled_bindings": [],
+        "http": {
+          "idempotent": false,
+          "method": "PUT",
+          "parameters": [
+            {
+              "key": "xApiKey",
+              "location": "header",
+              "name": "xApiKey"
+            },
+            {
+              "key": "dryRun",
+              "location": "query",
+              "name": "dryRun"
+            }
+          ],
+          "path": "/api/v1/fixtureCommand"
+        },
+        "message": "PUT /api/v1/fixtureCommand"
+      }
+    },
+    {
+      "disabled": true,
+      "icd": "http_write",
+      "key": "ep-write-patch",
+      "message": {
+        "bindings": [
+          {
+            "channel": 10120,
+            "field": "value",
+            "name": "",
+            "type": "channel"
+          },
+          {
+            "field": "xTraceId",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-trace"
+            }
+          },
+          {
+            "field": "regionCode",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "us-west-2"
+            }
+          }
+        ],
+        "disabled_bindings": [],
+        "http": {
+          "idempotent": false,
+          "method": "PATCH",
+          "parameters": [
+            {
+              "key": "xTraceId",
+              "location": "header",
+              "name": "xTraceId"
+            },
+            {
+              "key": "regionCode",
+              "location": "query",
+              "name": "regionCode"
+            }
+          ],
+          "path": "/api/v1/fixtureState"
+        },
+        "message": "PATCH /api/v1/fixtureState"
+      }
+    }
+  ]
+}

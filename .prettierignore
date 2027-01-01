@@ -1,0 +1,24 @@
+vendor/open62541/open62541/
+vendor/libmodbus/libmodbus/
+vendor/libplctag/libplctag/
+vendor/soem/SOEM/
+
+pnpm-lock.yaml
+pnpm-workspace.yaml
+*.mod
+*.rs
+*.lock
+site/portal/drizzle/meta
+
+# Generated background patterns, kept minified.
+site/docs/src/**/*.svg
+
+# Generated C++ tables. Prettier reads them as HTML and breaks them.
+x/cpp/tz/zoneinfo.inc
+driver/ethercat/esi/registry_settings.inc
+
+# Recorded by Vitest specs, which compare them byte for byte.
+__snapshots__/
+
+# Written by Cesium at core/v0.62.0. Specs compare them byte for byte.
+cesium/testutil/oldlayout/testdata/

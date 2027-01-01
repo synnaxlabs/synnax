@@ -1,0 +1,16 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The name shows in the look of its style, up to a size that keeps the list compact. */
+.console-text-settings__name {
+    font-size: min(var(--pluto-text-style-size), 28px);
+    line-height: 1.2;
+}

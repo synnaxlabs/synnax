@@ -1,0 +1,51 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-kafka-select__trigger {
+    width: 160px;
+}
+
+/* Wide enough for the search placeholder. The trigger, and so the field, keeps its
+   width. */
+.console-kafka-select__dialog {
+    min-width: 184px;
+}
+
+/* A text field wraps to the next line before it shrinks below its basis. */
+.console-kafka-properties__text {
+    flex-basis: 160px;
+}
+
+.console-task-configure--kafka_read {
+    /* The message format grid needs more room than a channel list. */
+    --console-task-form-max-width: 1200px;
+
+    .console-panes {
+        --console-list-width: 300px;
+    }
+}
+
+.console-kafka-record-label {
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.console--off .console-kafka-record-label > :last-child {
+    color: var(--pluto-gray-l8);
+    text-decoration: line-through;
+    text-decoration-color: var(--pluto-gray-l6);
+}
+
+.console-task-configure--kafka_write {
+    .console-panes {
+        --console-list-width: 300px;
+    }
+}

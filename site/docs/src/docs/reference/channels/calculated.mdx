@@ -1,0 +1,790 @@
+---
+title: "Calculated channels"
+description: "Compute values from other channels with an Arc expression."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+A calculated channel computes its values from other [channels](/reference/channels) with
+an [Arc](/reference/control/arc) expression. Use a calculated channel to:
+
+- Scale or convert a sensor value, such as volts to pressure.
+- Combine sensors, such as the pressure drop across a filter.
+- Compare redundant sensors.
+- Set a flag when a condition is true, for alarms and warnings.
+
+<Divider.Divider x />
+
+## How calculated channels work
+
+A calculation writes one virtual channel, its output. Each channel has at most one
+calculation. The calculation uses the name and folder of its output. It holds the
+expression, the [operations](#operations), and the list of channels the expression
+reads.
+
+Synnax computes the output when you read or stream the channel. It does not store the
+output values.
+
+- **Past data** -> Synnax computes past values from stored samples. An input can supply
+  a sample from before the time range. See
+  [pair inputs by sample time](#pair-inputs-by-sample-time).
+- **Edits** -> when you change `pressure * 3` to `pressure * 10`, Synnax uses the new
+  expression for past data too. The stored pressure samples stay the same.
+- **Samples** -> the samples of the inputs set the [output times](#output-times). At
+  each of those times, every input supplies its last sample at or before that time.
+- **Data type** -> the return value sets the output type. For example, `return 1` gives
+  `int64` and `return 1.0` gives `float64`. A derivative always gives `float64`.
+- **Unit** -> you set the unit of the output. The first one names what the values
+  already are, and changes none of them. When you make a calculation for a channel that
+  has a unit, the result converts to it: `return p_psi` into a channel in bar gives bar.
+  A calculation from before a channel got its unit keeps its results. The editor marks
+  each number that the unit would change. To convert the values of an existing output,
+  first give it the unit that the values are in, then change it to the one you want.
+- **Timestamps** -> a calculation of one input, or one with a
+  [primary input](#primary-input), has the timestamps of that input. Any other
+  calculation has timestamps of its own. A read or a stream of the output also returns
+  its timestamps.
+- **Chains** -> a calculation can read other calculated channels. A chain cannot loop
+  back to itself.
+
+<Divider.Divider x />
+
+## Create a calculated channel
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Click **Create channel** in the
+   [channels toolbar](/reference/get-started/ui-overview#channels) and select
+   **Calculated** under **Kind**. Or run the "Create calculated channel" command in the
+   [command palette](/reference/get-started/ui-overview#search-and-command-palette).
+2. Enter the **Channel name**. To say what the channel holds, add a description below
+   the name.
+3. To put the channel in a folder, select it under **Folder**. To keep it at the top
+   level of the open project, select **No folder**.
+4. Write the [expression](#write-an-expression).
+5. To apply an [operation](#operations), select it under **Operation**. For **Min**,
+   **Max**, and **Average**, you can also set a **Window** and a **Reset channel**.
+6. Click **Create**.
+
+<Video
+  id="client/calculated-channels/create"
+  label="Create a calculated channel in the Console"
+/>
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+`create` makes the calculation and its channel, and returns the calculation. The
+`output` field of the calculation holds the key of the new channel.
+
+```python
+import synnax as sy
+
+pressure_drop = client.calculations.create(
+    name="filter_pressure_drop",
+    description="Pressure difference across the filter",
+    expression="return inlet_pressure - outlet_pressure",
+)
+
+avg_pressure = client.calculations.create(
+    name="avg_tank_pressure",
+    expression="return tank_pressure",
+    operations=[sy.calculation.AvgOperation(duration=10 * sy.TimeSpan.SECOND)],
+)
+```
+
+With `name`, you can pass a folder key as `group`, a project key as `project`, and text
+as `description`. These properties belong to the output channel.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+`create` makes the calculation and its channel, and returns the calculation. The
+`output` field of the calculation holds the key of the new channel.
+
+```typescript
+import { TimeSpan } from "@synnaxlabs/client";
+
+const pressureDrop = await client.calculations.create({
+  name: "filter_pressure_drop",
+  description: "Pressure difference across the filter",
+  expression: "return inlet_pressure - outlet_pressure",
+});
+
+const avgPressure = await client.calculations.create({
+  name: "avg_tank_pressure",
+  expression: "return tank_pressure",
+  operations: [{ type: "avg", duration: TimeSpan.seconds(10) }],
+});
+```
+
+With `name`, you can pass a folder key as `group`, a project key as `project`, and text
+as `description`. These properties belong to the output channel.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### Compute a virtual channel that exists
+
+In Python and TypeScript, a calculation can also write a virtual channel that exists,
+such as one that plots and schematics already show. Pass the key of the channel as
+`output`, in place of `name`. The channel must be virtual, and it cannot have another
+writer. Synnax keeps the channel's folder, project, and description.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console creates a new output channel for each new calculation.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+rps = client.calculations.create(
+    output=pump_rps.key,
+    expression="return pump_rpm / 60.0",
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const rps = await client.calculations.create({
+  output: pumpRps.key,
+  expression: "return pump_rpm / 60.0",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Edit a calculated channel
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Right-click the channel in the channels toolbar and select **Open**. In the
+**Calculation** section of its page, click the pencil. Change the expression, the
+**Operation**, or the [primary input](#primary-input), then click **Save**. The channel
+keeps its old calculation until you save.
+
+<Video
+  id="client/calculated-channels/edit"
+  label="Edit the expression of a calculated channel"
+/>
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Call `set_expression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output.
+
+```python
+ch = client.channels.retrieve("filter_pressure_drop")
+calc = client.calculations.retrieve(output=ch.key, one=True)
+client.calculations.set_expression(
+    calc.key,
+    "return (inlet_pressure - outlet_pressure) * 0.0689",
+)
+```
+
+To change the operations, dispatch a `set` action. The value of a `set` is JSON, so
+convert each operation with `model_dump(mode="json")`.
+
+```python
+import synnax as sy
+
+avg = sy.calculation.AvgOperation(duration=5 * sy.TimeSpan.SECOND)
+client.calculations.dispatch(
+    calc.key,
+    sy.calculation.set(
+        sy.calculation.SetPayload(
+            path=["operations"],
+            value=[avg.model_dump(mode="json")],
+        )
+    ),
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Call `setExpression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output.
+
+```typescript
+const ch = await client.channels.retrieve("filter_pressure_drop");
+const [calc] = await client.calculations.retrieve({ output: ch.key });
+if (calc == null) throw new Error("No calculation writes filter_pressure_drop.");
+await client.calculations.setExpression(
+  calc.key,
+  "return (inlet_pressure - outlet_pressure) * 0.0689",
+);
+```
+
+To change the operations, dispatch a `set` action.
+
+```typescript
+import { calculation, TimeSpan } from "@synnaxlabs/client";
+
+await client.calculations.dispatch(
+  calc.key,
+  calculation.set({
+    path: ["operations"],
+    value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
+  }),
+);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When two people edit the expression, the last save wins. An edit can change the output
+data type. You cannot change which channel the calculation writes.
+
+<Divider.Divider x />
+
+## Delete a calculation
+
+Deleting a calculated channel also deletes its calculation. See
+[rename and delete channels](/reference/channels/rename-and-delete).
+
+To stop the calculation and keep the channel, delete the calculation in Python or
+TypeScript. The channel stays as a virtual channel that nothing writes.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console deletes the channel and its calculation together.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+client.calculations.delete(pressure_drop.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.calculations.delete(pressureDrop.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Inputs
+
+The channels that an expression names are its inputs.
+
+### Names and paths
+
+Refer to an input by its name, such as `tank_pressure`, or by its path, such as
+`stand_a.tank_pressure`. A name with no `.` finds only the channel of that name at the
+top level. For a channel in a folder, use its path. A path starts at a top-level folder
+and finds only the channel at that path.
+
+When the output is in a [project](/reference/channels#channels-in-a-project), its
+expression finds the channels of that project and the global channels. A global
+calculation cannot use the channels of a project.
+
+### Rename, move, or delete an input
+
+When you rename or move an input, or a folder in a path that the expression uses, Synnax
+changes the expression to use the new name or path. Text that cannot use the new path
+keeps the old name, and the calculation shows "Failed to compile calculation". See
+[what a rename changes](/reference/channels/rename-and-delete#what-a-rename-changes).
+
+A delete does not change the expression. The calculation stays and shows "Failed to
+compile calculation". A new channel with the same name or path takes the place of the
+input. If the calculation would then fail to compile or read itself, Synnax refuses the
+rename, move, or create of that channel. See [troubleshooting](#refused-channel-path).
+
+### Pair inputs by sample time
+
+At each [output time](#output-times), Synnax takes the last sample of each input at or
+before that time. The inputs can have different times. A sample stays in use until the
+next sample of its input, however long that takes. So you can write an offset or a
+setpoint once and use it in a calculation from then on.
+
+For example, read `inlet_pressure - outlet_pressure` from 10 s up to 14 s. The two
+channels have samples at different times. The inlet has a sample each second. The outlet
+has samples at 9 s and 12.5 s.
+
+| Time   | Inlet sample used | Outlet sample used | Pressure drop |
+| ------ | ----------------- | ------------------ | ------------- |
+| 10 s   | 100               | 40 at 9 s          | 60            |
+| 11 s   | 101               | 40 at 9 s          | 61            |
+| 12 s   | 102               | 40 at 9 s          | 62            |
+| 12.5 s | 102 at 12 s       | 42                 | 60            |
+| 13 s   | 103               | 42 at 12.5 s       | 61            |
+
+When a sensor stops, the calculation continues with the last value of the sensor. The
+output does not show that the value is old.
+
+Until each input has a sample, the calculation gives no output. In live data, the
+channel then shows the status "Input has no value", which names the input. The status
+changes to "Calculation running" at the first output.
+
+Synnax does not store the output of a calculated channel. When a live calculation reads
+another calculated channel, Synnax computes the past value of that channel when the live
+calculation starts. A minimum, maximum, or average with no window, or an expression with
+a stateful variable, has no such value, since it starts with the live data. As an input,
+it has no value until its next output.
+
+When no input has stored timestamps, Synnax pairs the samples in the order that they
+arrive, and only in live data.
+
+<Divider.Divider x />
+
+## Write an expression
+
+An expression is the body of an Arc function. Refer to the inputs by name or path, and
+return the value of the calculated channel. An expression can have many statements.
+
+```arc fragment
+drop := inlet_pressure - outlet_pressure
+return drop * 0.0689
+```
+
+Use an `if` statement to set a flag:
+
+```arc fragment
+if tank_pressure > 500.0 {
+    return 1
+}
+return 0
+```
+
+| Use case                  | Expression                                |
+| ------------------------- | ----------------------------------------- |
+| Scale a sensor            | `return pressure_volts * 250.0`           |
+| Convert Celsius to Kelvin | `return temperature + 273.15`             |
+| Power                     | `return voltage * current`                |
+| Average of three sensors  | `return (temp_1 + temp_2 + temp_3) / 3.0` |
+| Pressure drop             | `return inlet_pressure - outlet_pressure` |
+
+The Arc reference describes [operators](/reference/control/arc/reference/operators),
+[variables](/reference/control/arc/reference/variables), and
+[if statements](/reference/control/arc/reference/statements#if-statements).
+
+<Divider.Divider x />
+
+## Output times
+
+Synnax decides from the samples of the inputs when a calculation gives an output:
+
+- **One input is fast** -> an input is fast when it has a sample at least each 0.75 s.
+  The fastest input leads, and each of its samples gives an output. The other inputs
+  supply their last samples. So a 1 kHz pressure and an offset give 1,000 outputs each
+  second.
+- **Two inputs have about the same rate** -> the first one in the expression leads, when
+  no other input is more than 1.4 times faster. Two 1 kHz sensors give 1,000 outputs
+  each second, not 2,000.
+- **No input is fast** -> each sample of every input gives an output. A setpoint that
+  you write twice gives two outputs.
+- **The leading input stops** -> after 1.5 s with no sample, the other inputs give the
+  outputs. An emergency stop that you press after a sensor dies still changes the
+  output.
+
+You set nothing for this, and it follows the rates of your channels. Samples of several
+inputs at the same time give one output. An expression that reads one channel gives one
+output for each of its samples.
+
+In live data, a sample can arrive after the calculation gave an output for a later time.
+While no input leads, the output then changes at once, 1 ns after the last output. While
+an input leads, the value of the late sample counts from the next output on. Past data
+uses the sample at its own time.
+
+A live signal from a virtual channel has no stored timestamps. It supplies its newest
+value, and its samples give no output when another input has timestamps.
+
+### Primary input
+
+When you want an output at each sample of one input and at no other time, name that
+input as the primary input. For example, name it to sample a fast pressure at the times
+of a slow weight.
+
+In code, pass the channel key as `primary` when you create the calculation. To change
+the primary input later, dispatch a `set` action to the calculation. To go back to the
+times that Synnax sets, dispatch a `remove` action for `primary`.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Start a [new calculated channel](#create-a-calculated-channel), or open the page of
+   an [existing one](#edit-a-calculated-channel) and click the pencil in its
+   **Calculation** section.
+2. For **Primary input**, select the channel. The list shows only the channels that the
+   expression reads.
+3. Click **Create** for a new channel, or **Save** for an existing one.
+
+To go back to the times that Synnax sets, select **Auto** in the same list, then save.
+When the **Calculation** section shows no **Primary input**, Synnax sets the times.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+inlet = client.channels.retrieve("inlet_pressure")
+outlet = client.channels.retrieve("outlet_pressure")
+drop = client.calculations.create(
+    name="timed_pressure_drop",
+    expression="return inlet_pressure - outlet_pressure",
+    primary=inlet.key,
+)
+
+client.calculations.dispatch(
+    drop.key,
+    sy.calculation.set(sy.calculation.SetPayload(path=["primary"], value=outlet.key)),
+)
+client.calculations.dispatch(
+    drop.key,
+    sy.calculation.remove(sy.calculation.RemovePayload(key="primary")),
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { calculation } from "@synnaxlabs/client";
+
+const inlet = await client.channels.retrieve("inlet_pressure");
+const outlet = await client.channels.retrieve("outlet_pressure");
+const drop = await client.calculations.create({
+  name: "timed_pressure_drop",
+  expression: "return inlet_pressure - outlet_pressure",
+  primary: inlet.key,
+});
+
+await client.calculations.dispatch(
+  drop.key,
+  calculation.set({ path: ["primary"], value: outlet.key }),
+);
+await client.calculations.dispatch(drop.key, calculation.remove({ key: "primary" }));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The primary input must be a channel that the expression reads. An input with no stored
+timestamps cannot be the primary input when another input has them. When you change the
+expression and it no longer reads the primary input, Synnax removes the primary input.
+
+<Divider.Divider x />
+
+## Operations
+
+An operation keeps a value across many samples, such as the maximum since a reset. It
+applies to the result of the expression.
+
+<Diagram.Block
+  title="Input channels go into the expression. The result goes into the operation, which a reset channel can reset. The operation gives the output channel."
+  nodes={[
+    { key: "inputs", label: "Input channels", icon: Icon.Channel, column: 0 },
+    { key: "expression", label: "Expression", icon: Icon.Arc, column: 1 },
+    { key: "reset", label: "Reset channel", icon: Icon.Reset, column: 1 },
+    { key: "operation", label: "Operation", icon: Icon.Calculation, column: 2 },
+    { key: "output", label: "Output channel", icon: Icon.Channel, column: 3 },
+  ]}
+  edges={[
+    { from: "inputs", to: "expression" },
+    { from: "expression", to: "operation" },
+    { from: "reset", to: "operation" },
+    { from: "operation", to: "output" },
+  ]}
+/>
+
+| Console        | `type`       | Output                                                            |
+| -------------- | ------------ | ----------------------------------------------------------------- |
+| **Min**        | `min`        | The smallest value since the last reset.                          |
+| **Max**        | `max`        | The largest value since the last reset.                           |
+| **Average**    | `avg`        | The mean of all values since the last reset.                      |
+| **Derivative** | `derivative` | The rate of change per second. The data type is always `float64`. |
+
+`min`, `max`, and `avg` give one output sample for each group of input samples that
+Synnax receives, not one for each input sample. They reset in two ways:
+
+- **Window** (`duration`) -> the operation resets at the end of each window. Windows
+  start at multiples of their length in UTC, so a 10-second window gives the average of
+  12:00:00 to 12:00:10, then of 12:00:10 to 12:00:20, and a 1-day window starts at
+  midnight UTC. Leave out the window to disable timed resets. In the Console, a window
+  of `0s` does the same. A reset channel can still reset the operation.
+- **Reset channel** (`reset`) -> a `true` sample of a `boolean` reset channel resets the
+  operation at the first [output time](#output-times) at or after the time of the `true`
+  sample. Each sample of a virtual reset channel takes the time at which Synnax receives
+  it. A schematic button or an Arc automation can write to the reset channel. A late
+  reset does not change samples that Synnax has already processed. The reset channel is
+  optional.
+
+`derivative` has no window and no reset channel.
+
+### Reset example
+
+A `max` operation on `tank_pressure`, with a reset channel. Each line is one group of
+input samples:
+
+| Time                  | `tank_pressure` | `max` output |
+| --------------------- | --------------- | ------------ |
+| 0 s                   | 50              | 50           |
+| 5 s                   | 100             | 100          |
+| 10 s                  | 75              | 100          |
+| 10.1 s (reset = true) | 75              | 75           |
+| 15 s                  | 90              | 90           |
+| 20 s                  | 110             | 110          |
+
+At 10.1 s, the reset channel receives `true`, and the maximum resets. The operation
+starts again from the current value, 75.
+
+### Operation examples
+
+| Use case                         | Operation  | Window | Reset channel    |
+| -------------------------------- | ---------- | ------ | ---------------- |
+| Average of each 10-second period | Average    | 10 s   | None             |
+| Maximum until a button press     | Max        | None   | `reset_max_cmd`  |
+| Minimum of each cycle            | Min        | None   | `cycle_complete` |
+| Rate of change                   | Derivative | None   | None             |
+
+The `peak_pressure` calculation keeps the highest tank pressure since the last reset.
+The reset button writes `true` to the `boolean` channel `reset_max_cmd`.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+When you create `peak_pressure`, enter the expression `return tank_pressure`.
+
+1. Under **Operation**, select **Max**.
+2. Set **Window** to `0s` to disable timed resets.
+3. Under **Reset channel**, select `reset_max_cmd`.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+reset_channel = client.channels.retrieve("reset_max_cmd")
+peak = client.calculations.create(
+    name="peak_pressure",
+    expression="return tank_pressure",
+    operations=[sy.calculation.MaxOperation(reset=reset_channel.key)],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const resetChannel = await client.channels.retrieve("reset_max_cmd");
+const peak = await client.calculations.create({
+  name: "peak_pressure",
+  expression: "return tank_pressure",
+  operations: [{ type: "max", reset: resetChannel.key }],
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When you read past data, Synnax receives the samples in different groups than it did
+live. The output of `min`, `max`, and `avg` can then be different from the live output.
+
+<Divider.Divider x />
+
+## Status
+
+| Message                         | When                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| "Failed to compile calculation" | The expression has an error, or it names a channel that does not exist.               |
+| "Failed to request calculation" | Synnax could not start the calculation when something streamed or read the channel.   |
+| "Failed to run calculation"     | The calculation failed while it computed a value.                                     |
+| "Input has no value"            | A live input has no sample yet. The icon shows a warning.                             |
+| "Calculation running"           | The calculation computes values again after a failure, and the status icon goes away. |
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+In the channels toolbar, hover over the error or warning icon next to the calculated
+channel to see the message and the reason. Informational messages have no icon.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+calc = client.calculations.retrieve(key=avg_pressure.key, include_status=True)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const avgWithStatus = await client.calculations.retrieve({
+  key: avgPressure.key,
+  includeStatus: true,
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item symptom={"The channel shows an error icon in the toolbar."}>
+  <Problem.Cause>
+    The expression is not correct, or it names a channel that does not exist.
+  </Problem.Cause>
+  <Problem.Fix>
+    Hover over the icon to see the reason, then correct the expression. The error clears
+    when a channel with the missing name or path exists.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"A line plot shows no values."}>
+  <Problem.Cause>
+    One input has never had a sample. The expression runs only after every input has at
+    least one sample.
+  </Problem.Cause>
+  <Problem.Fix>Write at least one sample to each input.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"A past time range shows no values."}>
+  <Problem.Cause>
+    No input has a sample in the range, or an input has no sample at or before the end
+    of the range. With a [primary input](#primary-input), only its samples count.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a range that has samples of the inputs. Check that each input has a sample at
+    or before the end of the range. See [pair inputs by sample
+    time](#pair-inputs-by-sample-time).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={'The channel shows the status "Input has no value".'}>
+  <Problem.Cause>
+    An input has had no sample yet. See [pair inputs by sample
+    time](#pair-inputs-by-sample-time).
+  </Problem.Cause>
+  <Problem.Fix>
+    Write at least one sample to the input that the status names. If that input is a
+    calculated channel, write a sample to each channel that it reads.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"channel <key> is not a channel that the expression reads"}>
+  <Problem.Cause>The named primary input is not in the expression.</Problem.Cause>
+  <Problem.Fix>
+    Name a channel that the expression reads, or name no primary input. See [primary
+    input](#primary-input).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "channel <name> has no stored timestamps, so it cannot time the calculation while channel <other> has them"
+  }
+>
+  <Problem.Cause>
+    The named primary input has no stored timestamps, and another input has them. See
+    [primary input](#primary-input).
+  </Problem.Cause>
+  <Problem.Fix>
+    Name an input that has stored timestamps, or name no primary input.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The data type is `int64`, not `float64`."}>
+  <Problem.Cause>The expression returns an integer.</Problem.Cause>
+  <Problem.Fix>Write numbers with a decimal point, such as `2.0`.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "channel <name> stores its samples, so no calculation writes it",
+    "the Core writes channel <name>, so no calculation writes it",
+    "another record already writes channel <name>",
+  ]}
+>
+  <Problem.Cause>
+    The `output` of the calculation is not a virtual channel, or something else writes
+    it.
+  </Problem.Cause>
+  <Problem.Fix>
+    Use a virtual channel that nothing else writes, or create the calculation with a
+    `name`.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the calculations of <a> -> <b> -> <a> read each other"}>
+  <Problem.Cause>
+    The expression reads a calculated channel whose calculation reads this channel back.
+  </Problem.Cause>
+  <Problem.Fix>Remove one of the reads from the chain.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  id="refused-channel-path"
+  message={[
+    "a calculation that reads the new channel path would not compile",
+    "calculations that read the new channel path would read each other",
+  ]}
+>
+  <Problem.Cause>
+    A rename, move, or create gives a channel the name or path of a deleted input.
+    Synnax compiles each calculation that reads that input again, and a compile fails or
+    the calculations read each other.
+  </Problem.Cause>
+  <Problem.Fix>
+    Edit the expressions that read the deleted input, or give the channel another name.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+[Calculation properties](/reference/channels/reference#calculation-properties) lists the
+properties of a calculation.

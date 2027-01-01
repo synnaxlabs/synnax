@@ -1,0 +1,61 @@
+---
+title: "Maintenance and minor features"
+version: "0.43.0"
+date: "June 13, 2025"
+breakingChanges: true
+---
+
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Divider } from "@synnaxlabs/lyra/divider";
+
+export const components = mdxOverrides;
+
+<Hero.Hero
+  image="releases/0-43-0/thumbnail"
+  themed={false}
+  extension="svg"
+  layout="framed"
+  tone="soft"
+  palette="blue-violet"
+  alt=""
+/>
+
+Synnax v0.43 is a maintenance release that focuses on bug fixes and stability
+improvements to the Synnax Core and Console UI, along with a few minor features.
+
+<Divider.Divider x />
+
+### Schematic button modes
+
+Buttons on a schematic now have a new _mode_ property that can be set to one of the
+following values:
+
+- **Fire** -> A value of true is written to the channel when the button is pressed. This
+  is the default behavior, and behaves the same as previous releases.
+- **Momentary** -> A value of true is written to the channel when the button is pressed,
+  and a value of false is written to the channel when the button is released.
+- **Pulse** -> A value of true is written to the channel and immediately followed by a
+  value of false.
+
+<Divider.Divider x />
+
+### Automatic creation of workspaces
+
+Workspaces are now automatically created when you switch Cores in the Synnax Console.
+
+<Divider.Divider x />
+
+### Control chip and label moving
+
+You can now move control chips and labels around by dragging them when a schematic is in
+edit mode.
+
+<Divider.Divider x />
+
+### Minor improvements and bug fixes
+
+- Centered the appearance of the number in schematic values on low-resolution displays.
+- Improved the appearance of tables on the documentation site.
+- Fixed the appearance of the OPC UA connect server modal.
+- Allowed for placing labels in the center of tanks.

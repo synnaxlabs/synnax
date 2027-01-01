@@ -1,0 +1,29 @@
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "cache": false,
+      "inputs": ["src/**", "astro.config.ts", "tsconfig*.json", "package.json"],
+      "env": ["DOCS_VERSION", "VERCEL_ENV"],
+      "passThroughEnv": [
+        "DOCS_GITHUB_APP_ID",
+        "DOCS_GITHUB_APP_PRIVATE_KEY",
+        "GITHUB_TOKEN"
+      ]
+    },
+    "lint": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/src/**",
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/index.html"
+      ]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/site/www/src/blog/**"]
+    },
+    "cov": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/site/www/src/blog/**"]
+    }
+  }
+}

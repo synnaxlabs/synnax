@@ -1,0 +1,125 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { access, channel, group, resource, type Synnax } from "@synnaxlabs/client";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Tree } from "@synnaxlabs/lyra/tree";
+import { id } from "@synnaxlabs/x";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
+import { createConsoleWrapper } from "@/testutil";
+
+const client = createTestClient();
+const roles = new RoleClients(client);
+
+const parentID = group.resourceID(id.create());
+const childID = channel.resourceID(1);
+const parentKey = resource.idToString(parentID);
+const childKey = resource.idToString(childID);
+
+const shape: Tree.Shape = Tree.flatten({
+  nodes: [{ key: parentKey, children: [{ key: childKey }] }],
+  expanded: [parentKey],
+});
+
+const rootID = channel.TYPE_RESOURCE_ID;
+
+const renderItems = async (ui: ReactElement) => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  return render(ui, { wrapper });
+};
+
+// Renders an item that shows the group item next to one with the props, and expects
+// only the first to show it.
+const expectHidden = async (props: Partial<Group.ContextMenuItemProps>) => {
+  const base = { ids: [childID], rootID, shape };
+  await renderItems(
+    <>
+      <Group.ContextMenuItem {...base} />
+      <Group.ContextMenuItem {...base} {...props} />
+    </>,
+  );
+  await waitFor(() => expect(screen.getAllByText("Move to new folder").length).toBe(1));
+};
+
+describe("Group.ContextMenuItem", () => {
+  it("should dispatch the group item key through the menu when clicked", async () => {
+    const onChange = vi.fn();
+    await renderItems(
+      <Menu.Menu onChange={onChange}>
+        <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />
+      </Menu.Menu>,
+    );
+    const item = await waitFor(() => screen.getByText("Move to new folder"));
+    fireEvent.click(item);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("group"));
+  });
+
+  it("should show the group item for a top-level selection", async () => {
+    await renderItems(
+      <Group.ContextMenuItem ids={[parentID]} rootID={rootID} shape={shape} />,
+    );
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
+  });
+
+  it("should hide the group item in a tree that holds no groups", async () => {
+    await expectHidden({ rootID: access.role.TYPE_RESOURCE_ID });
+  });
+
+  it("should hide the group item for a type that the groups of the tree cannot hold", async () => {
+    await expectHidden({ rootID: Device.SCOPE_RESOURCE_ID });
+  });
+
+  it("should hide the group item when the selection is absent from the tree", async () => {
+    const absentID = channel.resourceID(3);
+    await expectHidden({ ids: [absentID] });
+  });
+
+  it("should show the group item for a multi-item selection sharing the same minimum depth", async () => {
+    const siblingID = channel.resourceID(2);
+    const siblingKey = resource.idToString(siblingID);
+    const multiShape: Tree.Shape = Tree.flatten({
+      nodes: [{ key: parentKey, children: [{ key: childKey }, { key: siblingKey }] }],
+      expanded: [parentKey],
+    });
+    await renderItems(
+      <Group.ContextMenuItem
+        ids={[childID, siblingID]}
+        rootID={rootID}
+        shape={multiShape}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
+  });
+});
+
+describe("Group.ContextMenuItem permissions", () => {
+  const renderAs = async (as: Synnax) => {
+    const { wrapper } = await createConsoleWrapper({ client: as });
+    return render(
+      <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />,
+      { wrapper },
+    );
+  };
+
+  it("should withhold the group item from a viewer", async () => {
+    const { container } = await renderAs(await roles.get("Viewer"));
+    await waitFor(() => expect(container.textContent).toBe(""));
+  });
+
+  it("should offer the group item to an engineer", async () => {
+    const { container } = await renderAs(await roles.get("Engineer"));
+    await waitFor(() => expect(container.textContent).toContain("Move to new folder"));
+  });
+});

@@ -1,0 +1,918 @@
+---
+title: "Troubleshooting"
+description:
+  "Fix common errors of the Python and TypeScript clients: install problems, version
+  warnings, connection errors, and rejected writes."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { Releases } from "@/components/releases";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Find the error or the symptom that you see, then follow the fix.
+
+<Divider.Divider x />
+
+## pip installs an old synnax version
+
+With a version pin, pip fails with this error instead:
+
+<Releases.Code
+  lang="text"
+  code={({
+    current,
+  }) => `ERROR: Ignored the following versions that require a different python version: ${current.version} Requires-Python >=3.13; ...
+ERROR: Could not find a version that satisfies the requirement synnax==${current.train}.*`}
+/>
+
+<Problem.Body>
+<Problem.Cause>
+
+The Python client needs Python 3.13 or later. On an older Python, `pip install synnax`
+installs an old release with no error. To see the version that pip installed, run
+`pip show synnax`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Install Python 3.13 or later from [python.org](https://www.python.org/downloads/) or
+   with the package manager of your operating system.
+2. Install the client in a virtual environment of the new Python:
+
+   ```bash
+   python3.13 -m venv .venv
+   source .venv/bin/activate
+   pip install synnax
+   ```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## externally-managed-environment
+
+```
+error: externally-managed-environment
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+Your operating system manages this Python, so pip does not install packages into it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install the client in a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install synnax
+```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## sy: command not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The shell cannot find the `sy` command that the Python client installs.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the command through the Python that has the client: `python -m synnax login`. To
+make `sy` work, find the cause:
+
+- **The client is in a virtual environment** -> activate the environment, or run the
+  command through your environment manager, such as `uv run sy login` or
+  `poetry run sy login`.
+- **The pip that you used is for a different Python** -> check with `pip --version`.
+  Then install with the Python that you use: `python3.13 -m pip install synnax`.
+- **The scripts folder of Python is not on your `PATH`** -> pip prints a warning with
+  the folder when it installs the client. Add that folder to your `PATH`.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Promise.withResolvers is not a function
+
+```
+TypeError: Promise.withResolvers is not a function
+```
+
+```
+ReferenceError: WebSocket is not defined
+```
+
+```
+Error [ERR_REQUIRE_ESM]: require() of ES Module
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The TypeScript client needs Node.js 22.20 or later on line 22, 24.5 or later on line 24,
+or 26 or later. It does not support Node.js 23 or 25. On Node.js 21 or earlier,
+`connect` does not return, and reads, writes, and streamers throw these errors. On
+Node.js 22.0 to 22.11, `require()` of the client fails with `ERR_REQUIRE_ESM`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Update Node.js to version 22.20, 24.5, 26, or later from
+[nodejs.org](https://nodejs.org). To see your version, run `node --version`.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Synnax is not a constructor
+
+```
+SyntaxError: The requested module '@synnaxlabs/client' does not provide an export named 'default'
+```
+
+```
+TypeError: Synnax is not a constructor
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The TypeScript client is an ES module with no default export.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Import `Synnax` by name:
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## process is not defined
+
+```
+ReferenceError: process is not defined
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A page that Rollup bundles runs Immer, a dependency of the client, which reads
+`process.env.NODE_ENV`. Vite, webpack, esbuild, and Next.js replace that value, but
+Rollup does not. Rollup also does not read the `browser` field of a package unless you
+set `browser: true`. Without it, Rollup adds 1.7 MB of Node.js code to the output.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install `@rollup/plugin-node-resolve` and `@rollup/plugin-replace`, and set both options
+in `rollup.config.mjs`:
+
+```javascript
+import { nodeResolve } from "@rollup/plugin-node-resolve";
+import replace from "@rollup/plugin-replace";
+
+export default {
+  input: "src/main.js",
+  output: { dir: "dist", format: "es" },
+  plugins: [
+    nodeResolve({ browser: true }),
+    replace({
+      preventAssignment: true,
+      "process.env.NODE_ENV": JSON.stringify("production"),
+    }),
+  ],
+};
+```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Old Core version
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+<Releases.Code
+  lang="text"
+  code={({ current, previous }) =>
+    `The Synnax Core version ${previous.version} is too old for client version ${current.version}. This may cause compatibility issues. We recommend updating the Core. For more information, see https://docs.synnaxlabs.com/reference/client/troubleshooting#old-core-version`
+  }
+/>
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+<Releases.Code
+  lang="text"
+  code={({
+    current,
+    previous,
+  }) => `The Synnax Core version ${previous.version} is too old for client version ${current.version}.
+  This may cause compatibility issues. We recommend updating the Core. For more information, see
+  https://docs.synnaxlabs.com/reference/client/troubleshooting#old-core-version`}
+/>
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Problem.Body>
+<Problem.Cause>
+
+The major and minor version of the client is newer than the Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+[Upgrade the Core](/reference/enterprise/upgrade), or install the client version that
+matches the Core:
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+<Releases.Code
+  lang="bash"
+  code={({ previous }) => `pip install "synnax==${previous.train}.*"`}
+/>
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+<Releases.Code
+  lang="bash"
+  code={({ previous }) => `npm install @synnaxlabs/client@${previous.train}`}
+/>
+
+  </Fragment>
+
+</Client.Tabs>
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Old client version
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+<Releases.Code
+  lang="text"
+  code={({ current, previous }) =>
+    `The Synnax Core version ${current.version} is too new for client version ${previous.version}. This may cause compatibility issues. We recommend updating the client. For more information, see https://docs.synnaxlabs.com/reference/client/troubleshooting#old-client-version`
+  }
+/>
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+<Releases.Code
+  lang="text"
+  code={({
+    current,
+    previous,
+  }) => `The Synnax Core version ${current.version} is too new for client version ${previous.version}.
+  This may cause compatibility issues. We recommend updating the client. For more information, see
+  https://docs.synnaxlabs.com/reference/client/troubleshooting#old-client-version`}
+/>
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Problem.Body>
+<Problem.Cause>
+
+The client is older than the Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install the client version that matches the Core:
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+<Releases.Code
+  lang="bash"
+  code={({ current }) => `pip install "synnax==${current.train}.*"`}
+/>
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+<Releases.Code
+  lang="bash"
+  code={({ current }) => `npm install @synnaxlabs/client@${current.train}`}
+/>
+
+  </Fragment>
+
+</Client.Tabs>
+
+If pip does not update the client, check the version of Python. The <Releases.Version
+train /> client needs Python 3.13 or newer.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Core version not supported
+
+<Releases.Code
+  lang="text"
+  code={({ current, previous }) =>
+    `Client ${current.version} cannot work with Core ${previous.version}.`
+  }
+/>
+
+<Problem.Body>
+<Problem.Cause>
+
+The TypeScript client cannot read the replies of the Core, and the major or minor
+version of the Core is not the same as the client. The connection status shows this
+message and description. `connect` rejects with the error that the client got from the
+Core, not with this text. The client keeps checking the Core, and connects again when
+the Core changes. If you set a finite `retry.maxRetries`, call
+`client.connection.retryNow()` after you change the Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install the client version that matches the Core:
+
+<Releases.Code
+  lang="bash"
+  code={({ previous }) => `npm install @synnaxlabs/client@${previous.train}`}
+/>
+
+You can also [upgrade the Core](/reference/enterprise/upgrade).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Synnax Desktop runs Core version
+
+<Releases.Code
+  lang="text"
+  code={({ current, previous }) =>
+    `Synnax Desktop runs Core version ${previous.version}, which does not match client version ${current.version}. Update Synnax Desktop, or run pip install "synnax~=${previous.train}.0".`
+  }
+/>
+
+<Problem.Body>
+<Problem.Cause>
+
+A Python client connected to
+[Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop), and the major and
+minor version of the client do not match its Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the `pip install` command that the warning gives. When the client is newer, you can
+update Synnax Desktop instead.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Measured excessive clock skew
+
+```
+Measured excessive clock skew between this host and the Synnax Core. This host is ahead of the Synnax Core by approximately 2s.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The clocks of your computer and the Core differ by more than one second. Timestamps that
+your code makes are then wrong by the same amount.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Synchronize both clocks with a time server, for example with NTP.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Cannot reach the Core
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```
+Cannot reach Core at core.example.com:9090: HTTPConnection(host='core.example.com',
+port=9090): Failed to establish a new connection: [Errno 111] Connection refused
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```
+Cannot reach Core at core.example.com:9090
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Problem.Body>
+<Problem.Cause>
+
+One of these:
+
+- The Core does not run, or the host or the port is wrong.
+- A firewall blocks the port.
+- `insecure` does not match the Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Check that the Core runs, and that the host and the port are correct.
+2. Check that no firewall blocks the port.
+3. When the Core runs with `--insecure`, set `insecure` to true. When the Core serves
+   TLS, leave it out.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Invalid credentials
+
+```
+invalid credentials: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The username, password, or API key is wrong, or someone deleted or reset the API key.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give the correct username and password, or a valid API key. See
+[Connect with an API key](/reference/client/connect#connect-with-an-api-key). To change
+a saved Python login, run `sy login` again.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Session ended
+
+```
+session ended: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The session of an open streamer, writer, or iterator ended. Someone ended the session,
+changed the password, or reset or deleted the API key, or the session timed out.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the streamer, writer, or iterator again. The client logs in again by itself after a
+timeout, and always when it uses a valid API key. If the new request fails, see
+[Session revoked](#session-revoked) or [Password changed](#password-changed). When
+someone reset the key, give the client the new key. For Synnax Desktop, see
+[Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Session revoked
+
+```
+session revoked: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+Someone ended the session of a client that logged in with a username and password. The
+client does not log in again by itself, so each request fails.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client. For a script that must keep its access, use an API key. A client
+with an API key logs in again until someone deletes the key. See
+[Connect with an API key](/reference/client/connect#connect-with-an-api-key).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Password changed
+
+```
+password changed: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The password that the client logged in with changed, so its session ended.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client with the new password.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Access denied
+
+```
+subject user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The role of the user that the client logs in as does not allow the action on the
+resource. Each user has one role.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Ask an administrator to give your user a role that allows the action. See
+[Users](/reference/enterprise/users).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## No host was given
+
+```
+ValidationError: No host was given and no Core is saved. Give a host, set SYNNAX_CLIENT_HOST, or log in with `sy login`.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+You created a Python client with no host. `SYNNAX_CLIENT_HOST` is not set, and there is
+no saved login.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give a host to `sy.Synnax`, set the
+[environment variables](/reference/client/connect#connect-with-environment-variables),
+or run `sy login`. See [Connect to a Core](/reference/client/connect).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## No credentials were given
+
+```
+ValidationError: No credentials were given. Set SYNNAX_CLIENT_API_KEY, or give an API key or a username and password.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A host came from an argument or from `SYNNAX_CLIENT_HOST`, but no source gave an API key
+or a username.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `SYNNAX_CLIENT_API_KEY`, or give `api_key`, or `username` and `password`, to
+`sy.Synnax`.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## No OS keychain is available
+
+```
+ConfigurationError: Cannot read the login saved for core.example.com:9090. No OS keychain is available in this session. Set SYNNAX_CLIENT_HOST and SYNNAX_CLIENT_API_KEY instead.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The Python client keeps the API key from `sy login` in the keychain of your operating
+system, and this session cannot use it. This happens over SSH, in Docker, in CI, and in
+cron jobs. When `sy login` cannot save a key, it prints the message without its first
+sentence.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` in the session. See
+[Connect without a keychain](/reference/client/connect#connect-without-a-keychain).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Synnax Desktop is not running
+
+```
+Synnax Desktop is not running. Open it and try again. To connect to another Core, give a host and a port.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+You created a client with no host, and it found the Core of
+[Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop). Synnax Desktop is
+closed, or its Core has not started.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open Synnax Desktop and wait until the workspace shows, then run the script again.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## The key helper of Synnax Desktop failed
+
+```
+ConfigurationError: The key helper of Synnax Desktop failed: failed to read the Synnax Desktop API key: Synnax Desktop has saved no API key. Open Synnax Desktop to save one.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+You created a Python client with no arguments, and it ran `synnax-desktop-key` to get
+the API key of [Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
+The program could not read the key from the keychain of your operating system. The text
+after `failed:` tells why. A message that says `Cannot run the key helper` means that
+the program at the path in `desktop.json` cannot start. The
+[config folder](/reference/client/connect#config-folder) holds that file.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open Synnax Desktop and wait until the workspace shows, then run the script again. If
+the program cannot start, update or install Synnax Desktop again. Over SSH or in a
+session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` instead.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Channel not found
+
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```
+NotFoundError: channel tank_pressure does not exist
+```
+
+```
+NotFoundError: channels not found matching [1234]
+```
+
+```
+NotFoundError: Found no channel where key = 1234
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```
+channel tank_pressure does not exist
+```
+
+```
+channels not found matching [1234]
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Problem.Body>
+<Problem.Cause>
+
+No channel has this name or key. Channel names are case sensitive. When a channel of
+that name is in a folder, the error adds `Did you mean`, followed by the path of that
+channel. Use the path, such as `plant.tank_pressure`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the spelling. To see the channels of the Core, see
+[Find channels](/reference/channels/find).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Write overlaps with existing data
+
+```
+write overlaps with existing data in database
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A channel already has samples in the time range of the write. The text before the error
+gives the key of the channel and the time range of its samples. The error comes when a
+writer opens with a `start` inside stored samples, or when a write reaches them.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write to a time range that has no samples, or
+[delete the samples](/reference/client/delete-data) first.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Frame must have the same length for all series
+
+```
+frame must have the same length for all series
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+In one write, `time` and each channel need the same number of samples. The client raises
+a `ValidationError`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give `time` and each channel the same number of samples. See
+[Rule 1](/reference/client/write-data#rule-1).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Has no time in the write
+
+```
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed.
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The write holds samples for a channel, but not the time of the samples.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add `time` to the write, or let the Core make the timestamps. See
+[the rules of writes](/reference/client/write-data#the-rules-of-writes).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Time out of order
+
+```
+channel "pressure": time out of order: timestamp 2026-12-23T12:00:04Z at sample 0 must be after 2026-12-23T12:00:05Z
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A time in the write is not later than the one before it, in the same write or in an
+earlier write of the writer. The error names one channel, but the time belongs to all
+channels that share it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write the samples in the order of their times, and give each sample its own time. For
+channels with times that do not depend on each other, set <Client.Var py="time_groups"
+ts="timeGroups" /> on the writer. See [Rule 2](/reference/client/write-data#rule-2).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Stream holds more than 268435456 bytes of unread messages
+
+```
+stream holds more than 268435456 bytes of unread messages
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The client keeps in memory the data that your code has not read, and closes the stream
+when that data passes 256 MB.
+
+- In TypeScript, a streamer got frames faster than your code read them.
+- In Python, one `next` or `prev` call with a span of time read more than 256 MB.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- For a streamer, read frames faster, or send fewer of them. See
+  [Slow the stream](/reference/client/stream-data#slow-the-stream).
+- For a Python iterator, use a shorter span, or loop over the iterator, which reads
+  smaller chunks.
+
+</Problem.Fix>
+</Problem.Body>

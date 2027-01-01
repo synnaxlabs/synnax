@@ -1,0 +1,61 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@synnaxlabs/site-common/article/article.css";
+
+import { Breadcrumb } from "@/components/article/Breadcrumb";
+import NextPrev from "@/components/article/NextPrev.astro";
+import { Edition } from "@/components/edition";
+import { InlineCode } from "@synnaxlabs/site-common/text/InlineCode";
+import { Text } from "@synnaxlabs/lyra/text";
+const {
+    title,
+    description,
+    url,
+    next,
+    prev,
+    nextURL,
+    prevURL,
+    nextGroup,
+    prevGroup,
+    showBreadcrumb = true,
+    edition,
+} = Astro.props;
+
+const visibleTitleLength = String(title ?? "").replace(/`/g, "").length;
+---
+
+<article class="docs-article" data-edition={edition}>
+    <div class="article-top">
+        {showBreadcrumb && url.split("/").length > 2 && (
+            <Breadcrumb url={url} title={title} />
+        )}
+        {edition && <Edition.Badge edition={edition} />}
+    </div>
+    <Text.Text
+        className="article-title"
+        el="h1"
+        level={visibleTitleLength > 30 ? "h2" : "h1"}
+    >
+        <span>
+            <InlineCode text={title} />
+        </span>
+    </Text.Text>
+    <p class="article-description">{description}</p>
+    <slot />
+    <NextPrev
+        prev={prev}
+        next={next}
+        prevURL={prevURL}
+        nextURL={nextURL}
+        prevGroup={prevGroup}
+        nextGroup={nextGroup}
+    />
+</article>

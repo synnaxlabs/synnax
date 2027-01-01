@@ -1,0 +1,248 @@
+---
+title: "Create channels"
+description: "Create data, virtual, and calculated channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Create a [channel](/reference/channels) when no task creates it for you: to store data
+from a script, to send a live signal, or to compute a value from other channels.
+
+<Divider.Divider x />
+
+## When to create a channel
+
+### Channels that tasks create
+
+When you click **Start** in the tab of a task that you configured in the Console, the
+Core creates the channels of the task. A read task gets a data channel for each input,
+and a write task gets a command channel for each output. You do not create these
+channels yourself. For their names, see
+[channels that tasks create](/reference/channels#channels-that-tasks-create).
+
+### Channels that you create
+
+| To                                                                 | Create                   | Where                                        |
+| ------------------------------------------------------------------ | ------------------------ | -------------------------------------------- |
+| Store data from a script                                           | Data channels            | In the script, before it writes the data     |
+| Configure a [hardware task](/reference/hardware/tasks) in a script | The channels of the task | In the script, before you configure the task |
+| Send a live signal                                                 | A virtual channel        | In the Console or in a script                |
+| Compute a value from other channels                                | A calculated channel     | In the Console or in a script                |
+
+A virtual channel suits a value that only live views and automations use, such as a
+setpoint, or a `start_cmd` button that starts an Arc sequence. Synnax does not store its
+values, so you cannot plot them later or find them in a range. To keep a record of each
+value, such as each time an operator starts a test, create a data channel.
+
+### In the Console or in a script
+
+- Use the Console for a few channels that you set up once, such as the virtual channel
+  of a schematic button.
+- Use Python or TypeScript when a script writes the data, such as data from a
+  [device that the Driver does not support](/reference/hardware/custom) or from an
+  analysis. Create the channels at the start of the script, so the script also works on
+  a new Core. One call can also create many channels.
+
+<Divider.Divider x />
+
+## Create data channels
+
+A data channel keeps the timestamps of its samples. In a script, give them as `"time"`
+in the [write](/reference/client/write-data).
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Click <Icon.Add /> in the
+   [channels toolbar](/reference/get-started/ui-overview#channels), or run the "Create
+   channel" command in the
+   [command palette](/reference/get-started/ui-overview#search-and-command-palette).
+2. Enter a name. To say what the channel holds, add a description below the name.
+3. To put the channel in a folder, select the folder under **Folder**, or create one.
+   With no folder, the channel goes at the top level of the open project.
+4. Keep **Data** selected, then select the data type.
+5. Click **Create**. To keep the dialog open for the next channel, turn on **Create
+   more** first.
+
+To create a channel in a folder, you can also right-click the folder in the channels
+toolbar and select **Create channel**. To set the unit, or to change the name, the
+description, the folder, or the data type later, right-click the channel and select
+**Open**. The page of the channel saves each change on its own. Samples that are already
+stored keep their data type. You cannot change the data type of a calculated channel.
+
+<Video id="client/channels/create" label="Create a data channel in the Console" />
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+tank_pressure, tank_temperature = client.channels.create(
+    [
+        sy.Channel(name="tank_pressure", data_type=sy.DataType.FLOAT32, unit="psi"),
+        sy.Channel(name="tank_temperature", data_type=sy.DataType.FLOAT32, unit="°C"),
+    ],
+    retrieve_if_name_exists=True,
+)
+```
+
+`create` takes one channel or a list of channels. One call with a list is faster than
+many calls with one channel each.
+
+With `retrieve_if_name_exists=True`, `create` returns the existing channel when a
+channel with the same name exists in the same folder. A channel in no folder matches a
+channel at the top level of the same project, or of Global. It does not compare the data
+type. Use this option to run the same script many times.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { DataType } from "@synnaxlabs/client";
+
+const [tankPressure, tankTemperature] = await client.channels.create(
+  [
+    { name: "tank_pressure", dataType: DataType.FLOAT32, unit: "psi" },
+    { name: "tank_temperature", dataType: DataType.FLOAT32, unit: "°C" },
+  ],
+  { retrieveIfNameExists: true },
+);
+```
+
+`create` takes one channel or an array of channels. One call with an array is faster
+than many calls with one channel each.
+
+With `retrieveIfNameExists: true`, `create` returns the existing channel when a channel
+with the same name exists in the same folder. A channel in no folder matches a channel
+at the top level of the same project, or of Global. It does not compare the data type.
+Use this option to run the same script many times.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### In a project
+
+In the Console, a channel that you create goes in the open project, or in the project of
+its folder. A channel that a script creates is global, unless the script puts it in a
+project: pass the key of the project, or the key of a folder in that project.
+
+A channel that a task creates goes in the folder that its name gives, such as
+`engine.fuel.level`. When you deploy the task, Synnax makes each folder that does not
+exist, in the project of the task. A channel with no folder in its name is global.
+
+Two projects can hold channels with the same name, but a project cannot use a name that
+is at the top level of Global. See
+[channels in a project](/reference/channels#channels-in-a-project).
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the [project](/reference/visualize/projects).
+2. [Create the channel](#create-data-channels) with **No folder** selected, or select a
+   folder of the project under **Folder**.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+project = client.projects.create(name="Stand 3")
+pt_01 = client.channels.create(
+    name="pt_01",
+    data_type=sy.DataType.FLOAT32,
+    project=project.key,
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const project = await client.projects.create({ name: "Stand 3" });
+const pt01 = await client.channels.create({
+  name: "pt_01",
+  dataType: DataType.FLOAT32,
+  project: project.key,
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Create a virtual channel
+
+A [virtual channel](/reference/channels#virtual-channels) stores no samples.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Open the **Create channel** dialog, enter a name, select **Virtual**, and select the
+data type. Then click **Create**.
+
+<Video
+  id="client/channels/create-virtual"
+  label="Create a virtual channel in the Console"
+/>
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+start_cmd = client.channels.create(
+    name="start_cmd",
+    data_type=sy.DataType.BOOLEAN,
+    virtual=True,
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const startCmd = await client.channels.create({
+  name: "start_cmd",
+  dataType: DataType.BOOLEAN,
+  virtual: true,
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Create a calculated channel
+
+A [calculated channel](/reference/channels/calculated) computes its values from other
+channels with an Arc expression, such as `return inlet_pressure - outlet_pressure`. To
+create one in the Console or in a script, see
+[create a calculated channel](/reference/channels/calculated#create-a-calculated-channel).
+
+<Divider.Divider x />
+
+## Next steps
+
+- [Channel properties](/reference/channels/reference#properties) -> each property that
+  you can set.
+- [Write data](/reference/client/write-data) -> write samples to the new channels with
+  the Python or TypeScript client.

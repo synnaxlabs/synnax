@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A select shows a name. The frame is the element a form lays out. */
+.lyra-dialog__frame:has(> .lyra-dialog__trigger) {
+    --pluto-control-width: 48rem;
+}
+
+.lyra-dialog__trigger {
+    .lyra-caret-animated {
+        margin-left: auto;
+    }
+}
+
+/* The border shows the status, so the value keeps the normal text color, as in an
+   input. A trigger that is only a button keeps the color of its status. */
+.lyra-dialog__trigger--field.lyra-btn--outlined:is(
+        .lyra--status-error,
+        .lyra--status-warning
+    ):not(.lyra--disabled, .lyra-btn--preview) {
+    color: var(--pluto-text-color);
+
+    /* As in an input, the status leaves the border while the field is in use. */
+    &:is(:focus, [aria-expanded="true"]) {
+        --pluto-border-color: var(--pluto-gray-l7);
+        --pluto-hover-border-color: var(--pluto-gray-l8);
+        --pluto-active-border-color: var(--pluto-gray-l8);
+    }
+}
+
+/* A pack rounds the frame, which the trigger fills. */
+.lyra--pack > .lyra-dialog__frame > .lyra-dialog__trigger {
+    border-radius: inherit;
+}
+
+.lyra-dialog__frame {
+    .lyra-dialog__trigger .lyra-caret-animated {
+        transform: rotate(270deg) scale(0.8);
+    }
+
+    &.lyra--location-top.lyra--visible .lyra-dialog__trigger .lyra-caret-animated {
+        transform: rotate(360deg) scale(0.8);
+    }
+
+    &.lyra--location-bottom.lyra--visible .lyra-dialog__trigger .lyra-caret-animated {
+        transform: rotate(180deg) scale(0.8);
+    }
+
+    &.lyra--location-right.lyra-dialog__dialog--left
+        .lyra-dialog__trigger
+        .lyra-caret-animated {
+        transform: rotate(90deg) scale(0.8);
+    }
+}
+
+/* A shadow trigger insets its text like a shadow input's. The caret keeps its space
+   while hidden, so the label never moves. */
+.lyra-btn.lyra-dialog__trigger.lyra-btn--shadow {
+    padding-inline: 1.5rem;
+
+    & .lyra-caret-animated {
+        opacity: 0;
+    }
+
+    &:is(:hover, :focus-visible, [aria-expanded="true"]):not(.lyra--disabled)
+        .lyra-caret-animated {
+        opacity: 1;
+    }
+}

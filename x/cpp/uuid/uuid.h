@@ -1,0 +1,90 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <array>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <ostream>
+#include <string>
+#include <utility>
+
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+
+namespace x::uuid {
+
+/// @brief Error type for invalid UUID parsing.
+inline const errors::Error INVALID = errors::SY.sub("uuid.invalid");
+
+/// @brief a 16-byte UUID with value semantics and integration with Synnax's
+/// serialization infrastructure.
+class UUID {
+    std::array<std::uint8_t, 16> bytes{};
+
+public:
+    /// @brief Default constructor - creates a nil UUID (all zeros).
+    UUID() = default;
+
+    /// @brief Construct from raw bytes (16 bytes).
+    explicit UUID(const std::array<std::uint8_t, 16> &bytes);
+
+    /// @brief Parse a UUID from a string representation.
+    /// @param str String in format "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx". Braces
+    /// around the value and a form with no dashes are also accepted.
+    /// @returns A pair of (UUID, Error) - Error is nil on success.
+    static std::pair<UUID, errors::Error> parse(const std::string &str);
+
+    /// @brief Parse from JSON parser.
+    /// Reads the current value as a string and parses it as a UUID.
+    /// @param parser The JSON parser positioned at a string value.
+    /// @returns The parsed UUID, or a nil UUID if parsing fails.
+    static UUID parse(json::Parser parser);
+
+    /// @brief returns true if the UUID is nil (all zeros).
+    [[nodiscard]] bool is_nil() const;
+
+    /// @brief Convert to string representation.
+    /// @returns UUID in format "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx".
+    [[nodiscard]] std::string to_string() const;
+
+    /// @brief Convert to JSON (as a string).
+    /// @returns JSON string representation of the UUID.
+    [[nodiscard]] json::json to_json() const;
+
+    /// @brief Access raw byte data.
+    /// @returns Pointer to the 16-byte UUID data.
+    [[nodiscard]] const std::uint8_t *data() const;
+
+    /// @brief Size of UUID in bytes (always 16).
+    [[nodiscard]] static constexpr std::size_t size() { return 16; }
+
+    /// @brief compares UUIDs byte by byte, from the first byte to the last.
+    auto operator<=>(const UUID &other) const = default;
+
+    friend std::ostream &operator<<(std::ostream &os, const UUID &uuid);
+};
+
+/// @brief A nil (all-zeros) UUID constant.
+inline const UUID NIL;
+
+/// @brief Generate a new random UUID (v4). Thread-safe.
+/// @returns A newly generated random UUID.
+UUID create();
+
+}
+
+/// @brief Hash support for use in std::unordered_map/set.
+template<>
+struct std::hash<x::uuid::UUID> {
+    size_t operator()(const x::uuid::UUID &uuid) const noexcept;
+};

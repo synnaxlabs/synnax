@@ -1,0 +1,186 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+config_setting(
+    name = "linux",
+    constraint_values = ["@platforms//os:linux"],
+)
+
+cc_library(
+    name = "slaves",
+    hdrs = ["slaves.h"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/ethercat/master",
+        "//client/cpp/ethercat/slave",
+        "//driver/common",
+        "//driver/ethercat/slave",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "slaves_test",
+    srcs = ["slaves_test.cpp"],
+    deps = [
+        ":slaves",
+        "//driver/ethercat/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "store",
+    hdrs = ["store.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/ethercat/master",
+        "//client/cpp/ethercat/slave",
+        "//client/cpp/status",
+        "//driver/common",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/patch",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "store_test",
+    srcs = ["store_test.cpp"],
+    deps = [
+        ":store",
+        "//client/cpp/status",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sync_test",
+    srcs = ["sync_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":store",
+        "//client/cpp/status",
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//x/cpp/filter",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "ethercat",
+    srcs = [
+        "factory.cpp",
+        "read_task.h",
+        "scan_task.cpp",
+        "scan_task.h",
+        "steps.h",
+        "write_task.h",
+    ],
+    hdrs = [
+        "ethercat.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":slaves",
+        ":store",
+        "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//client/cpp/ethercat",
+        "//client/cpp/ethercat/slave",
+        "//client/cpp/rack",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/common:holders",
+        "//driver/common:input",
+        "//driver/errors",
+        "//driver/ethercat/channel",
+        "//driver/ethercat/engine",
+        "//driver/ethercat/errors",
+        "//driver/ethercat/master",
+        "//driver/ethercat/soem",
+        "//driver/ethercat/soem:filter",
+        "//driver/ethercat/telem",
+        "//driver/pipeline",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/lib",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:vlog_is_on",
+    ] + select({
+        ":linux": [
+            "//driver/ethercat/igh",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
+    name = "ethercat_test",
+    srcs = [
+        "read_task_test.cpp",
+        "scan_task_test.cpp",
+        "write_task_test.cpp",
+    ],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":slaves",
+        ":store",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/common:holders",
+        "//driver/common:testutil",
+        "//driver/errors",
+        "//driver/ethercat",
+        "//driver/ethercat/coe",
+        "//driver/ethercat/testutil",
+        "//driver/ethercat/testutil:slave",
+        "//driver/ethercat/testutil:task",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//x/cpp/curve",
+        "//x/cpp/defer",
+        "//x/cpp/filter",
+        "//x/cpp/loop",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

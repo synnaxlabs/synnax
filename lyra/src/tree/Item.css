@@ -1,0 +1,101 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-tree {
+    .lyra-tree__item {
+        /* Icons size by the item's text level. */
+        --pluto-tree-item-icon-size: 2.5rem;
+
+        /* The middle of the caret of an item with no ancestors. */
+        --pluto-tree-rules-center: 2.25rem;
+        --pluto-tree-rules-left: 0;
+
+        min-height: 4.5rem;
+        padding-right: 1.5rem;
+
+        &.lyra-text--small {
+            --pluto-tree-item-icon-size: 2rem;
+        }
+
+        &:is(a) {
+            text-decoration: none;
+        }
+
+        /* A button inside the row sizes its own icon. */
+        & .lyra-icon:not(.lyra-tree__item .lyra-btn *, .lyra-caret-disclosure) {
+            width: calc(var(--pluto-icon-aspect, 1) * var(--pluto-tree-item-icon-size));
+            height: var(--pluto-tree-item-icon-size);
+        }
+
+        & .lyra-icon:not(.lyra-tree__expansion-indicator) {
+            color: var(--pluto-gray-l10);
+        }
+
+        & .lyra-tree__expansion-indicator {
+            margin-left: -0.5rem;
+            margin-right: -0.5rem;
+        }
+
+        &.lyra--margin {
+            --pluto-tree-rules-left: calc(-1 * var(--pluto-tree-item-offset));
+
+            /* The margin leaves the item the 2rem of padding of a button. */
+            --pluto-tree-rules-center: 4.25rem;
+
+            margin-left: var(--pluto-tree-item-offset);
+        }
+
+        &:not(.lyra--margin) {
+            padding-top: 0;
+            padding-bottom: 0;
+            padding-left: var(--pluto-tree-item-offset);
+        }
+    }
+
+    &.lyra-list__scroll--virtual .lyra-tree__item {
+        /* Every variant fits in one row, so the pitch the virtualizer assumes is
+           committed here rather than left to grow. */
+        height: var(--pluto-list-item-height);
+        flex-shrink: 0;
+    }
+
+    /* The tree holds the focus for its items, so the selection carries the ring. With
+       no selected item mounted, the tree carries it. */
+    &:focus-visible {
+        outline: none;
+
+        &:not(:has(.lyra-tree__item.lyra--selected)) {
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: -1px;
+        }
+
+        /* A run of contiguous selected items shares one ring, so only the run's ends
+           draw a top or bottom edge. */
+        & .lyra-tree__item.lyra--selected {
+            &::before {
+                content: "";
+                position: absolute;
+                inset: 0;
+                border: 1px solid var(--pluto-primary-z);
+                border-radius: inherit;
+                pointer-events: none;
+            }
+
+            & + .lyra-tree__item.lyra--selected::before {
+                border-top-width: 0;
+            }
+
+            &:has(+ .lyra-tree__item.lyra--selected)::before {
+                border-bottom-width: 0;
+            }
+        }
+    }
+}

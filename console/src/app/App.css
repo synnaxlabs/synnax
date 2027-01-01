@@ -1,0 +1,80 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+html {
+    overscroll-behavior: none;
+    overflow: hidden;
+    background: var(--pluto-gray-l0);
+    margin: 0;
+    height: 100%;
+    width: 100%;
+}
+
+/* Selection inherits, so a component turns it back on with user-select: text. */
+body {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    color: var(--pluto-gray-l10);
+    -webkit-user-select: none;
+    user-select: none;
+
+    /* Geist Mono draws pairs such as "~=" as one glyph. Lyra keeps ligatures for the
+       sites. */
+    font-variant-ligatures: no-common-ligatures;
+}
+
+.console-root {
+    height: 100%;
+    width: 100%;
+}
+
+* {
+    box-sizing: border-box;
+
+    /* WebKit resolves scrollbar pseudo-element styles once and never re-matches them,
+       so the reveal sets this on the scrolling element. Redeclared per element so only
+       the hovered element and its ancestors reveal, not everything under them. */
+    --pluto-scrollbar-thumb: transparent;
+
+    &:hover,
+    &:focus-within {
+        --pluto-scrollbar-thumb: var(--pluto-gray-l6);
+    }
+}
+
+/* A box that scrolls up and down always keeps the room of its bar, so a bar that shows
+   moves nothing. Firefox ignores the bar styles below, and there a bar takes room only
+   while it shows. */
+:root {
+    --pluto-scrollbar-width: 0px;
+    --pluto-scrollbar-overflow: auto;
+
+    @supports selector(::-webkit-scrollbar) {
+        --pluto-scrollbar-width: 1rem;
+        --pluto-scrollbar-overflow: scroll;
+    }
+}
+
+::-webkit-scrollbar {
+    width: var(--pluto-scrollbar-width);
+    height: var(--pluto-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--pluto-scrollbar-thumb);
+    border-radius: var(--pluto-border-radius);
+}

@@ -1,0 +1,107 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-resize {
+    /* Fixed rather than a multiple of the border width, which halves on retina and
+       would leave a 2.5px drag target. */
+    --resize-panel-handle-size: 6px;
+
+    position: relative;
+
+    &.lyra--location-left > .lyra-resize__handle {
+        right: 0;
+        top: 0;
+
+        &::after {
+            right: 0;
+        }
+    }
+
+    &.lyra--location-right > .lyra-resize__handle {
+        left: 0;
+        top: 0;
+
+        &::after {
+            left: 0;
+        }
+    }
+
+    &.lyra--location-top > .lyra-resize__handle {
+        left: 0;
+        bottom: 0;
+
+        &::after {
+            bottom: 0;
+        }
+    }
+
+    &.lyra--location-bottom > .lyra-resize__handle {
+        left: 0;
+        top: 0;
+
+        &::after {
+            top: 0;
+        }
+    }
+
+    &.lyra--direction-x > .lyra-resize__handle {
+        width: var(--resize-panel-handle-size);
+        height: 100%;
+        cursor: col-resize;
+
+        &::after {
+            top: 0;
+            width: 2px;
+            height: 100%;
+        }
+    }
+
+    &.lyra--direction-y > .lyra-resize__handle {
+        height: var(--resize-panel-handle-size);
+        width: 100%;
+        cursor: row-resize;
+
+        &::after {
+            left: 0;
+            height: 2px;
+            width: 100%;
+        }
+    }
+}
+
+/* Single in-flow child, since the handle is absolute, and that child carries its own
+   100%/100%. Block spares WebKit a flex pass per drag frame. Paired with .lyra-flex
+   to outrank it regardless of bundle order. */
+.lyra-flex.lyra-resize {
+    display: block;
+}
+
+/* The divider is the container's own border. The handle stays transparent and paints
+   the bar only while hovered or dragged, so the edge never doubles up. */
+.lyra-resize__handle {
+    position: absolute;
+    z-index: 4;
+
+    &::after {
+        content: "";
+        position: absolute;
+        background-color: transparent;
+        transition: background-color 0.1s ease-in-out;
+    }
+
+    &:hover::after {
+        background-color: var(--pluto-primary-z);
+    }
+
+    &:active::after {
+        background-color: var(--pluto-primary-p1);
+    }
+}

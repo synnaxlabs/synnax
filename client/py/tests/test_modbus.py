@@ -1,0 +1,728 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from collections.abc import Callable
+from typing import Any, ClassVar, override
+from uuid import UUID
+
+import pytest
+from pydantic import ValidationError
+
+import synnax as sy
+from freighter import Middleware, UnaryClient
+from freighter.transport import RQ, RS
+from tests.json_value import arr, obj
+from tests.parse import assert_parsed
+from tests.task_targets import TaskTargets
+from x import net
+from x.strings import random_name
+
+
+@pytest.fixture
+def modbus_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.modbus.server.Key:
+    """Creates a typed Modbus server on the rack of task_targets."""
+    return client.modbus.servers.create(
+        sy.modbus.server.Server(
+            rack=task_targets.rack,
+            name=random_name(),
+            connection=sy.modbus.server.TCPConnection(
+                address=net.Address(host="localhost", port=502)
+            ),
+        )
+    ).key
+
+
+class InterleavedClient(UnaryClient):
+    """Runs a callback once, between the read and the dispatch of a deploy, so the
+    deploy edits a stale copy of the server."""
+
+    def __init__(
+        self, wrapped: UnaryClient, before_dispatch: Callable[[], None]
+    ) -> None:
+        self._wrapped = wrapped
+        self._before_dispatch: Callable[[], None] | None = before_dispatch
+
+    @override
+    def use(self, *args: Middleware) -> None:
+        self._wrapped.use(*args)
+
+    @override
+    def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
+        if target == "/modbus/server/dispatch" and self._before_dispatch is not None:
+            before, self._before_dispatch = self._before_dispatch, None
+            before()
+        return self._wrapped.send(target, req, res_t, params=params)
+
+
+@pytest.mark.modbus
+class TestModbusReadTask:
+    """Tests for Modbus TCP Read Task configuration and validation."""
+
+    @pytest.mark.parametrize(
+        "test_data",
+        [
+            {
+                "name": "basic_holding_register",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "sample_rate": 10,
+                    "stream_rate": 5,
+                    "data_saving_disabled": True,
+                    "auto_start": True,
+                    "channels": [
+                        {
+                            "type": "holding_register",
+                            "key": "holding-reg-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 1234,
+                            "data_type": "float32",
+                            "bytes_swapped": False,
+                            "words_swapped": False,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "input_register",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "sample_rate": 100,
+                    "stream_rate": 50,
+                    "data_saving_disabled": False,
+                    "auto_start": False,
+                    "channels": [
+                        {
+                            "type": "input_register",
+                            "key": "input-reg-1",
+                            "disabled": False,
+                            "address": 100,
+                            "channel": 5678,
+                            "data_type": "uint32",
+                            "bytes_swapped": True,
+                            "words_swapped": False,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "coil_input",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "sample_rate": 20,
+                    "stream_rate": 10,
+                    "data_saving_disabled": False,
+                    "auto_start": True,
+                    "channels": [
+                        {
+                            "type": "coil",
+                            "key": "coil-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 9012,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "discrete_input",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "sample_rate": 50,
+                    "stream_rate": 25,
+                    "data_saving_disabled": True,
+                    "auto_start": False,
+                    "channels": [
+                        {
+                            "type": "discrete_input",
+                            "key": "discrete-1",
+                            "disabled": False,
+                            "address": 10,
+                            "channel": 3456,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "mixed_channels",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "sample_rate": 100,
+                    "stream_rate": 50,
+                    "data_saving_disabled": False,
+                    "auto_start": False,
+                    "channels": [
+                        {
+                            "type": "holding_register",
+                            "key": "holding-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 1000,
+                            "data_type": "float32",
+                            "bytes_swapped": False,
+                            "words_swapped": False,
+                        },
+                        {
+                            "type": "input_register",
+                            "key": "input-1",
+                            "disabled": False,
+                            "address": 50,
+                            "channel": 2000,
+                            "data_type": "int16",
+                            "bytes_swapped": False,
+                            "words_swapped": False,
+                        },
+                        {
+                            "type": "coil",
+                            "key": "coil-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 3000,
+                        },
+                        {
+                            "type": "discrete_input",
+                            "key": "discrete-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 4000,
+                        },
+                    ],
+                },
+            },
+        ],
+    )
+    def test_parse_modbus_read_task(self, test_data: dict[str, Any]) -> None:
+        """Test that ReadConfig can parse various channel configurations."""
+        input_data = test_data["data"]
+        config = sy.modbus.ReadConfig.model_validate(input_data)
+        assert_parsed(config, input_data["channels"])
+
+    def test_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, counting
+        only the enabled channels."""
+
+        def config(stream_rate: float) -> sy.modbus.ReadConfig:
+            return sy.modbus.ReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"type": "coil", "key": "a", "address": 1},
+                        {"type": "coil", "key": "b", "address": 2, "disabled": True},
+                        {"type": "coil", "key": "c", "address": 3},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(19.9)
+        assert config(20).stream_rate == sy.Rate(20)
+
+    def test_read_task_auto_key_generation(self) -> None:
+        """Test that the ReadTask assigns keys to channels missing one."""
+        task = sy.modbus.ReadTask(
+            name="test",
+            device=UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25"),
+            channels=[
+                sy.modbus.HoldingRegisterReadChannel(
+                    type="holding_register",
+                    address=0,
+                    channel=1234,
+                    data_type=sy.DataType.FLOAT32,
+                )
+            ],
+        )
+        channel = task.config.channels[0]
+        assert channel.key != ""
+        assert len(channel.key) > 0
+
+    def test_read_task_address_bounds(self) -> None:
+        """Test that address validation works (0-65535)."""
+        # Valid address
+        sy.modbus.HoldingRegisterReadChannel(
+            type="holding_register",
+            address=0,
+            channel=1234,
+            data_type=sy.DataType.FLOAT32,
+        )
+        sy.modbus.HoldingRegisterReadChannel(
+            type="holding_register",
+            address=65535,
+            channel=1234,
+            data_type=sy.DataType.FLOAT32,
+        )
+
+        # Invalid addresses
+        with pytest.raises(ValidationError):
+            sy.modbus.HoldingRegisterReadChannel(
+                type="holding_register",
+                address=-1,
+                channel=1234,
+                data_type=sy.DataType.FLOAT32,
+            )
+        with pytest.raises(ValidationError):
+            sy.modbus.HoldingRegisterReadChannel(
+                type="holding_register",
+                address=65536,
+                channel=1234,
+                data_type=sy.DataType.FLOAT32,
+            )
+
+    def test_register_bit_bounds(self) -> None:
+        """Test that a register bit channel takes bits 0 to 15."""
+        ch = sy.modbus.InputRegisterBitReadChannel(
+            type="input_register_bit", address=3, channel=1234, bit=15
+        )
+        assert ch.bit == 15
+        with pytest.raises(ValidationError):
+            sy.modbus.InputRegisterBitReadChannel(
+                type="input_register_bit", address=3, channel=1234, bit=16
+            )
+
+    def test_string_length_bounds(self) -> None:
+        """Test that a string channel holds 1 to 250 characters."""
+        for length in (1, 250):
+            ch = sy.modbus.InputRegisterStringReadChannel(
+                type="input_register_string", address=3, channel=1234, length=length
+            )
+            assert ch.length == length
+        for length in (0, 251):
+            with pytest.raises(ValidationError):
+                sy.modbus.InputRegisterStringReadChannel(
+                    type="input_register_string",
+                    address=3,
+                    channel=1234,
+                    length=length,
+                )
+
+    def test_register_channels_default_to_uint16(self) -> None:
+        """Test that a register channel without a data type reads uint16."""
+        ch = sy.modbus.HoldingRegisterReadChannel(
+            type="holding_register", address=0, channel=1234
+        )
+        assert ch.data_type == "uint16"
+
+    def test_to_payload_serializes_config(self) -> None:
+        """Test that to_payload() correctly serializes the config into the payload.
+
+        This is a regression test for the JSONConfigMixin.to_payload() method which
+        must serialize self.config into the payload, not just return the internal task.
+        """
+        task = sy.modbus.ReadTask(
+            name=f"test-payload-serialization {random_name()}",
+            device=UUID("c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"),
+            sample_rate=50,
+            stream_rate=10,
+            data_saving_disabled=False,
+            auto_start=False,
+            channels=[
+                sy.modbus.HoldingRegisterReadChannel(
+                    type="holding_register",
+                    key="holding-reg-1",
+                    address=0,
+                    channel=1234,
+                    data_type=sy.DataType.FLOAT32,
+                ),
+            ],
+        )
+
+        payload = task.to_payload()
+
+        assert payload.config is not None
+        assert isinstance(payload.config, dict)
+        assert payload.config["sample_rate"] == 50
+        assert payload.config["stream_rate"] == 10
+        assert payload.config["device"] == "c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"
+        assert payload.config["data_saving_disabled"] is False
+        assert payload.config["auto_start"] is False
+        channels = arr(payload.config, "channels")
+        assert len(channels) == 1
+        assert obj(channels[0])["address"] == 0
+        assert obj(channels[0])["data_type"] == "float32"
+
+    def test_create_and_retrieve_read_task(
+        self,
+        task_targets: TaskTargets,
+        modbus_server: sy.modbus.server.Key,
+    ) -> None:
+        """Test that ReadTask can be created and retrieved from the database."""
+        task = sy.modbus.ReadTask(
+            name="test-modbus-read-task",
+            device=modbus_server,
+            sample_rate=10,
+            stream_rate=5,
+            data_saving_disabled=True,
+            auto_start=False,
+            channels=[
+                sy.modbus.HoldingRegisterReadChannel(
+                    type="holding_register",
+                    key="holding-reg-1",
+                    address=0,
+                    channel=1234,
+                    data_type=sy.DataType.FLOAT32,
+                ),
+                sy.modbus.CoilReadChannel(
+                    type="coil",
+                    key="coil-1",
+                    address=0,
+                    channel=5678,
+                ),
+            ],
+        )
+        task_targets.assert_round_trip(task, "test-modbus-read-task")
+
+
+@pytest.mark.modbus
+class TestModbusWriteTask:
+    """Tests for Modbus TCP Write Task configuration and validation."""
+
+    @pytest.mark.parametrize(
+        "test_data",
+        [
+            {
+                "name": "basic_coil_output",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "auto_start": True,
+                    "channels": [
+                        {
+                            "type": "coil",
+                            "key": "coil-cmd-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 1234,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "holding_register_output",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "auto_start": False,
+                    "channels": [
+                        {
+                            "type": "holding_register",
+                            "key": "hold-cmd-1",
+                            "disabled": False,
+                            "address": 100,
+                            "channel": 5678,
+                            "data_type": "float32",
+                            "bytes_swapped": False,
+                            "words_swapped": True,
+                        },
+                    ],
+                },
+            },
+            {
+                "name": "mixed_outputs",
+                "data": {
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
+                    "auto_start": True,
+                    "channels": [
+                        {
+                            "type": "coil",
+                            "key": "coil-cmd-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 1000,
+                        },
+                        {
+                            "type": "coil",
+                            "key": "coil-cmd-2",
+                            "disabled": True,
+                            "address": 1,
+                            "channel": 2000,
+                        },
+                        {
+                            "type": "holding_register",
+                            "key": "hold-cmd-1",
+                            "disabled": False,
+                            "address": 0,
+                            "channel": 3000,
+                            "data_type": "int16",
+                            "bytes_swapped": False,
+                            "words_swapped": False,
+                        },
+                        {
+                            "type": "holding_register",
+                            "key": "hold-cmd-2",
+                            "disabled": False,
+                            "address": 10,
+                            "channel": 4000,
+                            "data_type": "uint32",
+                            "bytes_swapped": True,
+                            "words_swapped": False,
+                        },
+                    ],
+                },
+            },
+        ],
+    )
+    def test_parse_modbus_write_task(self, test_data: dict[str, Any]) -> None:
+        """Test that WriteConfig can parse various channel configurations."""
+        input_data = test_data["data"]
+        config = sy.modbus.WriteConfig.model_validate(input_data)
+        assert_parsed(config, input_data["channels"])
+
+    def test_write_task_disabled_channels(self) -> None:
+        """Test that disabled channels are handled correctly."""
+        config = sy.modbus.WriteConfig(
+            device=UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25"),
+            auto_start=False,
+            channels=[
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    key="coil-1",
+                    address=0,
+                    channel=1234,
+                    disabled=False,
+                ),
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    key="coil-2",
+                    address=1,
+                    channel=5678,
+                    disabled=True,
+                ),
+            ],
+        )
+        assert len(config.channels) == 2
+        assert config.channels[0].disabled is False
+        assert config.channels[1].disabled is True
+
+    def test_write_channel_auto_key_generation(self) -> None:
+        """Test that the WriteTask assigns keys to channels missing one."""
+        task = sy.modbus.WriteTask(
+            name="test",
+            device=UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25"),
+            channels=[
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    address=0,
+                    channel=1234,
+                )
+            ],
+        )
+        channel = task.config.channels[0]
+        assert channel.key != ""
+        assert len(channel.key) > 0
+
+    def test_to_payload_serializes_config(self) -> None:
+        """Test that to_payload() correctly serializes the config into the payload.
+
+        This is a regression test for the JSONConfigMixin.to_payload() method which
+        must serialize self.config into the payload, not just return the internal task.
+        """
+        task = sy.modbus.WriteTask(
+            name=f"test-payload-serialization {random_name()}",
+            device=UUID("c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"),
+            auto_start=False,
+            channels=[
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    key="coil-1",
+                    address=5,
+                    channel=1234,
+                ),
+            ],
+        )
+
+        payload = task.to_payload()
+
+        assert payload.config is not None
+        assert isinstance(payload.config, dict)
+        assert payload.config["device"] == "c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"
+        assert payload.config["auto_start"] is False
+        channels = arr(payload.config, "channels")
+        assert len(channels) == 1
+        assert obj(channels[0])["address"] == 5
+
+    def test_create_and_retrieve_write_task(
+        self,
+        task_targets: TaskTargets,
+        modbus_server: sy.modbus.server.Key,
+    ) -> None:
+        """Test that WriteTask can be created and retrieved from the database."""
+        task = sy.modbus.WriteTask(
+            name="test-modbus-write-task",
+            device=modbus_server,
+            auto_start=False,
+            channels=[
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    key="coil-cmd-1",
+                    address=0,
+                    channel=1234,
+                ),
+                sy.modbus.HoldingRegisterWriteChannel(
+                    type="holding_register",
+                    key="hold-cmd-1",
+                    address=0,
+                    channel=5678,
+                    data_type=sy.DataType.FLOAT32,
+                ),
+            ],
+        )
+        task_targets.assert_round_trip(task, "test-modbus-write-task")
+
+    def test_configure_a_text_command(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep a command channel of a kind that the Driver only skips."""
+        text = client.channels.create(
+            name=random_name(), data_type="string", virtual=True
+        )
+        task = sy.modbus.WriteTask(
+            name=random_name(),
+            device=modbus_server,
+            channels=[sy.modbus.CoilWriteChannel(address=0, channel=text.key)],
+        )
+        client.tasks.configure(task)
+        got = sy.modbus.WriteTask(client.tasks.retrieve(name=task.name))
+        assert got.config.channels[0].channel == text.key
+        assert client.channels.retrieve(text.key).data_type == sy.DataType.STRING
+
+    def test_write_task_serialization_round_trip(
+        self,
+        task_targets: TaskTargets,
+        modbus_server: sy.modbus.server.Key,
+    ) -> None:
+        """Test that task can be serialized and deserialized correctly."""
+        original_task = sy.modbus.WriteTask(
+            name="test-round-trip",
+            device=modbus_server,
+            auto_start=False,
+            channels=[
+                sy.modbus.CoilWriteChannel(
+                    type="coil",
+                    key="coil-cmd-1",
+                    address=0,
+                    channel=1234,
+                    disabled=False,
+                ),
+                sy.modbus.HoldingRegisterWriteChannel(
+                    type="holding_register",
+                    key="hold-cmd-1",
+                    address=10,
+                    channel=5678,
+                    data_type=sy.DataType.INT16,
+                    bytes_swapped=True,
+                    words_swapped=False,
+                    disabled=True,
+                ),
+            ],
+        )
+
+        task_targets.assert_round_trip(original_task, "test-round-trip")
+
+    def test_register_channel_without_override_follows_device(
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        modbus_server: sy.modbus.server.Key,
+    ) -> None:
+        """A register channel left unset keeps no swap fields, so the device's order
+        applies, while an explicit False survives as an override."""
+        task = sy.modbus.WriteTask(
+            name="test-swap-inherit",
+            device=modbus_server,
+            channels=[
+                sy.modbus.HoldingRegisterWriteChannel(
+                    key="inherit",
+                    address=0,
+                    channel=1234,
+                    data_type=sy.DataType.FLOAT32,
+                ),
+                sy.modbus.HoldingRegisterWriteChannel(
+                    key="override",
+                    address=2,
+                    channel=5678,
+                    data_type=sy.DataType.FLOAT32,
+                    bytes_swapped=False,
+                ),
+            ],
+        )
+        created = task_targets.create(task, "test-swap-inherit")
+        inherit, override = sy.modbus.WriteTask(created).config.channels
+        assert isinstance(inherit, sy.modbus.HoldingRegisterWriteChannel)
+        assert isinstance(override, sy.modbus.HoldingRegisterWriteChannel)
+        assert inherit.bytes_swapped is None
+        assert inherit.words_swapped is None
+        assert override.bytes_swapped is False
+        assert override.words_swapped is None
+
+
+@pytest.mark.modbus
+class TestModbusServerResource:
+    """Tests for the typed Modbus server resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    SERVER: ClassVar[dict[str, Any]] = {
+        "rack": 1,
+        "name": "PLC",
+        "connection": {"transport": "tcp", "address": {"host": "plc"}},
+    }
+
+    def test_applies_the_tcp_defaults(self) -> None:
+        """Should parse a TCP server and fill in its defaults."""
+        server = sy.modbus.server.Server.model_validate(self.SERVER)
+        assert isinstance(server.connection, sy.modbus.server.TCPConnection)
+        assert server.connection.address.port is None
+        assert server.connection.unit_id == 255
+        assert server.connection.timeout == sy.TimeSpan.SECOND
+        assert server.request_policy.max_read_registers == 125
+        assert server.request_policy.max_write_bits == 1968
+        assert (
+            server.request_policy.write_function
+            == sy.modbus.server.WRITE_FUNCTION_MULTIPLE
+        )
+
+    def test_applies_the_rtu_defaults(self) -> None:
+        """Should parse an RTU server and fill in its line defaults."""
+        server = sy.modbus.server.Server.model_validate(
+            {**self.SERVER, "connection": {"transport": "rtu", "serial_port": "COM3"}}
+        )
+        assert isinstance(server.connection, sy.modbus.server.RtuConnection)
+        assert server.connection.baud_rate == 19200
+        assert server.connection.parity == sy.modbus.server.PARITY_EVEN
+        assert server.connection.stop_bits == sy.modbus.server.StopBits.one
+        assert server.connection.unit_id == 1
+
+    @pytest.mark.parametrize(
+        "connection",
+        [
+            {"address": {"host": "plc", "port": 502}},
+            {"transport": "tcp", "address": {"host": "plc"}, "timeout": 1},
+            {"transport": "rtu", "serial_port": "COM3", "parity": "mark"},
+            {"transport": "rtu", "serial_port": "COM3", "baud_rate": 14400},
+            {"transport": "rtu", "serial_port": "COM3", "unit_id": 248},
+            {"transport": "rtu", "serial_port": "COM3", "stop_bits": 3},
+            {"transport": "tcp", "address": {"host": "plc", "port": 0}},
+        ],
+    )
+    def test_rejects_an_invalid_connection(self, connection: dict[str, Any]) -> None:
+        """Should reject a missing transport, a zero timeout, an unknown parity, an
+        RTU unit above 247, three stop bits, and port 0."""
+        with pytest.raises(ValidationError):
+            sy.modbus.server.Server.model_validate(
+                {**self.SERVER, "connection": connection}
+            )
+
+    def test_resource_id(self) -> None:
+        """Should name the server by its key under the modbus_server type."""
+        assert sy.modbus.server.resource_id(self.KEY).type == "modbus_server"
+        assert sy.modbus.server.resource_id(self.KEY).key == str(self.KEY)

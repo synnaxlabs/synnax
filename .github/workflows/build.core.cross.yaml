@@ -1,0 +1,161 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Builds the Core, and when asked the Freighter test server, for each test platform on
+# Ubuntu runners. A native build takes up to 23 minutes on macOS. Neither has cgo, so a
+# CGO_ENABLED=0 build is the same program.
+name: Build - Core cross
+
+on:
+  workflow_call:
+    inputs:
+      all_arches:
+        description:
+          Whether to also build for Linux on ARM64, macOS on Intel, and Windows on ARM64
+        required: false
+        type: boolean
+        default: false
+      freighter:
+        description: Whether to also build the Freighter test server
+        required: false
+        type: boolean
+        default: false
+      linux_only:
+        description: Whether to build the Core for Linux on x64 only
+        required: false
+        type: boolean
+        default: false
+      warm:
+        description:
+          Whether this is the warm run of main, the only run that saves the Go caches.
+          It deletes the older cache of each GOOS before it saves, which needs actions
+          write.
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      artifact:
+        description: The prefix of the artifact names, followed by GOOS-GOARCH.
+        value: ${{ jobs.build.outputs.artifact }}
+
+# No permissions key, so the job takes what the caller grants, and the warm run can
+# delete caches.
+
+jobs:
+  build:
+    name: Build Core (${{ matrix.goos }}, ${{ matrix.goarch }})
+    strategy:
+      matrix:
+        goos:
+          ${{ fromJSON(inputs.linux_only && '["linux"]' ||
+          '["darwin","linux","windows"]') }}
+        goarch: [amd64, arm64]
+        exclude:
+          - goos: ${{ (inputs.linux_only || !inputs.all_arches) && 'linux' }}
+            goarch: arm64
+          - goos: ${{ !inputs.all_arches && 'darwin' }}
+            goarch: amd64
+          - goos: ${{ !inputs.all_arches && 'windows' }}
+            goarch: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.key.outputs.artifact }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      # This workflow file salts the key, so a cache saved under an older layout of the
+      # job never restores into the new one.
+      - name: Key the Go caches
+        id: key
+        env:
+          GOOS: ${{ matrix.goos }}
+          SUM:
+            ${{ hashFiles('core/go.sum', '.github/workflows/build.core.cross.yaml') }}
+        run: |
+          {
+            echo "artifact=core-cross-$GITHUB_RUN_ATTEMPT-"
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "module=go-cross-$GOOS-core-"
+            echo "sum=go-cross-$GOOS-core-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      # A run reads the caches of its own branch and of main, so only main saves them,
+      # and only in the warm run, which keeps them at the head of main. It builds one
+      # GOARCH for each GOOS, so the other one finds only its modules here.
+      - name: Restore the Go caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.key.outputs.build }}
+            ${{ steps.key.outputs.modules }}
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.sum }}
+            ${{ steps.key.outputs.module }}
+
+      - name: Mark the start of the build
+        id: start
+        run: echo "seconds=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Build Core
+        working-directory: core
+        env:
+          CGO_ENABLED: 0
+          EXE: ${{ matrix.goos == 'windows' && '.exe' || '' }}
+          FREIGHTER: ${{ inputs.freighter }}
+          GOARCH: ${{ matrix.goarch }}
+          GOOS: ${{ matrix.goos }}
+          OUT: ${{ runner.temp }}/core
+        run: |
+          ./go.sh build -o "$OUT/synnax$EXE" .
+          if [ "$FREIGHTER" = true ]; then
+            go -C ../freighter/integration build -o "$OUT/freighter$EXE" .
+          fi
+
+      - name: Upload the Core
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.key.outputs.artifact }}${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ runner.temp }}/core
+          retention-days: 3
+
+      # Go marks a used cache entry at most once an hour, so the margin keeps the ones
+      # the build used.
+      - name: Trim the Go build cache
+        if: &save github.ref == 'refs/heads/main' && inputs.warm
+        env:
+          BUILD: ${{ steps.key.outputs.build }}
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          cd "$BUILD"
+          du -sh .
+          find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 61 ))" -delete
+          du -sh .
+
+      - name: Save the Go caches
+        if: *save
+        uses: ./.github/actions/save-cache
+        with:
+          delete-older: true
+          path: |
+            ${{ steps.key.outputs.build }}
+            ${{ steps.key.outputs.modules }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -1,0 +1,62 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package analyzer
+
+import (
+	"os"
+
+	"github.com/synnaxlabs/oracle/paths"
+)
+
+// FileLoader loads schema files for import resolution.
+type FileLoader interface {
+	// Load loads a schema file by its import path. The importPath should be
+	// repo-relative (e.g., "schemas/synnax/label"). Returns the file source content,
+	// the repo-relative file path, and any error.
+	Load(importPath string) (source, filePath string, err error)
+
+	// RepoRoot returns the absolute path to the git repository root.
+	RepoRoot() string
+
+	// Versioned reports whether the live schema at importPath keeps a version chain. A
+	// resource without one has a single shape, so a version file may reference it
+	// directly.
+	Versioned(importPath string) bool
+}
+
+type standardFileLoader struct{ repoRoot string }
+
+// NewStandardFileLoader creates a FileLoader that resolves paths from the repo root.
+func NewStandardFileLoader(repoRoot string) FileLoader {
+	return standardFileLoader{repoRoot: repoRoot}
+}
+
+// Load loads a schema file by its repo-relative import path.
+func (l standardFileLoader) Load(importPath string) (string, string, error) {
+	importPath = paths.EnsureOracleExtension(importPath)
+	content, err := paths.ReadFile(importPath, l.repoRoot)
+	if err != nil {
+		return "", "", err
+	}
+	return string(content), importPath, nil
+}
+
+// RepoRoot implements FileLoader.
+func (l standardFileLoader) RepoRoot() string { return l.repoRoot }
+
+// Versioned implements FileLoader.
+func (l standardFileLoader) Versioned(importPath string) bool {
+	dir, ok := paths.VersionsDir(paths.EnsureOracleExtension(importPath))
+	if !ok {
+		return false
+	}
+	info, err := os.Stat(paths.Resolve(dir, l.repoRoot))
+	return err == nil && info.IsDir()
+}

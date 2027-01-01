@@ -1,0 +1,45 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package slices adds slice operations to the slices package of the standard library:
+// truncation for display and negative indexes.
+package slices
+
+import (
+	"fmt"
+)
+
+// Truncate returns a limited number of elements from the slice if the number is larger
+// than maxDisplayValues, splitting the values evenly between maxDisplayValues/2 in
+// first and maxDisplayValues/2 in last. If len(slice) is less than maxDisplayValues,
+// returns the entire slice as first, and last is nil.
+func Truncate[T any](slice []T, maxDisplayValues int) (first, last []T) {
+	if len(slice) <= maxDisplayValues || maxDisplayValues <= 0 {
+		return slice, nil
+	}
+	startCount := maxDisplayValues / 2
+	endCount := maxDisplayValues - startCount
+	return slice[:startCount], slice[len(slice)-endCount:]
+}
+
+// ConvertNegativeIndex adds compatibility for working with negative indexes in slices,
+// automatically converting the given index into the correct adjusted positive index
+// for the slice.
+//
+// Panics if the negative index is out of bounds.
+func ConvertNegativeIndex(i, length int) int {
+	if i >= 0 {
+		return i
+	}
+	adjusted := i + length
+	if adjusted < 0 {
+		panic(fmt.Sprintf("index out of range [%v] with length %v", i, length))
+	}
+	return adjusted
+}

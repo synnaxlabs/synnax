@@ -1,0 +1,30 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-table__cell--readout {
+    display: flex;
+    padding: max(0px, var(--pluto-table-shift)) 1.5rem
+        max(0px, -1 * var(--pluto-table-shift));
+    align-items: center;
+
+    & > * {
+        min-width: 0;
+    }
+}
+
+/* The canvas draws the number and leaves room for the units after it. */
+.pluto-table__units {
+    position: absolute;
+    padding-left: 1rem;
+
+    /* The canvas leaves room for each space in the units too. */
+    white-space: pre;
+}

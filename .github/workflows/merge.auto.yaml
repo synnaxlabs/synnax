@@ -1,0 +1,87 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Turns auto-merge on or off when Relay - Pull request dispatches it; auto_merge.sh holds
+# the rule.
+# Only main and release branches require CI and the Review gate. GitHub turns auto-merge
+# off when someone without write access pushes, so a push turns it on again. A merge
+# that GITHUB_TOKEN starts triggers no workflows, so an App token turns auto-merge on.
+# No pull request code runs here. Runs on one pull request go one at a time, so an older
+# run never acts after a newer one. A newer run waits instead of cancelling the run in
+# progress, which would show as a failed check.
+
+name: Merge - Auto
+# The CI failure digest names the pull request from this.
+run-name: "Merge - Auto #${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Set auto-merge
+    runs-on: [self-hosted, control]
+    timeout-minutes: 10
+    steps:
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # A dispatch runs from the default branch, so a pull request cannot edit the script
+      # that decides its auto-merge.
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # The labels and base can change while the run waits, so it reads them live.
+      - name: Turn auto-merge on or off
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ inputs.pr }}
+        run: .github/scripts/auto_merge.sh "$PR"

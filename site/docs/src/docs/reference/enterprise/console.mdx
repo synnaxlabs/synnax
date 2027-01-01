@@ -1,0 +1,156 @@
+---
+title: "Connect the Console"
+description: "Install the Synnax Console app, add a Synnax Core to it, and log in."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+
+import { Console } from "@/components/console";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+
+export const components = mdxOverrides;
+
+The Synnax Console app runs on Windows and macOS and keeps a list of the Synnax Cores
+you connect to. Each Core also serves the Console to a web browser. For the hardware the
+Console needs, see
+[Console hardware](/reference/enterprise/requirements#console-hardware).
+
+<Divider.Divider x />
+
+## Install the Console app
+
+Download the latest release for your operating system:
+
+<Console.DownloadButton />
+
+Earlier versions are on the
+[Synnax releases page](https://github.com/synnaxlabs/synnax/releases).
+
+<Divider.Divider x />
+
+## Add a Core
+
+The **Cores** list starts with **Local**, a Core on this computer at `localhost:9090`.
+If your Core runs on this computer on port 9090, skip to [log in](#log-in).
+
+1. In the **Cores** list, click **Add a Core**.
+2. Enter a name for the Core.
+3. Enter the **Host** and the **Port** of the Core. The default port is 9090.
+4. Set **Security** to the TLS of the Core. It starts at **TLS**. Select **None** for a
+   Core that runs with `--insecure`, or **TLS (CNSA 2.0)** in the desktop Console for a
+   Core that runs with `--key-exchange=cnsa2`. With **None**, others on the network can
+   read your password, and the Console warns you about it. A Core on your own computer
+   shows no warning.
+5. Click **Connect**.
+
+For a Core with a self-signed certificate, the desktop Console asks you to
+[compare its code](#compare-the-certificate-code). For the Console in a browser, and for
+**TLS (CNSA 2.0)**, [install the certificate](/reference/enterprise/certificates) first.
+
+The Core shows in the list. **Connected** means the Core answered. **Unreachable** means
+it did not answer, **Unauthenticated** means it did not accept the login,
+**Incompatible** means its version cannot work with the Console, and **Unlicensed**
+means it has no active license. To see the reason, hover over the status.
+
+To change a Core, right-click it in the list and select **Edit**, **Rename**, **Refresh
+connection**, or **Remove**. To change the order of the list, drag a Core to a new
+place.
+
+<Video id="console/clusters/connect" label="Add a Core to the Console" />
+
+<Divider.Divider x />
+
+## Compare the certificate code
+
+When the desktop Console reaches a Core with a self-signed certificate for the first
+time, it shows a **Certificate code** in place of the login. The code proves that you
+reached your Core, and not another computer that answers in its place:
+
+1. Get the code on the computer of the Core. It is in
+   [Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+   or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in a
+   terminal. For a Core that runs as a service, run the command as an administrator, or
+   with `sudo` on Linux and macOS.
+2. When both codes are the same, click **The codes match**. The login shows.
+
+When the codes differ, do not click it, and find out what answers at the address.
+
+The Console trusts this certificate for this Core only. When the Core later sends
+another one, the Console does not connect, shows **Not trusted**, and does not ask again
+by itself. If someone gave the Core a new certificate, right-click the Core, select
+**Edit**, click **Forget** beside the code, and save. Then compare the new code.
+
+<Divider.Divider x />
+
+## Log in
+
+1. In the **Cores** list, click the Core.
+2. Enter your **Username** and **Password**, then click **Log in**. When the Core has an
+   [OpenID Connect provider](/reference/enterprise/cli-reference#openid-connect-providers),
+   you can click **Log in with** _provider_ instead, and log in through the provider. A
+   Core that accepts only provider login shows no username or password.
+
+The root user of a new Core is `synnax`. Its password is the
+[`--password`](/reference/enterprise/cli-reference#start) value, or the random password
+in the `root-password` file of the Core's data directory. Other users get their
+credentials or an invite from the person who
+[registered them](/reference/enterprise/users).
+
+To use an invite, click **I have an invite code** and enter the code. An invite link
+opens the browser Console with the code filled in. Then click **Log in with** _provider_
+to log in through the provider. On a Core that accepts passwords, you can instead choose
+a username and a password of 15 to 256 characters and click **Redeem invite**. An invite
+works one time and expires 24 hours after it is made. A new invite replaces the old one.
+To make an invite, see [invite a user](/reference/enterprise/users#invite-a-user).
+
+The Console uses your password once to log in and does not store it. It keeps the
+session in the operating system keychain, so it connects again without the password
+until you log out or the session expires.
+
+After you log in, the Console shows your projects. For a Core without a license, it
+shows an activation screen instead. See
+[activate from the Console](/reference/enterprise/license#activate-from-the-console).
+
+The Console opens on the login form of the last Core you used. To select a different
+Core, click <Icon.Arrow.Left /> at the top left.
+
+<Divider.Divider x />
+
+## Use the Console in a browser
+
+1. In a web browser, go to the address of the Core, for example
+   `http://synnax.example.com:9090`. For a Core with TLS, use `https://`.
+2. Enter your **Username** and **Password**, then click **Log in**.
+
+The browser Console logs in through a provider only over HTTPS, or on `localhost`. Over
+plain HTTP elsewhere, it cannot log in to a Core that accepts only provider login.
+
+The browser Console keeps its session in a cookie. Browsers send this cookie to every
+port on the host, so give a Core that serves the browser Console a hostname it does not
+share with untrusted services. Another web page cannot show the browser Console in a
+frame.
+
+A [link that a colleague sends](/reference/visualize/share#send-a-link) opens in the
+browser Console after you log in.
+
+The browser Console connects to the Core that serves it. For a Core with a self-signed
+certificate, the browser warns about the certificate until you
+[install the certificate](/reference/enterprise/certificates) on your computer.
+
+On macOS, the Console app runs on Apple silicon only. On an Intel Mac, use the browser
+Console.
+
+### Differences from the Console app
+
+The browser Console does not do these things that the Console app does:
+
+- Connect to a Core other than the Core that serves it.
+- Keep the session in the operating system keychain.
+- Open a panel in a new window, or move a tab out of its window.
+- Update itself. When the Core changes to a different minor version, the page loads
+  again to match the Core.
+- Write a large download directly to a file in Firefox or Safari. These browsers keep
+  the full file in memory until the download completes. Chrome and Edge write it
+  directly to a file.

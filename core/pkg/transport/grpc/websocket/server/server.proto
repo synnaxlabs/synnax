@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.websocket_server;
+
+import "core/pkg/api/websocket/server/pb/websocket_server.proto";
+import "core/pkg/service/websocket/server/pb/websocket_server.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/websocket/server";
+
+service WebSocketServerCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service WebSocketServerRetrieveService {
+  rpc Exec(api.websocket_server.pb.RetrieveRequest) returns (api.websocket_server.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.websocket_server.pb.Server servers = 1;
+}
+
+message CreateResponse {
+  repeated service.websocket_server.pb.Server servers = 1;
+}

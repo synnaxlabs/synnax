@@ -1,0 +1,376 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package selector_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/selector"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// The select node emits on the ordinal of each output in its symbol.
+const (
+	trueOutputIdx  = 0
+	falseOutputIdx = 1
+)
+
+// newSelectState builds the state of a graph that feeds a bool source into a select
+// node.
+func newSelectState(ctx SpecContext) *node.ProgramState {
+	GinkgoHelper()
+	g := graph.Graph{
+		Nodes: []graph.Node{{Key: "source"}, {Key: "select"}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"source": {"type": "source"},
+			"select": {"type": "select"},
+		},
+		Edges: graph.Edges{{
+			Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+			Target: ir.Handle{Node: "select", Param: ir.DefaultOutputParam},
+		}},
+		Functions: []ir.Function{
+			{
+				Key: "source",
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.Bool()},
+				},
+			},
+			{
+				Key: "select",
+				Inputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.Bool()},
+				},
+				Outputs: types.Params{
+					{Name: "true", Type: types.U8()},
+					{Name: "false", Type: types.U8()},
+				},
+			},
+		},
+	}
+	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+	Expect(diagnostics).To(HaveNoDiagnostics())
+	return MustSucceed(node.New(analyzed))
+}
+
+var _ = Describe("Select", func() {
+	Describe("NewModule", func() {
+		It("Should create module", func() {
+			module := selector.NewHost()
+			Expect(module).ToNot(BeNil())
+		})
+	})
+	Describe("Module.Create", func() {
+		var factory node.Factory
+		var s *node.ProgramState
+		BeforeEach(func(ctx SpecContext) {
+			factory = selector.NewHost()
+			s = newSelectState(ctx)
+		})
+		It("Should create node for select type", func() {
+			cfg := node.Config{
+				Node:  ir.Node{Type: "select"},
+				State: s.Node("select"),
+			}
+			n := MustSucceed(factory.Create(cfg))
+			Expect(n).ToNot(BeNil())
+		})
+		It("Should return NotFound for unknown type", func() {
+			cfg := node.Config{
+				Node:  ir.Node{Type: "unknown"},
+				State: s.Node("select"),
+			}
+			Expect(factory.Create(cfg)).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+	Describe("select.Next", func() {
+		var s *node.ProgramState
+		var factory node.Factory
+		BeforeEach(func(ctx SpecContext) {
+			factory = selector.NewHost()
+			s = newSelectState(ctx)
+		})
+		// run feeds data and times into the select node for one cycle and returns the
+		// outputs that it changed.
+		run := func(ctx SpecContext, data, times telem.Series) set.Set[int] {
+			GinkgoHelper()
+			source := s.Node("source")
+			*source.Output(0) = data
+			*source.OutputTime(0) = times
+			source.MarkFresh(0)
+			n := MustSucceed(factory.Create(node.Config{
+				Node:  ir.Node{Type: "select"},
+				State: s.Node("select"),
+			}))
+			outputs := make(set.Set[int])
+			n.Next(
+				node.Context{Context: ctx, MarkChanged: func(i int) { outputs.Add(i) }},
+			)
+			return outputs
+		}
+		It("Should handle empty input", func(ctx SpecContext) {
+			outputs := run(ctx, telem.NewSeriesV[bool](), telem.NewSeriesSecondsTSV())
+			Expect(outputs.Contains(trueOutputIdx)).To(BeFalse())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeFalse())
+		})
+		It("Should split all true values", func(ctx SpecContext) {
+			outputs := run(
+				ctx,
+				telem.NewSeriesV(true, true, true),
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+			)
+			Expect(outputs.Contains(trueOutputIdx)).To(BeTrue())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeFalse())
+			selectNode := s.Node("select")
+			trueOut := selectNode.Output(0)
+			Expect(trueOut.Len()).To(Equal(int64(3)))
+			trueVals := trueOut.Unmarshal[uint8]()
+			Expect(trueVals).To(Equal([]uint8{1, 1, 1}))
+		})
+		It("Should split all false values", func(ctx SpecContext) {
+			outputs := run(
+				ctx,
+				telem.NewSeriesV(false, false, false, false),
+				telem.NewSeriesSecondsTSV(10, 20, 30, 40),
+			)
+			Expect(outputs.Contains(trueOutputIdx)).To(BeFalse())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeTrue())
+			selectNode := s.Node("select")
+			falseOut := selectNode.Output(1)
+			Expect(falseOut.Len()).To(Equal(int64(4)))
+			falseVals := falseOut.Unmarshal[uint8]()
+			Expect(falseVals).To(Equal([]uint8{1, 1, 1, 1}))
+		})
+		It("Should split mixed true and false values", func(ctx SpecContext) {
+			outputs := run(
+				ctx,
+				telem.NewSeriesV(true, false, true, false, true),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+			)
+			Expect(outputs.Contains(trueOutputIdx)).To(BeTrue())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeTrue())
+			selectNode := s.Node("select")
+			trueOut := selectNode.Output(0)
+			falseOut := selectNode.Output(1)
+			Expect(trueOut.Len()).To(Equal(int64(3)))
+			Expect(falseOut.Len()).To(Equal(int64(2)))
+			trueVals := trueOut.Unmarshal[uint8]()
+			falseVals := falseOut.Unmarshal[uint8]()
+			Expect(trueVals).To(Equal([]uint8{1, 1, 1}))
+			Expect(falseVals).To(Equal([]uint8{1, 1}))
+		})
+		It("Should correctly copy timestamps for true values", func(ctx SpecContext) {
+			run(
+				ctx,
+				telem.NewSeriesV(true, false, true, false, true),
+				telem.NewSeriesSecondsTSV(10, 20, 30, 40, 50),
+			)
+			selectNode := s.Node("select")
+			trueTime := selectNode.OutputTime(0)
+			trueTimes := trueTime.Unmarshal[telem.TimeStamp]()
+			Expect(trueTimes).To(Equal([]telem.TimeStamp{
+				telem.SecondTS * 10,
+				telem.SecondTS * 30,
+				telem.SecondTS * 50,
+			}))
+		})
+		It("Should correctly copy timestamps for false values", func(ctx SpecContext) {
+			run(
+				ctx,
+				telem.NewSeriesV(true, false, true, false, true),
+				telem.NewSeriesSecondsTSV(10, 20, 30, 40, 50),
+			)
+			selectNode := s.Node("select")
+			falseTime := selectNode.OutputTime(1)
+			falseTimes := falseTime.Unmarshal[telem.TimeStamp]()
+			Expect(falseTimes).To(Equal([]telem.TimeStamp{
+				telem.SecondTS * 20,
+				telem.SecondTS * 40,
+			}))
+		})
+		It("Should handle single true value", func(ctx SpecContext) {
+			outputs := run(ctx, telem.NewSeriesV(true), telem.NewSeriesSecondsTSV(100))
+			Expect(outputs.Contains(trueOutputIdx)).To(BeTrue())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeFalse())
+			selectNode := s.Node("select")
+			trueOut := selectNode.Output(0)
+			Expect(trueOut.Len()).To(Equal(int64(1)))
+		})
+		It("Should handle single false value", func(ctx SpecContext) {
+			outputs := run(ctx, telem.NewSeriesV(false), telem.NewSeriesSecondsTSV(100))
+			Expect(outputs.Contains(trueOutputIdx)).To(BeFalse())
+			Expect(outputs.Contains(falseOutputIdx)).To(BeTrue())
+			selectNode := s.Node("select")
+			falseOut := selectNode.Output(1)
+			Expect(falseOut.Len()).To(Equal(int64(1)))
+		})
+		It("Should handle long series", func(ctx SpecContext) {
+			data := make([]bool, 1000)
+			times := make([]telem.TimeStamp, 1000)
+			for i := range data {
+				data[i] = i%2 == 1
+				times[i] = telem.TimeStamp(i) * telem.SecondTS
+			}
+			run(ctx, telem.NewSeriesV(data...), telem.NewSeriesV(times...))
+			selectNode := s.Node("select")
+			trueOut := selectNode.Output(0)
+			falseOut := selectNode.Output(1)
+			Expect(trueOut.Len()).To(Equal(int64(500)))
+			Expect(falseOut.Len()).To(Equal(int64(500)))
+		})
+		It("Should handle consecutive true values", func(ctx SpecContext) {
+			run(
+				ctx,
+				telem.NewSeriesV(false, false, true, true, true, false),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+			)
+			selectNode := s.Node("select")
+			trueOut := selectNode.Output(0)
+			trueTime := selectNode.OutputTime(0)
+			Expect(trueOut.Len()).To(Equal(int64(3)))
+			trueTimes := trueTime.Unmarshal[telem.TimeStamp]()
+			Expect(trueTimes).To(Equal([]telem.TimeStamp{
+				telem.SecondTS * 3,
+				telem.SecondTS * 4,
+				telem.SecondTS * 5,
+			}))
+		})
+		It("Should handle consecutive false values", func(ctx SpecContext) {
+			run(
+				ctx,
+				telem.NewSeriesV(true, true, false, false, false, true),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+			)
+			selectNode := s.Node("select")
+			falseOut := selectNode.Output(1)
+			falseTime := selectNode.OutputTime(1)
+			Expect(falseOut.Len()).To(Equal(int64(3)))
+			falseTimes := falseTime.Unmarshal[telem.TimeStamp]()
+			Expect(falseTimes).To(Equal([]telem.TimeStamp{
+				telem.SecondTS * 3,
+				telem.SecondTS * 4,
+				telem.SecondTS * 5,
+			}))
+		})
+	})
+	Describe("Symbols", func() {
+		It("Should expose bare select symbol", func() {
+			var sym *symbol.Symbol
+			for _, s := range selector.NewSymbols() {
+				if s.Name == "select" {
+					sym = s
+					break
+				}
+			}
+			Expect(sym).ToNot(BeNil())
+			Expect(sym.Name).To(Equal("select"))
+			Expect(sym.Kind).To(Equal(symbol.KindFunction))
+		})
+		It("Should not expose qualified selector.select symbol", func() {
+			for _, s := range selector.NewSymbols() {
+				Expect(s.Kind).ToNot(Equal(symbol.KindModule))
+			}
+		})
+	})
+	Describe("Factory", func() {
+		It(
+			"Should create node for bare select via CompoundFactory",
+			func(ctx SpecContext) {
+				s := newSelectState(ctx)
+				compound := node.CompoundFactory{selector.NewHost()}
+				cfg := node.Config{
+					Node:  ir.Node{Key: "select", Type: "select"},
+					State: s.Node("select"),
+				}
+				n := MustSucceed(compound.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+	})
+	Describe("Alignment Propagation", func() {
+		It(
+			"Should propagate alignment and time range to both outputs",
+			func(ctx SpecContext) {
+				s := newSelectState(ctx)
+				factory := selector.NewHost()
+				cfg := node.Config{
+					Node:  ir.Node{Type: "select"},
+					State: s.Node("select"),
+				}
+				source := s.Node("source")
+
+				inputSeries := telem.NewSeriesV(true, false, true, false)
+				inputSeries.Alignment = 150
+				inputSeries.TimeRange = telem.TimeRange{
+					Start: 50 * telem.SecondTS,
+					End:   200 * telem.SecondTS,
+				}
+				*source.Output(0) = inputSeries
+				*source.OutputTime(0) = telem.NewSeriesSecondsTSV(50, 100, 150, 200)
+				source.MarkFresh(0)
+
+				n := MustSucceed(factory.Create(cfg))
+				n.Next(node.Context{Context: ctx, MarkChanged: func(int) {}})
+
+				selectNode := s.Node("select")
+
+				// Check true output
+				trueOut := selectNode.Output(0)
+				Expect(trueOut.Alignment).To(Equal(telem.Alignment(150)))
+				Expect(trueOut.TimeRange.Start).To(Equal(50 * telem.SecondTS))
+				Expect(trueOut.TimeRange.End).To(Equal(200 * telem.SecondTS))
+
+				trueTime := selectNode.OutputTime(0)
+				Expect(trueTime.Alignment).To(Equal(telem.Alignment(150)))
+				Expect(trueTime.TimeRange.Start).To(Equal(50 * telem.SecondTS))
+				Expect(trueTime.TimeRange.End).To(Equal(200 * telem.SecondTS))
+
+				// Check false output
+				falseOut := selectNode.Output(1)
+				Expect(falseOut.Alignment).To(Equal(telem.Alignment(150)))
+				Expect(falseOut.TimeRange.Start).To(Equal(50 * telem.SecondTS))
+				Expect(falseOut.TimeRange.End).To(Equal(200 * telem.SecondTS))
+
+				falseTime := selectNode.OutputTime(1)
+				Expect(falseTime.Alignment).To(Equal(telem.Alignment(150)))
+				Expect(falseTime.TimeRange.Start).To(Equal(50 * telem.SecondTS))
+				Expect(falseTime.TimeRange.End).To(Equal(200 * telem.SecondTS))
+			},
+		)
+	})
+})
+
+var _ = Describe("Construction validation", func() {
+	It(
+		"Should error at construction when the input param is missing",
+		func() {
+			prog := ir.IR{Nodes: ir.Nodes{{
+				Key:     "select",
+				Type:    "select",
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
+			}}}
+			s := MustSucceed(node.New(prog))
+			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("select")}
+			Expect(selector.NewHost().Create(cfg)).Error().
+				To(MatchError(node.ErrInputNotFound))
+		},
+	)
+})

@@ -1,0 +1,27 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A centered summary centers its message and the box of its description. The lines of
+   the description start at one edge and wrap at a width that reads well. */
+.lyra-status__summary.lyra--center {
+    text-align: center;
+
+    /* Holds wrapped text off the edge of its container. A container with padding of its
+       own sets the inset to 0. */
+    & > .lyra-text {
+        margin-inline: var(--pluto-status-inset, 1.5rem);
+    }
+
+    & > .lyra-status__description {
+        max-width: 80rem;
+        text-align: left;
+    }
+}

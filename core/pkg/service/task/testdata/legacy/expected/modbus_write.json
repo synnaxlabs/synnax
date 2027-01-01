@@ -1,0 +1,23 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "address": 2001,
+      "channel": 8110,
+      "disabled": false,
+      "key": "ch-mb-coil-out",
+      "name": "fixture_mb_coil_output",
+      "type": "coil"
+    },
+    {
+      "address": 2002,
+      "channel": 8120,
+      "data_type": "uint32",
+      "disabled": true,
+      "key": "ch-mb-holding-out",
+      "name": "fixture_mb_holding_register_output",
+      "type": "holding_register"
+    }
+  ],
+  "device": "ec6b9506-e520-5d60-8c45-5e7addbe0acc"
+}

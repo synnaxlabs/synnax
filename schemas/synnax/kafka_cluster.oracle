@@ -1,0 +1,210 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/group"
+import "schemas/synnax/project"
+import "schemas/synnax/rack"
+import "schemas/synnax/resource"
+import "schemas/synnax/secret"
+import "schemas/synnax/status"
+import "schemas/synnax/tls"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/net"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/kafka/cluster"
+@py output "client/py/synnax/kafka/cluster"
+@ts output "client/ts/src/kafka/cluster"
+
+Key = uuid {
+    @doc value "uniquely identifies a Kafka cluster."
+}
+
+Transport union on type {
+    plaintext {
+        @doc value "connects over plain TCP."
+    }
+    tls extends tls.TLS {
+        @doc value "connects over TLS."
+    }
+
+    @doc value  """
+        is the transport that the Core connects to the brokers of a cluster over.
+    """
+    @go marshal
+}
+
+Credentials struct {
+    username string     {
+        @doc value         "is the user name to authenticate with."
+        @validate required
+    }
+    password secret.Key {
+        @doc value         "is the secret that holds the password."
+        @ref kind          use
+        @ref on_delete     restrict
+        @ref same          rack
+        @validate required
+    }
+
+    @doc value  "carries the user name and password of a SASL mechanism."
+    @go marshal
+}
+
+Auth union on mechanism {
+    none {
+        @doc value "authenticates with no credentials."
+    }
+    plain extends Credentials {
+        @doc value "authenticates with the SASL PLAIN mechanism."
+    }
+    scram_sha_256 extends Credentials {
+        @doc value "authenticates with the SASL SCRAM-SHA-256 mechanism."
+    }
+    scram_sha_512 extends Credentials {
+        @doc value "authenticates with the SASL SCRAM-SHA-512 mechanism."
+    }
+
+    @doc value  "selects the SASL mechanism and the credentials it carries."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack      rack.Key {
+        @doc value "is the key of the rack the cluster belongs to."
+    }
+    cluster   Key      {
+        @doc value "is the key of the cluster."
+    }
+    connected bool = false {
+        @doc value "is true when the Core is connected to the cluster."
+    }
+
+    @doc value "identifies the cluster and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a cluster."
+}
+
+Cluster struct {
+    key       Key = create {
+        @doc value "uniquely identifies the cluster."
+        @key
+    }
+    handle    handle.Handle = "" {
+        @doc value     """
+            names the cluster in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack      rack.Key      {
+        @doc value     "is the key of the rack that connects to the cluster."
+        @patch
+        @ref kind      place
+        @ref on_delete restrict
+    }
+    name      resource.Name {
+        @doc value     "is a human-readable name for the cluster."
+        @filter
+        @index sibling project
+        @index sorted
+        @index space   "device"
+        @patch
+        @search
+    }
+    brokers   net.Address[] {
+        @doc value         """
+            are the bootstrap brokers of the cluster. A cluster has at least one, and a
+            broker with no port takes 9092.
+        """
+        @patch
+        @validate required
+    }
+    transport Transport = plaintext {
+        @doc value "is the transport that the Core connects to the brokers over."
+        @patch
+    }
+    auth      Auth = none {
+        @doc value "is the authentication that the brokers require."
+        @patch
+    }
+    status    Status?       {
+        @doc value  "is the current connection status of the cluster."
+        @go marshal omit
+        @include
+    }
+    group     group.Key?    {
+        @doc value     "is the group the cluster sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
+    project   project.Key?  {
+        @doc value     """
+            is the project that holds the cluster. Absent when the cluster is global.
+        """
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+
+    action Create {
+        cluster Cluster
+
+        @doc value """
+            replaces the cluster with the given created state. Emitted by the Core when
+            a cluster is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     "is a Kafka cluster that a rack connects to."
+    @go entry      "kafka_cluster"
+    @go marshal
+    @go migrate
+    @resource type "kafka_cluster"
+    @retrieve
+}
+
+Where filter Cluster {
+    key
+    handle
+    name
+    rack
+    groups   group.Key[]   {
+        @doc value "matches the clusters in any of the given groups."
+    }
+    grouped  bool          {
+        @doc value "matches the clusters in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @doc value "matches the clusters in any of the given projects."
+    }
+
+    @doc value         "is a filter that selects Kafka clusters."
+    @go request_output "core/pkg/api/kafka/cluster"
+}

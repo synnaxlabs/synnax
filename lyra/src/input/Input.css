@@ -1,0 +1,241 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The width a control wants when a form lays it out; a numeric holds a short value,
+   a text input a phrase. The drag-handle container carries its input's want. */
+.lyra-input,
+.lyra-input__container:has(> .lyra-input) {
+    --pluto-control-width: 40rem;
+}
+
+.lyra-input--numeric,
+.lyra-input__container:has(> .lyra-input--numeric) {
+    --pluto-control-width: 24rem;
+}
+
+.lyra-input {
+    position: relative;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    max-height: fit-content;
+    flex-grow: 1;
+
+    /* Increased the specificity of the button class to override the padding. */
+    &.lyra-btn {
+        padding: 0;
+    }
+
+    /* The focus hides the status of an outlined input until it leaves. */
+    &:focus-within:not(
+            .lyra-btn--text,
+            .lyra--flush,
+            :is(.lyra--status-warning, .lyra--status-error):where(
+                :not(.lyra-btn--outlined)
+            )
+        ) {
+        --pluto-btn-border-color: rgb(
+            var(--pluto-btn-color, var(--pluto-primary-z-rgb))
+        );
+
+        border-color: var(--pluto-btn-border-color);
+        box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-btn-border-color);
+    }
+
+    /* The border shows the status, so the value keeps the normal text color. */
+    &.lyra-btn--outlined:is(.lyra--status-error, .lyra--status-warning):not(
+            .lyra--disabled,
+            .lyra-btn--preview
+        ) {
+        color: var(--pluto-text-color);
+    }
+
+    /* A flush input is its surface's sole keystroke target: no focus ring, at least
+       a form field's large height, content inset to align with the list rows below
+       it. */
+    &.lyra--flush {
+        min-height: max(var(--pluto-height-large), var(--pluto-height, 0px));
+
+        & input,
+        & textarea {
+            padding: 0 2rem;
+        }
+
+        & textarea {
+            padding-right: calc(2rem - var(--pluto-scrollbar-width, 0px));
+        }
+
+        & .lyra-input__placeholder {
+            padding-left: 2rem;
+            width: calc(100% - 2rem);
+        }
+
+        & .lyra-input__start-content {
+            padding-left: 1.5rem;
+            color: var(--pluto-gray-l9);
+        }
+
+        & .lyra-input__start-content + input {
+            padding-left: 1.5rem;
+        }
+    }
+
+    & input,
+    & textarea {
+        outline: none;
+        border: none;
+        background: none;
+        width: 100%;
+        white-space: nowrap;
+        height: 100%;
+        padding: 0 1.5rem;
+        font-size: inherit;
+        line-height: inherit;
+        color: inherit;
+
+        &::placeholder {
+            color: var(--pluto-text-placeholder);
+            max-width: 100%;
+        }
+
+        /* A cut placeholder cannot be measured, so it keeps an ellipsis. */
+        &:placeholder-shown {
+            text-overflow: ellipsis;
+        }
+    }
+
+    /* A cut value fades out at the content edge until the input takes focus. */
+    & input.lyra--cut:not(:focus) {
+        mask: linear-gradient(to right, black calc(100% - 2.25rem), transparent)
+            content-box no-repeat;
+    }
+
+    & textarea {
+        resize: none;
+        align-self: stretch;
+
+        /* A one-line input centers its text in the fixed height; a textarea
+           grows from the top, so it pads its own block edges. */
+        padding-block: 1rem;
+
+        /* The scroll bar takes its room from the right padding. */
+        padding-right: calc(1.5rem - var(--pluto-scrollbar-width, 0px));
+        overflow-y: var(--pluto-scrollbar-overflow, auto);
+    }
+
+    .lyra-input__placeholder,
+    .lyra-input__end-content,
+    .lyra-input__start-content {
+        display: flex;
+        align-items: center;
+        pointer-events: none;
+        white-space: nowrap;
+    }
+
+    /* A button in a slot, such as a color swatch, takes its own press. In a preview
+       or a disabled input, neither the input nor the button takes one. */
+    &:not(.lyra-btn--preview, .lyra--disabled)
+        :is(.lyra-input__start-content, .lyra-input__end-content)
+        .lyra-btn:not(.lyra-btn--preview) {
+        pointer-events: auto;
+    }
+
+    .lyra-input__placeholder {
+        position: absolute;
+        padding-left: 1.5rem;
+        width: calc(100% - 1.5rem);
+        color: var(--pluto-text-placeholder);
+    }
+
+    .lyra-input__end-content {
+        padding-right: 1.5rem;
+        color: var(--pluto-gray-l9);
+    }
+
+    .lyra-input__start-content {
+        padding-left: 1rem;
+    }
+
+    &.lyra--disabled {
+        & .lyra-input__placeholder,
+        & .lyra-input__end-content,
+        & input::placeholder {
+            color: var(--pluto-text-disabled);
+        }
+    }
+
+    &.lyra-btn--text,
+    &.lyra-btn--preview {
+        background: none;
+        border-radius: 0;
+        border: none;
+
+        & input,
+        & .lyra-input__preview-value {
+            padding: 0 0.5rem;
+        }
+
+        /* A start icon takes the text's inset, and the text keeps clear of it. */
+        & .lyra-input__start-content {
+            padding-left: 0.5rem;
+        }
+
+        & .lyra-input__start-content + input {
+            padding-left: 1.5rem;
+        }
+    }
+
+    &.lyra-btn--preview .lyra-input__end-content {
+        padding-right: 0;
+        padding-left: 0.5rem;
+    }
+
+    input[type="number"]::-webkit-inner-spin-button {
+        appearance: none;
+    }
+}
+
+/* A shadow cell's packed neighbors (drag handle, alias sync, copy) hide until the
+   group is hovered or focused. The cell itself is excluded: its value always reads. */
+.lyra-input__container:has(> .lyra-btn--shadow) {
+    --pluto-input-neighbor-opacity: 0;
+
+    & > *:not(.lyra-btn--shadow) {
+        opacity: var(--pluto-input-neighbor-opacity);
+    }
+
+    /* The variable goes on the container, because a browser restyles every element under
+       the pointer for a hover rule that ends in any element. */
+    &:is(:hover, :focus-within) {
+        --pluto-input-neighbor-opacity: 1;
+    }
+
+    &:hover > .lyra-btn--shadow:not(:focus-within) {
+        border-color: var(--pluto-hover-border-color);
+        background: var(--pluto-hover-bg);
+    }
+}
+
+/* The buttons in a text input read as one field. A flexible input's width is
+   fractional, so overlapping neighbor borders land on different device pixels and
+   draw a double line: each button after the first draws no left border instead. A
+   shadow input has no border at rest, so its buttons keep their own. */
+.lyra-flex.lyra-input__container.lyra--pack:not(:has(> .lyra-btn--shadow))
+    > .lyra-btn:not(:first-child) {
+    margin-left: 0;
+    border-left-width: 0;
+}
+
+/* A disabled button dims its text but keeps an enabled field's border. */
+.lyra-input__container:has(> .lyra-input:not(.lyra--disabled))
+    > .lyra-btn.lyra-btn--outlined.lyra--disabled:not(.lyra-input) {
+    --pluto-border-color: var(--pluto-gray-l7);
+}

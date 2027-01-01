@@ -1,0 +1,73 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { unique } from "@synnaxlabs/x";
+
+import Portal from "@/layouts/Portal.astro";
+import { isAdmin, licenseFor } from "@/access";
+import { failure, loadScoped } from "@/page";
+import { Page } from "@/ui/Page";
+import { Licenses } from "@/ui/licenses";
+import { listForLicense } from "@/server/event";
+
+const loaded = await loadScoped(Astro);
+if (loaded instanceof Response) return loaded;
+const { portal, session, organizations, scope } = loaded;
+
+let error: string | undefined;
+let view: Awaited<ReturnType<typeof licenseFor>> | undefined;
+let events: Awaited<ReturnType<typeof listForLicense>> = [];
+let actors: Record<string, string> = {};
+// Staff viewing a team they are not on stay in their own scope.
+let member = false;
+try {
+    const found = await licenseFor(portal, session, Astro.params.key ?? "");
+    view = found;
+    member = organizations.some((o) => o.key === found.organization.key);
+    events = await listForLicense(portal.store, found.license.key);
+    const machines = new Set(found.activations.map((a) => a.key));
+    actors = await portal.directory.names(
+        unique.unique(events.map((e) => e.actor)).filter((a) => !machines.has(a)),
+    );
+} catch (err) {
+    const f = failure(err);
+    Astro.response.status = f.status;
+    error = f.message;
+}
+---
+
+<Portal
+    title={view?.license.label ?? "License"}
+    session={session}
+    organizations={organizations}
+    scope={view != null && member ? view.organization : scope}
+    tab={view == null ? null : member ? "licenses" : "admin"}
+>
+    {view == null ? (
+        <Page title="License" error={error} />
+    ) : (
+        <Licenses.License
+            client:load
+            license={view.license}
+            organization={{
+                key: view.organization.key,
+                name: view.organization.name,
+                kind: view.organization.kind,
+            }}
+            activations={view.activations}
+            events={events}
+            actors={actors}
+            staff={session.staff}
+            admin={isAdmin(view.organization, session)}
+            now={portal.now()}
+            mailFailed={Astro.url.searchParams.get(Licenses.MAIL_PARAM) === "failed"}
+        />
+    )}
+</Portal>

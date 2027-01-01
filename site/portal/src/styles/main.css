@@ -1,0 +1,33 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Lyra's CSS sits in the lyra layer, below the portal's unlayered styles. Its
+   component CSS lands in lyra.components through the PostCSS plugin in
+   astro.config.ts. */
+@layer lyra;
+
+@import url("@synnaxlabs/lyra/dist/base.css") layer(lyra.base);
+@import url("@synnaxlabs/lyra/dist/theme.css") layer(lyra.base);
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    background: var(--pluto-gray-l0);
+    color-scheme: light dark;
+}
+
+body {
+    margin: 0;
+    font-family: var(--pluto-font-family);
+    min-height: 100vh;
+}

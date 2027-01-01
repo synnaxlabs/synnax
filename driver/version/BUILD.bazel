@@ -1,0 +1,31 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# The Driver version is the SYNNAX_DRIVER_VERSION define; .bazelrc defaults it to 0.0.0
+# for dev builds and the release build overrides it. Only the generated source holds
+# it, so a new version recompiles one file and relinks.
+genrule(
+    name = "source",
+    outs = ["version.cpp"],
+    cmd = """
+        echo '#include "driver/version/version.h"' > $@ &&
+        echo 'const char *driver::version::get() {' >> $@ &&
+        echo '    return "$(SYNNAX_DRIVER_VERSION)";' >> $@ &&
+        echo '}' >> $@
+    """,
+)
+
+cc_library(
+    name = "version",
+    srcs = [":source"],
+    hdrs = ["version.h"],
+    visibility = ["//visibility:public"],
+)

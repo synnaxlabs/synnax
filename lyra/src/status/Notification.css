@@ -1,0 +1,116 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+@keyframes pop {
+    0% {
+        transform: scale(0.9);
+    }
+
+    100% {
+        transform: scale(1);
+    }
+}
+
+/* An indicator column beside a text column, with the actions under the text. */
+.lyra-notification {
+    --first-line: var(--pluto-p-line-height);
+
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 1rem;
+    width: 275px;
+    padding: 1.5rem;
+    border: var(--pluto-border-l6);
+    border-radius: var(--pluto-border-radius-medium);
+    background: color-mix(in srgb, var(--pluto-gray-l2) 75%, transparent);
+    box-shadow: var(--pluto-shadow-lift);
+    -webkit-backdrop-filter: var(--pluto-frost);
+    backdrop-filter: var(--pluto-frost);
+    overflow: hidden;
+
+    &.lyra--entering {
+        animation: pop 0.2s ease-in-out;
+    }
+
+    /* A name makes the small line the card's first line, so the indicator and the stamp
+       center on it instead of on the message. */
+    &:has(.lyra-notification__name) {
+        --first-line: var(--pluto-small-line-height);
+
+        padding-block: 2rem;
+    }
+
+    /* The icon draws at 1em, so the font size sets its diameter and the margin centres
+       it on the first line. */
+    .lyra-notification__indicator {
+        margin-top: calc((var(--first-line) - 1em) / 2);
+        font-size: var(--pluto-p-size);
+    }
+
+    .lyra-notification__text {
+        min-width: 0;
+    }
+
+    /* Floated rather than a column of its own, so the stamp insets only the line it
+       sits on and every wrapped line below reclaims the full width of the card. The row
+       is sized explicitly because both children share one cell, and an implicit row
+       would take the height of the taller hover buttons and center the stamp against
+       that instead of against the first line of text. */
+    .lyra-notification__chrome {
+        float: right;
+        margin-left: 2rem;
+        display: grid;
+        grid-template-rows: var(--first-line);
+        place-items: center end;
+
+        > * {
+            grid-area: 1 / 1;
+        }
+    }
+
+    /* The buttons carry their own padding, so they overhang the stamp's right edge to
+       keep their glyphs on the same optical line. */
+    .lyra-notification__controls {
+        margin-right: -0.5rem;
+        opacity: 0;
+    }
+
+    .lyra-notification__name {
+        margin-bottom: 0.5rem;
+    }
+
+    /* Only inline text wraps around a float. A flex or line-clamped box establishes a
+       formatting context and gets narrowed for its whole height instead, which is the
+       cramping this layout exists to avoid. */
+    .lyra-notification__message {
+        display: inline;
+    }
+
+    .lyra-notification__description {
+        margin-top: 1rem;
+    }
+
+    .lyra-notification__actions {
+        grid-column: 2;
+        margin-top: 1.5rem;
+    }
+
+    &:hover {
+        .lyra-notification__stamp {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .lyra-notification__controls {
+            opacity: 1;
+        }
+    }
+}

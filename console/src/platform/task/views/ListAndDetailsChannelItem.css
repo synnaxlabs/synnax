@@ -1,0 +1,59 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-item {
+    padding: 1.25rem 2rem;
+}
+
+/* The enabled dot stays at full strength, as the way to enable the channel again. */
+.console-channel-item--disabled > :first-child {
+    opacity: 0.5;
+}
+
+/* The label gives way to a long name, so the enabled dot stays in view. */
+.console-channel-item__label {
+    min-width: 0;
+}
+
+/* Each text sets its own shade, so the status colors each text. */
+.console-channel-item.console-channel-item--error
+    :is(.console-channel-item__port, .console-task__channel-name) {
+    color: var(--pluto-error-p1);
+}
+
+.console-channel-item.console-channel-item--warning
+    :is(.console-channel-item__port, .console-task__channel-name) {
+    color: var(--pluto-warning-text);
+}
+
+.console-channel-item__port {
+    max-width: 100%;
+}
+
+.console-channel-item__name {
+    max-width: 150px;
+    flex-grow: 1;
+
+    &--with-icon {
+        max-width: 100px;
+    }
+}
+
+/* The folder of a new channel comes right after its name. */
+.console-channel-item__name:has(+ .console-task__channel-folder) {
+    flex-grow: 0;
+}
+
+.console-channel-item__icon {
+    height: var(--pluto-p-size);
+    font-size: var(--pluto-p-size);
+    color: var(--pluto-gray-l9);
+}

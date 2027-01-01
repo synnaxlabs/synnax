@@ -1,0 +1,149 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { highlight } from "@/highlight";
+import { EcosystemDiagram } from "@/components/sdks/EcosystemDiagram";
+import { SOURCES } from "@/components/sdks/samples";
+import { type Samples, SDKShowcase } from "@/components/sdks/SDKShowcase";
+import SectionHero from "@/components/common/SectionHero.astro";
+
+const samples: Samples = {
+    python: {
+        stream: highlight(SOURCES.python.stream, "python"),
+        write: highlight(SOURCES.python.write, "python"),
+        read: highlight(SOURCES.python.read, "python"),
+    },
+    typescript: {
+        stream: highlight(SOURCES.typescript.stream, "typescript"),
+        write: highlight(SOURCES.typescript.write, "typescript"),
+        read: highlight(SOURCES.typescript.read, "typescript"),
+    },
+};
+---
+
+<SectionHero id="sdks" label="7 -> Extend with SDKs" class="sdks">
+    Build on the platform
+    <Fragment slot="description">
+        Use Synnax as a framework to build advanced industrial systems. Connect AI
+        models, embed real-time processing, and interface with external controllers
+        through native client libraries in Python and TypeScript.
+    </Fragment>
+</SectionHero>
+
+<div class="sdks-content">
+    <EcosystemDiagram client:visible />
+    <SDKShowcase client:visible samples={samples} />
+</div>
+
+<style is:global>
+    .sdks .section-hero-description {
+        color: var(--pluto-gray-l8);
+    }
+
+    .sdks-content {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2xl);
+        max-width: var(--max-width);
+        padding: 0 var(--content-padding);
+        padding-bottom: var(--space-xl);
+        width: 100%;
+        margin: 0 auto;
+    }
+
+    /* Ecosystem diagram */
+    .sdks-ecosystem {
+        width: 100%;
+        aspect-ratio: 1100 / 360;
+        border: var(--pluto-border);
+        border-radius: 2rem;
+        overflow: hidden;
+    }
+
+    /* Its pills carry small text, so it needs the narrow layout sooner than the
+       diagrams beside code do. */
+    @media (width <= 900px) {
+        .sdks-ecosystem {
+            aspect-ratio: auto;
+        }
+
+        .sdks-ecosystem .flow-diagram__svg--wide {
+            display: none;
+        }
+
+        .sdks-ecosystem .flow-diagram__svg--narrow {
+            display: block;
+        }
+    }
+
+    /* Tab icons */
+    .sdks-showcase .viz-tab {
+        display: flex;
+        align-items: center;
+        gap: 1.2rem;
+    }
+
+    .sdks-showcase .viz-tab svg {
+        width: 2.4rem;
+        height: 2.4rem;
+    }
+
+    /* Showcase */
+    .sdks-showcase {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        border: var(--pluto-border);
+        border-radius: 2rem;
+        overflow: hidden;
+        background: var(--pluto-gray-l1);
+    }
+
+    .sdks-panels {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        min-width: 0;
+    }
+
+    .sdks-panel {
+        padding: clamp(2rem, 1.5rem + 1vw, 3rem) clamp(2rem, 1.5rem + 1.5vw, 4rem)
+            clamp(2rem, 1.5rem + 1.5vw, 4rem);
+        overflow: hidden;
+        min-width: 0;
+    }
+
+    .sdks-panel .code-panel pre {
+        overflow: hidden;
+    }
+
+    .sdks-panel + .sdks-panel {
+        border-left: var(--pluto-border);
+    }
+
+    .sdks-panel-label {
+        display: block;
+        font-family: var(--pluto-code-font-family);
+        font-size: 2rem;
+        font-weight: 500;
+        color: var(--pluto-gray-l6);
+        margin-bottom: 2rem;
+    }
+
+    @media (width <= 900px) {
+        .sdks-panels {
+            grid-template-columns: 1fr;
+        }
+
+        .sdks-panel + .sdks-panel {
+            border-left: none;
+            border-top: var(--pluto-border);
+        }
+    }
+</style>

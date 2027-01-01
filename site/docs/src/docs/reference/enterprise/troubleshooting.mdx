@@ -1,0 +1,566 @@
+---
+title: "Troubleshoot Synnax Enterprise"
+description:
+  "Find why a Synnax Core does not start, why the Console cannot connect, and fix
+  license problems."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Start with the log of the Core, then find the message or symptom below. For problems in
+other parts of Synnax, see [client troubleshooting](/reference/client/troubleshooting),
+[hardware troubleshooting](/reference/hardware/troubleshooting), and
+[Synnax Desktop troubleshooting](/reference/desktop/troubleshooting).
+
+<Divider.Divider x />
+
+## Read the log
+
+The Core writes its log to its terminal, and also to the file that `--log-file-path`
+sets:
+
+- **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
+- **systemd** -> `journalctl -u synnax -a`.
+- **Windows or macOS service** -> **Log** in
+  [Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+  `synnax service log`, or `synnax service status` for the last errors.
+- **Other** -> the terminal, or the file that `--log-file-path` sets.
+
+For more detail, start the Core with `--verbose`. For a service, the **Core** page in
+the Console's **Settings** also shows the recent log, and a
+[support file](/reference/enterprise/service#get-help-with-a-problem) holds what someone
+else needs to find the problem.
+
+<Divider.Divider x />
+
+## The Core does not start
+
+When the Core cannot start, it logs
+`Synnax has encountered an error and is shutting down:`, then the cause.
+
+### node certificate not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core uses TLS by default and found no certificate in `/usr/local/synnax/certs`, or
+in `%LOCALAPPDATA%\Synnax\certs` on Windows.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Start the Core with `--auto-cert` to create a certificate, set `--certs-dir` to your
+certificates, or use `--insecure` for a test Core. See
+[Set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
+### node private key not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core found its certificate, `node.crt`, but not the private key of the certificate.
+The rest of the message names the file.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put `node.key` back in the certificate folder. If the key is lost, get a new certificate
+and key. See [Set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
+### serves a certificate that does not cover that host
+
+<Problem.Body>
+<Problem.Cause>
+
+The certificate does not cover the `--listen` host.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use a certificate for that host, or change `--listen` to a name the certificate covers.
+See [Set up TLS](/reference/enterprise/tls#use-your-own-certificate).
+
+</Problem.Fix>
+</Problem.Body>
+
+### port 9090 is in use by
+
+<Problem.Body>
+<Problem.Cause>
+
+Another program uses the port of the Core. The message names that program, or says
+"another program" when the Core may not read the name.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop that program, or give the Core another port:
+
+- **Service on Windows or macOS** -> click **Change port** in Synnax Core Manager, or
+  run `synnax service set port 9091` as an administrator.
+- **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
+  service.
+- **Core in a terminal** -> start it with another port in `--listen`.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The macOS installer fails or gives a warning
+
+<Problem.Body>
+<Problem.Cause>
+
+The installer shows the cause in a window, and writes it to `/var/log/install.log`:
+
+- **This Mac has a newer Core** -> an older Core cannot read the data of a newer one.
+- **This Mac already has the program /usr/local/bin/synnax** -> you can have a Core that
+  you start in a terminal. Both need port 9090, and the installed Core uses its data
+  only when `/usr/local/synnax/config.yaml` names the folder.
+- **Failed to install** or **Failed to update** -> the text names the cause.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Download a newer installer, or [go back](/reference/enterprise/upgrade) to the earlier
+version. For a Core that you start in a terminal, stop it, then continue.
+[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-in-a-terminal)
+if you need it. When another program must keep port 9090, continue, then click **Use
+another port** in Synnax Core Manager.
+
+</Problem.Fix>
+</Problem.Body>
+
+### Failed to acquire lock on storage directory
+
+<Problem.Body>
+<Problem.Cause>
+
+Another Core uses the same data folder.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other Core, or start this one with a different `--data` folder.
+
+</Problem.Fix>
+</Problem.Body>
+
+### permission denied
+
+<Problem.Body>
+<Problem.Cause>
+
+The user that runs the Core cannot write a folder it needs: the data folder, the log
+folder, the certificate folder, or its home folder. A message about `$HOME` means the
+user has no home folder.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give the user write access, or set `--data`, `--log-file-path`, and `--certs-dir` to
+folders it can write. See [Run the Core as a service](/reference/enterprise/service).
+
+</Problem.Fix>
+</Problem.Body>
+
+### Existing storage directory ... has permissions
+
+<Problem.Body>
+<Problem.Cause>
+
+The owner of the data folder cannot read, write, or open it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run `chmod u+rwx` on the folder.
+
+</Problem.Fix>
+</Problem.Body>
+
+### Data was last opened by Core
+
+<Problem.Body>
+<Problem.Cause>
+
+A newer Core opened the data folder, and an older Core does not open it. The Core exits
+with code 65.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the version that the message names, or a newer one. To go back to the older version,
+undo the update. See
+[go back to an earlier version](/reference/enterprise/upgrade#go-back-to-an-earlier-version).
+
+</Problem.Fix>
+</Problem.Body>
+
+### Update to Core ... failed
+
+<Problem.Body>
+<Problem.Cause>
+
+The new Core failed before it committed the update. It put the metadata backup back, and
+it does not start on the data again. The Core exits with code 65.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the version that the message names, or fix the cause and run `synnax update retry`.
+See [when an update fails](/reference/enterprise/upgrade#when-an-update-fails).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The disk is full
+
+<Problem.Body>
+<Problem.Cause>
+
+With 1 GB of free space left, or 5 % of a disk under 20 GB, the Core stops saving
+telemetry, and the Console shows "Not saving" in the top bar. For a Core that runs as a
+service, the **Core** page in **Settings** names the folder on the full disk. On Windows
+and macOS, Synnax Core Manager and `synnax service status` name it too. Live values and
+control go on. If other software fills the rest of the disk, the Core can stop with "no
+space left on device".
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Free space on the disk: [delete data](/reference/client/delete-data) in Synnax, or
+   remove other files. On Windows and macOS, you can also
+   [move the data to a larger disk](/reference/enterprise/service#move-the-data).
+2. If the Core stopped, start it.
+
+Saving starts again on its own. A status then gives the time that was not saved. A
+[Kafka read task](/reference/hardware/kafka/read-task) reads the records of that time
+again and saves them. To change the limit, set
+[`--disk-reserve`](/reference/enterprise/cli-reference#start).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The data folder ... is not there
+
+<Problem.Body>
+<Problem.Cause>
+
+The disk that holds the data of the Core is not connected, or has another name or drive
+letter now. The Core of a service does not make a new folder then, because your data
+would seem to be gone.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Connect the disk. On Windows, give it its old drive letter in Disk Management. The Core
+then starts by itself, or run `synnax service start`.
+
+</Problem.Fix>
+</Problem.Body>
+
+### macOS does not let the program ... open ...
+
+<Problem.Body>
+<Problem.Cause>
+
+The privacy settings of macOS can keep a background program from an external disk,
+whatever rights it has.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **System Settings**, open **Privacy & Security** > **Full Disk Access**, and add the
+program that the message names. Then try again.
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## The Console cannot connect or log in
+
+### The Core shows as Unreachable
+
+<Problem.Body>
+<Problem.Cause>
+
+The Console cannot reach the Core. Hover over the status to see the reason, such as
+**Cannot reach Core at**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the Core runs, the host and port are correct, and a firewall allows the port.
+For a Core with TLS, set **Security** to **TLS**. A new Core from the Windows or macOS
+installer does not answer other computers until you
+[let them connect](/reference/enterprise/service#let-other-computers-connect).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The Core shows as Not trusted
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console does not trust the certificate of the Core. Hover over the status to
+see the reason. **The certificate of the Core changed** means that the Core did not send
+the CA certificate that you accepted: someone gave the Core a new one, or another
+computer answers at its address.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Find out why the certificate changed. Then edit the Core, click **Forget** beside the
+code, and
+[compare the new code](/reference/enterprise/console#compare-the-certificate-code). A
+Core that does not send its CA certificate has no code:
+[install `ca.crt`](/reference/enterprise/certificates) on the computer of the Console.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The date of this computer is before the CA certificate was made
+
+<Problem.Body>
+<Problem.Cause>
+
+The log of the Core, `synnax service status`, or Synnax Core Manager shows this message.
+The clock of the Core computer is behind, often because its battery is empty. The Core
+still records data, but no client can connect with TLS.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Correct the date and time of the Core computer. The clients can then connect, with no
+restart of the Core. For a CA certificate that ended, see
+[Replace the CA](/reference/enterprise/tls#replace-the-ca).
+
+</Problem.Fix>
+</Problem.Body>
+
+### failed to change the firewall
+
+<Problem.Body>
+<Problem.Cause>
+
+On Windows, the Core cannot change its firewall rules while the Windows Firewall service
+is off, so **Connections from** does not change.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **Services**, start **Windows Defender Firewall**. Then change the setting again.
+
+</Problem.Fix>
+</Problem.Body>
+
+### CNSA 2.0 proxy not running
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console reaches a `cnsa2` Core through its TLS proxy. The proxy does not
+start when the Console cannot read the file that `SYNNAX_CLIENT_CA_CERT` names, when a
+PEM block in that file is damaged, or when the file has no PEM certificate. **Security**
+then has a warning border, or a red border when **TLS (CNSA 2.0)** is selected. A
+`cnsa2` Core shows **Unreachable**, and its status tooltip says "CNSA 2.0 proxy not
+running". Hold the pointer on **Security**, or on the status of the Core, to see the
+reason. The login form and the startup screen of a `cnsa2` Core also show it. The
+Console in a browser never offers **TLS (CNSA 2.0)**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the path in `SYNNAX_CLIENT_CA_CERT` is correct, that the Console can read
+the file, and that each `-----BEGIN CERTIFICATE-----` block is whole. Then restart the
+Console. If you do not need a private CA, remove the variable. See
+[connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The Core shows as Unlicensed
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core has no active license. Hover over the status to see the reason.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- **No license is active on this Core** -> log in, then
+  [activate a license](/reference/enterprise/license#activate-from-the-console).
+- **The license on this Core has expired** -> see
+  [expiry](/reference/enterprise/license#expiry).
+
+</Problem.Fix>
+</Problem.Body>
+
+### Incorrect username or password
+
+<Problem.Body>
+<Problem.Cause>
+
+The username or password is wrong.
+
+</Problem.Cause>
+<Problem.Fix>
+
+For the root user, restart the Core with a new `--password`. For other users, an Owner
+sets a new password. See [set a password](/reference/enterprise/users#set-a-password).
+
+</Problem.Fix>
+</Problem.Body>
+
+### Console cannot work with Core
+
+<Problem.Body>
+<Problem.Cause>
+
+The Console and the Core have a different major or minor version.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Click **Open in browser** to use the Console that the Core serves. Then upgrade the
+older one. See [Upgrade the Core](/reference/enterprise/upgrade).
+
+</Problem.Fix>
+</Problem.Body>
+
+### Driver ... cannot work with Core ...
+
+<Problem.Body>
+<Problem.Fix>
+
+A standalone Driver that starts on another minor version than the Core starts no tasks.
+See
+[`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
+When the Core changes version while the Driver runs, the Driver shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update)
+instead.
+
+</Problem.Fix>
+</Problem.Body>
+
+### Clock out of sync with the Core
+
+<Problem.Body>
+<Problem.Cause>
+
+The clocks of this computer and the Core differ by more than the clock skew limit. The
+Driver status gives the measured skew and the limit.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Synchronize both clocks with NTP.
+
+</Problem.Fix>
+</Problem.Body>
+
+### No live updates
+
+<Problem.Body>
+<Problem.Cause>
+
+The role of the user cannot read the channels that carry live changes. The top bar shows
+**No live updates**, and lists and statuses do not change on their own. Reload the
+window to see the latest data.
+
+</Problem.Cause>
+<Problem.Fix>
+
+An Owner gives the user a role with more permissions. See
+[roles](/reference/enterprise/users#roles).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## License problems
+
+### refused the license key passed at startup
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core refused the key that you gave with `--license-key`, `--license-file`, or
+`SYNNAX_LICENSE_KEY`. The log says why: "the license was not issued for this machine",
+"invalid license", "the license on this Core has expired", or "a Desktop license runs
+only on a Core that listens on loopback addresses". An old numeric key logs "numeric
+license keys are no longer accepted". The Core starts with the keys that it stored, or
+without a license.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Get a new key from the portal, and replace the key file or variable. See
+[Activate a license](/reference/enterprise/license#activate-at-start).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The license term cannot be checked
+
+<Problem.Body>
+<Problem.Cause>
+
+The system clock moved back. The log says that the system clock is more than 24 hours
+behind the last recorded time.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Fix the clock. The license then applies again.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The license stopped after a hardware change
+
+<Problem.Body>
+<Problem.Cause>
+
+The network hardware of the computer changed, so its fingerprint changed. A recreated
+Docker container without a fixed `--mac-address` has the same problem. The log says
+`skipping a stored license key that does not fit this Core`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Activate the license again with the new fingerprint. See
+[Activate a license](/reference/enterprise/license#move-a-core-to-a-different-computer).
+
+</Problem.Fix>
+</Problem.Body>
+
+### using more channels than allowed by the license
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core has as many channels as the license allows. Virtual channels do not count. See
+[channel limit](/reference/enterprise/license#channel-limit).
+
+</Problem.Cause>
+<Problem.Fix>
+
+To create more channels, replace the license with one that allows more. See
+[renew or replace a license](/reference/enterprise/license#renew-or-replace-a-license).
+
+</Problem.Fix>
+</Problem.Body>

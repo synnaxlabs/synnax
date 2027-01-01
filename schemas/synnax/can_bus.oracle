@@ -1,0 +1,311 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/project"
+import "schemas/synnax/rack"
+import "schemas/synnax/resource"
+import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+
+@cpp output "client/cpp/can/bus"
+@go output  "core/pkg/service/can/bus"
+@pb
+@py output  "client/py/synnax/can/bus"
+@ts output  "client/ts/src/can/bus"
+
+Key = uuid {
+    @doc value "uniquely identifies a CAN bus."
+}
+
+Backend enum {
+    socketcan = "socketcan" {
+        @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+    kvaser    = "kvaser" {
+        @doc value "reaches the bus through Kvaser's CANlib library on Windows."
+    }
+    gs_usb    = "gs_usb" {
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
+    }
+
+    @doc value "is the driver library that the Driver opens a CAN adapter through."
+}
+
+FD struct {
+    data_bitrate uint32 = 2000000 {
+        @doc value   "is the bitrate of the data phase of a CAN FD frame, in bits/s."
+        @validate gt 0
+    }
+
+    @doc value  "configures the CAN FD data phase of a bus."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack         rack.Key {
+        @doc value "is the key of the rack the bus belongs to."
+    }
+    bus          Key      {
+        @doc value "is the key of the bus."
+    }
+    connected    bool = false {
+        @doc value """
+            is true when a task on the bus holds its adapter open, and false while the
+            controller is bus-off.
+        """
+    }
+    state        State = closed {
+        @doc value "is the state of the bus."
+    }
+    tx_errors    uint16?  {
+        @doc value """
+            is the transmit error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        """
+    }
+    rx_errors    uint16?  {
+        @doc value """
+            is the receive error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        """
+    }
+    error_frames uint64 = 0 {
+        @doc value """
+            is the number of error frames on the bus since the first task on the bus
+            started. Each protocol error, such as a bad checksum or a frame that no node
+            acknowledged, puts one error frame on the bus. A change of the state of the
+            controller is not an error frame.
+        """
+        @ts type   "number"
+    }
+    dropped      uint64 = 0 {
+        @doc value """
+            is the number of frames that the host lost since the first task on the bus
+            started. An adapter that reports a loss with no count adds 1.
+        """
+        @ts type   "number"
+    }
+    overruns     uint64 = 0 {
+        @doc value """
+            is the number of frames that the adapter lost since the first task on the
+            bus started. An adapter that reports a loss with no count adds 1.
+        """
+        @ts type   "number"
+    }
+    bus_load     uint8?   {
+        @doc value """
+            is the part of the bus time that frames use, in percent, as the adapter last
+            measured it. It is unset while the adapter is closed, and when the adapter
+            does not report it.
+        """
+    }
+
+    @doc value """
+        identifies the bus and rack of a status, and holds the health of the bus.
+    """
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the status of a bus."
+}
+
+Bus struct {
+    key         Key = create {
+        @doc value "uniquely identifies the bus."
+        @key
+    }
+    handle      handle.Handle = "" {
+        @doc value     """
+            names the bus in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack        rack.Key      {
+        @doc value         "is the key of the rack whose Driver opens the bus."
+        @patch
+        @ref kind          place
+        @ref on_delete     restrict
+        @validate required
+    }
+    name        resource.Name {
+        @doc value     "is a human-readable name for the bus."
+        @filter
+        @index sibling project
+        @index sorted
+        @index space   "device"
+        @patch
+        @search
+    }
+    adapter     Adapter       {
+        @doc value "is the CAN adapter that the Driver opens to reach the bus."
+        @patch
+    }
+    bitrate     uint32 = 500000 {
+        @doc value   "is the nominal bitrate of the bus, in bits/s."
+        @patch
+        @validate gt 0
+    }
+    fd          FD?           {
+        @doc value "configures CAN FD. Absent when the bus carries only classic frames."
+        @patch
+    }
+    listen_only bool = false {
+        @doc value """
+            is true when the Driver never sends or acknowledges a frame on the bus. Only
+            read tasks that send no requests can use the bus.
+        """
+        @patch
+    }
+    status      Status?       {
+        @doc value  "is the current status of the bus."
+        @go marshal omit
+        @include
+    }
+    project     project.Key?  {
+        @cpp omit
+        @doc value     """
+            is the project that holds the bus. Absent when the bus is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+
+    action Create {
+        bus Bus
+
+        @doc value """
+            replaces the bus with the given created state. Emitted by the Core when a
+            bus is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     "is a CAN bus that a rack's Driver reaches through a CAN adapter."
+    @go entry      "can_bus"
+    @go marshal
+    @go migrate
+    @resource type "can_bus"
+    @retrieve
+}
+
+Where filter Bus {
+    key
+    handle
+    name
+    rack
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the buses in any of the given projects."
+        @pb omit
+    }
+
+    @doc value         "is a filter that selects CAN buses."
+    @go request_output "core/pkg/api/can/bus"
+}
+
+Adapter union on backend Backend {
+    socketcan {
+        interface string {
+            @doc value """
+                is the name of the network interface that the Driver opens, such as
+                can0.
+            """
+        }
+
+        @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+    kvaser {
+        ean       string {
+            @doc value """
+                is the product number of the adapter, as its label shows it, such as
+                73-30130-01424-4.
+            """
+        }
+        serial    uint64 {
+            @doc value """
+                is the serial number of the adapter. 0 when the adapter has none, as a
+                virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+            """
+            @ts type   "number"
+        }
+        interface uint8  {
+            @doc value """
+                is the number of the CAN interface on the adapter. The first interface
+                is 0.
+            """
+        }
+
+        @doc value "reaches the bus through Kvaser's CANlib library on Windows."
+    }
+    gs_usb {
+        serial    string {
+            @doc value "is the serial number that the adapter reports over USB."
+        }
+        interface uint8  {
+            @doc value """
+                is the number of the CAN interface on the adapter. The first interface
+                is 0.
+            """
+        }
+
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
+    }
+
+    @doc value  "is the CAN adapter that the Driver opens to reach a bus."
+    @go marshal
+}
+
+State enum {
+    error_active    = "error_active" {
+        @doc value "is a controller that sends and receives with few errors."
+    }
+    error_warning   = "error_warning" {
+        @doc value "is a controller whose error counter reached 96."
+    }
+    error_passive   = "error_passive" {
+        @doc value """
+            is a controller whose error counter reached 128, so it no longer signals
+            errors to the other nodes.
+        """
+    }
+    bus_off         = "bus_off" {
+        @doc value "is a controller that left the bus after too many errors."
+    }
+    adapter_missing = "adapter_missing" {
+        @doc value "is a bus whose adapter the host of the Driver does not have."
+    }
+    closed          = "closed" {
+        @doc value "is a bus whose adapter the Driver does not have open."
+    }
+
+    @doc value "is the state of a bus, as the Driver that opens it sees it."
+}

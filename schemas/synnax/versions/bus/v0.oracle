@@ -1,0 +1,92 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/icd/v1"
+import "schemas/x/versions/telem/v0"
+
+Request struct {
+    key     string = create {
+        @doc value "uniquely identifies the request within its entry."
+        @key
+    }
+    message icd.WriteMessage {
+        @doc value """
+            is the ICD message that the task sends, and the value of each open field.
+            The messages that the ICD names as its replies answer it.
+        """
+    }
+    rate    telem.Rate = 1Hz {
+        @doc value    "is how often the task sends the request, in Hertz."
+        @validate gt  0Hz
+        @validate max 1000MHz
+    }
+
+    @doc value  "is an ICD message that a read task sends to a device at a fixed rate."
+    @go marshal
+}
+
+ReadEntry struct {
+    key           string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
+    disabled      bool = false {
+        @doc value "is true when the entry is excluded from the task."
+    }
+    icd           icd.Key           {
+        @doc value "is the key of the ICD that holds the messages of the entry."
+    }
+    messages      icd.ReadMessage[] = [] {
+        @doc value """
+            are the messages the device sends. Each frame is read as the message whose
+            match rule it meets.
+        """
+    }
+    start_request icd.WriteMessage? {
+        @doc value """
+            is the ICD message that the device must receive once each time the
+            connection opens, before it sends, such as a subscribe message. The task
+            frames it with the framing of the ICD. Absent when the device needs none.
+        """
+    }
+    requests      Request[] = [] {
+        @doc value """
+            are the requests that ask the device to send. The task sends one at a time.
+            Empty when the device sends on its own.
+        """
+    }
+
+    @doc value  "reads the messages of one device on a serial port or a socket."
+    @go marshal
+}
+
+WriteTarget struct {
+    key      string = create {
+        @doc value "uniquely identifies the target within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the target is excluded from the task."
+    }
+    icd      icd.Key          {
+        @doc value "is the key of the ICD that holds the message."
+    }
+    message  icd.WriteMessage {
+        @doc value "is the message the target sends."
+    }
+    period   telem.TimeSpan?  {
+        @doc value """
+            is how often the target sends the message, with the last command of each
+            bound channel. Absent when the target sends one message for each command.
+        """
+    }
+
+    @doc value  "sends one message to one device on a serial port or a socket."
+    @go marshal
+}

@@ -1,0 +1,116 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import synnax as sy
+from console.schematic.symbol import Properties, Symbol
+
+_MODE_LABELS: dict[sy.vis.ButtonMode, str] = {
+    "fire": "Fire",
+    "momentary": "Momentary",
+    "pulse": "Pulse",
+}
+
+
+class Button(Symbol):
+    """Schematic button symbol"""
+
+    def __init__(
+        self,
+        *,
+        label: str,
+        channel_name: str,
+        activation_delay: float | None = None,
+        show_control_icon: bool | None = None,
+        mode: sy.vis.ButtonMode = "fire",
+        symbol_type: str = "Button",
+    ):
+        """Initialize a button symbol with configuration.
+
+        :param label: Display label for the symbol
+        :param channel_name: Channel name for the button
+        :param activation_delay: Milliseconds the button must be held before it fires
+            (optional)
+        :param show_control_icon: Whether to show the control icon (optional)
+        :param mode: Button mode (optional)
+        :param symbol_type: The type of symbol (default: "Button")
+        """
+        super().__init__(label=label, symbol_type=symbol_type)
+        self.channel_name = channel_name
+        self.activation_delay = activation_delay
+        self.show_control_icon = show_control_icon
+        self.mode = mode
+
+    def _apply_properties(self) -> None:
+        self.set_properties(
+            channel_name=self.channel_name,
+            activation_delay=self.activation_delay,
+            show_control_icon=self.show_control_icon,
+            mode=self.mode,
+        )
+
+    def set_properties(
+        self,
+        *,
+        channel_name: str | None = None,
+        activation_delay: float | None = None,
+        show_control_icon: bool | None = None,
+        mode: sy.vis.ButtonMode = "fire",
+    ) -> None:
+        """Set Button properties including channel settings."""
+        self.click()
+
+        if channel_name is not None:
+            self.set_label(channel_name)
+
+        self.open_form_tab("control")
+
+        if channel_name is not None:
+            self.set_channel(section="Command", channel_name=channel_name)
+
+        if activation_delay is not None:
+            self.layout.fill_input_field("Delay", str(activation_delay))
+            self.page.keyboard.press("Enter")
+
+        if show_control_icon is not None:
+            self.layout.set_toggle("Control icon", show_control_icon)
+
+        self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
+
+    def get_properties(self) -> Properties:
+        """Get the current properties of the symbol"""
+        self.open_form_tab("control")
+
+        props: Properties = {
+            "channel": "",
+            "show_control_icon": self.layout.get_toggle("Control icon"),
+        }
+
+        channel_display = self.channel_trigger("Command")
+        if channel_display.count() > 0:
+            props["channel"] = channel_display.inner_text().strip()
+
+        # The form hides the delay in momentary mode, where the hold is the actuation.
+        delay_field = self.page.locator("text=Delay")
+        if delay_field.count() > 0:
+            props["activation_delay"] = (
+                self.layout.get_time_span_field("Delay") / sy.TimeSpan.MILLISECOND
+            )
+
+        for mode, label in _MODE_LABELS.items():
+            try:
+                button = self.page.get_by_text(label).first
+                if button.count() > 0:
+                    class_name = button.get_attribute("class") or ""
+                    if "lyra--selected" in class_name:
+                        props["mode"] = mode
+                        break
+            except Exception as e:
+                raise RuntimeError("Error getting mode property") from e
+
+        return props

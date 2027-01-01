@@ -1,0 +1,160 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { unescapeHTML } from "@synnaxlabs/site-common/util/html";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Text } from "@synnaxlabs/lyra/text";
+
+interface Entry {
+    /** The id of the release's heading on the page. */
+    slug: string;
+    text: string;
+    /** The day the release shipped, or undefined if it has not shipped. */
+    date?: string;
+}
+
+interface Props {
+    /** The releases to list, newest first. */
+    releases: Entry[];
+}
+
+const yearOf = (date?: string): string => {
+    if (date == null) return "Unreleased";
+    const year = /\d{4}$/.exec(date)?.[0];
+    if (year == null) throw new Error(`The release date ${date} has no year`);
+    return year;
+};
+
+const { releases } = Astro.props;
+const years = new Map<string, Entry[]>();
+for (const release of releases) {
+    const year = yearOf(release.date);
+    years.set(year, [...(years.get(year) ?? []), release]);
+}
+---
+
+{releases.length > 0 && (
+    <Flex.Box el="nav" className="release-list" gap={2}>
+        <Text.Text level="h5">History</Text.Text>
+        <div class="release-menu" data-outline="article h6">
+            <div class="release-indicator" data-outline-indicator></div>
+            {[...years].map(([year, entries], i) => (
+                <details class="release-year" name="release-years" open={i === 0}>
+                    <summary>
+                        <Icon.Caret.Right className="release-year__caret" />
+                        {year}
+                    </summary>
+                    {entries.map(({ slug, text }) => (
+                        <a href={`#${slug}`} data-item-key={slug} class="release-item">
+                            {unescapeHTML(text)}
+                        </a>
+                    ))}
+                </details>
+            ))}
+        </div>
+    </Flex.Box>
+)}
+
+<style is:global>
+    .release-list {
+        position: sticky;
+        top: 25rem;
+        align-self: flex-start;
+        width: 96px;
+
+        @media (width <= 900px) {
+            display: none;
+        }
+
+        flex-shrink: 0;
+
+        & h5 {
+            font-weight: 500;
+        }
+
+        .release-menu {
+            position: relative;
+        }
+
+        .release-indicator {
+            position: absolute;
+            right: 0;
+            width: 2px;
+            background: var(--pluto-primary-z);
+            transition:
+                transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+                height 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.15s ease;
+            pointer-events: none;
+        }
+
+        .release-year > summary {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            width: auto;
+            padding: 0.75rem 2rem 0.75rem 0.5rem;
+            list-style: none;
+            font-size: var(--pluto-small-size);
+            font-family: var(--pluto-font-family);
+            font-weight: 500;
+            color: var(--pluto-gray-l9);
+            box-shadow: inset -1px 0 0 0 var(--pluto-border-color);
+            transition: color 0.15s ease;
+
+            &::-webkit-details-marker {
+                display: none;
+            }
+
+            &:hover {
+                color: var(--pluto-text-color);
+            }
+
+            &:focus-visible {
+                outline: 1px solid var(--pluto-primary-z);
+            }
+        }
+
+        .release-year__caret {
+            width: 2rem;
+            height: 2rem;
+            color: var(--site-muted-color);
+            transition: rotate 0.2s ease;
+        }
+
+        .release-year[open] .release-year__caret {
+            rotate: 90deg;
+        }
+
+        .release-item {
+            display: block;
+            padding: 0.75rem 2rem 0.75rem 3.5rem;
+            font-size: var(--pluto-small-size);
+            font-family: var(--pluto-font-family);
+            color: var(--site-muted-color);
+            text-decoration: none;
+            font-weight: 400;
+            box-shadow: inset -1px 0 0 0 var(--pluto-border-color);
+            transition:
+                color 0.15s ease,
+                font-weight 0.15s ease;
+
+            &:hover {
+                color: var(--pluto-text-color);
+            }
+
+            &.active {
+                color: var(--pluto-text-color);
+                font-weight: 500;
+            }
+        }
+    }
+</style>

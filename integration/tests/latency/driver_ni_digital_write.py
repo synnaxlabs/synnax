@@ -1,0 +1,267 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import platform
+from collections import deque
+from collections.abc import Callable
+
+import numpy as np
+
+import synnax as sy
+from framework import resources
+from framework.utils import create_channel
+from tests.latency.latency import Latency
+from x import get_cpu_cores, get_machine_info, get_memory_info
+
+
+def _equals(channel: int, value: int) -> Callable[[sy.Controller], bool]:
+    """Returns a condition that holds once the channel's value equals value."""
+    return lambda c: bool(c[channel] == value)
+
+
+_LIMITS = {"mean": 5, "median": 5, "std": 4, "p90": 8, "p95": 10, "p99": 15}
+"""The most latency, in ms, of each statistic of the Driver and of the loop-back."""
+
+
+def _state_latencies_ms(
+    sent: np.ndarray, commands: np.ndarray, times: np.ndarray, states: np.ndarray
+) -> np.ndarray:
+    """Returns the milliseconds from each command, sent at the same position of sent, to
+    the stamp of the first later state that equals it.
+
+    :raises AssertionError: If no later state equals a command.
+    """
+    latencies: list[float] = []
+    for at, command in zip(sent, commands, strict=True):
+        first = np.searchsorted(times, at)
+        matches = np.flatnonzero(states[first:] == command)
+        if len(matches) == 0:
+            raise AssertionError(
+                f"No state after {sy.Timestamp(int(at))} equals {command}"
+            )
+        latencies.append((times[first + matches[0]] - at) / 1e6)
+    return np.array(latencies)
+
+
+class DriverNIDigitalWrite(Latency):
+    """
+    Send a command to an NI DO (Write) channel and measure the latency between the
+    core and loop-back (python) timestamp.
+    """
+
+    @classmethod
+    def resources(cls) -> frozenset[str]:
+        return super().resources() | {resources.NI}
+
+    def setup(self) -> None:
+        if platform.system().lower() != "windows":
+            self.skip("Windows NI-DAQmx drivers required")
+        super().setup()
+
+    def run(self) -> None:
+        client = self.client
+
+        sent_times: deque[sy.Timestamp] = deque()
+        commands: deque[int] = deque()
+        latencies_loop: deque[float] = deque()
+
+        self.log("Searching for NI DO device: SYMod1")
+        # Sim device must be set up in NI MAX
+        dev = client.ni.devices.retrieve(alias="SYMod1", one=True)
+        self.log(f"Found NI DO device: {dev.key}")
+
+        self.log("Creating Channels")
+
+        do_1_cmd = create_channel(client, "do_1_cmd", data_type=sy.DataType.UINT8)
+
+        do_1_state = create_channel(client, "do_1_state", data_type=sy.DataType.UINT8)
+
+        self.log("Creating Task")
+        tsk = sy.ni.DigitalWriteTask(
+            name="Basic Digital Write",
+            state_rate=sy.Rate.HZ * 2000,
+            channels=[
+                sy.ni.DOChannel(
+                    device=dev.key,
+                    cmd_channel=do_1_cmd.key,
+                    state_channel=do_1_state.key,
+                    port=0,
+                    line=0,
+                ),
+            ],
+        )
+        tsk = client.tasks.configure(tsk)
+
+        self.log("Running NI DO Task")
+        with tsk.run():
+            with client.control.acquire(
+                name="NI Digital Write Latency Test",
+                read=[do_1_state.key],
+                write=[do_1_cmd.key],
+                write_authorities=sy.Authority.ABSOLUTE,
+            ) as ctrl:
+                start_time = sy.Timestamp.now()
+                cmd_state: bool = False
+
+                self.log("Begin latency test")
+                while (sy.Timestamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
+                    cmd_state = not cmd_state
+
+                    # The state can come back before the next line of this loop, so
+                    # take the time before the command.
+                    write_time = sy.Timestamp.now()
+                    ctrl[do_1_cmd.key] = int(cmd_state)
+
+                    ctrl.wait_until(
+                        _equals(do_1_state.key, int(cmd_state)),
+                        timeout=1,
+                    )
+                    state_timestamp_loop = sy.Timestamp.now()
+
+                    latency_loop = sy.TimeSpan(
+                        state_timestamp_loop - write_time
+                    ).milliseconds
+
+                    sent_times.append(write_time)
+                    commands.append(int(cmd_state))
+                    latencies_loop.append(latency_loop)
+
+                ctrl[do_1_cmd.key] = int(False)
+                ctrl.wait_until(lambda c: c[do_1_state.key] == 0, timeout=1)
+
+        self.log(f"Total samples: {len(commands)}")
+
+        frame = client.read(
+            sy.TimeRange(sent_times[0], sy.Timestamp.now()), [do_1_state.key]
+        )
+        latencies_core_ms = _state_latencies_ms(
+            np.array(sent_times, dtype=np.int64),
+            np.array(commands),
+            frame.time(do_1_state.key).to_numpy().astype(np.int64),
+            frame[do_1_state.key].to_numpy(),
+        )
+        latencies_loop_ms = np.array(latencies_loop)
+
+        stats_core = self.calculate_stats(latencies_core_ms, name="Driver Latency")
+        stats_loop = self.calculate_stats(
+            latencies_loop_ms, name="Loop Latency (Python timestamp)"
+        )
+
+        self.log("Creating latency_benchmark range")
+        latency_range = client.ranges.create(
+            name="Latency Benchmark: NI DO Driver Loop-back",
+            time_range=sy.TimeRange(sent_times[0], sent_times[-1]),
+        )
+
+        self.log("Adding metadata to range")
+        machine_name = get_machine_info()
+        memory_info = get_memory_info()
+        cpu_cores = get_cpu_cores()
+
+        latency_range.metadata.create(
+            {
+                "machine": machine_name,
+                "memory": memory_info or "",
+                "cpu_cores": f"{cpu_cores} cores",
+                **{
+                    f"{prefix}_{k}_ms": round(stats[k], 3)
+                    for prefix, stats in (
+                        ("driver", stats_core),
+                        ("loopback", stats_loop),
+                    )
+                    for k in ("mean", "median", "std", "p90", "p95", "p99")
+                },
+            }
+        )
+
+        latency_core_ch = create_channel(
+            client, "latency_core", data_type=sy.DataType.FLOAT32
+        )
+        latency_loop_ch = create_channel(
+            client, "latency_loopback", data_type=sy.DataType.FLOAT32
+        )
+
+        # Write latency data to Synnax
+        self.log("Writing latency data to Synnax")
+        with client.open_writer(
+            start=sent_times[0],
+            channels=[latency_core_ch.key, latency_loop_ch.key],
+        ) as writer:
+            writer.write(
+                {
+                    "time": list(sent_times),
+                    latency_core_ch.key: latencies_core_ms,
+                    latency_loop_ch.key: latencies_loop_ms,
+                }
+            )
+
+        self.check_results(stats_driver=stats_core, stats_loop=stats_loop)
+
+    def calculate_stats(
+        self, latencies_ms: np.ndarray, *, name: str
+    ) -> dict[str, float]:
+        """Calculate and print statistics for a latency dataset"""
+        mean = np.mean(latencies_ms)
+        median = np.median(latencies_ms)
+        std = np.std(latencies_ms)
+        min_lat = np.min(latencies_ms)
+        max_lat = np.max(latencies_ms)
+        p1 = np.percentile(latencies_ms, 1)
+        p50 = np.percentile(latencies_ms, 50)
+        p90 = np.percentile(latencies_ms, 90)
+        p95 = np.percentile(latencies_ms, 95)
+        p99 = np.percentile(latencies_ms, 99)
+        peak_to_peak = max_lat - min_lat
+        trimmed_peak_to_peak = p99 - p1
+        jitter = np.abs(np.diff(latencies_ms))
+        avg_jitter = np.mean(jitter)
+
+        self.log(f"=== {name} ===")
+        self.log(f"Mean: {mean:.2f} ms")
+        self.log(f"Median: {median:.2f} ms")
+        self.log(f"Std: {std:.2f} ms")
+        self.log(f"Min: {min_lat:.2f} ms")
+        self.log(f"Max: {max_lat:.2f} ms")
+        self.log(f"P1: {p1:.2f} ms")
+        self.log(f"P50: {p50:.2f} ms")
+        self.log(f"P90: {p90:.2f} ms")
+        self.log(f"P95: {p95:.2f} ms")
+        self.log(f"P99: {p99:.2f} ms")
+        self.log(f"Peak-to-peak: {peak_to_peak:.2f} ms")
+        self.log(f"Trimmed peak-to-peak (P1-P99): {trimmed_peak_to_peak:.2f} ms")
+        self.log(f"Avg jitter: {avg_jitter:.2f} ms")
+
+        return {
+            "mean": mean,
+            "median": median,
+            "std": std,
+            "min": min_lat,
+            "max": max_lat,
+            "p1": p1,
+            "p50": p50,
+            "p90": p90,
+            "p95": p95,
+            "p99": p99,
+            "peak_to_peak": peak_to_peak,
+            "trimmed_peak_to_peak": trimmed_peak_to_peak,
+            "avg_jitter": avg_jitter,
+        }
+
+    def check_results(
+        self, *, stats_driver: dict[str, float], stats_loop: dict[str, float]
+    ) -> None:
+        for label, stats in (("Driver", stats_driver), ("Loop", stats_loop)):
+            for key, limit in _LIMITS.items():
+                assert stats[key] <= limit, (
+                    f"{label} {key} latency is greater than {limit} ms"
+                )
+            assert stats["trimmed_peak_to_peak"] < 10, (
+                f"{label} trimmed peak-to-peak (P1-P99) latency is greater than 10 ms"
+            )
+            assert stats["avg_jitter"] < 4, f"{label} avg jitter is greater than 4 ms"

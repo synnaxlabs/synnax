@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// The Core no longer stores the ontology. This file only anchors the frozen v0 package
+// that the migrations of an upgraded store read.
+
+import "schemas/synnax/resource"
+
+@go output "core/pkg/service/ontology"
+
+RelationshipType string {
+    @doc value "is the kind of link between two resources."
+    @go hand
+}
+
+Resource struct {
+    id   resource.ID {
+        @doc value "is the unique identifier for this resource."
+    }
+    name string      {
+        @doc value "is a human-readable name for the resource."
+    }
+    data record = {} {
+        @doc value "is optional metadata associated with the resource."
+    }
+
+    @doc value """
+        is a resource in the ontology system with its identifier, name, and optional
+        metadata.
+    """
+    @go hand
+}
+
+Relationship struct {
+    from resource.ID      {
+        @doc value "is the source resource of the relationship."
+    }
+    type RelationshipType {
+        @doc value "is the type of relationship (e.g., 'parent', 'labeled_by')."
+    }
+    to   resource.ID      {
+        @doc value "is the target resource of the relationship."
+    }
+
+    @doc value """
+        is a directional relationship between two resources in the ontology system.
+    """
+    @go hand
+}

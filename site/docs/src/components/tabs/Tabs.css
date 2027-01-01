@@ -1,0 +1,27 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+article .docs-tabs__header {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    padding: 0 2.5rem 0 1rem;
+    border-bottom: var(--pluto-border);
+    background: var(--pluto-gray-l1);
+}
+
+/* A note for a missing tab is a band under the strip, the same as media in a pane. */
+article [data-tabs-missing] > .lyra-note {
+    margin: 0;
+    border: none;
+    border-bottom: var(--pluto-border);
+    border-radius: 0;
+}

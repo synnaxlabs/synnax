@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import * as z from "zod";
+
+import {
+  type CrudeTimeRange,
+  type CrudeTimeSpan,
+  numericTimeSpanZ,
+  stringTimeRangeZ,
+  TimeRange,
+  TimeSpan,
+  type TimeStamp,
+} from "@/telem/time";
+
+/** A rolling window that ends at the newest sample. */
+export const dynamicWindowZ = z.object({
+  variant: z.literal("dynamic"),
+  timeSpan: numericTimeSpanZ.default(0),
+});
+export interface DynamicWindow extends z.infer<typeof dynamicWindowZ> {}
+
+/** A fixed window, start-inclusive and end-exclusive. */
+export const staticWindowZ = z.object({
+  variant: z.literal("static"),
+  timeRange: stringTimeRangeZ,
+});
+export interface StaticWindow extends z.infer<typeof staticWindowZ> {}
+
+/** A window of time: a rolling span or a fixed range. */
+export const windowZ = z.discriminatedUnion("variant", [dynamicWindowZ, staticWindowZ]);
+export type Window = DynamicWindow | StaticWindow;
+
+/** @returns a static window over the time range, with exact bounds. */
+export const staticWindow = (timeRange: CrudeTimeRange): StaticWindow => ({
+  variant: "static",
+  timeRange: new TimeRange(timeRange).string,
+});
+
+/** @returns a dynamic window of the span. */
+export const dynamicWindow = (span: CrudeTimeSpan): DynamicWindow => ({
+  variant: "dynamic",
+  timeSpan: Number(new TimeSpan(span).valueOf()),
+});
+
+/** @returns the time range the window covers when a dynamic window ends at end. */
+export const resolveWindow = (window: Window, end: TimeStamp): TimeRange => {
+  if (window.variant === "dynamic") return new TimeRange(end.sub(window.timeSpan), end);
+  return new TimeRange(window.timeRange);
+};

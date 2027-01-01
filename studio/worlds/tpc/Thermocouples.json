@@ -1,0 +1,287 @@
+{
+  "version": 2,
+  "type": "table",
+  "name": "Thermocouples",
+  "columns": [
+    {
+      "size": 116
+    },
+    {
+      "size": 185
+    }
+  ],
+  "rows": [
+    {
+      "size": 40,
+      "cells": ["Ys95kM3ifeC", "vQHnqdxe6Uo"]
+    },
+    {
+      "size": 40,
+      "cells": ["a8tL0K6fV5L", "EA7XYogQC06"]
+    },
+    {
+      "size": 40,
+      "cells": ["KTRXG908W2B", "1A7JIj4n2Xe"]
+    },
+    {
+      "size": 40,
+      "cells": ["mNhbEzkPm1f", "PIKBEdDLTYR"]
+    },
+    {
+      "size": 40,
+      "cells": ["eDTUTVnhFqg", "hDiJAXkp8gD"]
+    },
+    {
+      "size": 40,
+      "cells": ["OcijhdVhntp", "ScCoScHk5k3"]
+    }
+  ],
+  "cells": {
+    "1A7JIj4n2Xe": {
+      "variant": "value",
+      "channel": "fuel_tc_1",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": -40,
+            "color": "#38b261",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": 40,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": 60,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "°C",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    },
+    "EA7XYogQC06": {
+      "variant": "value",
+      "channel": "ox_tc_2",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": -273,
+            "color": "#356fc5",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": -175,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": -160,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "°C",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    },
+    "KTRXG908W2B": {
+      "variant": "text",
+      "value": "Fuel TC 1",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "OcijhdVhntp": {
+      "variant": "text",
+      "value": "OX PT 2",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "PIKBEdDLTYR": {
+      "variant": "value",
+      "channel": "fuel_tc_2",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": -40,
+            "color": "#38b261",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": 40,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": 60,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "°C",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    },
+    "ScCoScHk5k3": {
+      "variant": "value",
+      "channel": "ox_pt_2",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": 0,
+            "color": "#38b261",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": 55,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": 70,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "psi",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    },
+    "Ys95kM3ifeC": {
+      "variant": "text",
+      "value": "OX TC 1",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "a8tL0K6fV5L": {
+      "variant": "text",
+      "value": "OX TC 2",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "eDTUTVnhFqg": {
+      "variant": "text",
+      "value": "OX PT 1",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "hDiJAXkp8gD": {
+      "variant": "value",
+      "channel": "ox_pt_1",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": 0,
+            "color": "#38b261",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": 55,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": 70,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "psi",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    },
+    "mNhbEzkPm1f": {
+      "variant": "text",
+      "value": "Fuel TC 2",
+      "level": "h5",
+      "weight": 400,
+      "align": "center"
+    },
+    "vQHnqdxe6Uo": {
+      "variant": "value",
+      "channel": "ox_tc_1",
+      "rolling_average": 1,
+      "precision": 2,
+      "notation": "standard",
+      "redline": {
+        "bands": [
+          {
+            "key": "b0",
+            "threshold": -273,
+            "color": "#356fc5",
+            "flashing": false
+          },
+          {
+            "key": "b1",
+            "threshold": -175,
+            "color": "#f4ca25",
+            "flashing": false
+          },
+          {
+            "key": "b2",
+            "threshold": -160,
+            "color": "#f5242e",
+            "flashing": false
+          }
+        ],
+        "smooth": false
+      },
+      "level": "h5",
+      "units": "°C",
+      "staleness_timeout": 5,
+      "text_color": "#ffffff"
+    }
+  }
+}

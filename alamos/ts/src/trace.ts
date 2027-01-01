@@ -1,0 +1,198 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type AnyValue,
+  context,
+  propagation,
+  type Span as OtelSpan,
+  SpanStatusCode,
+  type Tracer as OtelTracer,
+} from "@opentelemetry/api";
+import type { destructor } from "@synnaxlabs/x";
+
+import {
+  type Environment,
+  type EnvironmentFilter,
+  envThresholdFilter,
+} from "@/environment";
+import { Meta } from "@/meta";
+
+/** Carrier is an entity that can carry trace metadata across process bounds */
+export type Carrier = Record<string, string>;
+
+/** Function that executes under the given span */
+export type SpanF = (span: Span) => unknown;
+
+/**
+ * Tracer wraps an opentelemetry tracer to provide an opinionated interface for tracing
+ * within the Synnax stack.
+ */
+export class Tracer {
+  private meta: Meta = Meta.NOOP;
+  private readonly otelTracer?: OtelTracer;
+  private readonly filter: EnvironmentFilter;
+
+  constructor(
+    tracer?: OtelTracer,
+    filter: EnvironmentFilter = envThresholdFilter("debug"),
+  ) {
+    this.otelTracer = tracer;
+    this.filter = filter;
+  }
+
+  child(meta: Meta): Tracer {
+    const t = new Tracer(this.otelTracer, this.filter);
+    t.meta = meta;
+    return t;
+  }
+
+  debug(key: string): destructor.Destructor;
+  debug<F extends SpanF>(key: string, f: F): ReturnType<F>;
+
+  /** Starts a span in the debug environment, as trace does. */
+  debug<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
+    return this.trace(key, "debug", f);
+  }
+
+  bench(key: string): destructor.Destructor;
+  bench<F extends SpanF>(key: string, f: F): ReturnType<F>;
+
+  /** Starts a span in the bench environment, as trace does. */
+  bench<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
+    return this.trace(key, "bench", f);
+  }
+
+  prod(key: string): destructor.Destructor;
+  prod<F extends SpanF>(key: string, f: F): ReturnType<F>;
+
+  /** Starts a span in the prod environment, as trace does. */
+  prod<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
+    return this.trace(key, "prod", f);
+  }
+
+  trace(key: string, env: Environment): destructor.Destructor;
+  trace<F extends SpanF>(key: string, env: Environment, f: F): ReturnType<F>;
+  trace<F extends SpanF>(
+    key: string,
+    env: Environment,
+    f?: F,
+  ): ReturnType<F> | destructor.Destructor;
+
+  /**
+   * Starts a new span with the given key and environment. If a span already exists in
+   * the current context, it will be used as the parent span.
+   * @param env - The environment to run the span under.
+   * @param f - The function to run under the span.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
+   */
+  trace<F extends SpanF>(
+    key: string,
+    env: Environment,
+    f?: F,
+  ): ReturnType<F> | destructor.Destructor {
+    const skip = this.meta.noop || !this.filter(env) || this.otelTracer == null;
+    if (f == null) {
+      if (skip) return () => {};
+      const span = new _Span(key, this.otelTracer.startSpan(key));
+      span.start();
+      return () => span.end();
+    }
+
+    if (skip) return f(new NoopSpan(key)) as ReturnType<F>;
+    return this.otelTracer.startActiveSpan(key, (otelSpan) => {
+      const span = new _Span(key, otelSpan);
+      span.start();
+      let result: unknown;
+      try {
+        result = f(span);
+      } finally {
+        if (!(result instanceof Promise)) span.end();
+      }
+      if (result instanceof Promise)
+        return result.finally(() => span.end()) as ReturnType<F>;
+      return result as ReturnType<F>;
+    });
+  }
+
+  /**
+   * Injects metadata about the current trace into the provided carrier. This metadata
+   * can be parsed on the other side of a network or IPC request to allow the trace to
+   * propagate across services.
+   */
+  propagate(carrier: Carrier): void {
+    if (this.meta.noop) return;
+    const ctx = context.active();
+    propagation.inject(ctx, carrier, {
+      set: (carrier, key, value) => {
+        carrier[key] = value;
+      },
+    });
+  }
+
+  /** Tracer implementation that does nothing */
+  static readonly NOOP = new Tracer();
+}
+
+/** A span in a trace that can be used to track function execution */
+export interface Span {
+  /**
+   * The key identifying the span: the key passed to the tracing method that started it.
+   */
+  key: string;
+  /** Records a non-null error in the span and sets its status to error. */
+  recordError: (error?: Error | null) => void;
+  /** Sets the given key-value pair as an attribute on the span. */
+  set: (key: string, value: AnyValue) => void;
+}
+
+export class _Span implements Span {
+  key: string;
+  private readonly otel: OtelSpan;
+  private startTime = 0;
+
+  constructor(key: string, span: OtelSpan) {
+    this.key = key;
+    this.otel = span;
+  }
+
+  set(key: string, value: AnyValue): void {
+    this.otel.setAttribute(key, value);
+  }
+
+  recordError(error?: Error | null): void {
+    if (error == null) return;
+    this.otel.recordException(error);
+    this.otel.setStatus({ code: SpanStatusCode.ERROR });
+  }
+
+  start(): void {
+    this.startTime = performance.now();
+  }
+
+  end(): void {
+    this.set("duration", performance.now() - this.startTime);
+    this.otel.end();
+  }
+}
+
+/** Span implementation that does nothing */
+export class NoopSpan implements Span {
+  key: string;
+
+  constructor(key: string) {
+    this.key = key;
+  }
+
+  set(): void {}
+
+  recordError(_?: Error | null): void {}
+}

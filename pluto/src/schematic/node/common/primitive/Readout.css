@@ -1,0 +1,56 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The bottom border of the field is the line between the two values. The text never
+   sizes the field, so a long value truncates. */
+.pluto-symbol-readout-tray {
+    contain: inline-size;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 1rem 0 1.5rem;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    border-top: none;
+    border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
+    background: var(--pluto-gray-l0);
+    white-space: nowrap;
+}
+
+.pluto-command-field.pluto--colored .pluto-symbol-readout-tray {
+    border-color: var(--pluto-symbol-display);
+    background: color-mix(
+        in oklab,
+        var(--pluto-symbol-display) 8%,
+        var(--pluto-gray-l0)
+    );
+}
+
+.pluto-command-field.pluto--waiting .pluto-symbol-readout-tray {
+    border-color: var(--pluto-gray-l6);
+}
+
+.pluto-symbol-readout-tray__value {
+    min-width: 0;
+}
+
+/* The canvas draws the value into an empty cell, so the cell keeps one line of height
+   to center the text in. */
+.pluto-symbol-readout-tray__value--drawn {
+    flex: 1;
+    min-height: 1lh;
+}
+
+.pluto-symbol-readout-tray__check {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    color: var(--pluto-gray-l8);
+}

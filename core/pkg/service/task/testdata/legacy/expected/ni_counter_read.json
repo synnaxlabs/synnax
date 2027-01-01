@@ -1,0 +1,224 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "channel": 5010,
+      "device": "70a9420c-1219-5531-96c3-2908e41420ef",
+      "disabled": false,
+      "divisor": 7,
+      "edge": "Falling",
+      "key": "ch-ci-frequency",
+      "meas_method": "HighFreq2Ctr",
+      "meas_time": "12500000",
+      "name": "fixture_ci_frequency",
+      "port": 0,
+      "range": {
+        "lower": 2.153846154,
+        "upper": 385.230769231
+      },
+      "scale": {
+        "raw_unit": "Hz",
+        "offset": -1.5,
+        "scaled_unit": "rpm-custom",
+        "slope": 3.25,
+        "type": "linear"
+      },
+      "terminal": "/Dev1/PFI0",
+      "type": "ci_frequency",
+      "units": "Hz"
+    },
+    {
+      "active_edge": "Falling",
+      "channel": 5020,
+      "count_direction": "CountDown",
+      "device": "70a9420c-1219-5531-96c3-2908e41420ef",
+      "disabled": false,
+      "initial_count": 1234,
+      "key": "ch-ci-edge-count",
+      "name": "fixture_ci_edge_count",
+      "port": 1,
+      "terminal": "/Dev1/PFI1",
+      "type": "ci_edge_count"
+    },
+    {
+      "channel": 5030,
+      "device": "761d92d6-10bc-5bca-b58b-d43b9aad17fa",
+      "disabled": true,
+      "divisor": 9,
+      "key": "ch-ci-period",
+      "meas_method": "LargeRng2Ctr",
+      "meas_time": "25000000",
+      "name": "fixture_ci_period",
+      "port": 2,
+      "range": {
+        "lower": 8.33e-7,
+        "upper": 0.00074983333333
+      },
+      "scale": {
+        "raw_unit": "s",
+        "scaled_unit": "ms-custom",
+        "raw": {
+          "lower": 0.0005,
+          "upper": 0.75
+        },
+        "scaled": {
+          "lower": 0.5,
+          "upper": 750.5
+        },
+        "type": "map"
+      },
+      "starting_edge": "Falling",
+      "terminal": "/Dev1/PFI2",
+      "type": "ci_period",
+      "units": "Seconds"
+    },
+    {
+      "channel": 5040,
+      "device": "761d92d6-10bc-5bca-b58b-d43b9aad17fa",
+      "disabled": false,
+      "key": "ch-ci-pulse-width",
+      "name": "fixture_ci_pulse_width",
+      "port": 3,
+      "range": {
+        "lower": 0.0002,
+        "upper": 0.55
+      },
+      "starting_edge": "Falling",
+      "terminal": "/Dev1/PFI3",
+      "type": "ci_pulse_width",
+      "units": "Ticks"
+    },
+    {
+      "channel": 5050,
+      "device": "ad4f80b5-6eaf-5de4-9600-e955b120c53b",
+      "disabled": false,
+      "key": "ch-ci-semi-period",
+      "name": "fixture_ci_semi_period",
+      "port": 4,
+      "range": {
+        "lower": 0.0004,
+        "upper": 0.65
+      },
+      "terminal": "",
+      "type": "ci_semi_period",
+      "units": "Ticks"
+    },
+    {
+      "channel": 5060,
+      "device": "ad4f80b5-6eaf-5de4-9600-e955b120c53b",
+      "disabled": false,
+      "first_edge": "Falling",
+      "first_terminal": "",
+      "key": "ch-ci-two-edge-sep",
+      "name": "fixture_ci_two_edge_sep",
+      "port": 5,
+      "range": {
+        "lower": -0.00012463768116,
+        "upper": 0.00072463768116
+      },
+      "scale": {
+        "raw_unit": "s",
+        "offset": 0.125,
+        "scaled_unit": "sep-custom",
+        "slope": 1000.5,
+        "type": "linear"
+      },
+      "second_edge": "Rising",
+      "second_terminal": "",
+      "type": "ci_two_edge_sep",
+      "units": "Seconds"
+    },
+    {
+      "channel": 5070,
+      "decoding_type": "X2",
+      "device": "a4472057-f8d6-5b4c-8aca-aed0e2076b1e",
+      "disabled": false,
+      "dist_per_pulse": 0.0125,
+      "key": "ch-ci-velocity-linear",
+      "name": "fixture_ci_velocity_linear",
+      "port": 6,
+      "range": {
+        "lower": -10.5,
+        "upper": 10.5
+      },
+      "terminal_a": "/Dev1/PFI4",
+      "terminal_b": "/Dev1/PFI5",
+      "type": "ci_velocity_linear",
+      "units": "in/s"
+    },
+    {
+      "channel": 5080,
+      "decoding_type": "X1",
+      "device": "a4472057-f8d6-5b4c-8aca-aed0e2076b1e",
+      "disabled": true,
+      "key": "ch-ci-velocity-angular",
+      "name": "fixture_ci_velocity_angular",
+      "port": 7,
+      "pulses_per_rev": 360,
+      "range": {
+        "lower": -720.5,
+        "upper": 720.5
+      },
+      "terminal_a": "/Dev1/PFI6",
+      "terminal_b": "/Dev1/PFI7",
+      "type": "ci_velocity_angular",
+      "units": "Degrees/s"
+    },
+    {
+      "channel": 5090,
+      "decoding_type": "TwoPulse",
+      "device": "82ab1dd3-f61c-5ab1-b919-cff97b42c016",
+      "disabled": false,
+      "dist_per_pulse": 0.00025,
+      "initial_pos": 1.125,
+      "key": "ch-ci-position-linear",
+      "name": "fixture_ci_position_linear",
+      "port": 8,
+      "terminal_a": "/Dev1/PFI8",
+      "terminal_b": "/Dev1/PFI9",
+      "terminal_z": "/Dev1/PFI10",
+      "type": "ci_position_linear",
+      "units": "Inches",
+      "z_index_enabled": true,
+      "z_index_phase": "ALowBHigh",
+      "z_index_val": 0.5
+    },
+    {
+      "channel": 5100,
+      "decoding_type": "X2",
+      "device": "82ab1dd3-f61c-5ab1-b919-cff97b42c016",
+      "disabled": false,
+      "initial_angle": 0.7853,
+      "key": "ch-ci-position-angular",
+      "name": "fixture_ci_position_angular",
+      "port": 9,
+      "pulses_per_rev": 1024,
+      "terminal_a": "/Dev1/PFI11",
+      "terminal_b": "/Dev1/PFI12",
+      "terminal_z": "/Dev1/PFI13",
+      "type": "ci_position_angular",
+      "units": "Radians",
+      "z_index_enabled": true,
+      "z_index_phase": "AHighBLow",
+      "z_index_val": 1.5
+    },
+    {
+      "active_edge": "Falling",
+      "channel": 5110,
+      "device": "249239ff-9efa-5325-9cdc-c48d608f3a2b",
+      "disabled": false,
+      "key": "ch-ci-duty-cycle",
+      "name": "fixture_ci_duty_cycle",
+      "port": 10,
+      "range": {
+        "lower": 4.5,
+        "upper": 9999.5
+      },
+      "terminal": "/Dev1/PFI14",
+      "type": "ci_duty_cycle"
+    }
+  ],
+  "data_saving_disabled": true,
+  "sample_rate": 321.5,
+  "stream_rate": 32.5
+}

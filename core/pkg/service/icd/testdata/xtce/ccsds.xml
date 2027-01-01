@@ -1,0 +1,158 @@
+<!--
+  Copyright 2026 Synnax Labs, Inc.
+
+  Use of this software is governed by the Business Source License included in the file
+  licenses/BSL.txt.
+
+  As of the Change Date specified in that file, in accordance with the Business Source
+  License, use of this software will be governed by the Apache License, Version 2.0,
+  included in the file licenses/APL.txt.
+  -->
+<xtce:SpaceSystem xmlns:xtce="http://www.omg.org/spec/XTCE/20180204" name="Spacecraft">
+  <xtce:TelemetryMetaData>
+    <xtce:ParameterTypeSet>
+      <xtce:IntegerParameterType name="U1" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="1" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U2" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="2" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U3" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="3" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U4" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U11" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="11" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U14" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="14" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U16" signed="false">
+        <xtce:IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U32" signed="false">
+        <xtce:UnitSet><xtce:Unit>s</xtce:Unit></xtce:UnitSet>
+        <xtce:IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="U32LE" signed="false">
+        <xtce:IntegerDataEncoding
+                    sizeInBits="32"
+                    encoding="unsigned"
+                    byteOrder="leastSignificantByteFirst"
+                />
+      </xtce:IntegerParameterType>
+      <xtce:IntegerParameterType name="I16" signed="true">
+        <xtce:IntegerDataEncoding sizeInBits="16" encoding="twosComplement" />
+        <xtce:ValidRange minInclusive="-1000" maxInclusive="1000" />
+      </xtce:IntegerParameterType>
+      <xtce:FloatParameterType name="BusVoltage">
+        <xtce:UnitSet><xtce:Unit>V</xtce:Unit></xtce:UnitSet>
+        <xtce:IntegerDataEncoding sizeInBits="12" encoding="unsigned">
+          <xtce:DefaultCalibrator>
+            <xtce:PolynomialCalibrator>
+              <xtce:Term coefficient="-5" exponent="0" />
+              <xtce:Term coefficient="0.01" exponent="1" />
+            </xtce:PolynomialCalibrator>
+          </xtce:DefaultCalibrator>
+        </xtce:IntegerDataEncoding>
+      </xtce:FloatParameterType>
+      <xtce:FloatParameterType name="Temperature">
+        <xtce:UnitSet><xtce:Unit>degC</xtce:Unit></xtce:UnitSet>
+        <xtce:FloatDataEncoding sizeInBits="32" />
+      </xtce:FloatParameterType>
+      <xtce:FloatParameterType name="F64LE">
+        <xtce:FloatDataEncoding sizeInBits="64" byteOrder="leastSignificantByteFirst" />
+      </xtce:FloatParameterType>
+      <xtce:EnumeratedParameterType name="Mode">
+        <xtce:IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+        <xtce:EnumerationList>
+          <xtce:Enumeration value="0" label="SAFE" />
+          <xtce:Enumeration value="1" label="NOMINAL" />
+          <xtce:Enumeration value="2" label="SCIENCE" />
+        </xtce:EnumerationList>
+      </xtce:EnumeratedParameterType>
+      <xtce:BooleanParameterType name="Flag">
+        <xtce:IntegerDataEncoding sizeInBits="1" encoding="unsigned" />
+      </xtce:BooleanParameterType>
+    </xtce:ParameterTypeSet>
+    <xtce:ParameterSet>
+      <xtce:Parameter name="VERSION" parameterTypeRef="U3" />
+      <xtce:Parameter name="TYPE" parameterTypeRef="U1" />
+      <xtce:Parameter name="SEC_HDR_FLG" parameterTypeRef="U1" />
+      <xtce:Parameter name="PKT_APID" parameterTypeRef="U11" />
+      <xtce:Parameter name="SEQ_FLGS" parameterTypeRef="U2" />
+      <xtce:Parameter name="SRC_SEQ_CTR" parameterTypeRef="U14" />
+      <xtce:Parameter name="PKT_LEN" parameterTypeRef="U16" />
+      <xtce:Parameter name="TIME_SEC" parameterTypeRef="U32" />
+      <xtce:Parameter name="TIME_SUB" parameterTypeRef="U16" />
+      <xtce:Parameter name="HK_MODE" parameterTypeRef="Mode" />
+      <xtce:Parameter name="HK_HEATER" parameterTypeRef="Flag" />
+      <xtce:Parameter name="HK_SPARE" parameterTypeRef="U3" />
+      <xtce:Parameter name="HK_BUS_V" parameterTypeRef="BusVoltage" />
+      <xtce:Parameter name="HK_STATUS" parameterTypeRef="U4" />
+      <xtce:Parameter name="HK_TEMP" parameterTypeRef="Temperature" />
+      <xtce:Parameter name="HK_COUNT" parameterTypeRef="I16" />
+      <xtce:Parameter name="SCI_COUNTS" parameterTypeRef="U32LE" />
+      <xtce:Parameter name="SCI_VALUE" parameterTypeRef="F64LE" />
+      <xtce:Parameter name="SCI_DELTA" parameterTypeRef="I16" />
+    </xtce:ParameterSet>
+    <xtce:ContainerSet>
+      <xtce:SequenceContainer name="CCSDSPacket" abstract="true">
+        <xtce:EntryList>
+          <xtce:ParameterRefEntry parameterRef="VERSION" />
+          <xtce:ParameterRefEntry parameterRef="TYPE" />
+          <xtce:ParameterRefEntry parameterRef="SEC_HDR_FLG" />
+          <xtce:ParameterRefEntry parameterRef="PKT_APID" />
+          <xtce:ParameterRefEntry parameterRef="SEQ_FLGS" />
+          <xtce:ParameterRefEntry parameterRef="SRC_SEQ_CTR" />
+          <xtce:ParameterRefEntry parameterRef="PKT_LEN" />
+        </xtce:EntryList>
+      </xtce:SequenceContainer>
+      <xtce:SequenceContainer name="SecondaryHeader">
+        <xtce:EntryList>
+          <xtce:ParameterRefEntry parameterRef="TIME_SEC" />
+          <xtce:ParameterRefEntry parameterRef="TIME_SUB" />
+        </xtce:EntryList>
+      </xtce:SequenceContainer>
+      <xtce:SequenceContainer name="Housekeeping">
+        <xtce:EntryList>
+          <xtce:ContainerRefEntry containerRef="SecondaryHeader" />
+          <xtce:ParameterRefEntry parameterRef="HK_MODE" />
+          <xtce:ParameterRefEntry parameterRef="HK_HEATER" />
+          <xtce:ParameterRefEntry parameterRef="HK_SPARE" />
+          <xtce:ParameterRefEntry parameterRef="HK_BUS_V" />
+          <xtce:ParameterRefEntry parameterRef="HK_STATUS" />
+          <xtce:ParameterRefEntry parameterRef="HK_TEMP" />
+          <xtce:ParameterRefEntry parameterRef="HK_COUNT" />
+        </xtce:EntryList>
+        <xtce:BaseContainer containerRef="CCSDSPacket">
+          <xtce:RestrictionCriteria>
+            <xtce:Comparison parameterRef="PKT_APID" value="100" />
+          </xtce:RestrictionCriteria>
+        </xtce:BaseContainer>
+      </xtce:SequenceContainer>
+      <xtce:SequenceContainer name="Science">
+        <xtce:EntryList>
+          <xtce:ContainerRefEntry containerRef="SecondaryHeader" />
+          <xtce:ParameterRefEntry parameterRef="SCI_COUNTS" />
+          <xtce:ParameterRefEntry parameterRef="SCI_VALUE" />
+          <xtce:ParameterRefEntry parameterRef="SCI_DELTA" />
+        </xtce:EntryList>
+        <xtce:BaseContainer containerRef="CCSDSPacket">
+          <xtce:RestrictionCriteria>
+            <xtce:ComparisonList>
+              <xtce:Comparison
+                                parameterRef="PKT_APID"
+                                value="200"
+                                comparisonOperator="=="
+                                useCalibratedValue="false"
+                            />
+            </xtce:ComparisonList>
+          </xtce:RestrictionCriteria>
+        </xtce:BaseContainer>
+      </xtce:SequenceContainer>
+    </xtce:ContainerSet>
+  </xtce:TelemetryMetaData>
+</xtce:SpaceSystem>

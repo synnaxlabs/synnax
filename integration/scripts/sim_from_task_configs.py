@@ -1,0 +1,472 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""
+Simulated DAQ - Creates simulated channels from task configs and writes realistic data.
+
+This script reads Synnax task configuration JSONs and creates corresponding channels
+with simulated sensor data. It's designed to help debug control systems without
+requiring real hardware.
+"""
+
+import argparse
+import json
+import math
+import random
+import signal
+import sys
+from pathlib import Path
+from types import FrameType
+from typing import TypedDict
+
+import numpy as np
+from pydantic import BaseModel, Field, TypeAdapter
+
+import synnax as sy
+from framework.utils import create_channel, create_channels
+
+
+class _ChannelConfig(BaseModel):
+    """A channel of a task config file."""
+
+    enabled: bool = True
+    type: str | None = None
+    line: int = 0
+    port: int | str = 0
+    channel: int | None = None
+    cmd_channel: int | None = Field(default=None, alias="cmdChannel")
+    state_channel: int | None = Field(default=None, alias="stateChannel")
+    thermocouple_type: str = Field(default="K", alias="thermocoupleType")
+
+
+_CHANNEL_CONFIGS: TypeAdapter[list[_ChannelConfig]] = TypeAdapter(list[_ChannelConfig])
+
+
+class _Mapping(TypedDict):
+    name: str
+    config_key: int
+    synnax_key: int
+
+
+def _latest(frame: sy.Frame, name: str) -> float | None:
+    """Returns the latest sample of a numeric channel in frame, or None if the frame
+    holds no samples for it.
+
+    :raises TypeError: If the latest sample is not numeric.
+    """
+    data = frame[name]
+    if len(data) == 0:
+        return None
+    value = data[-1]
+    if not isinstance(value, (int, float, np.number, np.bool_)):
+        raise TypeError(f"{name} holds a non-numeric sample {value!r}")
+    return float(value)
+
+
+class SimDAQ:
+    def __init__(self, *, client: sy.Synnax, config_dir: Path):
+        self.client = client
+        self.running = True
+        self.config_dir = config_dir
+
+        # Channel tracking
+        self.sensor_channels: list[tuple[str, str]] = []  # (name, type)
+        self.valve_pairs: list[tuple[str, str]] = []  # (cmd_name, state_name)
+        self.ao_pairs: list[tuple[str, str]] = []  # (cmd_name, state_name)
+
+        # Simulation state
+        self.valve_states: dict[str, float] = {}
+        self.ao_states: dict[str, float] = {}
+        self.time_offset = sy.Timestamp.now()
+        self.noise = random.Random()
+
+        # Channel mapping: config_key -> {name, synnax_key}
+        self.channel_mapping: list[_Mapping] = []
+
+    def setup_channels(self) -> None:
+        print("=" * 70)
+        print("CREATING SIMULATED CHANNELS")
+        print("=" * 70)
+
+        json_files = sorted(self.config_dir.glob("*.json"))
+        print(f"Found {len(json_files)} config files\n")
+
+        for json_file in json_files:
+            with open(json_file, encoding="utf-8") as f:
+                config = json.load(f)
+
+            # Handle two formats: {"channels": [...]} or just [...]
+            if isinstance(config, list):
+                channels = _CHANNEL_CONFIGS.validate_python(config)
+            elif isinstance(config, dict):
+                channels = _CHANNEL_CONFIGS.validate_python(config.get("channels", []))
+            else:
+                print(f"[{json_file.name}] ⚠ Skipping - unknown format")
+                continue
+
+            if not channels:
+                continue
+
+            first = channels[0]
+
+            # Digital/analog outputs with cmd/state pairs
+            if first.cmd_channel is not None and first.state_channel is not None:
+                if first.type == "digital_output":
+                    self._create_digital_outputs(channels, json_file.name)
+                elif (first.type or "").startswith("ao_"):
+                    self._create_analog_outputs(channels, json_file.name)
+            # Analog inputs (sensors)
+            elif first.channel is not None:
+                self._create_analog_inputs(channels, json_file.name)
+
+        print(f"\n{'=' * 70}")
+        print("SETUP COMPLETE")
+        print(f"  Sensors:         {len(self.sensor_channels)}")
+        print(f"  Valve pairs:     {len(self.valve_pairs)}")
+        print(f"  Analog outputs:  {len(self.ao_pairs)}")
+        print(f"{'=' * 70}\n")
+
+        self._save_channel_mapping()
+
+    def _create_digital_outputs(
+        self, channels: list[_ChannelConfig], filename: str
+    ) -> None:
+        """Create digital output channels (valves)."""
+        print(f"[{filename}] Digital outputs")
+
+        for ch in channels:
+            if not ch.enabled:
+                continue
+
+            cmd_name, state_name = self._create_output_pair(
+                ch, f"valve_{ch.line}", sy.DataType.UINT8
+            )
+            self.valve_pairs.append((cmd_name, state_name))
+            self.valve_states[state_name] = 0.0
+
+    def _create_analog_inputs(
+        self, channels: list[_ChannelConfig], filename: str
+    ) -> None:
+        """Create analog input channels (sensors)."""
+        print(f"[{filename}] Analog inputs")
+
+        for i, ch in enumerate(channels):
+            if not ch.enabled:
+                continue
+
+            port = ch.port
+            ch_type = ch.type or "ai"
+            config_key = ch.channel
+
+            # Generate descriptive name
+            name = self._generate_sensor_name(ch, port, ch_type, i)
+
+            created_ch = create_channel(self.client, name)
+
+            self._record_mapping(name, config_key, created_ch.key)
+
+            self.sensor_channels.append((name, ch_type))
+            print(f"  ✓ {name}")
+
+    def _create_analog_outputs(
+        self, channels: list[_ChannelConfig], filename: str
+    ) -> None:
+        print(f"[{filename}] Analog outputs")
+
+        for ch in channels:
+            if not ch.enabled:
+                continue
+
+            cmd_name, state_name = self._create_output_pair(
+                ch, f"ao_{ch.port}", sy.DataType.FLOAT32
+            )
+            self.ao_pairs.append((cmd_name, state_name))
+            self.ao_states[state_name] = 0.0
+
+    def _create_output_pair(
+        self,
+        ch: _ChannelConfig,
+        prefix: str,
+        data_type: sy.DataType,
+    ) -> tuple[str, str]:
+        """Create the command and state channels <prefix>_cmd and <prefix>_state of an
+        output, and record both in the channel mapping.
+
+        :returns: The names of the command and state channels.
+        """
+        cmd_name = f"{prefix}_cmd"
+        state_name = f"{prefix}_state"
+        cmd_ch, state_ch = create_channels(
+            self.client, [(cmd_name, data_type), (state_name, data_type)]
+        )
+        self._record_mapping(cmd_name, ch.cmd_channel, cmd_ch.key)
+        self._record_mapping(state_name, ch.state_channel, state_ch.key)
+        print(f"  ✓ {cmd_name} / {state_name}")
+        return cmd_name, state_name
+
+    def _record_mapping(
+        self, name: str, config_key: int | None, synnax_key: sy.channel.Key
+    ) -> None:
+        """Record which channel of the task configs a created channel replaces."""
+        if config_key:
+            self.channel_mapping.append(
+                {"name": name, "config_key": config_key, "synnax_key": synnax_key}
+            )
+
+    def _generate_sensor_name(
+        self, ch: _ChannelConfig, port: int | str, ch_type: str, index: int
+    ) -> str:
+        if ch_type == "ai_voltage":
+            return f"voltage_{port}"
+
+        if ch_type == "ai_current":
+            return f"current_{port}"
+
+        if ch_type == "ai_bridge":
+            return f"bridge_{port}"
+
+        if ch_type == "ai_thermocouple":
+            tc_type = ch.thermocouple_type
+            return f"temp_tc{tc_type}_{port}"
+
+        if ch_type == "ai_rtd":
+            return f"temp_rtd_{port}"
+        return f"sensor_{index}"
+
+    def _save_channel_mapping(self) -> None:
+        """Save channel mapping to JSON file."""
+        mapping_file = self.config_dir / "channel_mapping.json"
+        with open(mapping_file, "w", encoding="utf-8") as f:
+            json.dump(self.channel_mapping, f, indent=2)
+        print(f"✓ Saved channel mapping to: {mapping_file}")
+        print(f"  Total mappings: {len(self.channel_mapping)}\n")
+
+    def generate_sensor_value(
+        self, name: str, *, ch_type: str, timestamp: sy.Timestamp
+    ) -> float:
+        """Generate realistic sensor data."""
+        t = (timestamp - self.time_offset) / sy.TimeSpan.SECOND
+        freq = 0.1 + (hash(name) % 10) * 0.05
+        base = math.sin(2 * math.pi * freq * t)
+        noise = self.noise.uniform(-0.05, 0.05)
+
+        name_lower = name.lower()
+
+        if "press" in name_lower or "psi" in name_lower:
+            return 50 + base * 30 + noise * 5
+
+        if "temp" in name_lower or ch_type in ["ai_thermocouple", "ai_rtd"]:
+            return 70 + base * 10 + noise * 2
+
+        if "voltage" in name_lower:
+            if "24" in name_lower:
+                return 12 + base * 6 + noise
+            if "5" in name_lower:
+                return 2.5 + base * 1.5 + noise * 0.5
+            return 0.015 + base * 0.01 + noise * 0.001
+
+        if "current" in name_lower or ch_type == "ai_current":
+            return 0.012 + base * 0.004 + noise * 0.0005
+
+        if "load" in name_lower or "lb" in name_lower or ch_type == "ai_bridge":
+            return base * 500 + noise * 50
+
+        if "flow" in name_lower:
+            return 50 + base * 30 + noise * 5
+
+        if "pct" in name_lower or "%" in name_lower:
+            return 50 + base * 30 + noise * 5
+
+        return base * 10 + noise
+
+    def run(self) -> None:
+        print("=" * 70)
+        print("STARTING SIMULATED DAQ")
+        print("=" * 70)
+
+        def stop(s: int, f: FrameType | None) -> None:
+            self.running = False
+
+        signal.signal(signal.SIGINT, stop)
+        signal.signal(signal.SIGTERM, stop)
+
+        sensor_names = [name for name, _ in self.sensor_channels]
+        cmd_channels = [cmd for cmd, _ in self.valve_pairs] + [
+            cmd for cmd, _ in self.ao_pairs
+        ]
+        state_channels = [state for _, state in self.valve_pairs] + [
+            state for _, state in self.ao_pairs
+        ]
+        write_channels = [*sensor_names, *state_channels]
+
+        print("\nConfiguration:")
+        print(f"  Writing {len(write_channels)} channels at 100 Hz")
+        print(f"  Listening to {len(cmd_channels)} command channels")
+
+        streamer = None
+        if cmd_channels:
+            try:
+                streamer = self.client.open_streamer(cmd_channels)
+                print("  ✓ Command streamer opened")
+            except Exception as e:
+                print(f"  ⚠ Warning: {e}")
+
+        writer = self.client.open_writer(
+            start=sy.Timestamp.now(),
+            channels=write_channels,
+            name="CTS Sim DAQ",
+            enable_auto_commit=True,
+        )
+        print("  ✓ Data writer opened")
+
+        loop = sy.Loop(sy.Rate.HZ * 100)
+        iteration = 0
+        last_status = sy.Timestamp.now()
+
+        print(f"\n{'=' * 70}")
+        print("RUNNING (Ctrl+C to stop)")
+        print(f"{'=' * 70}\n")
+
+        try:
+            while self.running and loop.wait():
+                timestamp = sy.Timestamp.now()
+
+                if streamer:
+                    try:
+                        frame = streamer.read(timeout=0)
+                        if frame is not None:
+                            for cmd_name, state_name in self.valve_pairs:
+                                value = _latest(frame, cmd_name)
+                                if value is not None:
+                                    self.valve_states[state_name] = value
+                                    if value != 0:
+                                        print(f"  [{timestamp}] {cmd_name} = {value}")
+
+                            for cmd_name, state_name in self.ao_pairs:
+                                target = _latest(frame, cmd_name)
+                                if target is not None:
+                                    current = self.ao_states.get(state_name, 0.0)
+                                    self.ao_states[state_name] = current + 0.8 * (
+                                        target - current
+                                    )
+                                    if abs(target) > 0.001:
+                                        print(
+                                            f"  [{timestamp}] {cmd_name} = {target:.4f}"
+                                        )
+                    except Exception as e:
+                        if iteration % 1000 == 0:
+                            print(f"  ⚠ Error: {e}")
+
+                frame_data: dict[str, sy.Timestamp | float] = {"time": timestamp}
+
+                for name, ch_type in self.sensor_channels:
+                    frame_data[name] = self.generate_sensor_value(
+                        name, ch_type=ch_type, timestamp=timestamp
+                    )
+
+                for _, state_name in self.valve_pairs:
+                    frame_data[state_name] = self.valve_states.get(state_name, 0.0)
+
+                for _, state_name in self.ao_pairs:
+                    frame_data[state_name] = self.ao_states.get(state_name, 0.0)
+
+                writer.write(frame_data)
+                iteration += 1
+
+                if (timestamp - last_status) > sy.TimeSpan.SECOND * 10:
+                    print(
+                        f"  [{timestamp}] {iteration} frames, {len(frame_data)} "
+                        "channels"
+                    )
+                    last_status = timestamp
+
+        except KeyboardInterrupt:
+            print("\n\nKeyboard interrupt")
+        except Exception as e:
+            print(f"\n\nERROR: {e}")
+            import traceback
+
+            traceback.print_exc()
+        finally:
+            print(f"\n{'=' * 70}")
+            print("SHUTTING DOWN")
+            print(f"{'=' * 70}")
+            writer.close()
+            if streamer:
+                streamer.close()
+            print(f"✓ Stopped after {iteration} iterations\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Simulated DAQ - Creates channels from Synnax task configs and writes "
+            "simulated data."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  %(prog)s /path/to/configs/
+  %(prog)s ./task_configs/
+
+This script reads Synnax task configuration JSON files and creates corresponding
+channels with simulated sensor data. It's designed to help debug control systems
+without requiring real hardware.
+
+The script will:
+  1. Read all *.json files in the specified directory
+  2. Create channels in Synnax based on the task configs
+  3. Save a channel mapping file (config_key → synnax_key)
+  4. Start writing simulated data at 100 Hz
+  5. Listen for commands and update states accordingly
+        """,
+    )
+    parser.add_argument(
+        "config_dir",
+        type=str,
+        help="Path to directory containing Synnax task configuration JSON files",
+    )
+
+    args = parser.parse_args()
+    config_dir = Path(args.config_dir)
+
+    if not config_dir.exists():
+        print(f"✗ ERROR: Directory does not exist: {config_dir}\n")
+        sys.exit(1)
+
+    if not config_dir.is_dir():
+        print(f"✗ ERROR: Not a directory: {config_dir}\n")
+        sys.exit(1)
+
+    json_files = list(config_dir.glob("*.json"))
+    if not json_files:
+        print(f"✗ ERROR: No JSON files found in: {config_dir}\n")
+        sys.exit(1)
+
+    print(f"\n{'=' * 70}")
+    print("SIMULATED DAQ")
+    print(f"{'=' * 70}\n")
+    print(f"Config directory: {config_dir.absolute()}")
+    print(f"Found {len(json_files)} config files\n")
+
+    print("Connecting to Synnax...")
+    try:
+        client = sy.Synnax()
+        print("✓ Connected\n")
+    except Exception as e:
+        print(f"✗ ERROR: {e}\n")
+        sys.exit(1)
+
+    daq = SimDAQ(client=client, config_dir=config_dir)
+    daq.setup_channels()
+    daq.run()
+
+
+if __name__ == "__main__":
+    main()

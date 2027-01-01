@@ -1,0 +1,104 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# cspell:words libfake libold linkshared
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "syscfg",
+    srcs = [
+        "prod.cpp",
+        "sugared.cpp",
+    ],
+    hdrs = [
+        "api.h",
+        "prod.h",
+        "sugared.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/errors",
+        "//driver/ni/errors",
+        "//driver/ni/syscfg:syscfg_official",
+        "//x/cpp/lib",
+    ],
+)
+
+# The NI System Configuration headers do not state their version. They are newer than
+# 22.8, which has no NISysCfgActivateFeature, and older than 26.0, which has
+# NISysCfgNextComponentInfo2.
+cc_library(
+    name = "syscfg_official",
+    srcs = [
+        "nisyscfg.h",
+        "nisyscfg_errors.h",
+        "nisyscfg_wide.h",
+    ],
+    # Vendor SDK headers follow the vendor's conventions.
+    tags = ["no-clang-tidy"],
+    deps = [],
+)
+
+cc_test(
+    name = "syscfg_test",
+    srcs = ["sugared_test.cpp"],
+    deps = [
+        ":syscfg",
+        "//driver/ni/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "libfake_nisyscfg.so",
+    testonly = True,
+    srcs = ["fake_nisyscfg.cpp"],
+    linkshared = True,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_binary(
+    name = "libold_nisyscfg.so",
+    testonly = True,
+    srcs = ["fake_nisyscfg.cpp"],
+    linkshared = True,
+    # Leaves out a function that every scan calls.
+    local_defines = ["OLD_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
+    name = "prod_test",
+    srcs = ["prod_test.cpp"],
+    data = [
+        ":libfake_nisyscfg.so",
+        ":libold_nisyscfg.so",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":syscfg",
+        "//driver/ni/errors",
+        "//x/cpp/lib",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

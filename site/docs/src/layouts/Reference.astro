@@ -1,0 +1,120 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import type { MarkdownHeading } from "astro";
+import type { CollectionEntry } from "astro:content";
+
+import type { choice } from "@/components/client/choice";
+
+import Article from "@/components/article/Article.astro";
+import Feedback from "@/components/feedback/Feedback.astro";
+import { COLLAPSE } from "@/inline";
+import OnThisPage from "@synnaxlabs/site-common/outline/OnThisPage.astro";
+import OutlineBar from "@synnaxlabs/site-common/outline/OutlineBar.astro";
+import PageNav from "@/components/nav/Page.astro";
+import Pickers from "@/components/nav/Pickers.astro";
+import { editionOf, groupOf, neighbors, type PageNavNode } from "@/components/nav/tree";
+import Main from "@/layouts/Root.astro";
+import { labelOf, REFERENCE_PAGES } from "@/pages/_nav";
+import { type Entry, outlined } from "@synnaxlabs/site-common/util/outline";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
+interface Props {
+    frontmatter: CollectionEntry<"reference">["data"] & {
+        url: string;
+        outline?: Record<string, Entry>;
+        clients?: choice.Client[];
+    };
+    headings: MarkdownHeading[];
+}
+
+const { headings, frontmatter } = Astro.props;
+const {
+    title,
+    heading,
+    description,
+    url,
+    clients,
+    platforms,
+    breadcrumbHidden,
+    onThisPageHidden,
+} = frontmatter;
+const { prev, next } = neighbors(REFERENCE_PAGES, Astro.url.pathname);
+const group = groupOf(REFERENCE_PAGES, Astro.url.pathname);
+// A link into another group names that group, unless its title already does.
+interface Link {
+    title?: string;
+    href?: string;
+    group?: string;
+}
+const link = (node?: PageNavNode): Link => {
+    if (node?.href == null) return {};
+    const { href } = node;
+    const title = labelOf(href) ?? node.name;
+    const target = groupOf(REFERENCE_PAGES, href);
+    return {
+        title,
+        href,
+        group: target !== group && target !== title ? target : undefined,
+    };
+};
+const nextLink = link(next);
+const prevLink = link(prev);
+const edition = editionOf(REFERENCE_PAGES, Astro.url.pathname);
+const shown = outlined(headings);
+---
+
+<Main frontmatter={frontmatter} headings={headings}>
+    <script is:inline slot="head" set:html={COLLAPSE} />
+    <link
+        slot="head"
+        rel="alternate"
+        type="text/markdown"
+        href={`${normalizeRoute(Astro.url.pathname)}.md`}
+    />
+    <Fragment slot="subheader">
+        {!onThisPageHidden && (
+            <OutlineBar headings={shown} outline={frontmatter.outline}>
+                <Pickers slot="pickers" clients={clients} platforms={platforms} />
+            </OutlineBar>
+        )}
+    </Fragment>
+    <PageNav />
+    <section>
+        <Article
+            url={url}
+            title={heading ?? title}
+            description={description}
+            showBreadcrumb={!breadcrumbHidden}
+            next={nextLink.title}
+            prev={prevLink.title}
+            nextURL={nextLink.href}
+            prevURL={prevLink.href}
+            nextGroup={nextLink.group}
+            prevGroup={prevLink.group}
+            edition={edition}
+        >
+            <slot />
+        </Article>
+        {!onThisPageHidden && (
+            <OnThisPage headings={shown} outline={frontmatter.outline}>
+                <Pickers slot="pickers" clients={clients} platforms={platforms} />
+                <Flex.Box direction="y" gap={2}>
+                    {shown.length > 0 && <Divider.Divider direction="x" />}
+                    <Flex.Box direction="x" justify="end">
+                        <Feedback />
+                    </Flex.Box>
+                </Flex.Box>
+            </OnThisPage>
+        )}
+    </section>
+</Main>

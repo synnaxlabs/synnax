@@ -1,0 +1,131 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-table__cell--control {
+    container-type: size;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 0 1rem;
+}
+
+/* The slot of the control icon keeps its room at the end of the cell. A control with
+   nothing before it takes the same room at its start, so it sits in the middle, until
+   the cell is too narrow for both. */
+.pluto-table__control {
+    --pluto-table-control-icon: 4.333rem;
+
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-width: 0;
+
+    &:first-child {
+        margin-left: clamp(
+            0rem,
+            100% - var(--pluto-table-control-icon) - var(--pluto-table-control-min),
+            var(--pluto-table-control-icon)
+        );
+    }
+}
+
+.pluto-table__control--button {
+    --pluto-table-control-min: 10rem;
+}
+
+.pluto-table__control--switch {
+    --pluto-table-control-min: 5rem;
+
+    position: relative;
+}
+
+.pluto-table__control--setpoint,
+.pluto-table__control--select {
+    --pluto-table-control-min: 15rem;
+}
+
+/* A large field in a short cell is as tall as the cell allows, with room for the focus
+   ring round it. */
+.pluto-table__control--setpoint
+    :is(.pluto-command-field__control, .pluto-command-field__set) {
+    --pluto-table-field-height: min(
+        var(--pluto-height),
+        100cqh - 2 * (var(--pluto-focus-ring-offset) + var(--pluto-border-width))
+    );
+
+    height: var(--pluto-table-field-height);
+    min-height: var(--pluto-table-field-height);
+}
+
+/* On the track of the switch, which is in the middle of the control. */
+.pluto-table__switch-light {
+    --pluto-command-light-radius: 1.25rem;
+
+    inset: calc(50% - 1.25rem) calc(50% - 2.5rem);
+    width: 5rem;
+    height: 2.5rem;
+}
+
+/* The knob is a lighter shade of the track, as it is on a switch with no color. A light
+   track takes a darker one. */
+.pluto-table__switch.pluto--colored {
+    --pluto-switch-on-track: var(--pluto-symbol-display);
+    --pluto-switch-on-knob: oklch(
+        from var(--pluto-symbol-display) calc(l + 0.12 * clamp(-1, (0.7 - l) * 1e6, 1))
+            c h
+    );
+}
+
+/* A control and its bar sit in the middle of the cell as one. */
+.pluto-table__control--barred {
+    position: relative;
+    margin-bottom: 5px;
+}
+
+.pluto-table__control-bar {
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+}
+
+/* The cell sizes it, to match the box that the canvas draws a number in. That box
+   starts at the side of the cell, past its padding. */
+.pluto-table__control-state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin-left: -1rem;
+
+    & > * {
+        min-width: 0;
+    }
+}
+
+.pluto-table__control-state--named {
+    gap: 5px;
+    padding-left: 1.5rem;
+}
+
+.pluto-table__check {
+    flex: none;
+    width: 13px;
+    height: 13px;
+}
+
+.pluto-table__field {
+    --pluto-command-field-width: 100%;
+
+    flex: 1 1 0;
+    min-width: 0;
+}

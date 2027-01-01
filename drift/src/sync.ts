@@ -1,0 +1,308 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { Dispatch, PayloadAction } from "@reduxjs/toolkit";
+import { dimensions, unique } from "@synnaxlabs/x";
+
+import { group, groupEnd, log } from "@/debug";
+import type { MainChecker, Manager, Properties } from "@/runtime";
+import {
+  closeWindow,
+  type CloseWindowPayload,
+  runtimeSetWindowProps,
+  type RuntimeSetWindowProsPayload,
+  type SliceState,
+} from "@/state";
+import {
+  INITIAL_WINDOW_STATE,
+  MAIN_WINDOW,
+  type WindowProps,
+  type WindowState,
+} from "@/window";
+
+type RequiredRuntime = Manager & MainChecker & Properties;
+
+type SyncDispatch = Dispatch<
+  PayloadAction<RuntimeSetWindowProsPayload | CloseWindowPayload>
+>;
+
+const purgeWinStateToProps = (
+  window: WindowState & { prerenderLabel?: string },
+): Omit<WindowProps, "key"> => {
+  const {
+    centerCount,
+    focusCount,
+    stage,
+    key,
+    prerenderLabel,
+    reserved,
+    minimized,
+    ordinal,
+    ...rest
+  } = window;
+  return rest;
+};
+
+export const syncInitial = async (
+  state: SliceState,
+  dispatch: SyncDispatch,
+  runtime: RequiredRuntime,
+  debug: boolean,
+): Promise<void> => {
+  const runtimeLabels = (await runtime.listLabels()).filter(
+    (label) => label !== MAIN_WINDOW,
+  );
+  const nonMain = Object.keys(state.windows).filter((label) => label !== MAIN_WINDOW);
+  group(debug, "syncInitial");
+  log(debug, "existing windows in runtime", runtimeLabels.sort());
+  log(debug, "non-main windows in state", nonMain.sort());
+  groupEnd(debug);
+  const allLabels = unique.unique([...runtimeLabels, ...nonMain]);
+  for (const label of allLabels) {
+    const window = state.windows[label];
+    if (window == null) {
+      log(debug, "runtime window not in state, closing", label);
+      // A window missing from state holds nothing to keep, so any runtime closes it.
+      await closeRuntimeWindow(runtime, label, debug);
+    } else if (!runtimeLabels.includes(label) && runtime.isMain()) {
+      log(debug, "state window not in runtime, creating", label);
+      await createRuntimeWindow(runtime, dispatch, label, window, debug);
+    }
+  }
+  const label = runtime.label();
+  const next = state.windows[label];
+  if (next == null) return;
+  const initial: WindowState = { ...INITIAL_WINDOW_STATE, key: label };
+  await syncCurrent(initial, next, runtime, debug);
+  dispatch(runtimeSetWindowProps({ label, ...(await runtime.getProps()) }));
+};
+
+export const sync = async (
+  prev: SliceState,
+  next: SliceState,
+  dispatch: SyncDispatch,
+  runtime: RequiredRuntime,
+  debug: boolean,
+): Promise<void> => {
+  log(debug, "sync", prev, next);
+  if (runtime.isMain()) await syncMain(prev, next, dispatch, runtime, debug);
+  const prevWin = prev.windows[runtime.label()];
+  const nextWin = next.windows[runtime.label()];
+  if (prevWin == null || nextWin == null) return;
+  await syncCurrent(prevWin, nextWin, runtime, debug);
+};
+
+const syncCurrent = async (
+  prevWin: WindowState,
+  nextWin: WindowState,
+  runtime: RequiredRuntime,
+  debug: boolean,
+): Promise<void> => {
+  const changes: Array<
+    [string, { prev: unknown; next: unknown }, () => Promise<void>]
+  > = [];
+
+  // Every change below runs from a callback, and TypeScript drops a property
+  // narrowing inside one. Reading through these consts keeps it.
+  const {
+    title,
+    visible,
+    skipTaskbar,
+    maximized,
+    fullscreen,
+    minimized,
+    resizable,
+    minSize,
+    maxSize,
+    size,
+    position: nextPosition,
+    decorations,
+    alwaysOnTop,
+  } = nextWin;
+
+  if (title != null && title !== prevWin.title)
+    changes.push([
+      "title",
+      { prev: prevWin.title, next: title },
+      async () => await runtime.setTitle(title),
+    ]);
+
+  const nextVisible = visible != null && visible !== prevWin.visible ? visible : null;
+  const changeVisibilityNow = visible === false;
+  const changeVisibilityF = (next: boolean): number =>
+    changes.push([
+      "visible",
+      { prev: prevWin.visible, next },
+      async () => await runtime.setVisible(next),
+    ]);
+
+  // Hide the window before the other changes.
+  if (nextVisible != null && changeVisibilityNow) changeVisibilityF(nextVisible);
+
+  if (skipTaskbar != null && skipTaskbar !== prevWin.skipTaskbar)
+    changes.push([
+      "skipTaskbar",
+      { prev: prevWin.skipTaskbar, next: skipTaskbar },
+      async () => await runtime.setSkipTaskbar(skipTaskbar),
+    ]);
+
+  if (maximized != null && maximized !== prevWin.maximized)
+    changes.push([
+      "maximized",
+      { prev: prevWin.maximized, next: maximized },
+      async () => await runtime.setMaximized(maximized),
+    ]);
+
+  if (fullscreen != null && fullscreen !== prevWin.fullscreen)
+    changes.push([
+      "fullscreen",
+      { prev: prevWin.fullscreen, next: fullscreen },
+      async () => await runtime.setFullscreen(fullscreen),
+    ]);
+
+  if (nextWin.centerCount !== prevWin.centerCount)
+    changes.push([
+      "center",
+      { prev: prevWin.centerCount, next: nextWin.centerCount },
+      async () => await runtime.center(),
+    ]);
+
+  if (minimized != null && minimized !== prevWin.minimized)
+    changes.push([
+      "minimized",
+      { prev: prevWin.minimized, next: minimized },
+      async () => await runtime.setMinimized(minimized),
+    ]);
+
+  if (resizable != null && resizable !== prevWin.resizable)
+    changes.push([
+      "resizable",
+      { prev: prevWin.resizable, next: resizable },
+      async () => await runtime.setResizable(resizable),
+    ]);
+
+  if (minSize != null && !dimensions.equals(minSize, prevWin.minSize))
+    changes.push([
+      "minSize",
+      { prev: prevWin.minSize, next: minSize },
+      async () => await runtime.setMinSize(minSize),
+    ]);
+
+  if (maxSize != null && !dimensions.equals(maxSize, prevWin.maxSize))
+    changes.push([
+      "maxSize",
+      { prev: prevWin.maxSize, next: maxSize },
+      async () => await runtime.setMaxSize(maxSize),
+    ]);
+
+  if (size != null && !dimensions.equals(size, prevWin.size))
+    changes.push([
+      "size",
+      { prev: prevWin.size, next: size },
+      async () => await runtime.setSize(size),
+    ]);
+
+  if (nextPosition != null && !dimensions.equals(nextPosition, prevWin.position))
+    changes.push([
+      "position",
+      { prev: prevWin.position, next: nextPosition },
+      async () => await runtime.setPosition(nextPosition),
+    ]);
+
+  if (nextWin.focusCount !== prevWin.focusCount)
+    changes.push(
+      [
+        "setVisible",
+        { prev: prevWin.visible, next: visible },
+        async () => await runtime.setVisible(true),
+      ],
+      [
+        "focus",
+        { prev: prevWin.focusCount, next: nextWin.focusCount },
+        async () => await runtime.focus(),
+      ],
+    );
+
+  if (decorations != null && decorations !== prevWin.decorations)
+    changes.push([
+      "decorations",
+      { prev: prevWin.decorations, next: decorations },
+      async () => await runtime.setDecorations(decorations),
+    ]);
+
+  if (alwaysOnTop != null && alwaysOnTop !== prevWin.alwaysOnTop)
+    changes.push([
+      "alwaysOnTop",
+      { prev: prevWin.alwaysOnTop, next: alwaysOnTop },
+      async () => await runtime.setAlwaysOnTop(alwaysOnTop),
+    ]);
+
+  // Show the window after the other changes.
+  if (nextVisible != null && !changeVisibilityNow) changeVisibilityF(nextVisible);
+
+  if (changes.length === 0) return;
+  group(debug, `syncCurrent, label: ${runtime.label()}, key: ${nextWin.key}`);
+  for (const [name, { prev, next }] of changes) log(debug, name, prev, "->", next);
+  groupEnd(debug);
+  for (const [, , change] of changes) await change();
+};
+
+const syncMain = async (
+  prev: SliceState,
+  next: SliceState,
+  dispatch: SyncDispatch,
+  runtime: RequiredRuntime,
+  debug: boolean,
+): Promise<void> => {
+  const removed = Object.keys(prev.windows).filter((label) => !(label in next.windows));
+  const added = Object.entries(next.windows).filter(
+    ([label]) => !(label in prev.windows),
+  );
+  for (const label of removed) {
+    log(debug, "syncMain", "closing", label);
+    // Close all other windows. This does not remove them from state, as old window
+    // state may persist when the main window restarts.
+    if (label === MAIN_WINDOW)
+      await Promise.all(
+        Object.keys(next.windows)
+          .filter((l) => l !== MAIN_WINDOW)
+          .map(async (l) => await closeRuntimeWindow(runtime, l, debug)),
+      );
+    await closeRuntimeWindow(runtime, label, debug);
+  }
+  for (const [label, window] of added)
+    await createRuntimeWindow(runtime, dispatch, label, window, debug);
+};
+
+// A window that fails to create is logged and removed from state, so a later create
+// with the same key or a new prerender can replace it.
+const createRuntimeWindow = async (
+  runtime: Manager,
+  dispatch: SyncDispatch,
+  label: string,
+  window: WindowState & { prerenderLabel?: string },
+  debug: boolean,
+): Promise<void> => {
+  log(debug, "createWindow", window);
+  try {
+    await runtime.create(label, purgeWinStateToProps(window));
+  } catch (err) {
+    console.error(`failed to create window ${label}`, err);
+    dispatch(closeWindow({ key: label }));
+  }
+};
+
+const closeRuntimeWindow = async (
+  runtime: Manager,
+  label: string,
+  debug: boolean,
+): Promise<void> => {
+  log(debug, "closeWindow", label);
+  return await runtime.close(label);
+};

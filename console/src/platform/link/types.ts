@@ -1,0 +1,77 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { resource, Synnax } from "@synnaxlabs/client";
+
+import { Address } from "@/platform/address";
+
+// A link is the URL of the browser Console that a Core serves, with the resource's type
+// and key as query parameters. The page talks to the Core that serves it alone, so the
+// link names no cluster.
+
+const TYPE_PARAM = "type";
+const KEY_PARAM = "key";
+
+/**
+ * @returns the link to the browser Console of the Core, or to the resource on it.
+ * @throws {TypeError} if the address of the Core makes no URL.
+ */
+export const create = (core: Address.Core, id?: resource.ID): string => {
+  let url = new URL(Address.toURL(core));
+  const page = new URL(window.location.href);
+  // A proxy can serve the page under a path, which the address of the Core lacks.
+  if (page.origin === url.origin) url = page;
+  url.search = "";
+  url.hash = "";
+  if (id != null) {
+    url.searchParams.set(TYPE_PARAM, id.type);
+    url.searchParams.set(KEY_PARAM, id.key);
+  }
+  return url.toString();
+};
+
+/** @returns url without the parameters of a link. */
+export const strip = (url: string): string => {
+  const parsed = new URL(url);
+  parsed.searchParams.delete(TYPE_PARAM);
+  parsed.searchParams.delete(KEY_PARAM);
+  return parsed.toString();
+};
+
+/** The resource that a link opens. */
+export interface Target {
+  type: string;
+  key: string;
+}
+
+const isPresent = (part: string | null): part is string => part != null && part !== "";
+
+/** @returns the resource that url opens, or null when url is not a link to one. */
+export const parse = (url: string): Target | null => {
+  if (!URL.canParse(url)) return null;
+  const { searchParams } = new URL(url);
+  const type = searchParams.get(TYPE_PARAM);
+  const key = searchParams.get(KEY_PARAM);
+  if (!isPresent(type) || !isPresent(key)) return null;
+  return { type, key };
+};
+
+export interface HandlerParams {
+  client: Synnax;
+  key: string;
+}
+
+export interface Handler {
+  (params: HandlerParams): Promise<void>;
+}
+
+// UseHandler is a hook that returns a Handler for a single resource type.
+export interface UseHandler {
+  (): Handler;
+}

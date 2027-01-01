@@ -1,0 +1,147 @@
+# |||| EDITORS ||||
+
+.idea/
+*.iml
+.fleet/
+.vs/
+*.sw?
+*.vsix
+.obsidian
+.DS_Store
+
+# |||| JS/TS ||||
+
+node_modules/
+dist/
+coverage/
+.vitest/
+oracle/lsp/extensions/vscode/out/
+*.log
+*.local
+*.tsbuildinfo
+*.ts.timestamp-*
+.turbo/
+.eslintcache
+.vercel
+.astro
+# Copied by scripts/pack_licenses_ts.mjs before each pack.
+/*/ts/LICENSE
+/*/ts/licenses/
+
+# |||| GO / COMPILED ||||
+
+*.test
+*.exe
+*.exe~
+*.dll
+!.github/scripts/EnVar.dll
+*.dylib
+*.so
+*.out
+build/
+go.work
+go.work.sum
+custom-gcl
+
+# |||| RUST ||||
+
+target/
+gen/
+
+# |||| PYTHON ||||
+
+__pycache__/
+*.py[cod]
+*_cache/
+*.egg-info/
+.venv
+.env
+.env.production
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+# Copied by hatch_build.py in each package at build time.
+/*/py/LICENSE
+/*/py/licenses/
+
+# |||| BAZEL ||||
+
+# Ignore all bazel-* symlinks. There is no full list since this can change based on the
+# name of the directory bazel is cloned into.
+**/bazel-*
+.bazelrc.user
+
+# Directories for the Bazel IntelliJ plugin containing the generated IntelliJ project
+# files and plugin configuration. Separate directories are for the IntelliJ, Android
+# Studio and CLion versions of the plugin.
+**/.ijwb/
+**/.aswb/
+**/.clwb/
+
+# Generated clangd/IntelliSense database (e.g. Hedron compile-commands refresh).
+compile_commands.json
+
+# |||| DATA ||||
+
+**/data
+!pluto/src/schematic/edge/data
+!pluto/src/schematic/edge/data/**
+synnax-data
+integration/tests/results/
+
+# |||| TLS ||||
+
+**/certs*/**
+client/py/examples/opcua/certificates/
+
+# |||| BINARIES ||||
+
+**/bin/**
+**/binaries/**
+freighter/integration/integration
+integration/integration
+core/synnax
+core/pkg/driver/assets/*
+!core/pkg/driver/assets/.gitkeep
+core/pkg/manager/assets/*
+!core/pkg/manager/assets/.gitkeep
+core/pkg/console/update/*
+!core/pkg/console/update/.gitkeep
+console/src-tauri/release.tauri.conf.json
+manager/src-tauri/release.tauri.conf.json
+manager/src-tauri/version
+
+# |||| PROFILING ||||
+
+**/mem.out
+**/profile**.png
+
+# |||| GENERAL ||||
+
+**/ignore*
+
+# |||| LABVIEW ||||
+
+client/lv/**/builds/
+!client/lv/**/Ignore Error.vi
+*.lvlibp
+*.aliases
+*.lvlps
+*.UserState/
+
+# |||| CLAUDE ||||
+
+# Ignore .claude/ contents but keep the skills link to .agents/skills/ tracked.
+# Excluding directory contents rather than the directory itself is what lets the
+# negation below re-include it.
+.claude/*
+!.claude/skills
+
+# |||| ORACLE ||||
+
+.oracle/
+
+# |||| PLAYWRIGHT ||||
+
+.playwright-mcp/

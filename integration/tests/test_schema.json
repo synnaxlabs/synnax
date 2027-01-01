@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Integration Test Configuration",
+  "description": "Schema for Synnax integration test configuration files",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema reference"
+    },
+    "sequences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sequence_name": {
+            "type": "string",
+            "description": "Name of the test sequence"
+          },
+          "sequence_order": {
+            "type": "string",
+            "enum": ["asynchronous", "sequential", "random"],
+            "description": "Execution order for tests in this sequence",
+            "default": "sequential"
+          },
+          "pool_size": {
+            "type": "integer",
+            "description": "Maximum number of concurrent tests when sequence_order is 'asynchronous'. If not specified or -1, all tests run concurrently.",
+            "minimum": 2,
+            "default": -1
+          },
+          "isolated": {
+            "type": "boolean",
+            "description": "Runs alone on the first Core after other sequences end.",
+            "default": false
+          },
+          "independent": {
+            "type": "boolean",
+            "description": "No test needs another, so shards can split the sequence and a retry runs only the failed tests.",
+            "default": false
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "type": "string",
+                  "description": "Path to the test case relative to the integration directory"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Optional specific test name within the test case"
+                },
+                "timeout": {
+                  "type": "number",
+                  "description": "Seconds the test may run before the conductor marks it TIMEOUT",
+                  "exclusiveMinimum": 0,
+                  "default": 300
+                },
+                "parameters": {
+                  "type": "object",
+                  "description": "Parameters to pass to the test case",
+                  "additionalProperties": true
+                },
+                "matrix": {
+                  "type": "object",
+                  "description": "Matrix of parameters to expand into multiple test runs.",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        { "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "minItems": 2
+                  }
+                }
+              },
+              "required": ["case"],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "required": ["sequence_name", "tests"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": ["sequences"],
+  "additionalProperties": false
+}

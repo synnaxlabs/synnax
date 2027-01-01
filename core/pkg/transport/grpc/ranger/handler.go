@@ -1,0 +1,186 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package ranger serves the range API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
+package ranger
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/freighter/grpc"
+	"github.com/synnaxlabs/synnax/pkg/api"
+	"github.com/synnaxlabs/synnax/pkg/api/ranger"
+	"github.com/synnaxlabs/synnax/pkg/api/ranger/pb"
+	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
+	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
+	"github.com/synnaxlabs/x/errors"
+	xpb "github.com/synnaxlabs/x/pb"
+	"google.golang.org/protobuf/types/known/emptypb"
+)
+
+type (
+	createServer = grpc.UnaryServer[
+		ranger.CreateRequest,
+		*CreateRequest,
+		ranger.CreateResponse,
+		*CreateResponse,
+	]
+	retrieveServer = grpc.UnaryServer[
+		ranger.RetrieveRequest,
+		*RetrieveRequest,
+		ranger.RetrieveResponse,
+		*pb.RetrieveResponse,
+	]
+	dispatchServer = grpc.UnaryServer[
+		ranger.DispatchRequest,
+		*DispatchRequest,
+		ranger.DispatchResponse,
+		*emptypb.Empty,
+	]
+)
+
+type (
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	dispatchRequestTranslator struct{}
+)
+
+var (
+	_ grpc.Translator[ranger.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[ranger.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+)
+
+func (createRequestTranslator) Forward(
+	_ context.Context,
+	r ranger.CreateRequest,
+) (*CreateRequest, error) {
+	ranges, err := rangerpb.RangesToPB(r.Ranges)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateRequest{Ranges: ranges}, nil
+}
+
+func (createRequestTranslator) Backward(
+	_ context.Context,
+	r *CreateRequest,
+) (ranger.CreateRequest, error) {
+	ranges, err := rangerpb.RangesFromPB(r.Ranges)
+	if err != nil {
+		return ranger.CreateRequest{}, common.Invalid(err, "ranges")
+	}
+	return ranger.CreateRequest{Ranges: ranges}, nil
+}
+
+func (createResponseTranslator) Forward(
+	_ context.Context,
+	r ranger.CreateResponse,
+) (*CreateResponse, error) {
+	ranges, err := rangerpb.RangesToPB(r.Ranges)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateResponse{Ranges: ranges}, nil
+}
+
+func (createResponseTranslator) Backward(
+	_ context.Context,
+	r *CreateResponse,
+) (ranger.CreateResponse, error) {
+	ranges, err := rangerpb.RangesFromPB(r.Ranges)
+	if err != nil {
+		return ranger.CreateResponse{}, err
+	}
+	return ranger.CreateResponse{Ranges: ranges}, nil
+}
+
+func (retrieveRequestTranslator) Forward(
+	_ context.Context,
+	r ranger.RetrieveRequest,
+) (*RetrieveRequest, error) {
+	req, err := pb.RetrieveRequestToPB(r)
+	if err != nil {
+		return nil, err
+	}
+	return &RetrieveRequest{Request: req}, nil
+}
+
+func (retrieveRequestTranslator) Backward(
+	_ context.Context,
+	r *RetrieveRequest,
+) (ranger.RetrieveRequest, error) {
+	// A client older than the Core sends the reserved keys and names fields, which
+	// would otherwise select every range.
+	if err := xpb.RejectUnknown(r); err != nil {
+		return ranger.RetrieveRequest{}, err
+	}
+	return pb.RetrieveRequestFromPB(r.Request)
+}
+
+func (dispatchRequestTranslator) Forward(
+	ctx context.Context,
+	r ranger.DispatchRequest,
+) (*DispatchRequest, error) {
+	acts, err := common.EncodeActions(r.Actions)
+	if err != nil {
+		return nil, err
+	}
+	return &DispatchRequest{
+		Key:         r.Key.String(),
+		DispatchKey: r.DispatchKey,
+		Actions:     acts,
+	}, nil
+}
+
+func (dispatchRequestTranslator) Backward(
+	ctx context.Context,
+	r *DispatchRequest,
+) (ranger.DispatchRequest, error) {
+	return common.DecodeDispatch[svcranger.Action](
+		r.Key,
+		r.DispatchKey,
+		r.Actions,
+	)
+}
+
+func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
+	create := &createServer{
+		RequestTranslator:  createRequestTranslator{},
+		ResponseTranslator: createResponseTranslator{},
+		ServiceDesc:        &RangeCreateService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.RangeCreate = create
+	retrieve := &retrieveServer{
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[ranger.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &RangeRetrieveService_ServiceDesc,
+		Errors:      errs,
+	}
+	t.RangeRetrieve = retrieve
+	dispatch := &dispatchServer{
+		RequestTranslator:  dispatchRequestTranslator{},
+		ResponseTranslator: grpc.DropTranslator[ranger.DispatchResponse]{},
+		ServiceDesc:        &RangeDispatchService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.RangeDispatch = dispatch
+	return grpc.CompoundBindableTransport{
+		create,
+		retrieve,
+		dispatch,
+	}
+}

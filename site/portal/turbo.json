@@ -1,0 +1,29 @@
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "src/**",
+        "public/**",
+        "astro.config.ts",
+        "tsconfig*.json",
+        "package.json"
+      ],
+      "env": ["LICENSE_KID", "MAIL_FROM", "VERCEL_ENV"]
+    },
+    "lint": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/src/**",
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/index.html"
+      ]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/core/pkg/service/license/testdata/**"]
+    },
+    "cov": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/core/pkg/service/license/testdata/**"]
+    }
+  }
+}

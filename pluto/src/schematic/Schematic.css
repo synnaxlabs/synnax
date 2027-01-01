@@ -1,0 +1,441 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* stylelint-disable declaration-no-important -- restyles React Flow, which styles these
+   parts in its own stylesheet and inline */
+
+.pluto-schematic__empty {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+}
+
+/* The box that a lens filters. It matches the node of React Flow around it exactly. */
+.pluto-schematic__node {
+    --pluto-lens-ease: saturate(
+            calc(1 - (1 - var(--pluto-lens-saturation)) * var(--pluto-lens-fade))
+        )
+        invert(var(--pluto-lens-invert))
+        brightness(calc(1 - (1 - var(--pluto-lens-strength)) * var(--pluto-lens-fade)))
+        invert(var(--pluto-lens-invert));
+
+    display: flow-root;
+    height: 100%;
+}
+
+.pluto-schematic__lens-filter {
+    position: absolute;
+}
+
+/* How far a symbol has faded, from 0 to 1. */
+@property --pluto-lens-fade {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
+.pluto-schematic {
+    --xy-resize-background-color: var(--pluto-primary-z);
+
+    /* A member of a selected group leaves its fill, its ring, and its grips to the
+       group box. A tank and a box tint their own outlines, which a box shadow cannot
+       follow, and a symbol drawn smaller than the box it keeps fills its drawing. */
+    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
+        :is(
+            .pluto-symbol-primitive:not(
+                .pluto-tank,
+                .pluto-box,
+                .pluto-grid__bounds ~ *
+            ),
+            .pluto-grid__bounds
+        ) {
+            /* make an inset box shadow to simulate a background */
+            box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
+        }
+
+        :is(.pluto-tank__tint, .pluto-box__tint) {
+            fill: var(--pluto-primary-z-20);
+        }
+    }
+
+    .react-flow__resize-control {
+        display: none;
+    }
+
+    .react-flow__node.selected .react-flow__resize-control {
+        display: block;
+    }
+
+    /* The node draws the ring, so the lines are clear grab zones that cover it. */
+    .react-flow__resize-control.line {
+        border-color: transparent;
+
+        &.left,
+        &.right {
+            width: 8px;
+        }
+
+        &.top,
+        &.bottom {
+            height: 8px;
+        }
+    }
+
+    .react-flow__handle {
+        background: none !important;
+        border: none !important;
+        pointer-events: none !important;
+
+        /* React Flow pins the opposite edge (bottom/right) for handles facing those
+           directions. Pluto positions every handle via top/left, so the extra pin
+           stretches the element across the node and throws off the edge anchor. */
+        right: auto !important;
+        bottom: auto !important;
+    }
+
+    .react-flow__node {
+        pointer-events: all !important;
+        border: var(--pluto-border-width) solid transparent !important;
+        transition: --pluto-lens-fade 160ms ease-out;
+
+        /* What sits in the node has a border width of its own. */
+        --pluto-schematic-node-border: var(--pluto-border-width);
+
+        &:has(> .pluto-schematic__node--faded) {
+            --pluto-lens-fade: 1;
+        }
+    }
+
+    /* No border, so the node is exactly the size of the frame, and the frame around it
+       fits it at any padding. */
+    .react-flow__node:has(> .pluto-schematic__node .pluto-group-box--framed) {
+        border-width: 0 !important;
+    }
+
+    /* A junction's grip leaves its lines pressable. Its own handles take no press. */
+    .react-flow__node:has(.pluto-tee) {
+        z-index: 7 !important;
+        pointer-events: none !important;
+        outline: none !important;
+
+        /* No border, so the box is exactly the junction's size. */
+        border-width: 0 !important;
+
+        .react-flow__handle,
+        .react-flow__handle::before {
+            pointer-events: none !important;
+        }
+
+        .react-flow__handle::after {
+            display: none;
+        }
+
+        .pluto-symbol-primitive {
+            box-shadow: none !important;
+        }
+    }
+
+    .pluto-tee {
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        translate: -50% -50%;
+        scale: var(
+            --pluto-diagram-handle-scale,
+            calc(1 / var(--pluto-diagram-zoom, 1))
+        );
+        pointer-events: none;
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 5px;
+            border-radius: 50%;
+        }
+    }
+
+    &.lyra--editable .pluto-tee {
+        pointer-events: all;
+        cursor: move;
+
+        &:hover::after {
+            background: var(--pluto-gray-l0);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable
+        .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered))
+        .pluto-tee::after {
+        background: var(--pluto-primary-z);
+        border: 1px solid var(--pluto-primary-z);
+    }
+
+    /* While a person draws or pulls a line, every tee shows. The tee the line ends on,
+       or that forms on release, fills, and a tee that goes away on release hides. */
+    &.lyra--editable .pluto-tee.pluto-tee--shown::after {
+        background: var(--pluto-gray-l0);
+        border: 1px solid var(--pluto-primary-z);
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--forming {
+        pointer-events: none;
+
+        &::after {
+            background: var(--pluto-primary-z);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--heals {
+        visibility: hidden;
+    }
+
+    &.lyra--editable {
+        .react-flow__pane.selection {
+            cursor: pointer !important;
+        }
+
+        & .pluto-symbol-primitive,
+        & .pluto-symbol__part--clickable,
+        & .pluto-custom-drawing__frame > svg,
+        & .pluto-control-icon:not(.pluto-grid__movable) {
+            pointer-events: none;
+        }
+
+        /* An unconnected tee has no lines to take the press. */
+        .pluto-junction.pluto-drag-handle {
+            pointer-events: all;
+            cursor: move;
+        }
+
+        /* A line instrument can reserve a second, empty half of its box to center a
+           pipe. Let the pipe and canvas take presses there. */
+        .react-flow__node:has(.pluto-grid__bounds--padded) {
+            pointer-events: none !important;
+
+            .pluto-grid__item:not(:empty),
+            .pluto-grid__rotate {
+                pointer-events: auto;
+            }
+        }
+
+        .pluto-grid__bounds {
+            pointer-events: auto;
+
+            /* A nearby port has a wider hit area than its dot. Leave the corner
+               grip above it, and keep the port above the edge grips. */
+            .react-flow__resize-control.handle {
+                z-index: 2;
+            }
+        }
+
+        & .react-flow__handle {
+            display: block !important;
+            z-index: 1;
+
+            &::before,
+            &::after {
+                content: "";
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                translate: -50% -50%;
+                border-radius: 50%;
+            }
+
+            /* The hit target. The dot inside it stays small. The target keeps its size on
+               screen, so it would cover a small symbol when zoomed out. It reaches 3 px
+               of the drawing into the symbol. */
+            &::before {
+                --pluto-handle-inset: calc(
+                    50% - 3px / var(--pluto-diagram-handle-scale, 1)
+                );
+
+                width: 1.5rem;
+                height: 1.5rem;
+                border: 2px solid transparent;
+                pointer-events: all;
+            }
+
+            &.react-flow__handle-left::before {
+                clip-path: inset(0 var(--pluto-handle-inset) 0 0);
+            }
+
+            &.react-flow__handle-right::before {
+                clip-path: inset(0 0 0 var(--pluto-handle-inset));
+            }
+
+            &.react-flow__handle-top::before {
+                clip-path: inset(0 0 var(--pluto-handle-inset) 0);
+            }
+
+            &.react-flow__handle-bottom::before {
+                clip-path: inset(var(--pluto-handle-inset) 0 0 0);
+            }
+
+            &::after {
+                width: 1rem;
+                height: 1rem;
+                border: var(--pluto-border-thick-width) solid transparent;
+            }
+        }
+
+        /* Lyra controls set their own z-index, which paints them over the handles.
+           Isolating each part of a symbol keeps the handles on top. */
+        & .pluto-symbol-primitive > :not(.react-flow__handle) {
+            isolation: isolate;
+        }
+
+        .react-flow__node:focus {
+            outline: none;
+        }
+
+        /* After the focus rule, so a focused node keeps its ring. A highlighted node
+           takes the hover outline instead. A symbol drawn smaller than the box it keeps
+           rings its drawing. */
+        .react-flow__node.selected:not(
+                :has(
+                    > .pluto-schematic__node--covered,
+                    > .pluto-schematic__node--highlighted
+                ),
+                :has(.pluto-grid__bounds, .pluto-group-box__frame)
+            ),
+        .react-flow__node.selected:not(
+                :has(
+                    > .pluto-schematic__node--covered,
+                    > .pluto-schematic__node--highlighted
+                )
+            )
+            :is(.pluto-grid__bounds, .pluto-group-box__frame) {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px solid var(--pluto-primary-z-60);
+            outline-offset: 2px;
+        }
+
+        /* The group a person is inside after a double-click. */
+        .react-flow__node:has(> .pluto-schematic__node--focused):not(
+                :has(> .pluto-schematic__node--highlighted),
+                :has(.pluto-group-box__frame)
+            ),
+        .react-flow__node:has(> .pluto-schematic__node--focused):not(
+                :has(> .pluto-schematic__node--highlighted)
+            )
+            .pluto-group-box__frame {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px dashed var(--pluto-primary-z-60);
+            outline-offset: 2px;
+        }
+
+        /* A symbol or group whose layer is under the pointer. The selection and focus
+           rings leave the outline to it. */
+        .react-flow__node:has(> .pluto-schematic__node--highlighted):not(
+                :has(.pluto-grid__bounds, .pluto-group-box__frame)
+            ),
+        .react-flow__node:has(> .pluto-schematic__node--highlighted)
+            :is(.pluto-grid__bounds, .pluto-group-box__frame) {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: 2px;
+        }
+
+        /* A lock makes a node or line act as the canvas: a press passes through it, so
+           a box selection can start on it. The ports of a node stay live, and a locked
+           group keeps its lock chip. */
+        .react-flow__node:not(.selectable),
+        .react-flow__node:not(.selectable) *,
+        .react-flow__edge:not(.selectable),
+        .react-flow__edge:not(.selectable) * {
+            pointer-events: none !important;
+        }
+
+        .react-flow__node:not(.selectable) .pluto-group-box__lock {
+            pointer-events: all !important;
+        }
+
+        /* A box around one item would cover its edit controls, so a press passes
+           through the box to the item. */
+        &:not(.pluto-schematic--multi) .react-flow__nodesselection-rect {
+            pointer-events: none;
+        }
+
+        /* The frame of a group shows that the group is selected, and a box around its
+           parts would cross its label. */
+        &.pluto-schematic--whole-group .react-flow__nodesselection-rect {
+            display: none;
+        }
+
+        & .react-flow__node.draggable:hover,
+        & .react-flow__node:not(.selectable):hover {
+            .react-flow__handle::after {
+                border-color: var(--pluto-primary-z);
+                background: var(--pluto-text-color);
+            }
+
+            .react-flow__handle:hover::after {
+                background: var(--pluto-primary-z);
+            }
+
+            /* A press on a port that holds a pipe moves that pipe's end, so it looks
+               like the end grip of a selected pipe. */
+            .react-flow__handle.pluto-handle--occupied:hover::after {
+                background: var(--pluto-gray-l0);
+            }
+        }
+
+        & .react-flow__handle.pluto-handle--occupied {
+            cursor: move;
+        }
+
+        /* A port holds one pipe, so only free ports light up as targets. */
+        &.pluto-lines--connecting {
+            & .react-flow__handle:not(.pluto-handle--occupied)::after {
+                border-color: var(--pluto-primary-z);
+                background: var(--pluto-text-color);
+            }
+
+            & .react-flow__handle:not(.pluto-handle--occupied):hover::after {
+                background: var(--pluto-primary-z);
+            }
+        }
+    }
+}
+
+/* WebKit paints the area around everything that moved in a drawing layer, so the lines
+   and each drawing that moves get their own. It paints every layer again at each step of
+   opening, so the layers wait until the schematic has opened. One layer makes WebKit
+   draw the whole view at 100% and stretch it, so a magnified view has none. Chromium
+   gains nothing from them and draws softer walls. */
+@supports (font: -apple-system-body) {
+    .pluto-diagram--opened:not(.pluto-diagram--magnified)
+        :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+        will-change: transform;
+    }
+}
+
+/* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
+.pluto-schematic__node--faded {
+    filter: var(--pluto-lens-filter);
+}
+
+/* No browser eases the color matrix, so filter functions that end on the same look take
+   its place while a symbol fades or returns. */
+@container not style(--pluto-lens-fade: 1) {
+    .pluto-schematic__node--faded {
+        filter: var(--pluto-lens-ease);
+    }
+}
+
+@container not style(--pluto-lens-fade: 0) {
+    .pluto-schematic__node:not(.pluto-schematic__node--faded) {
+        filter: var(--pluto-lens-ease);
+    }
+}

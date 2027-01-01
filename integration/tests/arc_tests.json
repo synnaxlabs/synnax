@@ -1,0 +1,202 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "authority",
+      "tests": [
+        {
+          "case": "arc/authority_python_override",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/authority_arc_vs_arc",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/authority_schematic_override",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/authority_emergency",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/bang_bang_authority",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/authority_blocked_writes",
+          "parameters": { "rack_key": [65537, 65538] }
+        }
+      ]
+    },
+    {
+      "sequence_name": "simple",
+      "tests": [
+        { "case": "arc/lifecycle", "parameters": { "rack_key": [65537, 65538] } },
+        {
+          "case": "arc/user_modules",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/thermal_monitor",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/tpc_cold_flow",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/interval_press",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/edge_cases",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/load_current",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/short_circuit",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/for_loops",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_index",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_slice",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_units",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/runtime_errors",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/not_finite",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/program_exit",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/step_state",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/stage_routing",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/nested_sequence",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/stage_entry_samples",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/stale_batch_abort",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/output_batches",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/stable_for",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/stageless_workflow",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/bodies_in_place",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/parameterized_bodies",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/structs",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_flow",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/backward_jump",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/transition_arrows",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/transition_order",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/conversion",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/number_edges",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/variables",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/function_state",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/boolean",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/units",
+          "parameters": { "rack_key": [65537, 65538] }
+        }
+      ]
+    },
+    {
+      "sequence_name": "stl",
+      "tests": [
+        { "case": "arc/stl_math", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_ranges", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_status", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_string", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_time", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_time_of", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/parked_wait", "parameters": { "rack_key": [65537, 65538] } }
+      ]
+    },
+    {
+      "sequence_name": "core_restart",
+      "tests": [{ "case": "arc/core_restart" }]
+    },
+    {
+      "sequence_name": "button_reset",
+      "tests": [
+        { "case": "arc/button_reset", "parameters": { "rack_key": [65537, 65538] } }
+      ]
+    }
+  ]
+}

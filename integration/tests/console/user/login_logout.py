@@ -1,0 +1,48 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Test user login and logout via Console UI."""
+
+from console.case import ConsoleCase
+from x import random_name
+
+
+class UserLoginLogout(ConsoleCase):
+    """Test logging out and logging back in as a different user."""
+
+    user_name = "Test User"
+
+    def log_out(self) -> None:
+        self.console.access.log_out()
+
+    def run(self) -> None:
+        username = f"testuser_{random_name()}"
+        password = "testpassword123"
+        name = self.user_name
+        role_name = "Operator"
+
+        self.log(f"Registering user: {username}")
+
+        self.console.access.register_user(
+            username=username,
+            password=password,
+            name=name,
+            role_name=role_name,
+        )
+
+        self.log("User registered, now logging out...")
+
+        self.log_out()
+        self.log("Logged out successfully")
+
+        self.log(f"Logging in as {username}...")
+        self.console.access.log_in(username=username, password=password)
+
+        self.console.access.wait_for_current_user(name)
+        self.log(f"Logged in successfully - account menu shows: {name}")

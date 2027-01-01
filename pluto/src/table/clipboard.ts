@@ -1,0 +1,301 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type reference, table } from "@synnaxlabs/client";
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Status } from "@synnaxlabs/lyra/status";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
+import { csv, runtime, type xy } from "@synnaxlabs/x";
+import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
+import * as z from "zod";
+
+import { Clipboard } from "@/clipboard";
+import { Synnax } from "@/synnax";
+import { Borders } from "@/table/borders";
+import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
+import { lookOf } from "@/table/format";
+import { growTo } from "@/table/insert";
+import { Merge } from "@/table/merge";
+import { Paste } from "@/table/paste";
+import { type Copy, place } from "@/table/place";
+import { useRead } from "@/table/queries";
+import { needsMoreRoom } from "@/table/room";
+import { Scope } from "@/table/scope";
+
+const MIME = `${Clipboard.MIME_PREFIX}table+json`;
+const VERSION = 3;
+const TEXT = "text/plain";
+
+interface CellPayload extends Omit<table.Cell, "key">, Paste.BlockCell {}
+
+const cellsZ: z.ZodType<CellPayload[]> = table.cellZ
+  .omit({ key: true })
+  .extend({ row: z.number(), col: z.number() })
+  .array();
+
+interface Payload extends reference.Carried {
+  version: number;
+  cells: CellPayload[];
+}
+
+export interface UseClipboardParams extends Paste.UseTextParams {
+  selected: string[];
+  /**
+   * @returns the value that a cell shows, for a cell whose config holds none, or null
+   * while the table has not read it. A copy gives it to other programs. Without it,
+   * these cells are empty there.
+   */
+  textOf?: (cellKey: string) => string | null;
+  /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */
+  onCut?: (cells: string[]) => void;
+  /** The element whose clipboard events do the work. */
+  container?: RefObject<HTMLElement | null>;
+}
+
+export interface UseClipboardReturn {
+  onCopy: ClipboardEventHandler;
+  onCut: ClipboardEventHandler;
+  onPaste: ClipboardEventHandler;
+  copy: () => void;
+  cut: () => void;
+  paste: () => void;
+}
+
+// outerLinesOf returns the lines of a cell that are at the edge of the table.
+const outerLinesOf = (
+  { rows, columns }: table.Table,
+  { x, y }: xy.XY,
+): table.Borders => {
+  const { top, bottom, left, right } = rows[y].cells[x].borders;
+  return {
+    ...(y === 0 && top != null && { top }),
+    ...(y === rows.length - 1 && bottom != null && { bottom }),
+    ...(x === 0 && left != null && { left }),
+    ...(x === columns.length - 1 && right != null && { right }),
+  };
+};
+
+// blockTextOf returns the block that a spreadsheet reads for the cells. A cell between
+// them that was not copied is empty.
+const blockTextOf = (cells: CellPayload[], textAt: (i: number) => string): string => {
+  const width = Math.max(...cells.map(({ col }) => col)) + 1;
+  const height = Math.max(...cells.map(({ row }) => row)) + 1;
+  const rows = Array.from({ length: height }, () => new Array<string>(width).fill(""));
+  cells.forEach(({ row, col }, i) => {
+    rows[row][col] = textAt(i);
+  });
+  return csv.formatBlock(rows);
+};
+
+// The keys that paste, as the person's keyboard shows them.
+const pasteKeys = (): string => (runtime.getOS() === "macOS" ? "⌘V" : "Ctrl+V");
+
+const useClipboardBase = ({
+  key,
+  selected,
+  textOf,
+  confirmLosses,
+  chooseList,
+  onPaste,
+  onCut,
+  container,
+}: UseClipboardParams): UseClipboardReturn => {
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch({ key });
+  const selectedRef = useSyncedRef(selected);
+  const getTable = useRead({ key });
+  const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
+  const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
+  const fit = Clipboard.useFit();
+  const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
+    mime: MIME,
+    container,
+    takesText: true,
+    onBlocked: () =>
+      addStatus({
+        variant: "warning",
+        message: "Cannot read the clipboard",
+        description: `Press \`${pasteKeys()}\` to paste.`,
+      }),
+  });
+
+  // Writes the selected cells to the clipboard of the event. Returns their keys, which
+  // are none when it wrote nothing.
+  const write = (e: ClipboardEvent): string[] => {
+    // The field of a control cell copies its own text.
+    if (e.target instanceof HTMLInputElement) return [];
+    // Defer to the browser if the user has a real text selection.
+    const marked = window.getSelection()?.toString();
+    if (marked != null && marked.length > 0) return [];
+    const t = getTable();
+    if (client == null || t == null) return [];
+    const places = new Map(
+      t.rows.flatMap(({ cells }, y) => cells.map(({ key }, x) => [key, { x, y }])),
+    );
+    const shown = Borders.shown(t.rows);
+    const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
+    const keys: string[] = [];
+    const copied: CellPayload[] = [];
+    for (const cellKey of selectedRef.current) {
+      const p = places.get(cellKey);
+      if (p == null) continue;
+      const cell = t.rows[p.y].cells[p.x];
+      const borders = shown.get(cellKey) ?? {};
+      const merge = held.get(cellKey)?.mark;
+      keys.push(cellKey);
+      copied.push({
+        row: p.y,
+        col: p.x,
+        config: cell.config,
+        ...lookOf(cell),
+        borders,
+        merge,
+      });
+    }
+    if (copied.length === 0) return [];
+    const minRow = Math.min(...copied.map(({ row }) => row));
+    const minCol = Math.min(...copied.map(({ col }) => col));
+    const cells = copied.map((c) => ({
+      ...c,
+      row: c.row - minRow,
+      col: c.col - minCol,
+    }));
+    const carried = client.references.copy(cellsZ, cells);
+    const payload: Payload = { version: VERSION, cells, ...carried };
+    const json = JSON.stringify(payload);
+    const texts = cells.map(
+      ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
+    );
+    const text = blockTextOf(cells, (i) => texts[i] ?? "");
+    e.preventDefault();
+    e.clipboardData.setData(MIME, json);
+    e.clipboardData.setData(TEXT, text);
+    remember(json, text);
+    if (texts.includes(null))
+      addStatus({
+        variant: "warning",
+        message: "Some values were not copied",
+        description: "The table had not read them yet. Copy the cells again.",
+      });
+    return keys;
+  };
+
+  const handleCopy: ClipboardEventHandler = (e) => {
+    const written = write(e);
+    if (isCutting() && written.length > 0) onCut?.(written);
+  };
+
+  const handleCut: ClipboardEventHandler = (e) => {
+    // A caret in the text of a cell cuts text, never the cell.
+    if (isInputOrContentEditable(e)) return;
+    const written = write(e);
+    if (written.length > 0) onCut?.(written);
+  };
+
+  // Places the cells of a copy in the table, from the selection on.
+  const placeCells = (cells: CellPayload[], selected: string[]): void => {
+    const t = getTable();
+    if (t == null) return;
+    const at = Paste.targetsOf(t, cells, selected);
+    if (at.length === 0) return;
+    const { actions: added, grown } = growTo(
+      t,
+      Math.max(...at.map(({ y }) => y)) + 1,
+      Math.max(...at.map(({ x }) => x)) + 1,
+    );
+    const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
+    const byMark = Map.groupBy(cells, ({ merge }) => merge);
+    const marks = Merge.remark(
+      at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
+      (mark) => byMark.get(mark)?.length ?? 0,
+    );
+    const merges = Merge.mergesOf(grown);
+    const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
+      const { config, borders } = cell;
+      const { config: old } = targets[i];
+      const keepsWidth = config.variant === old.variant && !needsMoreRoom(old, config);
+      const linesAt = (place: xy.XY): table.Borders => ({
+        ...outerLinesOf(grown, place),
+        ...borders,
+      });
+      const copy: Copy = {
+        x,
+        y,
+        config,
+        ...lookOf(cell),
+        borders: linesAt({ x, y }),
+        merge: marks[i],
+        width: keepsWidth ? 0 : Cell.minWidthOf(config),
+      };
+      const merged = merges.get(targets[i].key);
+      if (cells.length > 1 || merged == null) return [copy];
+      // One cell fills a merged cell, and its lines go round all of it.
+      const [, ...covered] = Merge.placesIn(grown, merged);
+      return [
+        { ...copy, merge: merged.mark },
+        ...covered.map(({ cell, ...place }) => ({
+          ...cell,
+          ...place,
+          borders: linesAt(place),
+          width: 0,
+        })),
+      ];
+    });
+    dispatch([...added, ...place(grown, copies)]);
+    onPaste?.(targets.map(({ key }) => key));
+  };
+
+  const handlePaste: ClipboardEventHandler = (e) => {
+    if (isInputOrContentEditable(e)) return;
+    const raw = e.clipboardData.getData(MIME);
+    if (raw === "") {
+      // The text of a copied schematic only describes it.
+      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
+        return;
+      const text = e.clipboardData.getData(TEXT);
+      if (text === "") return;
+      e.preventDefault();
+      pasteText(text, selectedRef.current);
+      return;
+    }
+    let payload: Payload;
+    try {
+      payload = JSON.parse(raw) as Payload;
+    } catch {
+      return;
+    }
+    const { cells: value, ...carried } = payload;
+    const selected = selectedRef.current;
+    if (payload.version !== VERSION || value.length === 0 || selected.length === 0)
+      return;
+    const t = getTable();
+    if (t == null) return;
+    e.preventDefault();
+    handleError(async () => {
+      const { project } = t;
+      const cells = await fit({ schema: cellsZ, value, project, carried });
+      placeCells(cells, selected);
+    }, "Failed to paste cells");
+  };
+
+  return {
+    onCopy: handleCopy,
+    onCut: handleCut,
+    onPaste: handlePaste,
+    copy,
+    cut,
+    paste,
+  };
+};
+
+/** Copies, cuts, and pastes cells of the table in scope. */
+export const useClipboard = Scope.bindHook(useClipboardBase);

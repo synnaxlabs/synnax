@@ -1,0 +1,97 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-schematic__toolbar-actions {
+    height: 100%;
+    width: 72px;
+}
+
+.console-schematic__control {
+    padding: 1.5rem 2rem;
+}
+
+.console-schematic__properties {
+    height: 100%;
+}
+
+.console-schematic__symbols {
+    /* The folders run down the left edge and scroll on their own, above the pinned
+       Create folder button; the symbols of the picked folder fill the rest. */
+    .console-schematic__symbols-groups {
+        width: 36rem;
+        flex-shrink: 0;
+        min-height: 0;
+        border-right: var(--pluto-border);
+    }
+
+    /* A zero basis keeps the list's length out of the toolbar's height, so the list
+       scrolls in the height the toolbar gets and never pushes the canvas. */
+    .console-schematic__symbols-groups-scroll {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+        padding: 0.5rem;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+    }
+
+    .console-schematic__symbols-groups-item {
+        width: 100%;
+    }
+
+    /* The items are small, and so is the button. It takes the inset of their list. */
+    .console-schematic__symbols-groups-create {
+        margin: 0 0.5rem 0.5rem;
+    }
+
+    .console-schematic__symbols-groups-name {
+        min-width: 0;
+    }
+
+    .console-schematic__symbols-count {
+        margin-left: auto;
+        padding-left: 1rem;
+    }
+
+    .console-schematic__symbols-main {
+        min-width: 0;
+        min-height: 0;
+    }
+
+    .console-schematic__symbols-empty {
+        padding: 2rem;
+        min-width: 30rem;
+    }
+}
+
+/* The name and the symbol search fill the header's height, so the divider before the
+   search meets the header's bottom border. */
+.console-schematic__toolbar-title {
+    align-self: stretch;
+    min-width: 0;
+}
+
+.console-schematic__symbol-search {
+    flex: 0 1 auto;
+    align-self: stretch;
+    min-width: 0;
+    margin-left: 1rem;
+    padding-left: 2rem;
+    border-left: var(--pluto-border);
+}
+
+/* The field gives up width first, so a narrow header keeps the tabs in view. */
+.console-schematic__symbol-search-field {
+    flex: 0 1 27rem;
+    width: auto;
+    min-width: 9rem;
+}

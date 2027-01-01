@@ -1,0 +1,28 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { CSS } from "@synnaxlabs/lyra/css";
+
+export const { B, M, BE, BM, BEM } = CSS.newBEM("pluto");
+
+// Lyra's helpers emit Lyra's modifiers, which Lyra's stylesheets style.
+export const {
+  cls,
+  dir,
+  editable,
+  inheritDims,
+  loc,
+  newGridBuilder,
+  noSelect,
+  selected,
+  symbolColored,
+  variable,
+} = CSS;
+
+export type VarProperties = CSS.VarProperties;

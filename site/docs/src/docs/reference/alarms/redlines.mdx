@@ -1,0 +1,109 @@
+---
+title: "Redlines"
+description: "Show how close a value on a table or a schematic is to its limits."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
+export const components = mdxOverrides;
+
+A redline shows a color when a value passes a threshold. Use redlines to show an
+operator which values are near or outside their limits.
+
+Redlines are available on [readout cells](/reference/visualize/tables#readout-cells) in
+tables, and on readouts, gauges, and scales in
+[schematics](/reference/visualize/schematics). The color shows in a bar under the value,
+or on the ring of a [gauge](/reference/visualize/schematics#show-a-value-on-a-gauge). A
+pointer on the bar shows where the value is between its limits. When the value passes a
+limit, the whole bar takes the color of that limit. A redline notifies no one. To alert
+an operator, use an [Arc alarm](/reference/alarms/arc).
+
+<Image
+  id="console/tables/redline/e699e73f3309/redline"
+  extension="webp"
+  alt="A table with values in the warning and error bands of their redlines"
+/>
+
+<Divider.Divider x />
+
+## Add a redline
+
+1. Turn on editing for the table or the schematic.
+2. Select the readout cell or the symbol, then press <Keys keys="Alt+B" /> to open the
+   component toolbar.
+3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
+   to **Telemetry**, **Style**, and **Label**.
+4. Under **Bands**, click **Add band**.
+5. Set the threshold and the color of the band.
+
+Each new band starts one step above the highest band, in the warning color, then the
+error color.
+
+<Video id="console/redlines/add" label="Add redline bands to a readout cell" />
+
+<Divider.Divider x />
+
+## Bands
+
+Each band has a threshold and a color. A band holds the values at or above its threshold
+(**≥**) and below the next higher threshold.
+
+For example, a pressure value has two bands: yellow at 500 and red at 600.
+
+| Value | Bar                                                  |
+| ----- | ---------------------------------------------------- |
+| 450   | A pointer, with each band in a faint color behind it |
+| 550   | Yellow                                               |
+| 650   | Red                                                  |
+
+While the bar shows a color, the range of good values stays visible in a weaker one, so
+an operator sees how far the value is from it. A value past an end of the bar shows an
+arrow at that end.
+
+Two bands cannot have the same threshold. The Console shows the threshold of each in
+red, with the tooltip **Duplicate threshold**. To remove a band, click <Icon.Close /> on
+the band.
+
+To make the bar flash while the value is in a band, click the flash button <Icon.Bolt />
+on the band.
+
+### Set a low limit
+
+To show that a value is too low, tell the redline which band is good:
+
+1. Add a band for the values that are too low, a band for the good values, and a band
+   for the values that are too high.
+2. Click the normal button <Icon.Check /> on the band with the good values.
+
+For example, a tank pressure must stay between 200 and 500:
+
+| Threshold | Color | Normal |
+| --------- | ----- | ------ |
+| 0         | Red   | No     |
+| 200       | Green | Yes    |
+| 500       | Red   | No     |
+
+The bar turns red below 200, and at 500 or above. The lowest band also holds every value
+below its own threshold.
+
+A value with no color is good too: a value in a band with no color, or below the lowest
+band when that band is not a low limit. If the good values have a color, such as green,
+mark their band as normal. If you do not, the whole bar takes that color.
+
+On a schematic, the
+[**Active** lens](/reference/visualize/schematics#focus-on-part-of-a-schematic) fades a
+readout whose value is good, and keeps any other readout bright.
+
+<Divider.Divider x />
+
+## Transition
+
+Under **Options**, **Transition** sets how the color changes between bands:
+
+- **Steps** -> the color changes at each threshold.
+- **Smooth** -> the color blends from the color of a band at its threshold to the color
+  of the next band at the next threshold. The highest band is a solid color.

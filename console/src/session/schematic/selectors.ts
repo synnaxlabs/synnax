@@ -1,0 +1,175 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { schematic } from "@synnaxlabs/client";
+import {
+  Access,
+  type Diagram,
+  type Properties,
+  Schematic,
+  type Viewport,
+} from "@synnaxlabs/pluto";
+import type { control, record } from "@synnaxlabs/x";
+import { useSelector, useStore } from "react-redux";
+
+import {
+  type Copied,
+  type LayersState,
+  type LegendState,
+  type Lens,
+  SLICE_NAME,
+  type SliceState,
+  type State,
+  type StoreState,
+  type ToolbarState,
+  type ToolbarTab,
+  ZERO_STATE,
+} from "@/session/schematic/slice";
+import { Window } from "@/session/window";
+
+const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
+
+export interface KeyedSelectorParams extends record.Keyed<schematic.Key> {
+  state: StoreState;
+}
+
+const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }));
+  return Schematic.Scope.bindHook(useSelect);
+};
+
+const selectState = ({ state, key }: KeyedSelectorParams): State =>
+  Window.selectDocument(state, selectSliceState(state), key) ?? ZERO_STATE;
+
+/** @returns a function that reads the state of the schematic when it runs. */
+export const useGet = (): ((args?: { key?: schematic.Key }) => State) => {
+  const store = useStore<StoreState>();
+  const scopeKey = Schematic.Scope.useOptional();
+  return (args) =>
+    selectState({
+      state: store.getState(),
+      key: Schematic.Scope.require(args?.key ?? scopeKey),
+    });
+};
+
+const selectCopied = (state: StoreState): Copied | null =>
+  selectSliceState(state).copied;
+
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
+
+const selectRecentSymbols = (state: StoreState): string[] =>
+  selectSliceState(state).recentSymbols;
+
+/** @returns the symbols placed last, in any schematic, newest first. */
+export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
+
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};
+
+const selectSelected = (params: KeyedSelectorParams): string[] =>
+  selectState(params).selected;
+
+export const useSelectSelected = createSelector(selectSelected);
+
+const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
+  selectState(params).control.status === "acquired";
+
+export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
+
+const selectAuthority = (params: KeyedSelectorParams): control.Authority =>
+  selectState(params).control.authority;
+
+export const useSelectAuthority = createSelector(selectAuthority);
+
+const selectToolbar = (params: KeyedSelectorParams): ToolbarState =>
+  selectState(params).toolbar;
+
+const selectActiveToolbarTab = (params: KeyedSelectorParams): ToolbarTab =>
+  selectToolbar(params).selectedTab;
+
+export const useSelectActiveToolbarTab = createSelector(selectActiveToolbarTab);
+
+const selectChanging = (params: KeyedSelectorParams): boolean =>
+  selectToolbar(params).changing;
+
+export const useSelectChanging = createSelector(selectChanging);
+
+const selectSelectedSymbolGroup = (params: KeyedSelectorParams): string =>
+  selectToolbar(params).selectedSymbolGroup;
+
+export const useSelectSelectedSymbolGroup = createSelector(selectSelectedSymbolGroup);
+
+const selectSymbolSet = (params: KeyedSelectorParams): Schematic.Node.SymbolSet =>
+  selectToolbar(params).symbolSet;
+
+export const useSelectSymbolSet = createSelector(selectSymbolSet);
+
+const selectPropertiesTab = (
+  params: KeyedSelectorParams,
+): Properties.TabKey | undefined => selectToolbar(params).propertiesTab;
+
+export const useSelectPropertiesTab = createSelector(selectPropertiesTab);
+
+const selectLegend = (params: KeyedSelectorParams): LegendState =>
+  selectState(params).legend;
+
+export const useSelectLegend = createSelector(selectLegend);
+
+const selectLegendVisible = (params: KeyedSelectorParams): boolean =>
+  selectState(params).legend.visible;
+
+export const useSelectLegendVisible = createSelector(selectLegendVisible);
+
+export const selectEditable = (params: KeyedSelectorParams): boolean =>
+  selectState(params).editable;
+
+const useSelectEditableBase = createSelector(selectEditable);
+
+const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
+  selectState(params).tooltipsDisabled;
+
+export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
+
+const selectLens = (params: KeyedSelectorParams): Lens => selectState(params).lens;
+
+export const useSelectLens = createSelector(selectLens);
+
+const selectSnap = (params: KeyedSelectorParams): Diagram.snap.State =>
+  selectState(params).snap;
+
+export const useSelectSnap = createSelector(selectSnap);
+
+const selectLayers = (params: KeyedSelectorParams): LayersState =>
+  selectState(params).layers;
+
+export const useSelectLayers = createSelector(selectLayers);
+
+export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
+  selectState(params).viewport.mode;
+
+export const useSelectViewportMode = createSelector(selectViewportMode);
+
+export interface UseSelectEditableReturn {
+  editing: boolean;
+  canEdit: boolean;
+}
+
+export const useSelectEditable = (args?: {
+  key?: schematic.Key;
+}): UseSelectEditableReturn => {
+  const key = Schematic.useKey(args?.key);
+  const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
+  const editable = useSelectEditableBase(args);
+  return { canEdit: hasUpdatePermission, editing: hasUpdatePermission && editable };
+};

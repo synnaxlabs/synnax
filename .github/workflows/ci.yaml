@@ -1,0 +1,2515 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Gates every merge. The ruleset requires only the OK context, so every check a pull
+# request or a merge group must pass runs from here. Nightly and Release call it with
+# full, which runs every job whatever changed, on every OS the job supports. A pull
+# request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
+# keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
+# to the Console and client jobs. A merge group also skips the Windows C++ tests other
+# than the Driver's, because the Windows bots cannot keep up with the queue. The pull
+# request already ran them, unless it came from a fork, which runs no C++ job. It skips
+# Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
+# input changed on main after the pull request branched.
+# A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
+
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    inputs:
+      full:
+        description: Whether to run every job on every OS
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      core_image:
+        description: The Core image the tests ran against, pinned by digest
+        value: ${{ jobs.core-image.outputs.image }}
+      freighter_image:
+        description: The Freighter integration server image the tests ran against
+        value: ${{ jobs.freighter-image.outputs.image }}
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_ID_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      CODECOV_TOKEN:
+        required: false
+      DOCKER_PASSWORD:
+        required: false
+      DOCKER_USERNAME:
+        required: false
+      KEYCHAIN_PASSWORD:
+        required: false
+      PAGERDUTY_API_KEY:
+        required: false
+      PAGERDUTY_ROUTING_KEY:
+        required: false
+      POSTHOG_CLI_API_KEY:
+        required: false
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Whether to run every job on every OS
+        required: false
+        type: boolean
+        default: false
+      integration:
+        description: Whether to run the merge-queue tier too
+        required: false
+        type: boolean
+        default: false
+
+# A new push to a pull request, or a new dispatch on a branch, cancels the run it
+# replaces. A merge group run is cancelled only by cancel.merge-group.yaml. Its key is
+# its commit, since a rebuilt group can reuse the branch name of the group it replaces.
+# A called run takes the caller's workflow name and event, so Nightly and Release never
+# share a group and are never cancelled by a dispatch.
+concurrency:
+  group:
+    ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha ||
+    format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress:
+    ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    && github.workflow == 'CI' }}
+
+# The test jobs pull the Core and Freighter images from GHCR.
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  # One output per key in .github/filters.yaml, true when the pull request or merge
+  # group touched one of its paths. The ci output is a JSON list of the jobs that an
+  # edit to this file or the change map selects. since_green.py leaves out of both what
+  # a green run passed. spec_only is true when the change touches only unit tests.
+  changes:
+    name: Changes
+    # The API reads the pull request of a merge group and the green run records.
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
+    outputs:
+      actionlint: ${{ steps.filter.outputs.actionlint }}
+      alamos_go: ${{ steps.filter.outputs.alamos_go }}
+      alamos_py: ${{ steps.filter.outputs.alamos_py }}
+      alamos_ts: ${{ steps.filter.outputs.alamos_ts }}
+      arc_cpp: ${{ steps.filter.outputs.arc_cpp }}
+      arc_go: ${{ steps.filter.outputs.arc_go }}
+      arc_ts: ${{ steps.filter.outputs.arc_ts }}
+      buildifier: ${{ steps.filter.outputs.buildifier }}
+      cesium: ${{ steps.filter.outputs.cesium }}
+      base: ${{ steps.base.outputs.sha }}
+      ci: ${{ steps.ci.outputs.jobs }}
+      ci_scripts: ${{ steps.filter.outputs.ci_scripts }}
+      client_cpp: ${{ steps.filter.outputs.client_cpp }}
+      client_py: ${{ steps.filter.outputs.client_py }}
+      client_ts: ${{ steps.filter.outputs.client_ts }}
+      console: ${{ steps.filter.outputs.console }}
+      console_build: ${{ steps.filter.outputs.console_build }}
+      console_fips: ${{ steps.filter.outputs.console_fips }}
+      console_installer: ${{ steps.filter.outputs.console_installer }}
+      core: ${{ steps.filter.outputs.core }}
+      core_build: ${{ steps.filter.outputs.core_build }}
+      core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
+      dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
+      dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
+      desktop_shell: ${{ steps.filter.outputs.desktop_shell }}
+      docs: ${{ steps.filter.outputs.docs }}
+      drift: ${{ steps.filter.outputs.drift }}
+      driver: ${{ steps.filter.outputs.driver }}
+      driver_build: ${{ steps.filter.outputs.driver_build }}
+      eslint_config: ${{ steps.filter.outputs.eslint_config }}
+      exports_go: ${{ steps.filter.outputs.exports_go }}
+      exports_py: ${{ steps.filter.outputs.exports_py }}
+      freighter_cpp: ${{ steps.filter.outputs.freighter_cpp }}
+      freighter_go: ${{ steps.filter.outputs.freighter_go }}
+      freighter_image: ${{ steps.filter.outputs.freighter_image }}
+      freighter_integration: ${{ steps.filter.outputs.freighter_integration }}
+      freighter_py: ${{ steps.filter.outputs.freighter_py }}
+      freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
+      go_bench: ${{ steps.filter.outputs.go_bench }}
+      gorp: ${{ steps.filter.outputs.gorp }}
+      green: ${{ steps.filter.outputs.green }}
+      integration: ${{ steps.filter.outputs.integration }}
+      knip: ${{ steps.filter.outputs.knip }}
+      lint_inputs_moved_cpp: ${{ steps.lint.outputs.cpp }}
+      lint_inputs_moved_go: ${{ steps.lint.outputs.go }}
+      lint_integration: ${{ steps.filter.outputs.lint_integration }}
+      lyra: ${{ steps.filter.outputs.lyra }}
+      macos_installer: ${{ steps.filter.outputs.macos_installer }}
+      manager: ${{ steps.filter.outputs.manager }}
+      manager_shell: ${{ steps.filter.outputs.manager_shell }}
+      openssl_fips: ${{ steps.filter.outputs.openssl_fips }}
+      oracle: ${{ steps.filter.outputs.oracle }}
+      oracle_check: ${{ steps.filter.outputs.oracle_check }}
+      oracle_language: ${{ steps.filter.outputs.oracle_language }}
+      pluto: ${{ steps.filter.outputs.pluto }}
+      portal: ${{ steps.filter.outputs.portal }}
+      protobuf: ${{ steps.filter.outputs.protobuf }}
+      py_packages: ${{ steps.filter.outputs.py_packages }}
+      release_notes: ${{ steps.filter.outputs.release_notes }}
+      scripts: ${{ steps.filter.outputs.scripts }}
+      spec0_py: ${{ steps.filter.outputs.spec0_py }}
+      suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
+      tauri_deps: ${{ steps.filter.outputs.tauri_deps }}
+      runners: ${{ steps.filter.outputs.runners }}
+      tls: ${{ steps.filter.outputs.tls }}
+      site_common: ${{ steps.filter.outputs.site_common }}
+      studio: ${{ steps.filter.outputs.studio }}
+      spec_only: ${{ steps.spec.outputs.spec_only }}
+      held: ${{ steps.hold.outputs.held }}
+      stylelint: ${{ steps.filter.outputs.stylelint }}
+      stylelint_config: ${{ steps.filter.outputs.stylelint_config }}
+      vite_plugin: ${{ steps.filter.outputs.vite_plugin }}
+      windows_installer: ${{ steps.filter.outputs.windows_installer }}
+      www: ${{ steps.filter.outputs.www }}
+      x_cpp: ${{ steps.filter.outputs.x_cpp }}
+      x_go: ${{ steps.filter.outputs.x_go }}
+      x_py: ${{ steps.filter.outputs.x_py }}
+      x_ts: ${{ steps.filter.outputs.x_ts }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # Every job of a pull request but Dependency review waits for this job, so it
+      # holds a branch of Agent - Issue before any of its code runs. A later push to the
+      # branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
+
+      # Each checkout diffs against its first parent: the base of a pull request, or the
+      # group ahead of a merge group. The queue merges a group only after every group
+      # ahead passes, so a group tests only its own pull request.
+      - name: Find the base
+        id: base
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+
+      # Without a token, a pull request also lists its changes with a git diff against
+      # base, at no cost to the API limit. Any other event diffs against main.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: paths
+        with:
+          base:
+            ${{ (github.event_name == 'pull_request' || github.event_name ==
+            'merge_group') && steps.base.outputs.sha || '' }}
+          filters: .github/filters.yaml
+          token: ""
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      # After a green run, a push of only integration/ files starts only their checks.
+      - name: Leave out the filters that the last green run passed
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FILTERS: ${{ toJSON(steps.paths.outputs) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          filters=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
+            <<< "$FILTERS")
+          echo "$filters"
+          echo "$filters" >> "$GITHUB_OUTPUT"
+
+      # The green run passed the jobs of a CI edit, and the push changed no CI file.
+      - name: Find the jobs a CI edit selects
+        id: ci
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          REUSE: ${{ steps.filter.outputs.reuse }}
+        run: |
+          jobs='[]'
+          if [[ "$REUSE" != true ]]; then
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
+              python .github/scripts/changed_jobs.py "$BASE")
+          fi
+          echo "$jobs"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+      - name: Find whether the change touches only unit tests
+        id: spec
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          spec_only=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/spec_only.py "$BASE")
+          echo "$spec_only"
+          echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
+
+      # A pull request need not be up to date, so a merge group lints when a lint input
+      # changed on main after the pull request branched.
+      - name: Find whether a lint input moved
+        id: lint
+        if: github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PARENT: ${{ steps.base.outputs.sha }}
+        run: |
+          moved=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
+          echo "$moved"
+          echo "$moved" >> "$GITHUB_OUTPUT"
+
+  actionlint:
+    name: GitHub Actions
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.actionlint == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'actionlint')
+    uses: ./.github/workflows/lint.actionlint.yaml
+
+  alamos-go:
+    name: Alamos (Go)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.alamos_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: alamos-go
+      directory: alamos/go
+      lint_inputs_moved:
+        &go_lint ${{ needs.changes.outputs.lint_inputs_moved_go == 'true' }}
+      macos: &full ${{ inputs.full == true }}
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  alamos-py:
+    name: Alamos (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.alamos_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: alamos-py
+      coverage_module: alamos
+      directory: alamos/py
+      free_threaded: *full
+      free_threaded_latest: *full
+      macos: *full
+      ubuntu_arm: *full
+      windows: *full
+      windows_arm: *full
+      windows_supported: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  alamos-py-lowest:
+    name: Alamos (Python, lowest)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.alamos_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py-lowest')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: alamos/py
+      lowest: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  alamos-ts:
+    name: Alamos (TypeScript)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.alamos_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-ts')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: alamos-ts
+      directory: alamos/ts
+      macos: *full
+      node_lts: true
+      package: alamos
+      packed: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # The C++ jobs run when core-cross is skipped or fails, as only the Windows row of a
+  # full run needs it. That row then skips the tests that need a Core.
+  arc-cpp:
+    name: Arc (C++)
+    needs: [changes, core-cross, core-image]
+    if:
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.arc_cpp == 'true' || ((github.event_name != 'pull_request'
+      || github.base_ref != 'main') && needs.changes.outputs.core == 'true') ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')) }}
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: arc-cpp
+      directories: arc/cpp
+      lint_inputs_moved:
+        &cpp_lint ${{ needs.changes.outputs.lint_inputs_moved_cpp == 'true' }}
+      macos: *full
+      native_artifact:
+        &cpp_native ${{ inputs.full && needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
+      targets: //arc/cpp/... //vendor/wasmtime:version_test
+      test_flags: --spawn_strategy=local --jobs=1
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.arc_cpp == 'true') }}
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  arc-go:
+    name: Arc (Go)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.arc_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: arc-go
+      directory: arc/go
+      install_antlr4: true
+      lint_inputs_moved: *go_lint
+      macos: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  arc-ts:
+    name: Arc (TypeScript)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.arc_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-ts')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: arc-ts
+      directory: arc/ts
+      macos: *full
+      package: arc
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  buildifier:
+    name: Buildifier
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.buildifier == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'buildifier')
+    uses: ./.github/workflows/lint.buildifier.yaml
+
+  cesium:
+    name: Cesium
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.cesium == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: cesium
+      directory: cesium
+      full_sweep: *full
+      lint_inputs_moved: *go_lint
+      macos: *full
+      # The root suite runs in parts by test file over the shards.
+      shards: 5
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  ci-scripts:
+    name: CI scripts
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.ci_scripts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'ci-scripts')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: ci-scripts
+      coverage_module: .
+      directory: .github/scripts
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  client-cpp:
+    name: C++ client
+    needs: [changes, core-cross, core-image]
+    if:
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')) }}
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: client-cpp
+      directories: client/cpp client/clib
+      lint_inputs_moved: *cpp_lint
+      macos: *full
+      native_artifact: *cpp_native
+      targets: //client/cpp/... //client/clib/...
+      test_flags: --nocache_test_results
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.client_cpp == 'true') }}
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Runs when core-cross is skipped or fails, as only the rows of a full run other
+  # than Linux x64 need it. They then skip the tests that need a Core.
+  client-py:
+    name: Python client
+    needs: [changes, core-cross, core-image]
+    if:
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_py == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-py')) }}
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: client-py
+      coverage_module: synnax
+      directory: client/py
+      free_threaded: true
+      free_threaded_latest: *full
+      macos: *full
+      macos_intel: *full
+      native_artifact:
+        &native ${{ needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
+      type_check_dir: ./synnax ./examples ./tests
+      ubuntu_arm: *full
+      windows: *full
+      windows_arm: *full
+      windows_supported: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  client-py-lowest:
+    name: Python client (lowest)
+    needs: [changes, core-image]
+    if:
+      inputs.full || needs.changes.outputs.client_py == 'true' ||
+      needs.changes.outputs.core == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'client-py-lowest')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      core_image: ${{ needs.core-image.outputs.image }}
+      directory: client/py
+      lowest: true
+      type_check_dir: ./synnax ./examples ./tests
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Runs when core-cross is skipped or fails, as for the Python client.
+  client-ts:
+    name: TypeScript client
+    needs: [changes, core-cross, core-image]
+    if:
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_ts == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) }}
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: client-ts
+      directory: client/ts
+      examples_package: "@synnaxlabs/client-examples"
+      macos: *full
+      native_artifact: *native
+      node_lts: true
+      node_projects: client provided-core
+      package: client
+      packed: true
+      runtimes: true
+      ubuntu_arm: *full
+      webkit: *full
+      windows: *full
+      windows_arm: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  console:
+    name: Console
+    needs: [changes, core-image]
+    if:
+      inputs.full || needs.changes.outputs.console == 'true' ||
+      needs.changes.outputs.core == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'console')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: console
+      directory: console
+      package: console
+      shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
+      webkit: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  copyright:
+    name: Copyright
+    needs: changes
+    uses: ./.github/workflows/test.copyright.yaml
+
+  core:
+    name: Core
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.core == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: core
+      directory: core
+      full_sweep: *full
+      lint_inputs_moved: *go_lint
+      macos: *full
+      root_suites: ./cmd/purge ./cmd/service ./cmd/update
+      # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
+      shards: 6
+      warmed: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # Builds the Core once for each test platform, for the TLS tests and, in a full run,
+  # for the client tests on each platform but Linux x64, with the Freighter test server.
+  # A fork's run gets no license for the Core, so the merge queue runs the jobs that
+  # need it.
+  core-cross:
+    name: Core cross
+    needs: changes
+    if:
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-cross'))
+    uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      all_arches: *full
+      freighter: *full
+      linux_only: ${{ !inputs.full }}
+
+  core-image:
+    name: Core image
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.core_image == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-image')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.docker.yaml
+    with:
+      module: core
+      repository: ghcr.io/synnaxlabs/synnax
+      unused_by_forks: true
+      prebuilt: true
+      # The binary build sits on the merge-queue critical path, so merge groups use a
+      # build bot. Pull requests keep the free hosted runner.
+      runner:
+        ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest'
+        }}
+
+  # Pull requests only: a merge group's change already ran it, and a full run has no
+  # base to compare against. OK does not wait for it, so a regression shows red and
+  # blocks no merge. The bench/accepted label turns a regression into a warning. It runs
+  # without a Core when the PR builds no Core image.
+  cpp-bench:
+    name: C++ benchmarks
+    needs: [changes, core-image]
+    if:
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result ==
+      'success' && (needs.changes.outputs.cpp_bench == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench')) }}
+    # The job reads the labels of the pull request and pulls the Core image.
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+      core_image: ${{ needs.core-image.outputs.image }}
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Pull requests only, and OK does not wait for it, as for the C++ benchmarks. The
+  # bench/accepted label turns a regression into a warning.
+  go-bench:
+    name: Go benchmarks
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.go_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'go-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+
+  # Fails on a Go function that no main package or test of any module reaches.
+  dead-code-go:
+    name: Dead code (Go)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-go')
+    runs-on: ubuntu-latest
+    env:
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      GOPROXY: https://proxy.golang.org|direct
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The check compiles only deadcode, and the modules download faster than a cache
+      # restores.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: x/go/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        run: |
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
+      - name: Check for new Go functions that nothing reaches
+        run: uv run --project scripts scripts/check_dead_code_go.py
+
+  # Fails on dead Python code that vulture finds with high confidence, unless
+  # .github/dead-code-py.json lists it, and on a listed finding that is gone.
+  dead-code-py:
+    name: Dead code (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
+      - name: Check for new dead Python code
+        run: uv run --project scripts scripts/check_dead_code_py.py
+
+  # Fails a pull request that adds a runtime or development dependency with a high or
+  # critical advisory. A merge group has no diff to review, so the job skips it. The
+  # dependency graph does not cover Bazel, so security.yaml audits the C++ dependencies.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development
+
+  desktop-shell:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
+    name: Desktop shell (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude:
+          - os:
+              ${{ !inputs.full && needs.changes.outputs.console_fips != 'true' &&
+              'windows-latest' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The Ubuntu mirror once sent these packages so slowly that the job ran out of
+      # time. A key is immutable, so the date lets main replace the cache each day.
+      - name: Key the apt package cache
+        id: apt-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "prefix=desktop-shell-apt-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt package cache
+        id: apt-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
+      - name: Install the GTK and WebKit libraries
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.cache/apt-archives
+          find ~/.cache/apt-archives -name '*.deb' \
+            -exec sudo cp -t /var/cache/apt/archives {} +
+          .github/scripts/apt_install.sh libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev
+
+      # Only main saves. A save on any other branch helps only reruns of that branch.
+      - name: Collect the apt packages for the cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        run: |
+          .github/scripts/apt_lock_retry.sh sudo apt-get autoclean -y
+          rm -rf ~/.cache/apt-archives
+          mkdir -p ~/.cache/apt-archives
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
+            -exec cp -t ~/.cache/apt-archives {} +
+
+      - name: Save the apt package cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: console/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-desktop-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          components: llvm-tools-preview
+          rust-src-dir: console/src-tauri
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-llvm-cov@0.9.4
+
+      - name: Create an empty frontend
+        # The Tauri context embeds the frontend directory, so it must exist.
+        shell: bash
+        run: mkdir -p console/dist && touch console/dist/index.html
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        working-directory: console/src-tauri
+        run: cargo fmt --check
+
+      - name: Download the crates
+        working-directory: console/src-tauri
+        run: cargo fetch --locked
+
+      - name: Lint
+        working-directory: console/src-tauri
+        run: cargo clippy --all-targets --features desktop --locked -- -D warnings
+
+      - name: Test
+        working-directory: console/src-tauri
+        run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: console/src-tauri/lcov.info
+          flags: desktop-shell
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  desktop-shell-audit:
+    name: Desktop shell audit
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.tauri_deps == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell-audit')
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [console, manager]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-audit@0.23.0
+
+      - name: Audit
+        working-directory: ${{ matrix.package }}/src-tauri
+        run: cargo audit
+
+      - name: Refuse ring and AWS-LC in the Console
+        # The Console takes its cryptography from the OpenSSL FIPS module. Tests can use
+        # another library.
+        if: matrix.package == 'console'
+        working-directory: console/src-tauri
+        run: |
+          TREE=$(cargo tree --locked --target all --all-features \
+            --edges normal,build --prefix none)
+          if grep -E '^(ring|aws-lc-[a-z-]+) ' <<< "$TREE"; then
+            echo "::error::The Console build has cryptography outside of its FIPS module." \
+              "Find what adds it with: cargo tree --target all --edges normal,build -i <crate>"
+            exit 1
+          fi
+
+  docs:
+    name: Docs
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.docs == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'docs')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: docs
+      directory: site/docs
+      macos: *full
+      package: docs
+      webkit: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  docs-site:
+    name: Docs site
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.docs == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'docs-site')
+    uses: ./.github/workflows/test.docs.yaml
+    with:
+      strict: *full
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  drift:
+    name: Drift
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.drift == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'drift')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: drift
+      directory: drift
+      macos: *full
+      package: drift
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  driver:
+    name: Driver
+    needs: [changes, core-cross, core-image]
+    if:
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.driver == 'true' || ((github.event_name != 'pull_request' ||
+      github.base_ref != 'main') && needs.changes.outputs.core == 'true') ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver')) }}
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: driver
+      directories: driver
+      lint_inputs_moved: *cpp_lint
+      macos: *full
+      native_artifact: *cpp_native
+      targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
+      test_flags: --spawn_strategy=local --local_test_jobs=1
+      test_tags: -hardware
+      vcan: true
+      windows:
+        ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name
+        != 'pull_request' || github.base_ref != 'main')) }}
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # The Driver suites whose code runs on more than one thread also run under TSan. Bazel
+  # caches no suite that needs the Core, so the list leaves out those that add only a
+  # protocol to the shared read and write tasks and showed no race. It also leaves out
+  # the Arc and OPC UA suites: TSan cannot follow the prebuilt wasmtime, and reports the
+  # event loop of open62541. The GCC TSan runtime on the build bots aborts on the
+  # kernel's address randomization, so the tests run with it off. They run one at a
+  # time, as in the Driver job.
+  driver-tsan:
+    name: Driver (TSan)
+    needs: [changes, core-image]
+    if:
+      inputs.full || needs.changes.outputs.driver == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver-tsan')
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      core_image: ${{ needs.core-image.outputs.image }}
+      lint_inputs_moved: *cpp_lint
+      sanitizers: false
+      targets: >-
+        //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
+        //driver/arc:blocked_test //driver/bus:write_task_test //driver/bypass/...
+        //driver/can/... //driver/common:common_test //driver/ethercat/...
+        //driver/http:read_task_fixture_test //driver/http/processor/...
+        //driver/journal/... //driver/labjack/device/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/... //driver/modbus:io_test
+        //driver/modbus:rtu_test //driver/modbus/device/... //driver/ni:ni_test
+        //driver/outbox/... //driver/pipeline/... //driver/rack/status:status_test
+        //driver/rack:outbox_test //driver/serial:port_test
+        //driver/serial:read_task_test //driver/serial:write_task_test
+        //driver/spool/... //driver/task/... //driver/tcp:tasks_test
+        //driver/transport/... //driver/udp:tasks_test //driver/websocket:tasks_test
+        //driver/websocket:websocket_test
+      test_flags: --config=tsan-no-aslr --local_test_jobs=1
+      test_tags: -hardware
+      vcan: true
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  eslint-config:
+    name: ESLint config
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.eslint_config == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'eslint-config')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: eslint-config
+      directory: configs/eslint
+      package: eslint-config
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Fails on the exported identifiers no other package uses that the change adds, and
+  # on every one of a module and usage that .github/exports-go.json gates, for macOS,
+  # Linux, and Windows. It checks each changed module and each module that depends on
+  # one. It counts the module of each entry in .github/exports-go/ as changed, so the
+  # change that adds its caller fails on the entry. Check - Go exports reports every
+  # finding each night.
+  exports-go:
+    name: Exports (Go)
+    needs: changes
+    if:
+      ${{ !inputs.full && (needs.changes.outputs.exports_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'exports-go')) }}
+    runs-on: ubuntu-latest
+    env:
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      GOPROXY: https://proxy.golang.org|direct
+      MODULES: >-
+        alamos/go arc/go cesium core freighter/go freighter/integration gorp oracle x/go
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Select the changed modules and their dependents
+        id: modules
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
+          # shellcheck disable=SC2086
+          affected=$(printf '%s\n%s\n' "$changed" "$pending" |
+            python3 .github/scripts/go_affected.py $MODULES | xargs)
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
+            affected=$MODULES
+          fi
+          echo "affected=$affected" >> "$GITHUB_OUTPUT"
+          echo "Modules to check: ${affected:-none}"
+
+      - name: Check out the base
+        if: steps.modules.outputs.affected != ''
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+          # The check reads only Go code, so the base takes no LFS download.
+          GIT_LFS_SKIP_SMUDGE: 1
+        run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+
+      # The check compiles nothing, and the modules download faster than a cache
+      # restores.
+      - name: Set up Go
+        if: steps.modules.outputs.affected != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: x/go/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        if: steps.modules.outputs.affected != ''
+        run: |
+          # shellcheck disable=SC2086
+          .github/scripts/go_mod_download.sh $MODULES
+
+      - name: Build the check
+        if: steps.modules.outputs.affected != ''
+        working-directory: x/go
+        run: go build -o "$RUNNER_TEMP/exports" ./cmd/exports
+
+      - name: Check for new exported identifiers no other package uses
+        if: steps.modules.outputs.affected != ''
+        env:
+          AFFECTED: ${{ steps.modules.outputs.affected }}
+        run: |
+          set +e
+          # shellcheck disable=SC2086
+          "$RUNNER_TEMP/exports" -base "$RUNNER_TEMP/base" \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
+            > "$RUNNER_TEMP/findings.txt"
+          status=$?
+          set -e
+          if [ "$status" -eq 1 ]; then
+            sed -E 's/^([^:]+):([0-9]+): (.*)$/::error file=\1,line=\2::\3/' \
+              "$RUNNER_TEMP/findings.txt"
+            {
+              echo "## New or gated exported Go identifiers no other package uses"
+              echo
+              echo "Unexport each one, or move a helper that other packages' tests"
+              echo "need into a \`testutil\` package."
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/findings.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+  exports-py:
+    name: Exports (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.exports_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'exports-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
+      - name: Check names that are public without need
+        run: uv run --project scripts scripts/check_exports_py.py
+
+  # Fails on any Python suppression in the repository: `# type: ignore`, `# noqa`,
+  # `# pyright: ignore`, `cast` calls, and `TYPE_CHECKING`.
+  suppressions-py:
+    name: Suppressions (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'suppressions-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
+      - name: Check for Python suppressions
+        run: uv run --project scripts scripts/check_suppressions_py.py
+
+  # Fails on a release note in site/docs/src/releases/next with bad front matter.
+  release-notes:
+    name: Release notes
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.release_notes == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the release notes
+        run: python3 scripts/release_notes.py check
+
+  format:
+    name: Format
+    needs: changes
+    uses: ./.github/workflows/test.format.yaml
+
+  freighter-cpp:
+    name: Freighter (C++)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.freighter_cpp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-cpp')
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      clang_tidy: true
+      coverage_flag: freighter-cpp
+      directories: freighter/cpp
+      lint_inputs_moved: *cpp_lint
+      macos: *full
+      targets: //freighter/cpp/...
+      windows: &windows ${{ github.event_name != 'merge_group' }}
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  freighter-go:
+    name: Freighter (Go)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.freighter_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: freighter-go
+      directory: freighter/go
+      lint_inputs_moved: *go_lint
+      macos: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  freighter-image:
+    name: Freighter image
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.freighter_image == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-image')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.docker.yaml
+    with:
+      module: freighter/integration
+      repository: ghcr.io/synnaxlabs/freighter-go-integration
+
+  freighter-integration:
+    name: Freighter (integration)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: freighter-integration
+      directory: freighter/integration
+      lint_inputs_moved: *go_lint
+      macos: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # Runs when core-cross is skipped or fails, as for the Python client.
+  freighter-py:
+    name: Freighter (Python)
+    needs: [changes, core-cross, freighter-image]
+    if:
+      ${{ !cancelled() && needs.freighter-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.freighter_py == 'true' ||
+      needs.changes.outputs.freighter_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')) }}
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: freighter-py
+      coverage_module: freighter
+      directory: freighter/py
+      free_threaded: true
+      free_threaded_latest: *full
+      freighter_image: ${{ needs.freighter-image.outputs.image }}
+      macos: *full
+      native_artifact: *native
+      ubuntu_arm: *full
+      windows: *full
+      windows_arm: *full
+      windows_supported: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  freighter-py-lowest:
+    name: Freighter (Python, lowest)
+    needs: [changes, freighter-image]
+    if:
+      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      needs.changes.outputs.freighter_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py-lowest')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: freighter/py
+      freighter_image: ${{ needs.freighter-image.outputs.image }}
+      lowest: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  freighter-ts:
+    name: Freighter (TypeScript)
+    needs: [changes, freighter-image]
+    if:
+      inputs.full || needs.changes.outputs.freighter_ts == 'true' ||
+      needs.changes.outputs.freighter_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-ts')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: freighter-ts
+      directory: freighter/ts
+      freighter_image: ${{ needs.freighter-image.outputs.image }}
+      node_lts: true
+      package: freighter
+      packed: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  gorp:
+    name: Gorp
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.gorp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: gorp
+      directory: gorp
+      lint_inputs_moved: *go_lint
+      macos: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # A merge group that changes only unit tests skips integration. A merge group tests on
+  # Ubuntu alone, as Windows runners cost about twice as much. A full run adds Windows.
+  integration:
+    name: Integration
+    needs: changes
+    if:
+      inputs.full || (github.event_name == 'merge_group' &&
+      needs.changes.outputs.spec_only != 'true' || inputs.integration) &&
+      (needs.changes.outputs.integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'integration'))
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      packages: write
+    uses: ./.github/workflows/test.integration.yaml
+    with:
+      ubuntu: true
+      windows: *full
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      PAGERDUTY_API_KEY: ${{ secrets.PAGERDUTY_API_KEY }}
+      PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  knip:
+    name: Knip
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.knip == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'knip')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Build the Vite plugin
+        # Knip loads each Vite configuration, and they import the built plugin.
+        run: pnpm turbo build --filter @synnaxlabs/vite-plugin
+
+      - name: Check unused code
+        run: pnpm knip
+
+      - name: Check exports that only their own module's specs use
+        run: python3 scripts/check_exports_ts.py
+
+  lint-integration:
+    name: Integration lint
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.lint_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'lint-integration')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: integration
+      coverage_module: framework
+      directory: integration
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  lyra:
+    name: Lyra
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.lyra == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'lyra')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: lyra
+      directory: lyra
+      macos: *full
+      package: lyra
+      webkit: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  manager:
+    name: Core management tool
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: manager
+      directory: manager
+      macos: *full
+      package: manager
+      webkit: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Most of this code is for one system, so each change compiles on both.
+  manager-shell:
+    name: Core management tool shell (${{ matrix.os }})
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager_shell == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager-shell')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          components: llvm-tools-preview
+          rust-src-dir: manager/src-tauri
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-llvm-cov@0.9.2
+
+      - name: Create an empty frontend
+        # The Tauri context embeds the frontend directory, so it must exist.
+        shell: bash
+        run: mkdir -p manager/dist && touch manager/dist/index.html
+
+      - name: Check formatting
+        if: runner.os == 'macOS'
+        working-directory: manager/src-tauri
+        run: cargo fmt --check
+
+      - name: Download the crates
+        working-directory: manager/src-tauri
+        run: cargo fetch --locked
+
+      - name: Lint
+        working-directory: manager/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        working-directory: manager/src-tauri
+        run: cargo llvm-cov --lcov --output-path lcov.info
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: manager/src-tauri/lcov.info
+          flags: manager-shell
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  openssl-fips:
+    name: OpenSSL FIPS module
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.openssl_fips == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'openssl-fips')
+    uses: ./.github/workflows/build.openssl-fips.yaml
+
+  oracle:
+    name: Oracle
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.oracle == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: oracle
+      directory: oracle
+      install_antlr4: true
+      install_buf: true
+      install_pnpm: true
+      lint_inputs_moved: *go_lint
+      macos: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  oracle-check:
+    name: Oracle codegen
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.oracle_check == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'oracle-check')
+    uses: ./.github/workflows/check.oracle.yaml
+
+  oracle-language:
+    name: Oracle language
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.oracle_language == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'oracle-language')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: oracle/lsp/extensions/vscode
+      lint: false
+      macos: *full
+      package: oracle-language
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  pluto:
+    name: Pluto
+    needs: [changes, core-image]
+    if:
+      inputs.full || needs.changes.outputs.pluto == 'true' || needs.changes.outputs.core
+      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      # The bench calls Node APIs, so it fails when a browser project runs benches.
+      bench: src/telem/aether/remote.bench.ts
+      browsers: true
+      core_image: ${{ needs.core-image.outputs.image }}
+      coverage_flag: pluto
+      directory: pluto
+      package: pluto
+      shards: 2
+      webkit: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  portal:
+    name: Portal
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.portal == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'portal')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: portal
+      directory: site/portal
+      macos: *full
+      package: portal
+      webkit: *full
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  portal-site:
+    name: Portal build
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.portal == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'portal-site')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.site.yaml
+    with:
+      site: portal
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  protobuf:
+    name: Protobuf
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.protobuf == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'protobuf')
+    uses: ./.github/workflows/test.protobuf.yaml
+
+  py-packages:
+    name: Python packages
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.py_packages == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
+    uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
+
+  # Reads PyPI, so it runs only nightly and when a floor changes, and an outage skips it
+  # with a warning.
+  spec0-py:
+    name: SPEC 0 floors (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.spec0_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check the floors against the SPEC 0 window
+        run: uv run --project .github/scripts .github/scripts/check_spec0_py.py
+
+  scripts:
+    name: Scripts
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.scripts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'scripts')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: scripts
+      coverage_module: .
+      directory: scripts
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  runners:
+    name: Runners
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.runners == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'runners')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: runners
+      coverage_module: .
+      directory: scripts/runners
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  site-common:
+    name: Site common
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.site_common == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'site-common')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: site-common
+      directory: site/common
+      macos: *full
+      package: site-common
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  soem:
+    name: SOEM
+    needs: changes
+    # SOEM tests run only on macOS, so only a full run starts the job.
+    if: inputs.full
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      lint_inputs_moved: *cpp_lint
+      macos: true
+      sanitizers: false
+      targets: //vendor/soem:all
+      ubuntu: false
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Checks the spelling of the lines that the change adds. An unknown word that is real
+  # goes in cspell-words.txt.
+  spelling:
+    name: Spelling
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Check spelling
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: python3 .github/scripts/check_spelling.py "$BASE"
+
+  studio:
+    name: Studio
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.studio == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'studio')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: studio
+      package: studio
+      test: false
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  stylelint:
+    name: Stylelint
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.stylelint == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'stylelint')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Lint the styles of every package
+        # The rules read the code of every package, so a change to one can break the
+        # lint of another whose own job does not run.
+        run: >-
+          pnpm --filter "./lyra" --filter "./pluto" --filter "./console" --filter
+          "./manager" --filter "./site/*" exec stylelint "src/**/*.{css,astro}"
+          --allow-empty-input
+
+  stylelint-config:
+    name: Stylelint config
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.stylelint_config == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'stylelint-config')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: configs/stylelint
+      package: stylelint-config
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  tls:
+    name: TLS
+    needs: [changes, core-cross]
+    if:
+      inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'tls')
+    uses: ./.github/workflows/test.tls.yaml
+    with:
+      artifact: ${{ needs.core-cross.outputs.artifact }}
+      full: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  vite-plugin:
+    name: Vite plugin
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.vite_plugin == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'vite-plugin')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: vite-plugin
+      directory: configs/vite
+      macos: *full
+      package: vite-plugin
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  macos-installer:
+    name: macOS installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.macos_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
+    uses: ./.github/workflows/test.macos-installer.yaml
+
+  console-installer:
+    name: Console installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.console_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'console-installer')
+    uses: ./.github/workflows/test.console-installer.yaml
+
+  windows-installer:
+    name: Windows installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.windows_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'windows-installer')
+    uses: ./.github/workflows/test.windows-installer.yaml
+
+  www:
+    name: Website
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.www == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'www')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: www
+      directory: site/www
+      macos: *full
+      package: www
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  www-site:
+    name: Website build
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.www == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'www-site')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.site.yaml
+    with:
+      site: www
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  x-cpp:
+    name: X (C++)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.x_cpp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-cpp')
+    uses: ./.github/workflows/test.cpp.yaml
+    with:
+      clang_tidy: true
+      coverage_flag: x-cpp
+      directories: x/cpp
+      lint_inputs_moved: *cpp_lint
+      macos: *full
+      targets: //x/cpp/...
+      windows: *windows
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  x-go:
+    name: X (Go)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.x_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/test.go.yaml
+    with:
+      coverage_flag: x-go
+      directory: x/go
+      lint_inputs_moved: *go_lint
+      macos: *full
+      shards: 2
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  x-py:
+    name: X (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.x_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-py')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      coverage_flag: x-py
+      coverage_module: x
+      directory: x/py
+      free_threaded: true
+      free_threaded_latest: *full
+      macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
+      windows: *full
+      windows_arm: *full
+      windows_supported: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  x-py-lowest:
+    name: X (Python, lowest)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.x_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-py-lowest')
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: x/py
+      lowest: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  x-ts:
+    name: X (TypeScript)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.x_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-ts')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      coverage_flag: x-ts
+      directory: x/ts
+      macos: *full
+      node_lts: true
+      package: x
+      packed: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # A merge group cancels its run on the first failed job. The cancel frees the runners
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
+  fail-fast:
+    name: Fail fast
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+    # It lasts as long as the run, which can wait for the groups ahead. A GitHub-hosted
+    # job runs at most 360.
+    timeout-minutes: 360
+    steps:
+      # GraphQL filters the jobs by conclusion, and its budget is apart from the REST
+      # budget that every job of the repository shares.
+      - name: Cancel the run when a job fails
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # The check suite keeps the check runs of earlier attempts, so the job reads
+          # only the check runs that this attempt started or ended.
+          since=""
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            attempt="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            attempt="$attempt/attempts/$GITHUB_RUN_ATTEMPT"
+            until since=$(gh api "$attempt" --jq .run_started_at); do sleep 90; done
+          fi
+          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
+          query='query($url: URI!) {
+            resource(url: $url) { ... on WorkflowRun { checkSuite {
+              failed: checkRuns(first: 100, filterBy: {checkType: LATEST,
+                conclusions: [FAILURE, TIMED_OUT, CANCELLED]}) {
+                nodes { name completedAt }
+              }
+              ok: checkRuns(first: 1, filterBy: {checkType: LATEST, checkName: "OK"}) {
+                nodes { status startedAt }
+              }
+            } } }
+          }'
+          while true; do
+            # The next poll retries a failed call, or a run GraphQL does not show yet.
+            if ! suite=$(gh api graphql -f url="$url" -f query="$query" \
+              --jq .data.resource.checkSuite) ||
+              ! jq -e '.failed.nodes and .ok.nodes' <<< "$suite" > /dev/null; then
+              sleep 90
+              continue
+            fi
+            failed=$(jq -r --arg since "$since" '.failed.nodes[]
+              | select(.completedAt >= $since) | .name' <<< "$suite")
+            if [ -n "$failed" ]; then
+              echo "$failed"
+              echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
+                gh api -X POST "$rerun/dispatches" \
+                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
+              gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
+              exit 1
+            fi
+            # OK starts only after every other job finished.
+            jq -e --arg since "$since" '.ok.nodes[] | select(.startedAt >= $since
+              and (.status == "IN_PROGRESS" or .status == "COMPLETED"))' \
+              <<< "$suite" > /dev/null && exit 0
+            sleep 90
+          done
+
+  # GitHub skips a job whose dependency failed or was skipped, so always() makes this
+  # one run and report. A skipped job passed: the changes job left it out on purpose.
+  ok:
+    name: OK
+    if: always()
+    needs:
+      - actionlint
+      - alamos-go
+      - alamos-py
+      - alamos-py-lowest
+      - alamos-ts
+      - arc-cpp
+      - arc-go
+      - arc-ts
+      - buildifier
+      - cesium
+      - changes
+      - ci-scripts
+      - client-cpp
+      - client-py
+      - client-py-lowest
+      - client-ts
+      - console
+      - console-installer
+      - copyright
+      - core
+      - core-cross
+      - core-image
+      - dead-code-go
+      - dead-code-py
+      - dependency-review
+      - desktop-shell
+      - desktop-shell-audit
+      - docs
+      - docs-site
+      - drift
+      - driver
+      - driver-tsan
+      - eslint-config
+      - exports-go
+      - exports-py
+      - format
+      - freighter-cpp
+      - freighter-go
+      - freighter-image
+      - freighter-integration
+      - freighter-py
+      - freighter-py-lowest
+      - freighter-ts
+      - gorp
+      - integration
+      - knip
+      - lint-integration
+      - lyra
+      - macos-installer
+      - manager
+      - manager-shell
+      - openssl-fips
+      - oracle
+      - oracle-check
+      - oracle-language
+      - pluto
+      - portal
+      - portal-site
+      - protobuf
+      - py-packages
+      - release-notes
+      - scripts
+      - runners
+      - site-common
+      - soem
+      - spelling
+      - spec0-py
+      - studio
+      - stylelint
+      - stylelint-config
+      - suppressions-py
+      - tls
+      - vite-plugin
+      - windows-installer
+      - www
+      - www-site
+      - x-cpp
+      - x-go
+      - x-py
+      - x-py-lowest
+      - x-ts
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
+    timeout-minutes: 10
+    steps:
+      - name: Fail on a failed or cancelled job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e '[.[].result] | all(. == "success" or . == "skipped")' \
+            <<< "$RESULTS" > /dev/null
+
+      # The changes job of the next push to the pull request reads this record.
+      - name: Write the green run record
+        if: needs.changes.outputs.green != ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "$HEAD" > "$RUNNER_TEMP/green"
+
+      # A lost record costs one full run, so a failed upload does not fail the gate.
+      - name: Upload the green run record
+        if: needs.changes.outputs.green != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.changes.outputs.green }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
+
+  # codecov.yaml holds the Codecov statuses until this job, so they count every upload.
+  # OK ends after every job that uploads. A cancelled run sends none, because its next
+  # run will. The send needs a token, so a fork gets no Codecov status. A failed send,
+  # or a run with no upload, leaves a warning and does not fail the run.
+  coverage:
+    name: Coverage
+    needs: ok
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    steps:
+      - name: Checkout the curl settings
+        id: sparse-checkout
+        if: env.CODECOV_TOKEN != ''
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Checkout the curl settings (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Checkout the curl settings (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Send the Codecov statuses
+        if: env.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: false
+          run_command: send-notifications
+
+  # GitHub sends no event to the default branch for a failed run of a pull request.
+  # A held head waits for a person, so it is no work for the shepherd.
+  shepherd:
+    name: Wake the shepherd
+    needs: [changes, ok]
+    if:
+      ${{ failure() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Agent - Shepherd
+        env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # A bot's pull request gets its review request only once CI passes, so a pass starts
+  # Check - Review again. Dependabot gets a token that cannot dispatch, so Relay - Sweep
+  # starts it for Dependabot. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of OK.
+  review:
+    name: Relay the pass
+    needs: ok
+    if:
+      ${{ !cancelled() && needs.ok.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"

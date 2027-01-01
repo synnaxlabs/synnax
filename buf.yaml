@@ -1,0 +1,31 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+version: v2
+modules:
+  - includes:
+      - core
+      - freighter/go
+      - freighter/integration
+      - x/go
+      - arc/go
+lint:
+  # The Sparkplug B schema is vendored from Eclipse Tahu and keeps its names.
+  ignore:
+    - core/pkg/service/mqtt/sparkplug/pb
+  use:
+    - STANDARD
+  except:
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - PACKAGE_DIRECTORY_MATCH
+    - PACKAGE_VERSION_SUFFIX
+    - ENUM_VALUE_PREFIX
+    - ENUM_ZERO_VALUE_SUFFIX

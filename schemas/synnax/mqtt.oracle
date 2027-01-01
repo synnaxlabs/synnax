@@ -1,0 +1,643 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/icd"
+import "schemas/synnax/mqtt_broker"
+import "schemas/synnax/scale"
+import "schemas/synnax/task"
+import "schemas/x/control"
+import "schemas/x/payload"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/mqtt"
+@py output "client/py/synnax/mqtt"
+@ts output "client/ts/src/mqtt"
+
+QoS enum {
+    at_most_once  = "at_most_once" {
+        @doc value "is level 0, which delivers a message at most once."
+    }
+    at_least_once = "at_least_once" {
+        @doc value "is level 1, which delivers a message at least once."
+    }
+    exactly_once  = "exactly_once" {
+        @doc value "is level 2, which delivers a message exactly once."
+    }
+
+    @doc value """
+        is the MQTT quality of service of a subscription or a publish: level 0, 1, or 2.
+    """
+}
+
+SparkplugDataType enum {
+    int8      = "int8" {
+        @doc value "is a signed 8-bit integer."
+    }
+    int16     = "int16" {
+        @doc value "is a signed 16-bit integer."
+    }
+    int32     = "int32" {
+        @doc value "is a signed 32-bit integer."
+    }
+    int64     = "int64" {
+        @doc value "is a signed 64-bit integer."
+    }
+    uint8     = "uint8" {
+        @doc value "is an unsigned 8-bit integer."
+    }
+    uint16    = "uint16" {
+        @doc value "is an unsigned 16-bit integer."
+    }
+    uint32    = "uint32" {
+        @doc value "is an unsigned 32-bit integer."
+    }
+    uint64    = "uint64" {
+        @doc value "is an unsigned 64-bit integer."
+    }
+    float     = "float" {
+        @doc value "is a 32-bit floating point number."
+    }
+    double    = "double" {
+        @doc value "is a 64-bit floating point number."
+    }
+    boolean   = "boolean" {
+        @doc value "is a true or false value."
+    }
+    string    = "string" {
+        @doc value "is a string."
+    }
+    date_time = "date_time" {
+        @doc value "is a point in time, as milliseconds since the Unix epoch."
+    }
+
+    @doc value "is the Sparkplug B data type of a tag."
+}
+
+BaseReadEntry struct {
+    key      string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the entry is excluded from the task."
+    }
+
+    @doc value  "carries the fields every read entry shares."
+    @go marshal
+}
+
+InlineEntry struct extends BaseReadEntry {
+    at               uint32 = 0 {
+        @doc value "is the index of the entry in the entries of its config."
+    }
+    topic            string = "" {
+        @doc value "is the topic to subscribe to."
+    }
+    qos              QoS = at_most_once {
+        @doc value "is the quality of service of the subscription."
+    }
+    retained_ignored bool = false {
+        @doc value "is true when the task drops the retained message on subscribe."
+    }
+    fields           ReadField[] = [] {
+        @doc value "are the fields of the entry."
+    }
+    index            string = "" {
+        @doc value "is the key of the index field. Empty for arrival timing."
+    }
+
+    @doc value "is a plain entry from before ICDs, which held its fields inline."
+    @py omit
+    @ts omit
+}
+
+InlineRead struct {
+    entries InlineEntry[] = [] {
+        @doc value "are the plain entries that hold their fields inline."
+    }
+
+    @doc value "holds the plain entries of a read config from before ICDs."
+    @py omit
+    @ts omit
+}
+
+ReadEntry union on type extends BaseReadEntry {
+    plain {
+        topic            string = "" {
+            @doc value "is the topic to subscribe to. It holds no wildcards."
+        }
+        qos              QoS = at_most_once {
+            @doc value "is the quality of service of the subscription."
+        }
+        retained_ignored bool = false {
+            @doc value """
+                is true when the task drops the retained message that the broker sends
+                on subscribe.
+            """
+        }
+        icd              icd.Key           {
+            @doc value     "is the key of the ICD that holds the messages of the topic."
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        messages         icd.ReadMessage[] = [] {
+            @doc value """
+                are the messages the topic carries. Each payload is read as the message
+                whose match rule it meets.
+            """
+        }
+
+        @doc value "reads the JSON payloads of one topic as the messages of an ICD."
+    }
+    sparkplug {
+        group     string = "" {
+            @doc value "is the Sparkplug group ID of the edge node."
+        }
+        edge_node string = "" {
+            @doc value "is the Sparkplug edge node ID."
+        }
+        device    string = "" {
+            @doc value "is the Sparkplug device ID. Empty for a tag of the edge node."
+        }
+        tag       string = "" {
+            @doc value "is the name of the tag."
+        }
+        channel   channel.Key = 0 {
+            @doc value     "is the Synnax channel the tag value is written to."
+            @ref direction write
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        name      string = "" {
+            @doc value "is the human-readable name of the channel."
+        }
+        data_type telem.DataType?    {
+            @doc value """
+                is the data type of the values of the tag. Absent takes the type of the
+                channel that the entry holds, or float64 for a new channel. With a
+                scale, a new channel is a float64.
+            """
+            @ts type   "string"
+        }
+        scale     scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw       scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
+
+        @doc value "reads one Sparkplug B tag."
+    }
+
+    @doc value  """
+        is a single source of an MQTT read task. The type field selects a plain topic
+        with a JSON payload or a Sparkplug B tag.
+    """
+    @go marshal
+}
+
+ReadConfig struct extends task.PersistConfig {
+    device  mqtt_broker.Key? {
+        @doc value     "is the key of the MQTT broker to read from, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    entries ReadEntry[]      {
+        @doc value "contains the topics and tags to read."
+    }
+    inline  InlineRead?      {
+        @doc value  """
+            holds the plain entries of a config from before ICDs. A write moves their
+            fields into a new ICD, adds the entries, and clears it.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
+    }
+
+    @doc value           """
+        configures an MQTT read task, which subscribes to topics and Sparkplug B tags on
+        a broker and writes their values to Synnax channels.
+    """
+    @go entry            "mqtt_read_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+BaseWriteTarget struct {
+    key      string = create {
+        @doc value "uniquely identifies the target within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the target is excluded from the task."
+    }
+
+    @doc value  "carries the fields every write target shares."
+    @go marshal
+}
+
+WriteCommand union on type {
+    none {
+        @doc value """
+            has no command channel. A deploy creates one with a default name and stores
+            its key in a channel command.
+        """
+    }
+    channel {
+        channel channel.Key {
+            @doc value     "is the Synnax channel whose writes trigger the command."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete restrict
+        }
+
+        @doc value "sends the writes to an existing channel as commands."
+    }
+    create {
+        name string {
+            @doc value """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
+        }
+
+        @doc value """
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
+        """
+    }
+
+    @doc value  "is the command channel of a Sparkplug B write target."
+    @go marshal
+}
+
+WriteTarget union on type extends BaseWriteTarget {
+    plain {
+        topic    string = "" {
+            @doc value "is the topic to publish to."
+        }
+        qos      QoS = at_least_once {
+            @doc value "is the quality of service of the publish."
+        }
+        retained bool = false {
+            @doc value "is true when the broker retains the published message."
+        }
+        icd      icd.Key          {
+            @doc value     "is the key of the ICD that holds the message."
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        message  icd.WriteMessage {
+            @doc value """
+                is the message the target publishes. A command on any bound channel
+                publishes one payload.
+            """
+        }
+
+        @doc value """
+            publishes the JSON, text, or binary payloads of one ICD message to one
+            topic.
+        """
+    }
+    sparkplug {
+        group     string = "" {
+            @doc value "is the Sparkplug group ID of the edge node."
+        }
+        edge_node string = "" {
+            @doc value "is the Sparkplug edge node ID."
+        }
+        device    string = "" {
+            @doc value "is the Sparkplug device ID. Empty for a tag of the edge node."
+        }
+        tag       string = "" {
+            @doc value "is the name of the tag to command."
+        }
+        tag_type  SparkplugDataType = double {
+            @doc value "is the Sparkplug B data type the command value is sent as."
+        }
+        command   WriteCommand = none {
+            @doc value "is the Synnax channel whose writes trigger the command."
+        }
+
+        @doc value "sends a Sparkplug B command for one tag."
+    }
+
+    @doc value  """
+        is a single destination of an MQTT write task. The type field selects a plain
+        topic that publishes an ICD message or a Sparkplug B tag command.
+    """
+    @go marshal
+}
+
+WriteConfig struct extends task.StartConfig {
+    device  mqtt_broker.Key? {
+        @doc value     "is the key of the MQTT broker to write to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    targets WriteTarget[]    {
+        @doc value "contains the topics and tags to write to."
+    }
+    inline  InlineWrite?     {
+        @doc value  """
+            holds the plain targets of a config from before ICDs. A write moves their
+            payloads into a new ICD, adds the targets, and clears it.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
+    }
+
+    @doc value           """
+        configures an MQTT write task, which publishes a message whenever a value is
+        written to the command channel of a target.
+    """
+    @go entry            "mqtt_write_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+ScanConfig struct extends task.ScanConfig {
+    @doc value  "configures an MQTT scan task."
+    @go entry   "mqtt_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+    @patch
+}
+
+EdgeCommand union on type {
+    none {
+        @doc value "rejects writes to the tag."
+    }
+    channel {
+        channel channel.Key {
+            @doc value     "is the Synnax channel that takes values written to the tag."
+            @ref direction write
+            @ref kind      use
+            @ref on_delete restrict
+        }
+
+        @doc value "writes values written to the tag to an existing channel."
+    }
+    create {
+        name string {
+            @doc value """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
+        }
+
+        @doc value """
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
+        """
+    }
+
+    @doc value  "is how an edge tag takes values written to it."
+    @go marshal
+}
+
+EdgeTag struct {
+    key      string = create {
+        @doc value "uniquely identifies the tag within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the tag is excluded from the task."
+    }
+    name     string = "" {
+        @doc value "is the Sparkplug B name of the tag."
+    }
+    channel  channel.Key = 0 {
+        @doc value     "is the Synnax channel whose value the tag publishes."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    tag_type SparkplugDataType = double {
+        @doc value "is the Sparkplug B data type the tag is published as."
+    }
+    command  EdgeCommand = none {
+        @doc value "is how the tag takes values written to it."
+    }
+
+    @doc value  "is a single tag published by a Sparkplug B edge node task."
+    @go marshal
+}
+
+EdgeConfig struct extends task.StartConfig {
+    device    mqtt_broker.Key?  {
+        @doc value     "is the key of the MQTT broker to publish to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    group     string = "" {
+        @doc value "is the Sparkplug group ID of the edge node."
+    }
+    edge_node string = "" {
+        @doc value "is the Sparkplug edge node ID."
+    }
+    authority control.Authority = 0 {
+        @doc value """
+            is the control authority, from 0 to 255, of the writes that inbound tag
+            commands make.
+        """
+    }
+    tags      EdgeTag[]         {
+        @doc value "contains the tags the edge node publishes."
+    }
+
+    @doc value           """
+        configures a Sparkplug B edge node task, which publishes Synnax channels as the
+        tags of one edge node and writes inbound tag commands to Synnax channels.
+    """
+    @go entry            "mqtt_sparkplug_edge_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+ReadField struct {
+    key         string = create {
+        @doc value "uniquely identifies the field within the entry."
+        @key
+    }
+    name        string = "" {
+        @doc value "is the human-readable field name."
+    }
+    disabled    bool = false {
+        @doc value "is true when the field is excluded from the task."
+    }
+    channel     channel.Key = 0 {
+        @doc value "is the Synnax channel the extracted value is written to."
+    }
+    pointer     payload.Pointer = "" {
+        @doc value """
+            is the JSON Pointer to the value within the payload. An empty pointer takes
+            the whole payload.
+        """
+    }
+    data_type   telem.DataType = "float64" {
+        @doc value "is the data type of the extracted value."
+    }
+    time_format payload.TimeFormat? {
+        @doc value """
+            is the encoding of the JSON value when the target channel holds timestamps.
+            Required for timestamp channels.
+        """
+    }
+    enum_values payload.EnumEntry[] {
+        @doc value "maps string labels in the payload to numeric channel values."
+    }
+
+    @doc value  "is a single value extracted from the JSON payload of a topic."
+    @go marshal
+    @py omit
+    @ts omit
+}
+
+ChannelField struct {
+    pointer     payload.Pointer = "" {
+        @doc value """
+            is the JSON Pointer where the channel value is placed in the payload. An
+            empty pointer sends the bare value as the entire payload, in which case the
+            target may not declare any additional fields.
+        """
+    }
+    json_type   payload.JSONType = number {
+        @doc value "is the JSON type the channel value is serialized as."
+    }
+    channel     channel.Key = 0 {
+        @doc value "is the Synnax command channel that triggers the publish."
+    }
+    name        string = "" {
+        @doc value "is the human-readable name of the command channel."
+    }
+    data_type   telem.DataType = "float64" {
+        @doc value "is the data type of the command channel."
+    }
+    time_format payload.TimeFormat? {
+        @doc value """
+            is the output encoding when the command channel holds timestamps. An unset
+            format is ISO 8601.
+        """
+    }
+    enum_values payload.EnumEntry[] {
+        @doc value """
+            maps numeric channel values to string labels. Only valid when json_type is
+            'string'.
+        """
+    }
+
+    @doc value  "is the command channel value placed into the payload of a target."
+    @go marshal
+    @py omit
+    @ts omit
+}
+
+BaseWriteField struct {
+    key     string = create {
+        @doc value "uniquely identifies the field within the target."
+        @key
+    }
+    pointer payload.Pointer = "" {
+        @doc value "is the JSON Pointer where the value is placed in the payload."
+    }
+
+    @doc value  "carries the fields every write payload field shares."
+    @go marshal
+    @py omit
+    @ts omit
+}
+
+WriteField union on type extends BaseWriteField {
+    static {
+        json_type payload.JSONType = number {
+            @doc value "is the JSON type the value is serialized as."
+        }
+        value     any              {
+            @doc value "is the fixed JSON value placed at the pointer."
+        }
+
+        @doc value "places a fixed value in the payload."
+    }
+    generated {
+        generator   payload.GeneratorType = uuid {
+            @doc value "is the generator that produces a fresh value per publish."
+        }
+        time_format payload.TimeFormat?   {
+            @doc value """
+                is the output encoding for timestamp generators. Defaults to iso8601.
+            """
+        }
+
+        @doc value "places a freshly generated UUID or timestamp in the payload."
+    }
+
+    @doc value  """
+        is an additional payload field on a plain write target. The type field selects
+        whether the value is fixed or generated per publish.
+    """
+    @go marshal
+    @py omit
+    @ts omit
+}
+
+InlineTarget struct extends BaseWriteTarget {
+    at       uint32 = 0 {
+        @doc value "is the index of the target in the targets of its config."
+    }
+    topic    string = "" {
+        @doc value "is the topic to publish to."
+    }
+    qos      QoS = at_least_once {
+        @doc value "is the quality of service of the publish."
+    }
+    retained bool = false {
+        @doc value "is true when the broker retains the published message."
+    }
+    channel  ChannelField = {} {
+        @doc value "is the command channel whose writes trigger the publish."
+    }
+    fields   WriteField[] = [] {
+        @doc value "are the static and generated fields of the payload."
+    }
+
+    @doc value "is a plain target from before ICDs, which held its payload inline."
+    @py omit
+    @ts omit
+}
+
+InlineWrite struct {
+    targets InlineTarget[] = [] {
+        @doc value "are the plain targets that hold their payloads inline."
+    }
+
+    @doc value "holds the plain targets of a write config from before ICDs."
+    @py omit
+    @ts omit
+}

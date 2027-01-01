@@ -1,0 +1,53 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "ranges",
+    hdrs = ["ranges.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//arc/cpp/program",
+        "//arc/cpp/runtime/node",
+        "//arc/cpp/stl",
+        "//arc/cpp/types",
+        "//client/cpp/color",
+        "//client/cpp/ranger",
+        "//driver/arc:reporter",
+        "//driver/arc/status",
+        "//driver/outbox",
+        "//x/cpp/color",
+        "//x/cpp/errors",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "ranges_test",
+    srcs = ["ranges_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":ranges",
+        "//arc/cpp/runtime/node",
+        "//arc/cpp/stl/testutil",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//driver/arc/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

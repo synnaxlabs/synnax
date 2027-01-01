@@ -1,0 +1,64 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage_test
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// holdLockEnv names a data directory. A copy of the suite started with it holds the
+// lock of that directory until its stdin closes, and runs no specs.
+const holdLockEnv = "STORAGE_SPEC_HOLD_LOCK"
+
+func TestMain(m *testing.M) {
+	if dir := os.Getenv(holdLockEnv); dir != "" {
+		err := holdLock(dir)
+		if err == nil {
+			os.Exit(0)
+		}
+		if _, printErr := fmt.Fprintln(os.Stderr, err); printErr != nil {
+			os.Exit(2)
+		}
+		os.Exit(1)
+	}
+	m.Run()
+}
+
+func holdLock(dir string) error {
+	lock, err := vfs.Default.Lock(filepath.Join(dir, "LOCK"))
+	if err != nil {
+		return err
+	}
+	if _, err = fmt.Fprintln(os.Stdout, "locked"); err != nil {
+		return err
+	}
+	if _, err = io.Copy(io.Discard, os.Stdin); err != nil {
+		return err
+	}
+	return lock.Close()
+}
+
+func TestStorage(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Storage Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

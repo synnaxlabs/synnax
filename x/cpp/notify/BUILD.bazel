@@ -1,0 +1,37 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "notify",
+    srcs = select({
+        "@platforms//os:linux": ["eventfd_notifier.cpp"],
+        "@platforms//os:macos": ["kqueue_notifier.cpp"],
+        "@platforms//os:windows": ["event_notifier.cpp"],
+        "//conditions:default": ["polling_notifier.cpp"],
+    }),
+    hdrs = ["notify.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "notify_test",
+    size = "small",
+    srcs = ["notify_test.cpp"],
+    deps = [
+        ":notify",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

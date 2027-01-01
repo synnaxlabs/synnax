@@ -1,0 +1,8 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/math",
+    "name": "ErrOverflow",
+    "caller": "sy-5707-g115-codecs"
+  }
+]

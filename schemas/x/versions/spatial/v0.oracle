@@ -1,0 +1,273 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+OuterLocation enum {
+    top    = "top" {
+        @doc value "is the top edge of the container."
+    }
+    right  = "right" {
+        @doc value "is the right edge of the container."
+    }
+    bottom = "bottom" {
+        @doc value "is the bottom edge of the container."
+    }
+    left   = "left" {
+        @doc value "is the left edge of the container."
+    }
+
+    @doc value """
+        is a position indicator for elements anchored to the outer edge of a container.
+        Used for orientation and positioning of UI elements.
+    """
+}
+
+XY struct {
+    x float64 {
+        @doc value "is the horizontal coordinate."
+    }
+    y float64 {
+        @doc value "is the vertical coordinate."
+    }
+
+    @doc value  """
+        is a 2D coordinate point with x and y values. Used for positioning elements in
+        two-dimensional space.
+    """
+    @go marshal
+}
+
+Dimensions struct {
+    width  float64 {
+        @doc value "is the width in pixels."
+    }
+    height float64 {
+        @doc value "is the height in pixels."
+    }
+
+    @doc value  "is a 2D size with width and height values."
+    @go marshal
+}
+
+Direction enum {
+    x = "x" {
+        @doc value "is the horizontal axis."
+    }
+    y = "y" {
+        @doc value "is the vertical axis."
+    }
+
+    @doc value "is a 2D axis direction."
+}
+
+XLocation enum {
+    left  = "left" {
+        @doc value "is the left edge of the container."
+    }
+    right = "right" {
+        @doc value "is the right edge of the container."
+    }
+
+    @doc value "is a horizontal-axis location at the left or right edge."
+}
+
+YLocation enum {
+    top    = "top" {
+        @doc value "is the top edge of the container."
+    }
+    bottom = "bottom" {
+        @doc value "is the bottom edge of the container."
+    }
+
+    @doc value "is a vertical-axis location at the top or bottom edge."
+}
+
+StickyUnit enum {
+    px      = "px" {
+        @doc value "measures the coordinate in pixels."
+    }
+    decimal = "decimal" {
+        @doc value "measures the coordinate as a decimal fraction of the container."
+    }
+
+    @doc value """
+        is the measurement unit for a sticky coordinate, either pixels or a decimal
+        fraction of the container.
+    """
+}
+
+CornerLocation struct {
+    x XLocation {
+        @doc value "is the horizontal anchor."
+    }
+    y YLocation {
+        @doc value "is the vertical anchor."
+    }
+
+    @doc value  "is an anchor corner for positioning."
+    @go marshal
+}
+
+StickyUnits struct {
+    x StickyUnit {
+        @doc value "is the horizontal unit."
+    }
+    y StickyUnit {
+        @doc value "is the vertical unit."
+    }
+
+    @doc value  "specifies the measurement units for sticky positioning."
+    @go marshal
+}
+
+StickyXY struct {
+    x     float64        {
+        @doc value "is the horizontal coordinate."
+    }
+    y     float64        {
+        @doc value "is the vertical coordinate."
+    }
+    root  CornerLocation = { x = XLocationLeft, y = YLocationTop } {
+        @doc value "is the anchor corner for the position."
+    }
+    units StickyUnits = { x = StickyUnitPx, y = StickyUnitPx } {
+        @doc value "is the unit specification for the coordinates."
+    }
+
+    @doc value  """
+        is a position that can be anchored to different corners of a container with
+        configurable units (pixels or decimal fractions).
+    """
+    @go marshal
+}
+
+Viewport struct {
+    zoom     float64 = 1 {
+        @doc value "is the zoom level where 1.0 equals 100%."
+    }
+    position XY      {
+        @doc value "is the (x, y) pan offset of the viewport."
+    }
+
+    @doc value  "is the camera state of a viewport."
+    @go marshal
+}
+
+Decimal = float64 {
+    @doc value    """
+        is a normalized value in [0, 1] expressed as a decimal fraction of a whole, such
+        as a container's extent.
+    """
+    @validate max 1
+    @validate min 0
+}
+
+Bounds struct<T extends numeric = float64> {
+    lower T {
+        @doc value "is the inclusive lower bound."
+    }
+    upper T {
+        @doc value "is the exclusive upper bound."
+    }
+
+    @doc value  """
+        is a closed-open interval [lower, upper) over an ordered numeric value space.
+        The TypeScript binding is generic over T so callers can express bounds over
+        either number or bigint values; other languages emit a concrete float64-based
+        type.
+    """
+    @go marshal
+}
+
+Endpoints struct {
+    lower float64 {
+        @doc value       "is the value at the start of the scale."
+        @validate finite
+    }
+    upper float64 {
+        @doc value       "is the value at the end of the scale."
+        @validate finite
+    }
+
+    @doc value  """
+        is the pair of values at the two ends of a display scale. Either may be the
+        greater, so a lower above upper draws the scale inverted.
+    """
+    @go marshal
+}
+
+ClosedBounds struct<T extends numeric = float64> {
+    lower T {
+        @doc value       "is the inclusive lower bound."
+        @go validate     lt upper
+        @validate finite
+    }
+    upper T {
+        @doc value       "is the inclusive upper bound."
+        @validate finite
+    }
+
+    @doc value  """
+        is a nonempty closed interval [lower, upper] over an ordered numeric value
+        space, such as the range of a hardware input. Validation refuses a lower that is
+        not below upper. The TypeScript binding is generic over T; other languages emit
+        a concrete float64-based type.
+    """
+    @go marshal
+}
+
+Location enum {
+    top    = "top" {
+        @doc value "is the top edge of the container."
+    }
+    right  = "right" {
+        @doc value "is the right edge of the container."
+    }
+    bottom = "bottom" {
+        @doc value "is the bottom edge of the container."
+    }
+    left   = "left" {
+        @doc value "is the left edge of the container."
+    }
+    center = "center" {
+        @doc value "is the center of the container."
+    }
+
+    @doc value """
+        is a position indicator covering the four outer edges of a container and its
+        center.
+    """
+}
+
+CenterLocation enum {
+    center = "center" {
+        @doc value "is the center of the container."
+    }
+
+    @doc value "is a location at the center of a container."
+}
+
+XCenterLocation enum extends XLocation, CenterLocation {
+    @doc value "is a horizontal-axis location at the left, right, or center."
+}
+
+YCenterLocation enum extends YLocation, CenterLocation {
+    @doc value "is a vertical-axis location at the top, bottom, or center."
+}
+
+LocationXY struct {
+    x XCenterLocation {
+        @doc value "is the horizontal anchor."
+    }
+    y YCenterLocation {
+        @doc value "is the vertical anchor."
+    }
+
+    @doc value  "is a per-axis location pair anchoring content within a region."
+    @go marshal
+}

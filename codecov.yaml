@@ -1,0 +1,70 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# wait_for_ci reads only commit statuses, not the check runs of GitHub Actions, so it
+# does not wait for the test jobs. The Coverage job in ci.yaml sends the statuses after
+# every upload of the run.
+codecov:
+  notify:
+    manual_trigger: true
+
+coverage:
+  status:
+    project: off
+    patch:
+      minimum:
+        target: 80%
+      no_decrease:
+        target: auto
+
+fixes:
+  - "github.com/synnaxlabs/alamos/::/alamos/go/"
+  - "github.com/synnaxlabs/arc/::/arc/go/"
+  - "github.com/synnaxlabs/freighter/::/freighter/go/"
+  - "github.com/synnaxlabs/synnax/::/core/"
+  - "github.com/synnaxlabs/x/::/x/go/"
+
+flag_management:
+  default_rules:
+    carryforward: true
+  # The Overlay job of test.tls.yaml runs Core specs that the core flag skips. Its own
+  # flag keeps a tls-only commit from replacing the carried coverage of core.
+  individual_flags:
+    - name: tls
+      carryforward: true
+      paths:
+        - core/
+
+ignore:
+  # Oracle
+  - "**/*.gen.go"
+  - "**/*.gen.ts"
+  - "**/*.gen.h"
+  - "**/actions_gen.py"
+  - "**/types_gen.py"
+  # protoc
+  - "**/*.pb.go"
+  # stringer and go generate
+  - "**/*_string.go"
+  - "**/*_generated.go"
+  - "arc/go/parser/token_literals.go"
+  # ANTLR
+  - "**/parser/*_lexer.go"
+  - "**/parser/*_parser.go"
+  - "**/parser/*parser_*listener.go"
+  - "**/parser/*parser_*visitor.go"
+  # Bazel instruments C++ tests so that the headers they include get coverage.
+  - "**/*_test.cpp"
+  # generate_mock.py
+  - "driver/ni/daqmx/mock.h"
+  - "**/examples/**"
+  # The Go HTTP latency bench
+  - "core/bench/**"
+  - "freighter/go/bench/**"
+  - "stylelint.config.js"

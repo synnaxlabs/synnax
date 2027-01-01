@@ -1,0 +1,113 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-mosaic {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    box-shadow: var(--pluto-shadow-lift);
+
+    /* Never a stacking context: its background would cover the lower canvas, which
+       draws under the leaves. */
+
+    .lyra-resize-split {
+        height: 100%;
+    }
+}
+
+/* Single-child pass-through: block spares WebKit a level of per-frame flex
+   re-measurement while a pane or drawer resizes. Paired with .lyra-flex to
+   outrank it regardless of bundle order. */
+.lyra-flex.pluto-mosaic,
+.pluto-mosaic .pluto-mosaic__leaf {
+    display: block;
+}
+
+/* Split panes carry explicit inline sizes, so flex distributes nothing: block
+   is layout-identical and stops WebKit re-measuring the whole subtree at every
+   nesting level. Stacked (y) split containers de-flex too; x containers stay
+   flex to lay panes in a row. */
+.pluto-mosaic .lyra-resize-split.lyra--direction-y {
+    display: block;
+}
+
+.pluto-mosaic .lyra-resize {
+    > .lyra-resize-split {
+        width: 100%;
+        height: 100%;
+    }
+}
+
+.pluto-mosaic__leaf {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+
+    > .lyra-tabs {
+        width: 100%;
+        height: 100%;
+    }
+}
+
+.pluto-mosaic__mask {
+    position: absolute;
+    pointer-events: none;
+    background: var(--haul-over-background);
+    z-index: 7;
+    transition: 0.1s ease-in-out;
+
+    &.pluto-mosaic__mask--top {
+        left: 0%;
+        top: 0%;
+        width: 100%;
+        height: 50%;
+    }
+
+    &.pluto-mosaic__mask--bottom {
+        left: 0%;
+        top: 50%;
+        width: 100%;
+        height: 50%;
+    }
+
+    &.pluto-mosaic__mask--left {
+        left: 0%;
+        top: 0%;
+        width: 50%;
+        height: 100%;
+    }
+
+    &.pluto-mosaic__mask--right {
+        left: 50%;
+        top: 0%;
+        width: 50%;
+        height: 100%;
+    }
+
+    &.pluto-mosaic__mask--center {
+        left: 0%;
+        top: 0%;
+        width: 100%;
+        height: 100%;
+    }
+}
+
+/* The shield covers only the leaf's content region (its positioned container),
+   never the tab strip. Covering a dragged tab during dragstart cancels the native
+   drag it originates, so this must stay scoped to the content. */
+.pluto-mosaic__shield {
+    position: absolute;
+    inset: 0;
+
+    /* Over the content of a leaf (up to 100), and under a hovering drawer (200). */
+    z-index: 150;
+}

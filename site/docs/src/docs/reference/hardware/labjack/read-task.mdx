@@ -1,0 +1,433 @@
+---
+title: "LabJack read task"
+description:
+  "Read analog, digital, and thermocouple inputs from a LabJack into channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Channel } from "@/components/channel";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+A LabJack read task reads the inputs of one LabJack device into channels. For example,
+it can record a pressure transducer on `AIN0` and a switch on `DIO4` at 1 kHz.
+
+Before you start, you need a
+[configured device](/reference/hardware/labjack/configure-device).
+
+<Divider.Divider x />
+
+## Channels and timing
+
+A read task has three types of channels:
+
+- **Analog input** -> a voltage on an `AIN` port.
+- **Digital input** -> the state of a `DIO` port, as 0 or 1.
+- **Thermocouple** -> a temperature from a thermocouple on an `AIN` port. Thermocouples
+  work on the T7 and the T8.
+
+A task streams: the device samples the inputs on its own clock. A T7 task with
+thermocouple channels polls instead: the Driver reads one sample of each channel at a
+time, on its own clock. See [timing](/reference/hardware/tasks#timing).
+
+When a T7 restarts during a polling task, the Driver sends the channel settings to it
+again. The Driver writes no value for the samples that it read without those settings.
+This needs T7 firmware 1.0071 or later.
+
+On a T4, `AIN0` to `AIN3` read -10 to 10 V, and `AIN4` to `AIN11` read only 0 to 2.5 V.
+`AIN4` to `AIN11` are on the same terminals as `DIO4` to `DIO11`, so use each terminal
+for one of the two.
+
+A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
+1.0038 or later and LJM 1.2304 or later.
+
+A LabJack runs one stream at a time and cannot read `AIN` ports during a stream, so a
+streaming task must be the only read task on its device. Add more channels to that task
+instead of starting a second one.
+
+A T7 with a Mux80 adds the analog inputs `AIN48` to `AIN127`. Each connector of the
+Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` to
+`AIN95`, `X5` holds `AIN96` to `AIN119`, and `X2` holds `AIN120` to `AIN127`. In the
+**Port** grid of a T7, select the tab of a connector to see its ports.
+
+<Divider.Divider x />
+
+## Create a LabJack read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create read task**.
+2. Set **Sample rate** and **Stream rate**.
+3. The task starts with one analog input channel. To add more, click **Add channel**, or
+   select **Ports** above the channel list and click a free port. See
+   [ports](/reference/hardware/tasks#ports).
+4. Select a channel. In **Source**, select the type of channel, then click a port in the
+   **Port** grid.
+5. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `lj1`, the channel for
+`AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before you
+start the task.
+
+<Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
+
+```python
+from synnax import labjack
+
+dev = client.labjack.devices.retrieve(name="T7-8422")
+
+task = labjack.ReadTask(
+    name="Test stand inputs",
+    device=dev.key,
+    sample_rate=1000,
+    stream_rate=25,
+    channels=[
+        labjack.AnalogReadChannel(port="AIN0", name="tank_pressure"),
+        labjack.DigitalReadChannel(port="DIO4"),
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+For a thermocouple on a T7 or a T8, use
+`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C")`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
+
+```typescript
+import { labjack } from "@synnaxlabs/client";
+
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
+const task = await client.tasks.configure({
+  name: "Test stand inputs",
+  rack: dev.rack,
+  type: "labjack_read",
+  config: labjack.readConfigZ.parse({
+    device: dev.key,
+    sampleRate: 1000,
+    streamRate: 25,
+    channels: [{ type: "analog", port: "AIN0", name: "tank_pressure" }],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Tare channels
+
+Tare sets the current value of an analog channel to zero. The task must be running.
+
+1. In the channel list, click **Tare** on an analog channel. To tare several channels,
+   select them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
+
+<Divider.Divider x />
+
+## Channel reference
+
+Each channel has a `channel`, the Synnax channel that records the value.
+
+<Channel.Types>
+
+<Channel.Type
+  name="Analog input"
+  type="analog"
+  python="AnalogReadChannel"
+>
+
+Reads a voltage.
+
+| Field      | Default  | Notes                                                                                                                    |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `port`     | `"AIN0"` | An `AIN` port.                                                                                                           |
+| `range`    | `10`     | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
+| `neg_chan` |          | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
+| `scale`    |          | The key of a [scale](/reference/hardware/scales). Absent writes the voltage as it is.                                    |
+| `raw`      |          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                              |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Digital input"
+  type="digital"
+  python="DigitalReadChannel"
+>
+
+Reads the state of a digital line as 0 or 1, as `uint8`.
+
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
+
+</Channel.Type>
+
+<Channel.Type
+  name="Thermocouple"
+  type="thermocouple"
+  python="ThermocoupleReadChannel"
+>
+
+Reads a temperature from a thermocouple. The Driver reads the voltage of the
+thermocouple and the temperature of its cold junction, then converts the two to a
+temperature.
+
+| Field               | Default                  | Notes                                                                                            |
+| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `port`              | `"AIN0"`                 | An `AIN` port.                                                                                   |
+| `thermocouple_type` | `"K"`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                     |
+| `units`             | `"K"`                    | `C`, `F`, `K`.                                                                                   |
+| `neg_chan`          |                          | Absent for ground, or the pair of the port. On the T7 only.                                      |
+| `cjc_source`        | `"TEMPERATURE_DEVICE_K"` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor.    |
+| `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                        |
+| `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                                |
+| `scale`             |                          | The key of a [scale](/reference/hardware/scales) for the temperature. Absent writes it as it is. |
+| `raw`               |                          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.      |
+
+</Channel.Type>
+
+</Channel.Types>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Falling behind hardware"}>
+<Problem.Cause>
+
+The Driver cannot send the samples as fast as the device makes them.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Stream rate**, or lower the **Sample rate**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Skipped samples"}>
+<Problem.Cause>
+
+The buffer of the device filled, so the device skipped samples. The Driver writes no
+value for a skipped sample.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Sample rate**, or check the USB cable or the network.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Device restarted"}>
+<Problem.Cause>
+
+The T7 of a polling task restarted, for example after a power loss, and lost its channel
+settings. The Driver sent the settings again, and the task continues to record data. The
+warning shows until the task stops, while the task has no other warning.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the power supply and the cable of the device. To clear the warning, stop the task
+and start it again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Thermocouple out of range"}>
+<Problem.Cause>
+
+The voltage of the thermocouple is outside the range of its **Thermocouple type**. The
+thermocouple is open, a wire is loose, or the type is wrong. The Driver writes NaN until
+the voltage is in range.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the wires of the thermocouple and its **Thermocouple type**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"A T8 task with thermocouples samples at 250 Hz or less"}>
+<Problem.Cause>
+
+Above 250 Hz, the T8 cannot read the temperature at its terminals, which the Driver
+needs to convert thermocouples.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set the **Sample rate** to 250 Hz or less.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Thermocouples on a T8 need firmware ... or later"}>
+<Problem.Cause>
+
+The firmware of the T8 cannot stream the temperature at its terminals.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Update the firmware of the T8 with [Kipling](https://support.labjack.com/docs/kipling).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Thermocouples on a T8 need LJM ... or later"}>
+<Problem.Cause>
+
+The LJM library on the computer that runs the Driver cannot stream the temperature at
+the terminals of a T8.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install the latest
+[LJM](https://support.labjack.com/docs/ljm-software-installer-downloads-t4-t7-t8-digit),
+then restart the Driver.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Using default calibration"}>
+<Problem.Cause>
+
+The calibration constants of the device are not valid. LJM uses default constants, so
+readings may be inaccurate. The task continues to record data.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Contact [LabJack support](https://labjack.com/pages/support).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... is a thermocouple channel, but the T4 does not support thermocouples."}>
+<Problem.Cause>
+
+The T4 has no thermocouple inputs.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use a T7 or a T8 for thermocouple channels.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... is a thermocouple channel, so it cannot be the CJC source of ..."}>
+<Problem.Cause>
+
+The **CJC source** of a thermocouple is the port of another thermocouple channel. A
+thermocouple port has no CJC sensor.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set **CJC source** to **Device**, or to the `AIN` port of a CJC sensor.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... V is above the largest range of a ..., ... V"}>
+<Problem.Cause>
+
+The **Max voltage** of the channel is larger than the largest input range of the device:
+±10 V on a T7, and ±11 V on a T8.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Max voltage** of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"A T7 task fails to start after a change to Max voltage."}>
+<Problem.Cause>
+
+On a T7, a small range takes longer to settle. A task with more than one channel and a
+**Max voltage** of 1 V or less can then not stream at its **Sample rate**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Sample rate**, or set **Max voltage** back to 10. See LabJack's
+[stream rates](https://support.labjack.com/docs/a-1-1-stream-data-rates-t-series-datasheet).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Another channel uses FIO4"}>
+<Problem.Cause>
+
+Two enabled channels use the same port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a different port for one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"A LabJack runs one stream at a time, and another task is streaming from this device."}>
+<Problem.Cause>
+
+Another read task streams from the same device. A LabJack runs one stream at a time.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add the channels of this task to the running task, then delete this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see
+[Configure a LabJack device](/reference/hardware/labjack/configure-device#troubleshooting)
+and [Troubleshoot hardware](/reference/hardware/troubleshooting).

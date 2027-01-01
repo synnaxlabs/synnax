@@ -1,0 +1,52 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/arc/v3"
+import "schemas/synnax/versions/task/v2"
+
+Performance enum {
+    auto   = "auto" {
+        @doc value "spins the timer for the default time of the platform."
+    }
+    low    = "low" {
+        @doc value "never spins the timer."
+    }
+    medium = "medium" {
+        @doc value "spins the timer for up to 1 millisecond before a deadline."
+    }
+    high   = "high" {
+        @doc value "spins the timer for the whole of each wait."
+    }
+
+    @doc value """
+        sets how closely the Arc runtime holds timer deadlines. A higher level is more
+        precise and uses more CPU.
+    """
+}
+
+Config struct extends task.PersistConfig {
+    arc_key     arc.Key     {
+        @doc value "is the key of the Arc module the task executes."
+    }
+    hash        string = "" {
+        @doc value """
+            is the hash of the automation's compiled program, or of its source when it
+            does not compile.
+        """
+    }
+    performance Performance = auto {
+        @doc value "sets how closely the runtime holds timer deadlines."
+    }
+
+    @doc value  "configures an Arc task, which runs a compiled Arc module."
+    @go entry   "arc_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}

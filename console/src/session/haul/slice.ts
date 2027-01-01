@@ -1,0 +1,42 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { Haul } from "@synnaxlabs/lyra/haul";
+
+export const SLICE_NAME = "haul";
+
+export interface SliceState {
+  /**
+   * The drag-and-drop payload currently being hauled, mirrored into redux so drags
+   * synchronize across windows.
+   */
+  state: Haul.State;
+}
+
+export interface StoreState {
+  [SLICE_NAME]: SliceState;
+}
+
+export const ZERO_SLICE_STATE: SliceState = { state: Haul.ZERO_STATE };
+
+const { actions, reducer } = createSlice({
+  name: SLICE_NAME,
+  initialState: ZERO_SLICE_STATE,
+  reducers: {
+    setHauled: (state, { payload }: PayloadAction<Haul.State>) => {
+      state.state = payload;
+    },
+  },
+});
+
+export const { setHauled } = actions;
+export { reducer };
+
+export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;

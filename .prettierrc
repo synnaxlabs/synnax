@@ -1,0 +1,21 @@
+{
+  "printWidth": 88,
+  "proseWrap": "always",
+  "simplify": true,
+  "overrides": [
+    {
+      "files": [".prettierrc"],
+      "options": { "parser": "json", "tabWidth": 2 }
+    },
+    {
+      "files": [".github/PULL_REQUEST_TEMPLATE/**/*"],
+      "options": { "proseWrap": "never" }
+    }
+  ],
+  "plugins": [
+    "@prettier/plugin-xml",
+    "prettier-plugin-astro",
+    "prettier-plugin-sh",
+    "prettier-plugin-toml"
+  ]
+}

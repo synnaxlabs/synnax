@@ -1,0 +1,52 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-line-plot__viewport {
+    position: relative;
+    overflow: hidden;
+}
+
+.pluto-line-plot__loading {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    container-type: size;
+}
+
+/* Sits below the orbital stage, whose size is the same min() over the region. */
+.pluto-line-plot__loading-message {
+    position: absolute;
+    left: 0;
+    right: 0;
+    justify-content: center;
+    text-align: center;
+    font-size: var(--pluto-p-size);
+    top: calc(50% + min(var(--pluto-orbital-size, 18rem), 100cqw, 100cqh) / 2 + 2rem);
+}
+
+/* Fades in only once a fetch has run for a while, so a fast fetch shows nothing. */
+.pluto-line-plot__fetching {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    pointer-events: none;
+    animation: pluto-line-plot-fetching-in 150ms ease-in 300ms both;
+}
+
+@keyframes pluto-line-plot-fetching-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}

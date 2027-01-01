@@ -1,0 +1,94 @@
+{
+  "description": "A field with words and no channel needs a word for its default.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Valve",
+      "entries": [
+        {
+          "key": "closed",
+          "value": 0,
+          "name": "Closed"
+        },
+        {
+          "key": "open",
+          "value": 1,
+          "name": "Open"
+        },
+        {
+          "key": "half",
+          "value": 0.5,
+          "name": "Half"
+        }
+      ]
+    }
+  ],
+  "message": {
+    "name": "command",
+    "payload": {
+      "format": "json",
+      "fields": [
+        {
+          "key": "00000000-0000-4000-8000-000000000001",
+          "name": "pos",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/pos",
+          "type": "integer",
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "SHUT",
+                "entry": "closed"
+              },
+              {
+                "text": "OPEN",
+                "entry": "open"
+              },
+              {
+                "text": "OPENED",
+                "entry": "open"
+              }
+            ]
+          }
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000002",
+          "name": "mode",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/mode",
+          "type": "integer",
+          "default": "5",
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "SHUT",
+                "entry": "closed"
+              },
+              {
+                "text": "OPEN",
+                "entry": "open"
+              },
+              {
+                "text": "OPENED",
+                "entry": "open"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "field": "00000000-0000-4000-8000-000000000001",
+        "data_type": "int64"
+      }
+    ]
+  },
+  "error": "message command: field mode: default: no word has the value 5: validation error"
+}

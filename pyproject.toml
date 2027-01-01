@@ -1,0 +1,87 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+[project]
+name = "synnax-workspace"
+version = "0.0.0"
+description = "Synnax Python Workspace"
+requires-python = ">=3.13,<4"
+
+[tool.uv]
+required-version = ">=0.13"
+
+[tool.uv.workspace]
+members = [
+    ".github/scripts",
+    "alamos/py",
+    "client/py",
+    "freighter/py",
+    "integration",
+    "scripts",
+    "scripts/common",
+    "x/py",
+]
+
+[tool.uv.sources]
+alamos = { workspace = true }
+synnax-freighter = { workspace = true }
+synnax = { workspace = true }
+synnax-scripts-common = { workspace = true }
+synnax-x = { workspace = true }
+
+# Each workspace member extends this base config.
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "F",
+    "ASYNC",
+    "EXE",
+    "FURB",
+    "PGH",
+    "PLW1508",
+    "T10",
+    "TID252",
+    "W605",
+    "YTT",
+    "I",
+    "B",
+    "DTZ",
+    "E501",
+    "E7",
+    "E9",
+    "PLE",
+    "PLR1722",
+    "UP",
+    "SIM",
+    "C4",
+    "RET",
+    "PIE",
+    "PERF",
+    "RUF",
+    "S110",
+    "S306",
+    "S323",
+    "S501",
+    "S502",
+    "S503",
+    "S504",
+    "S505",
+    "S506",
+    "S507",
+    "PT",
+]
+# Oracle generates public aliases that callers call and validate, which a `type` alias
+# cannot do.
+ignore = ["UP040", "SIM105", "SIM115", "SIM117", "PT012", "RUF001"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true

@@ -1,0 +1,197 @@
+---
+title: "Share projects and visualizations"
+description:
+  "Work in the same project as a colleague, send a link, or copy a project or a
+  visualization to a file."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+The Synnax Core stores every [project](/reference/visualize/projects), panel, and
+visualization. Everyone who connects to the same Core can open them. To share inside one
+Core, tell your colleague the name of the project. Use a file to keep a copy or to start
+a new project from an old one.
+
+<Divider.Divider x />
+
+## Share on the same Core
+
+Your colleague opens the project from the project selector. The Console saves each
+change to the Core, and every Console that has the project open shows the change
+immediately.
+
+The panels are shared too. When one person closes, moves, or splits a tab, the tab
+changes for everyone who has the project open. To arrange tabs your own way, make a
+panel for yourself. See [panels and tabs](/reference/visualize/panels).
+
+<Divider.Divider x />
+
+## Send a link
+
+1. Open the component toolbar of the visualization, right-click the visualization in the
+   visualizations toolbar, or right-click a project in the project selector.
+2. Click <Icon.Link /> (**Copy link**), or select **Copy link**.
+3. Send the link to your colleague.
+
+The link opens the
+[browser Console](/reference/enterprise/console#use-the-console-in-a-browser) that the
+Core serves, so your colleague does not need the Console app. It opens after your
+colleague logs in to that Core. A link to a visualization opens it as a tab in the
+project that your colleague has open. Synnax Desktop does not show **Copy link**.
+
+<Note.Note variant="info">
+  A link copied in the Console app holds the address that the app uses to connect to the
+  Core. If that address is `localhost`, the link opens only on your computer, and the
+  Console shows a warning. To share links, connect to the Core with an address that your
+  colleagues can reach. A browser cannot open a link to a Core that uses CNSA 2.0 key
+  exchange.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Copy a visualization to a file
+
+To export, open the component toolbar and click <Icon.Export /> (**Export layout**). You
+can also right-click the visualization in the visualizations toolbar and select
+**Export**. The Console saves a `.json` file named after the visualization.
+
+To import, drop one or more `.json` files on the panels area. You can also run the
+"Import components" command, or right-click a project in the project selector and select
+**Import components**. When a file names channels by key, the Console first shows a
+dialog that lists each channel with the channel that the key links to on this Core.
+Check the channels, then click **Import**. The Console adds each visualization to the
+open project and opens it in a tab.
+
+<Divider.Divider x />
+
+## Copy a project to a file
+
+To export, run the "Export current project" command, or right-click a project in the
+project selector and select **Export**. The Console saves a `.zip` file. It holds each
+panel and visualization of the project, and each task and Arc automation that a panel
+has open in a tab.
+
+To import, run the "Import project" command, then drop a `.zip` file or its unzipped
+folder on the dialog. You can also drop the file or the folder on the panels area. The
+Console creates a new project and opens it.
+
+<Divider.Divider x />
+
+## Copy a project to a file in code
+
+A script can back up a project on a schedule, or copy it to a different Core. It uses
+the same `.zip` file as the Console.
+
+<Client.Tabs
+  unavailable={{
+    console: 'See "Copy a project to a file" for the Console steps.',
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+projects = client.projects.retrieve(search_term="Engine test")
+if not projects:
+    raise ValueError("No project matches Engine test")
+client.projects.export(projects[0].key, "engine-test.zip")
+
+copy = client.projects.import_("engine-test.zip", rename_if_taken=True)
+print(copy.name)
+```
+
+`export` writes the project to the file. The path must end in `.zip`. `import_` creates
+a new project from the file and returns it. When a project has the name, the import
+fails. With `rename_if_taken=True`, the import adds a number to the name, such as
+`Engine test (1)`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { readFile, writeFile } from "node:fs/promises";
+
+const file = "engine-test.zip";
+const [project] = await client.projects.retrieve({ searchTerm: "Engine test" });
+if (project == null) throw new Error("No project matches Engine test");
+const stream = await client.projects.export(project.key, { encoding: "JSON" });
+await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
+
+const bundle = new Uint8Array(await readFile(file));
+const copy = await client.projects.import(bundle, {
+  filename: file,
+  renameIfTaken: true,
+});
+```
+
+`export` returns the project as a stream of bytes. `import` creates a new project from
+the bytes and returns it. When a project has the name, the import fails. With
+`renameIfTaken: true`, the import adds a number to the name, such as `Engine test (1)`.
+
+  </Fragment>
+
+</Client.Tabs>
+
+To create the visualizations of a project from a script, see
+[visualizations in code](/reference/visualize/code).
+
+<Divider.Divider x />
+
+## What an import does
+
+An import always makes a new copy. It does not change the original, so importing the
+same file two times makes two copies. Files from older versions of the Console also
+import.
+
+A file does not hold the ranges of a line plot or the range of a video view, because
+they belong to the Core that made the file. After an import, the plot has no ranges and
+the video view shows live video. Add the ranges again.
+
+<Note.Note variant="warning">
+  A file names each channel by its path, such as `Plant.pt_01`. An import binds each
+  path to the channel at that path on this Core, and fails with a list of each path that
+  names no channel. A file names a channel by its key when the user who exported it
+  could not see that channel, and a file from Synnax 0.62 or older names every channel
+  by its key. On a different Core, a key can belong to a different channel.
+</Note.Note>
+
+When a `.json` file names a channel by its key, the Console opens a dialog before the
+import. The dialog lists each such channel with the channel that the key links to on
+this Core. Check **Remove** on a channel to import without it. The dialog also lists
+each key that names no channel on this Core. The import leaves it out, but a task keeps
+an empty slot for it. For each key of an
+[index channel that the upgrade removed](#files-that-use-an-index-channel), the dialog
+shows the channel that the import uses in its place. When this Core does not know that
+channel yet, the dialog shows the key, and the import picks the channel. A task keeps
+each linked channel, so edit the task after the import. A `.zip` project file imports
+with no dialog, so check each channel after you import such a file.
+
+### Files that use an index channel
+
+A file from Synnax 0.62 or older can use an index channel. The
+[upgrade removed those channels](/reference/channels#time), and it changed what used
+them. On the Core that you upgraded, an import changes the file in the same way. A
+status tells you when a part of the file needs your work:
+
+- **An Arc automation writes an index channel and a data channel that it timed** -> the
+  automation does not start until you remove the line that writes the index channel. The
+  status names the line.
+- **An Arc automation writes only the index channel** -> the automation writes to a
+  `timestamp` channel whose name ends in `_extra`. The import creates that channel if
+  you do not have it.
+- **An Arc automation reads a name that channels in several folders have** -> the import
+  keeps the name. Write the path of the channel in its place.
+- **An HTTP or OPC UA read task uses more than one index channel for one read** -> a
+  read now gives one time. The import leaves out the HTTP fields with a different time,
+  and disables such OPC UA channels. Create a second task for them.
+
+If this Core never had the index channel, the import leaves it out, as it does each key
+that names no channel, and no status tells you. An Arc automation keeps the name
+instead, and a status gives each such name with the first line that uses it.

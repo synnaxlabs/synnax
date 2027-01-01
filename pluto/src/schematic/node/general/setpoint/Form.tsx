@@ -1,0 +1,27 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ReactElement } from "react";
+
+import { Form } from "@/schematic/node/common/form";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
+import { Command } from "@/vis/command";
+
+export const colorFallbacks = {
+  fillColor: Form.primaryFallback,
+} satisfies ColorFallbacks;
+
+export const SetpointForm = (props: FormProps): ReactElement => (
+  <Form.Command
+    {...props}
+    stateSection={<Command.StateSection />}
+    commandFields={<Command.StepField />}
+    appearance={<Command.UnitsField />}
+  />
+);

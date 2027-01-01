@@ -1,0 +1,169 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.framer;
+
+import "x/go/control/pb/control.proto";
+import "x/go/errors/errors.proto";
+import "x/go/telem/pb/frame.proto";
+import "x/go/telem/pb/telem.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer";
+
+service FrameIteratorService {
+  rpc Exec(stream IteratorRequest) returns (stream IteratorResponse) {}
+}
+
+service FrameWriterService {
+  rpc Exec(stream WriterRequest) returns (stream WriterResponse) {}
+}
+
+service FrameStreamerService {
+  rpc Exec(stream StreamerRequest) returns (stream StreamerResponse) {}
+}
+
+// UnitSelection names the unit that a reader gets each channel in. A channel that it
+// does not name comes in the unit that the channel has when the reader opens.
+message UnitSelection {
+  // texts holds the unit of a channel as text, by the key of the channel.
+  map<uint32, string> texts = 1;
+  // keys holds the unit of a channel as its key in the units of the channel, by the key
+  // of the channel.
+  map<uint32, uint32> keys = 2;
+}
+
+message IteratorRequest {
+  int32 command = 1;
+  int64 span = 2;
+  x.telem.pb.TimeRange bounds = 3;
+  int64 stamp = 4;
+  repeated uint32 keys = 5;
+  int64 chunk_size = 6;
+  bool contiguous = 7;
+  UnitSelection units = 8;
+}
+
+message IteratorResponse {
+  int32 variant = 1;
+  int32 command = 2;
+  x.telem.pb.Frame frame = 3;
+  bool ack = 4;
+  errors.PBPayload error = 5;
+  bytes buffer = 6;
+}
+
+message WriterConfig {
+  // control_subject with a key that the writer picks, and auto_index, which
+  // arrival_timed replaces.
+  reserved 4, 9;
+  repeated uint32 keys = 1;
+  repeated uint32 authorities = 2;
+  int64 start = 3;
+  int32 mode = 5;
+  bool enable_auto_commit = 6;
+  int64 auto_index_persist_interval = 7;
+  bool err_on_unauthorized = 8;
+  // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
+  // fails.
+  bool arrival_timed = 10;
+  // time_of is the channel whose stored stamps the channels of the writer take.
+  uint32 time_of = 11;
+  // time_groups splits the channels of the writer into groups that each take one time.
+  repeated TimeGroup time_groups = 12;
+  // data_types names the data type that the writer writes for a channel, by key. A
+  // channel with no entry takes its data type at the open.
+  map<uint32, string> data_types = 13;
+  // skips_late keeps the writer open when the time of a write does not fit. The Core
+  // then leaves out the samples that do not fit, and stores and streams the rest. It
+  // also stores and does not stream each sample that is more than 1 s older than the
+  // last one of another control subject on its channel. The response names both in
+  // late.
+  bool skips_late = 14;
+  .x.control.pb.WriterSubject control_subject = 15;
+  // units names the unit of the samples that the writer writes to a channel, by key. A
+  // channel with no entry takes its unit at the open.
+  map<uint32, string> units = 16;
+  // unit_keys names the unit as units does, by its key in the units of the channel. A
+  // label that is corrected keeps its key, so a writer that opens again with a key
+  // writes the unit that it wrote before.
+  map<uint32, uint32> unit_keys = 17;
+}
+
+// TimeGroup is a group of channels that take one time.
+message TimeGroup {
+  repeated uint32 keys = 1;
+}
+
+message WriterRequest {
+  int32 command = 1;
+  WriterConfig config = 2;
+  x.telem.pb.Frame frame = 3;
+  bytes buffer = 4;
+}
+
+message WriterResponse {
+  int32 command = 1;
+  int32 counter = 3;
+  errors.PBPayload error = 4;
+  int64 end = 5;
+  // unauthorized is true if this commit lacked control of a channel, or if a write
+  // since the last reported commit was refused. Each refusal is reported once. A Core
+  // without this field sends no value, which reads as authorized.
+  bool unauthorized = 6;
+  // clocks holds, in the reply to the open command only, each distinct index of the
+  // writer's stored channels that the writer may write, in no set order. For a writer
+  // with time_groups, clocks holds the clock of each group instead, in the order of the
+  // groups. Groups that share an index share a clock.
+  repeated uint32 clocks = 7;
+  // late holds, for a writer with skips_late, the samples that a write did not stream
+  // for their time. A clock can have more than one entry.
+  repeated LateSamples late = 8;
+  // subject_key is, in the reply to the open command only, the key of the control
+  // subject of the writer.
+  string subject_key = 9;
+  // unsaved is true in the reply to a write that streamed and was not saved, since the
+  // disk was full, and in the reply to the next commit.
+  bool unsaved = 10;
+}
+
+// LateSamples describes samples of one clock that a write did not stream for their time.
+message LateSamples {
+  uint32 clock = 1;
+  // keys are the data channels of the samples.
+  repeated uint32 keys = 2;
+  // samples is the number of samples of each channel.
+  int64 samples = 3;
+  // stamp is the last late stamp, and last the one that it had to come after, or the
+  // time of the last command of another subject when outcome is 1.
+  int64 stamp = 4;
+  int64 last = 5;
+  // outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
+  // that are not streamed since they are old, and are stored when the writer persists.
+  int32 outcome = 6;
+}
+
+message StreamerRequest {
+  repeated uint32 keys = 1;
+  uint32 downsample_factor = 2;
+  double throttle_rate_hz = 4;
+  repeated uint32 exclude_groups = 5;
+  bool ack_requested = 6;
+  bool missed_requested = 7;
+  repeated uint32 untimed_keys = 8;
+  UnitSelection units = 9;
+}
+
+message StreamerResponse {
+  x.telem.pb.Frame frame = 1;
+  bytes buffer = 2;
+  bool ack = 3;
+  bool missed = 4;
+}

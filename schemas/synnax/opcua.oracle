@@ -1,0 +1,202 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/opcua_server"
+import "schemas/synnax/scale"
+import "schemas/synnax/task"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/opcua"
+@go output  "core/pkg/service/opcua"
+@py output  "client/py/synnax/opcua"
+@ts output  "client/ts/src/opcua"
+
+BaseChannel struct {
+    key       string = create {
+        @doc value "uniquely identifies the channel within the task."
+        @key
+    }
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
+    }
+    disabled  bool = false {
+        @doc value "is true when the channel is excluded from the task."
+    }
+    node_id   string = "" {
+        @doc value "is the OPC UA node ID the channel is bound to."
+    }
+    node_name string = "" {
+        @doc value "is the browse name of the OPC UA node."
+    }
+    data_type telem.DataType? {
+        @doc value """
+            is the data type of the values of the node. Absent takes the type of the
+            channel that the entry holds, or float32 for a new channel. With a scale, a
+            new channel is a float64.
+        """
+        @ts type   "string"
+    }
+
+    @doc value  "carries the fields every OPC UA channel shares."
+    @go marshal
+}
+
+ReadChannel struct extends BaseChannel {
+    channel channel.Key = 0 {
+        @doc value     "is the Synnax channel that samples are written to."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    field   string = "" {
+        @doc value """
+            is the path to a member of the node's structure value. Names join with '.',
+            and '&' escapes the next character. Empty reads the whole value.
+        """
+    }
+    scale   scale.Key?         {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    raw     scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
+    }
+
+    @doc value  "is a single OPC UA node the task reads from."
+    @go marshal
+}
+
+TimeNode struct {
+    node_id   string = "" {
+        @doc value "is the OPC UA node ID of the node that gives the time."
+    }
+    node_name string = "" {
+        @doc value "is the browse name of the node."
+    }
+    field     string = "" {
+        @doc value """
+            is the path to a member of the node's structure value. Names join with '.',
+            and '&' escapes the next character. Empty reads the whole value.
+        """
+    }
+
+    @doc value  "is the OPC UA node that gives the time of each read of a task."
+    @go marshal
+}
+
+WriteChannel struct extends BaseChannel {
+    cmd_channel channel.Key = 0 {
+        @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a single OPC UA node the task drives."
+    @go marshal
+}
+
+ReadConfig struct extends task.ReadConfig {
+    sample_rate      telem.Rate = 50Hz {
+        @doc value "is the per-channel hardware sample rate, in Hertz."
+        @ts type   "number"
+    }
+    stream_rate      telem.Rate = 25Hz {
+        @doc value """
+            is the rate at which samples are streamed to Synnax, in Hertz. It must be at
+            most the sample rate. When only one of the two rates is set, the default of
+            the other one moves to fit it.
+        """
+        @ts type   "number"
+    }
+    device           opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task reads from, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    sampling         Sampling = unary {
+        @doc value "is how the task samples each node."
+    }
+    channels         ReadChannel[]     {
+        @doc value "are the OPC UA nodes the task acquires."
+    }
+    time             TimeNode?         {
+        @doc value """
+            is the node that gives the time of each read. When absent, the Driver stamps
+            each read.
+        """
+    }
+    nan_fill_enabled bool = false {
+        @doc value """
+            is true when a bad value of a float channel is written as NaN. When false, a
+            bad value skips the read for every channel that shares its index.
+        """
+    }
+
+    @doc value           "configures an OPC UA read task."
+    @go entry            "opc_read_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+WriteConfig struct extends task.StartConfig {
+    device   opcua_server.Key? {
+        @doc value     "is the key of the OPC UA server the task writes to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels WriteChannel[]    {
+        @doc value "are the OPC UA nodes the task drives."
+    }
+
+    @doc value           "configures an OPC UA write task."
+    @go entry            "opc_write_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+ScanConfig struct extends task.ScanConfig {
+    @doc value  "configures an OPC UA scan task."
+    @go entry   "opc_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+    @patch
+}
+
+Sampling union on type {
+    unary {
+        @doc value "reads one sample per node at the sample rate."
+    }
+    array {
+        size uint32 = 1 {
+            @doc value "is the number of samples in each array the node returns."
+        }
+
+        @doc value "reads an array of samples from each node on each read."
+    }
+
+    @doc value  "selects how a read task samples its nodes."
+    @go marshal
+}

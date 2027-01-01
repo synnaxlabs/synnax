@@ -1,0 +1,41 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-mqtt-discover {
+    .console-mqtt-discover__scope {
+        flex-shrink: 0;
+        padding: 2rem;
+        border-top: var(--console-divider);
+    }
+
+    .console-mqtt-discover__format {
+        flex-shrink: 0;
+        padding: 2rem 2rem 1rem;
+        border-top: var(--console-divider);
+    }
+
+    .console-mqtt-discover__raw {
+        padding: 2rem calc(2.5rem - var(--pluto-scrollbar-width)) 3rem 2.5rem;
+    }
+
+    .console-mqtt-discover__raw-text {
+        align-self: stretch;
+        margin: 1rem 0.5rem 0;
+        padding: 2rem calc(2rem - var(--pluto-scrollbar-width)) 2rem 2rem;
+        overflow: auto var(--pluto-scrollbar-overflow);
+        background: var(--pluto-gray-l1);
+        border: var(--console-divider);
+        border-radius: var(--pluto-border-radius-large);
+        font-family: var(--pluto-code-font-family);
+        font-size: var(--pluto-small-size);
+        color: var(--pluto-gray-l10);
+    }
+}

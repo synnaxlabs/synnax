@@ -1,0 +1,68 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Ranger } from "@/ranger";
+
+const STAGE_ICONS = ".lyra-icon--to-do, .lyra-icon--in-progress, .lyra-icon--completed";
+
+describe("Breadcrumb", () => {
+  describe("rendering", () => {
+    it("should render the name", () => {
+      const c = render(<Ranger.Breadcrumb itemKey="1" name="Burst Test" />);
+      expect(c.getByText("Burst Test")).toBeTruthy();
+    });
+
+    it("should render the parent name", () => {
+      const c = render(
+        <Ranger.Breadcrumb
+          itemKey="1"
+          name="Burst Test"
+          parent={{ name: "Campaign" }}
+        />,
+      );
+      expect(c.getByText("Campaign")).toBeTruthy();
+    });
+
+    it("should not render the parent when showParent is false", () => {
+      const c = render(
+        <Ranger.Breadcrumb
+          itemKey="1"
+          name="Burst Test"
+          parent={{ name: "Campaign" }}
+          showParent={false}
+        />,
+      );
+      expect(c.queryByText("Campaign")).toBeNull();
+    });
+
+    it("should render the stage icon for the time range", () => {
+      const now = TimeStamp.now();
+      const c = render(
+        <Ranger.Breadcrumb
+          itemKey="1"
+          name="Burst Test"
+          timeRange={{
+            start: now.sub(TimeSpan.HOUR.mult(2)),
+            end: now.sub(TimeSpan.HOUR),
+          }}
+        />,
+      );
+      expect(c.container.querySelector(".lyra-icon--completed")).toBeTruthy();
+    });
+
+    it("should not render a stage icon without a time range", () => {
+      const c = render(<Ranger.Breadcrumb itemKey="1" name="Burst Test" />);
+      expect(c.container.querySelector(STAGE_ICONS)).toBeNull();
+    });
+  });
+});

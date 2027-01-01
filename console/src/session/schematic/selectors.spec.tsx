@@ -1,0 +1,330 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  access,
+  channel,
+  framer,
+  schematic,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
+import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { color, id, uuid } from "@synnaxlabs/x";
+import { act, render, renderHook, waitFor, within } from "@testing-library/react";
+import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
+import { Provider } from "react-redux";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { Schematic } from "@/session/schematic";
+import { createSliceStore, inWindow } from "@/session/window/testutil";
+import { createConsoleWrapper } from "@/testutil";
+
+const KEY = "schematic-1";
+
+const customState: Schematic.State = {
+  control: { authority: 250, status: "acquired" },
+  selected: ["a", "b"],
+  legend: {
+    ...Schematic.ZERO_STATE.legend,
+    visible: false,
+    colors: { a: color.TRANSPARENT },
+  },
+  toolbar: {
+    ...Schematic.ZERO_STATE.toolbar,
+    selectedTab: "properties",
+    selectedSymbolGroup: "valves",
+    propertiesTab: "style",
+  },
+  editable: true,
+  tooltipsDisabled: true,
+  lens: "active",
+  viewport: { mode: "pan" },
+  snap: { disabled: true, mode: "handles" },
+  layers: { hidden: true, width: 320 },
+};
+
+const storeWith = (slice: Schematic.SliceState) =>
+  createSliceStore({
+    name: Schematic.SLICE_NAME,
+    reducer: Schematic.reducer,
+    preloadedState: slice,
+    middleware: Schematic.MIDDLEWARE,
+  });
+
+const wrapperFor = (
+  store: ReturnType<typeof storeWith>,
+  key: string,
+): FC<PropsWithChildren> => {
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Provider store={store}>
+      <PSchematic.Scope.Provider value={key}>{children}</PSchematic.Scope.Provider>
+    </Provider>
+  );
+  Wrapper.displayName = "Wrapper";
+  return Wrapper;
+};
+
+const createCustomStore = (): ReturnType<typeof storeWith> =>
+  storeWith({
+    ...Schematic.ZERO_SLICE_STATE,
+    windows: inWindow({ [KEY]: customState }),
+  });
+
+describe("schematic getters", () => {
+  it("should read a schematic's state on demand across dispatches", () => {
+    const store = storeWith(Schematic.ZERO_SLICE_STATE);
+    const { result } = renderHook(() => Schematic.useGet(), {
+      wrapper: wrapperFor(store, KEY),
+    });
+    const get = result.current;
+    expect(get()).toEqual(Schematic.ZERO_STATE);
+    act(() => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.setSelected({ key: KEY, selected: ["a"] }));
+    });
+    expect(get().selected).toEqual(["a"]);
+    expect(get().toolbar.selectedTab).toBe("properties");
+  });
+
+  it("should resolve the key from scope and allow an explicit override", () => {
+    const { result } = renderHook(() => Schematic.useGet(), {
+      wrapper: wrapperFor(createCustomStore(), "absent"),
+    });
+    expect(result.current()).toEqual(Schematic.ZERO_STATE);
+    expect(result.current({ key: KEY })).toEqual(customState);
+  });
+});
+
+describe("schematic selector hooks", () => {
+  const store = (): ReturnType<typeof storeWith> =>
+    storeWith({
+      ...Schematic.ZERO_SLICE_STATE,
+      windows: inWindow({ [KEY]: customState }),
+    });
+
+  it("should resolve the key from the surrounding scope", () => {
+    const { result } = renderHook(() => Schematic.useSelectSelected(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toEqual(customState.selected);
+  });
+
+  it("should let an explicit key override the scope", () => {
+    const { result } = renderHook(
+      () => Schematic.useSelectSelected({ key: "absent" }),
+      {
+        wrapper: wrapperFor(store(), KEY),
+      },
+    );
+    expect(result.current).toEqual(Schematic.ZERO_STATE.selected);
+  });
+
+  it.each<[string, () => unknown, unknown]>([
+    ["the selected elements", Schematic.useSelectSelected, ["a", "b"]],
+    ["whether control is acquired", Schematic.useSelectControlIsAcquired, true],
+    ["the control authority", Schematic.useSelectAuthority, 250],
+    ["the active toolbar tab", Schematic.useSelectActiveToolbarTab, "properties"],
+    ["the selected symbol group", Schematic.useSelectSelectedSymbolGroup, "valves"],
+    ["the properties tab", Schematic.useSelectPropertiesTab, "style"],
+    ["the legend state", Schematic.useSelectLegend, customState.legend],
+    ["the legend visibility", Schematic.useSelectLegendVisible, false],
+    ["the tooltips disabled flag", Schematic.useSelectTooltipsDisabled, true],
+    ["the lens", Schematic.useSelectLens, "active"],
+    ["the snap state", Schematic.useSelectSnap, customState.snap],
+    ["the layers panel state", Schematic.useSelectLayers, customState.layers],
+    ["the viewport mode", Schematic.useSelectViewportMode, customState.viewport.mode],
+  ])("should return %s", (_, useSelect, expected) => {
+    const { result } = renderHook(() => useSelect(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toEqual(expected);
+  });
+});
+
+describe("schematic selector stability under dispatch", () => {
+  const store = (): ReturnType<typeof storeWith> =>
+    storeWith({
+      ...Schematic.ZERO_SLICE_STATE,
+      windows: inWindow({ [KEY]: customState }),
+    });
+
+  it("should keep a stable reference when an unrelated field changes", () => {
+    const s = store();
+    const { result } = renderHook(() => Schematic.useSelectLegend(), {
+      wrapper: wrapperFor(s, KEY),
+    });
+    const first = result.current;
+    act(() => {
+      s.dispatch(Schematic.setControlAuthority({ key: KEY, authority: 1 }));
+    });
+    expect(result.current).toBe(first);
+  });
+
+  it("should return a new reference when the tracked field changes", () => {
+    const s = store();
+    const { result } = renderHook(() => Schematic.useSelectLegend(), {
+      wrapper: wrapperFor(s, KEY),
+    });
+    const first = result.current;
+    act(() => {
+      s.dispatch(Schematic.setLegendVisible({ key: KEY, visible: true }));
+    });
+    expect(result.current).not.toBe(first);
+    expect(result.current.visible).toBe(true);
+  });
+
+  it("should ignore changes to other schematics", () => {
+    const s = store();
+    const { result } = renderHook(() => Schematic.useSelectLegend(), {
+      wrapper: wrapperFor(s, KEY),
+    });
+    const first = result.current;
+    act(() => {
+      s.dispatch(Schematic.create({ key: "schematic-2" }));
+      s.dispatch(Schematic.setLegendVisible({ key: "schematic-2", visible: true }));
+    });
+    expect(result.current).toBe(first);
+  });
+
+  it("should re-point the selector when its key dependency changes", () => {
+    const s = storeWith({
+      ...Schematic.ZERO_SLICE_STATE,
+      windows: inWindow({
+        [KEY]: customState,
+        "schematic-2": {
+          ...Schematic.ZERO_STATE,
+          toolbar: { ...Schematic.ZERO_STATE.toolbar, selectedSymbolGroup: "pumps" },
+        },
+      }),
+    });
+    const { result, rerender } = renderHook(
+      ({ key }: { key: string }) => Schematic.useSelectSelectedSymbolGroup({ key }),
+      { wrapper: wrapperFor(s, KEY), initialProps: { key: KEY } },
+    );
+    expect(result.current).toBe("valves");
+    rerender({ key: "schematic-2" });
+    expect(result.current).toBe("pumps");
+  });
+});
+
+const client = createTestClient();
+
+const baseObjects = [
+  channel.TYPE_RESOURCE_ID,
+  framer.TYPE_RESOURCE_ID,
+  user.TYPE_RESOURCE_ID,
+  access.role.TYPE_RESOURCE_ID,
+  access.policy.TYPE_RESOURCE_ID,
+];
+
+const loadSchematic = async (
+  Wrapper: FC<PropsWithChildren>,
+  key: string,
+): Promise<void> => {
+  const Bootstrap = (): ReactElement => {
+    PSchematic.useEnsure({ key });
+    return <span>schematic loaded</span>;
+  };
+  let utils!: ReturnType<typeof render>;
+  await act(async () => {
+    utils = render(
+      <Suspense fallback={null}>
+        <Bootstrap />
+      </Suspense>,
+      { wrapper: Wrapper },
+    );
+  });
+  await within(utils.container).findByText("schematic loaded");
+};
+
+interface SetupParams {
+  editable: boolean;
+  userClient?: Synnax;
+  scoped?: boolean;
+}
+
+const setup = async ({ editable, userClient = client, scoped = true }: SetupParams) => {
+  const created = await client.schematics.create({
+    project: projectKey,
+    key: uuid.create(),
+    name: id.create(),
+  });
+  const { wrapper: Wrapper } = await createConsoleWrapper({
+    client: userClient,
+    preloadedState: {
+      [Schematic.SLICE_NAME]: {
+        ...Schematic.ZERO_SLICE_STATE,
+        windows: inWindow({ [created.key]: { ...Schematic.ZERO_STATE, editable } }),
+      },
+    },
+  });
+  await loadSchematic(Wrapper, created.key);
+  const ScopedWrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Wrapper>
+      <PSchematic.Scope.Provider value={created.key}>
+        {children}
+      </PSchematic.Scope.Provider>
+    </Wrapper>
+  );
+  const { result } = renderHook(
+    () => ({
+      editable: Schematic.useSelectEditable(scoped ? undefined : { key: created.key }),
+    }),
+    { wrapper: scoped ? ScopedWrapper : Wrapper },
+  );
+  return result;
+};
+
+let projectKey: string;
+
+describe("useSelectEditable", () => {
+  beforeAll(async () => {
+    projectKey = (await client.projects.create({ name: id.create() })).key;
+  });
+
+  it("permits editing when the user can update and edit mode is on", async () => {
+    const result = await setup({ editable: true });
+    await waitFor(() => {
+      expect(result.current.editable.canEdit).toBe(true);
+      expect(result.current.editable.editing).toBe(true);
+    });
+  });
+
+  it("keeps canEdit but clears editing when edit mode is off", async () => {
+    const result = await setup({ editable: false });
+    await waitFor(() => expect(result.current.editable.canEdit).toBe(true));
+    expect(result.current.editable.editing).toBe(false);
+  });
+
+  it("blocks editing when the user lacks update permission", async () => {
+    const userClient = await createTestClientWithPolicy(client, {
+      name: id.create(),
+      objects: [schematic.TYPE_RESOURCE_ID, ...baseObjects],
+      actions: ["retrieve"],
+    });
+    const result = await setup({ editable: true, userClient });
+    await waitFor(() => {
+      expect(result.current.editable.canEdit).toBe(false);
+      expect(result.current.editable.editing).toBe(false);
+    });
+  });
+
+  it("honors an explicit key override without a scope", async () => {
+    const result = await setup({ editable: true, scoped: false });
+    await waitFor(() => {
+      expect(result.current.editable.canEdit).toBe(true);
+      expect(result.current.editable.editing).toBe(true);
+    });
+  });
+});

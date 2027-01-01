@@ -1,0 +1,66 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.status;
+
+import "core/pkg/api/status/pb/status.proto";
+import "core/pkg/service/status/pb/status.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/status";
+
+service StatusSetService {
+  rpc Exec(SetRequest) returns (SetResponse) {}
+}
+
+service StatusRetrieveService {
+  rpc Exec(RetrieveRequest) returns (api.status.pb.RetrieveResponse) {}
+}
+
+service StatusDeleteService {
+  rpc Exec(DeleteRequest) returns (google.protobuf.Empty) {}
+}
+
+service StatusSetByKeyOrNameService {
+  rpc Exec(SetByKeyOrNameRequest) returns (SetByKeyOrNameResponse) {}
+}
+
+message SetRequest {
+  reserved 1;
+  reserved "parent";
+  repeated service.status.pb.Status statuses = 2;
+}
+
+message SetResponse {
+  repeated service.status.pb.Status statuses = 1;
+}
+
+message RetrieveRequest {
+  reserved 1 to 8;
+  reserved "keys", "search_term", "offset", "limit", "include_labels", "has_labels", "variants", "ignore_not_found_error";
+  api.status.pb.RetrieveRequest request = 9;
+}
+
+message DeleteRequest {
+  repeated string keys = 1;
+}
+
+message SetByKeyOrNameRequest {
+  string key_or_name = 1;
+  string message = 2;
+  string variant = 3;
+  int64 time = 4;
+}
+
+message SetByKeyOrNameResponse {
+  string key = 1;
+  bool multiple_matches = 2;
+}

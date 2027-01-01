@@ -1,0 +1,80 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/secret"
+import "schemas/synnax/status"
+import "schemas/synnax/task"
+
+@go output "core/pkg/service/pagerduty"
+@py output "client/py/synnax/pagerduty"
+@ts output "client/ts/src/pagerduty"
+
+Alert struct {
+    key             string = create {
+        @doc value "uniquely identifies the alert within the task."
+        @key
+    }
+    status          status.Key = "" {
+        @doc value     "is the key of the Synnax status the alert watches."
+        @ref kind      use
+        @ref on_delete detach
+    }
+    errors_critical bool = false {
+        @doc value "is true when the error variant maps to PagerDuty critical."
+    }
+    component       string = "" {
+        @doc value "is the PagerDuty component attached to triggered events."
+    }
+    group           string = "" {
+        @doc value "is the PagerDuty group attached to triggered events."
+    }
+    class           string = "" {
+        @doc value "is the PagerDuty class attached to triggered events."
+    }
+    disabled        bool = false {
+        @doc value "is true when the alert is excluded from the task."
+    }
+
+    @doc value  "maps a Synnax status to a PagerDuty event routing rule."
+    @go marshal
+}
+
+TaskConfig struct extends task.StartConfig {
+    routing_key       secret.Key? {
+        @doc value     """
+            is the secret that holds the PagerDuty Events API v2 routing key.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+        @ref same      rack
+    }
+    plain_routing_key string?     {
+        @doc value  """
+            is the routing key in plain text, which only configs from before secrets
+            carry. A write moves it into a new secret and clears it.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
+    }
+    alerts            Alert[]     {
+        @doc value "are the alerts the task evaluates."
+    }
+
+    @doc value           """
+        configures a PagerDuty alert task, which forwards Synnax status changes to
+        PagerDuty as events.
+    """
+    @go entry            "pagerduty_alert_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}

@@ -1,0 +1,365 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/arc/types"
+
+@cpp output "arc/cpp/ir"
+@go output  "arc/go/ir"
+@pb
+@py output  "client/py/synnax/arc/ir"
+@ts output  "client/ts/src/arc/ir"
+
+Handle struct {
+    node  string {
+        @doc value "is the node identifier."
+    }
+    param string {
+        @doc value "is the parameter name (input or output)."
+    }
+
+    @cpp methods "[[nodiscard]] std::string to_string() const" "friend std::ostream& operator<<(std::ostream& os, const Handle& h)"
+    @doc value   """
+        is a reference to a specific parameter on a specific node in the dataflow graph.
+    """
+    @go marshal
+}
+
+EdgeKind enum {
+    unspecified = 0 {
+        @doc value "has no kind set."
+    }
+    continuous  = 1 {
+        @doc value "fires on every output of the source."
+    }
+    conditional = 2 {
+        @doc value "fires only when the source output is truthy."
+    }
+
+    @doc value "defines execution semantics for dataflow edges between nodes."
+}
+
+Edge struct {
+    source Handle   {
+        @doc value "is the source node parameter producing data."
+    }
+    target Handle   {
+        @doc value "is the target node parameter consuming data."
+    }
+    kind   EdgeKind {
+        @doc value "defines execution semantics for this connection."
+    }
+
+    @cpp methods "[[nodiscard]] std::string to_string() const" "friend std::ostream& operator<<(std::ostream& os, const Edge& e)"
+    @doc value   "is a dataflow connection between node parameters in the Arc graph."
+    @go marshal
+}
+
+Edges Edge[] {
+    @doc value "is a collection of dataflow edges in an Arc graph."
+}
+
+ScopeMode enum {
+    unspecified = 0 {
+        @doc value "has no mode set."
+    }
+    parallel    = 1 {
+        @doc value "runs every member of the scope in strata."
+    }
+    sequential  = 2 {
+        @doc value "runs one step of the scope at a time."
+    }
+
+    @doc value "defines the concurrency model of a Scope."
+}
+
+Liveness enum {
+    unspecified = 0 {
+        @doc value "has no liveness set."
+    }
+    always      = 1 {
+        @doc value "activates the scope with its parent."
+    }
+    gated       = 2 {
+        @doc value "activates the scope when one of its activations fires."
+    }
+
+    @doc value "defines whether a Scope is continuously active or must be activated."
+}
+
+Target union on type {
+    exit {
+        @doc value "leaves the scope and yields to its parent."
+    }
+    step {
+        key string {
+            @doc value "is the key of the sibling step to activate."
+        }
+
+        @doc value "activates a sibling step of the same scope."
+    }
+    scope {
+        key string {
+            @doc value "is the key of the top-level scope to activate."
+        }
+
+        @doc value "leaves the scope, then activates a top-level scope."
+    }
+
+    @doc value "is where a transition goes when it fires."
+}
+
+Transition struct {
+    on     Handle   {
+        @doc value "is the dataflow handle whose output fires this transition."
+    }
+    kind   EdgeKind {
+        @doc value """
+            is conditional when only a truthy output fires the transition (`=>`), and
+            continuous when every output fires it (`->`).
+        """
+    }
+    target Target   {
+        @doc value "is where the transition goes when it fires."
+    }
+
+    @cpp methods "[[nodiscard]] std::string to_string() const" "friend std::ostream& operator<<(std::ostream& os, const Transition& t)"
+    @doc value   """
+        is a declarative state-transition rule on a sequential Scope, or an exit from a
+        parallel Scope.
+    """
+}
+
+Activation struct {
+    on   Handle   {
+        @doc value "is the dataflow handle whose output activates the scope."
+    }
+    kind EdgeKind {
+        @doc value """
+            is conditional when only a truthy output activates the scope (`=>`), and
+            continuous when every output does (`->`).
+        """
+    }
+    path string[] {
+        @doc value "contains the key of each member down to the one that starts."
+    }
+
+    @doc value "is a handle that activates a gated Scope without leaving any scope."
+}
+
+Member struct {
+    nodeKey string? {
+        @doc value """
+            is the key of the referenced node in IR.nodes. Null when this member is a
+            nested scope.
+        """
+    }
+    scope   Scope?  {
+        @doc value "is set when this member is a nested scope."
+    }
+
+    @cpp methods "[[nodiscard]] const std::string& key() const" "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const Member& m)"
+    @doc value   """
+        is a tagged union representing a single child of a Scope. Exactly one of nodeKey
+        or scope is set. The member's lookup key (used as the target of `=> name`
+        transitions) is derived from the set variant via Member.key().
+    """
+}
+
+Members = Member[] {
+    @doc value "is an ordered collection of Scope members, one per position."
+}
+
+Scope struct {
+    key         string       {
+        @doc value "is the scope identifier."
+    }
+    mode        ScopeMode    {
+        @doc value "defines whether this scope runs steps in parallel or sequentially."
+    }
+    liveness    Liveness     {
+        @doc value """
+            defines whether this scope is continuously active or must be activated.
+        """
+    }
+    activations Activation[] {
+        @doc value """
+            contains the handles that activate a gated scope. Empty for always-live
+            scopes.
+        """
+    }
+    strata      Members[]    {
+        @doc value """
+            contains stratified execution layers for parallel scopes. On sequential
+            scopes, strata hold variable nodes that run every pass alongside the active
+            step. Stratum N depends only on strata 0 to N-1.
+        """
+    }
+    steps       Members      {
+        @doc value """
+            contains ordered steps for sequential scopes. Empty for parallel scopes.
+        """
+    }
+    transitions Transition[] {
+        @doc value """
+            contains state-transition rules in source order. A parallel scope holds only
+            exits.
+        """
+    }
+    label       string       {
+        @doc value """
+            is the text that a status shows for the scope. A scope with no label is not
+            shown.
+        """
+    }
+    start       string[]     {
+        @doc value """
+            contains the key of each member down to the one the scope starts at.
+        """
+    }
+
+    @cpp methods "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const Scope& s)"
+    @doc value   """
+        is the unified Layer 2 execution primitive. Parameterized by mode (parallel or
+        sequential) and liveness (always-live or gated). Parallel scopes organize
+        members into strata; sequential scopes run one step at a time and advance via
+        transitions.
+    """
+}
+
+Body struct {
+    raw string {
+        @doc value "is the raw source code text."
+    }
+
+    @doc value  "is raw function body source code with optional parsed AST."
+    @go fields  "AST antlr.ParserRuleContext `json:\"-\"`"
+    @go imports "github.com/antlr4-go/antlr/v4"
+    @go marshal
+}
+
+Function struct {
+    key      string         {
+        @doc value "is the function identifier (template name)."
+    }
+    body     Body           {
+        @doc value "is raw source code for user-defined functions."
+    }
+    inputs   types.Params   {
+        @doc value "contains input parameter definitions."
+    }
+    outputs  types.Params   {
+        @doc value "contains output parameter definitions."
+    }
+    channels types.Channels {
+        @doc value "contains channel read/write declarations."
+    }
+
+    @cpp methods "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const Function& f)"
+    @doc value   """
+        is a function template definition with typed parameters, serving as a blueprint
+        for node instantiation.
+    """
+    @go fields   "Symbol *symbol.Symbol `json:\"-\"`"
+    @go imports  "github.com/synnaxlabs/arc/symbol"
+    @go marshal
+}
+
+Functions Function[] {
+    @doc value "is a collection of function definitions in an Arc module."
+}
+
+Node struct {
+    key      string         {
+        @doc value "is the unique identifier for this node instance."
+    }
+    type     string         {
+        @doc value "is the function type being instantiated."
+    }
+    inputs   types.Params   {
+        @doc value "contains input parameter type signatures."
+    }
+    outputs  types.Params   {
+        @doc value "contains output parameter type signatures."
+    }
+    channels types.Channels {
+        @doc value "contains channel read/write mappings."
+    }
+
+    @cpp methods "[[nodiscard]] std::pair<size_t, x::errors::Error> resolve_input(const std::string& name) const" "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const Node& n)"
+    @doc value   """
+        is a concrete instantiation of a function with typed parameters and values.
+    """
+}
+
+Nodes Node[] {
+    @doc value "is a collection of node instantiations in an Arc module."
+}
+
+Authorities struct {
+    default  uint8?             {
+        @doc value """
+            is the default authority for all write channels not explicitly listed.
+        """
+    }
+    channels map<uint32, uint8> {
+        @doc value "maps channel keys to their specific authority values."
+    }
+
+    @doc value "holds the static authority declarations from an Arc program."
+}
+
+TimeGroup struct {
+    channels uint32[] {
+        @doc value "are the keys of the channels of the group, in ascending order."
+    }
+
+    @doc value """
+        is a set of two or more channels that a program always writes together, so they
+        share one time series.
+    """
+}
+
+IR struct {
+    functions   Functions    {
+        @doc value "contains function template definitions."
+    }
+    nodes       Nodes        {
+        @doc value "contains node instantiations."
+    }
+    edges       Edges        {
+        @doc value "contains dataflow connections."
+    }
+    authorities Authorities  {
+        @doc value "contains the static authority declarations for this program."
+    }
+    root        Scope        {
+        @doc value """
+            is the top-level execution context. The root is always a parallel,
+            always-live Scope whose strata mix module-scope reactive flow with top-level
+            gated scopes.
+        """
+    }
+    time_groups TimeGroup[]? {
+        @doc value """
+            contains the groups of channels that the program always writes together, in
+            ascending order of their first channel. A channel in no group has a group of
+            its own.
+        """
+        @pb number 8
+    }
+
+    @cpp methods         "[[nodiscard]] const Node& node(const std::string& key) const" "[[nodiscard]] const Function& function(const std::string& key) const" "[[nodiscard]] std::optional<Edge> edge_to(const Handle& target) const" "[[nodiscard]] std::unordered_map<std::string, std::vector<Edge>> edges_from(const std::string& node_key) const" "[[nodiscard]] std::vector<Edge> edges_to(const std::string& node_key) const" "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const IR& ir)"
+    @cpp system_includes "optional" "unordered_map" "ostream"
+    @doc value           """
+        is the intermediate representation of an Arc program as a dataflow graph with
+        stratified execution, bridging semantic analysis and WebAssembly compilation.
+    """
+    @go fields           "Symbols *symbol.Symbol `json:\"-\"`" "TypeMap map[antlr.ParserRuleContext]types.Type `json:\"-\"`" "FmtStrings parser.FmtStrings `json:\"-\"`"
+    @go imports          "github.com/antlr4-go/antlr/v4" "github.com/synnaxlabs/arc/parser" "github.com/synnaxlabs/arc/symbol" "github.com/synnaxlabs/arc/types"
+}

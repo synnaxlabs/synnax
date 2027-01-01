@@ -1,0 +1,147 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package labjack
+
+import (
+	"context"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+)
+
+// ScaleMigration returns the migration that moves the scales that a read config held
+// before scales were records into records.
+func (s *Service) ScaleMigration(names config.TaskNames) gorp.Migration {
+	return config.StagedMigration(
+		"v63_labjack_read_scales",
+		v4.StagedScalesKVPrefix,
+		names,
+		func(
+			ctx context.Context,
+			tx gorp.Tx,
+			ins alamos.Instrumentation,
+			task string,
+			cfg *ReadConfig,
+			staged scale.InlineList,
+		) error {
+			cfg.Inline = &staged
+			create, err := s.liftScales(ctx, tx, ins, task, cfg)
+			if err != nil || create == nil {
+				return err
+			}
+			return create(ctx, tx)
+		},
+	)
+}
+
+// liftScales points the channels of c at a new record for each of its inline scales,
+// and clears them. task is the name of the task of c. It returns the write that creates
+// the records, or nil when there are none.
+func (s *Service) liftScales(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ins alamos.Instrumentation,
+	task string,
+	c *ReadConfig,
+) (func(context.Context, gorp.Tx) error, error) {
+	list := c.Inline
+	c.Inline = nil
+	return s.scales.LiftInline(ctx, snap, ins, s.channels, task, list, inlineInputs(c))
+}
+
+// inlineInputs returns the channels of c that can take a scale.
+func inlineInputs(c *ReadConfig) []scale.InlineInput {
+	inputs := make([]scale.InlineInput, 0, len(c.Channels))
+	for i := range c.Channels {
+		ch := &c.Channels[i]
+		switch v := ch.Variant.(type) {
+		case AnalogReadChannel:
+			inputs = append(inputs, scale.InlineInput{
+				Key:     v.Key,
+				Channel: v.Channel,
+				Unit:    analogUnit,
+				Use:     func(key scale.Key) { v.Scale = &key; ch.Variant = v },
+				Disable: func() { v.Disabled = true; ch.Variant = v },
+			})
+		case ThermocoupleReadChannel:
+			inputs = append(inputs, scale.InlineInput{
+				Key:     v.Key,
+				Channel: v.Channel,
+				Unit:    temperatureUnit(v.Units),
+				Use:     func(key scale.Key) { v.Scale = &key; ch.Variant = v },
+				Disable: func() { v.Disabled = true; ch.Variant = v },
+			})
+		case DigitalReadChannel:
+		}
+	}
+	return inputs
+}
+
+// scaledInputs returns the enabled channels of c that use a scale.
+func scaledInputs(c *ReadConfig) []scale.Use {
+	var inputs []scale.Use
+	for _, ch := range c.Channels {
+		switch v := ch.Variant.(type) {
+		case AnalogReadChannel:
+			if v.Scale != nil && !v.Disabled {
+				inputs = append(inputs, scale.Use{
+					Name: "port " + v.Port, Unit: analogUnit, Scale: *v.Scale,
+				})
+			}
+		case ThermocoupleReadChannel:
+			if v.Scale != nil && !v.Disabled {
+				inputs = append(inputs, scale.Use{
+					Name:  "port " + v.Port,
+					Unit:  temperatureUnit(v.Units),
+					Scale: *v.Scale,
+				})
+			}
+		case DigitalReadChannel:
+		}
+	}
+	return inputs
+}
+
+// scaledOutputs returns the enabled channels of c that use a scale.
+func scaledOutputs(c *WriteConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch WriteChannel, _ int) (scale.Use, bool) {
+		v, ok := ch.Variant.(AnalogWriteChannel)
+		if !ok || v.Scale == nil || v.Disabled {
+			return scale.Use{}, false
+		}
+		return scale.Use{
+			Name:  "port " + v.Port,
+			Unit:  analogUnit,
+			Scale: *v.Scale,
+		}, true
+	})
+}
+
+// analogUnit is the unit of the port of an analog channel.
+const analogUnit = "V"
+
+// temperatureUnit returns the name of the unit that a thermocouple reads in, or an
+// empty name for units that the validation of the config refuses.
+func temperatureUnit(u TemperatureUnits) string {
+	switch u {
+	case TemperatureUnitsCelsius:
+		return "°C"
+	case TemperatureUnitsFahrenheit:
+		return "°F"
+	case TemperatureUnitsKelvin:
+		return "K"
+	default:
+		return ""
+	}
+}

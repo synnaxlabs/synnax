@@ -1,0 +1,92 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""
+This example reads Sparkplug B tags from the mock MQTT plant.
+
+Before running this example:
+1. Start the mock MQTT plant:
+   uv run python examples/mqtt_sim/server.py
+
+2. Connect the broker in Synnax:
+   uv run python examples/mqtt_sim/connect_broker.py
+
+3. Run this script:
+   uv run python examples/mqtt_sim/sparkplug_read_task.py
+
+The plant has the edge node Plant/Line1 with the tag temperature, and the device Pump1
+with the tag speed.
+"""
+
+import synnax as sy
+from synnax import mqtt
+
+client = sy.Synnax()
+
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
+
+
+# Each Sparkplug B tag carries its own timestamp, which becomes the time of the sample.
+temperature = client.channels.create(
+    name="sparkplug_temperature",
+    data_type=sy.DataType.FLOAT64,
+    retrieve_if_name_exists=True,
+)
+speed = client.channels.create(
+    name="sparkplug_speed",
+    data_type=sy.DataType.FLOAT32,
+    retrieve_if_name_exists=True,
+)
+
+tsk = mqtt.ReadTask(
+    name="MQTT Py - Sparkplug Read Task",
+    device=broker.key,
+    entries=[
+        mqtt.SparkplugReadEntry(
+            group="Plant",
+            edge_node="Line1",
+            tag="temperature",
+            channel=temperature.key,
+            data_type=sy.DataType.FLOAT64,
+        ),
+        # A device ID selects a tag of a device of the edge node.
+        mqtt.SparkplugReadEntry(
+            group="Plant",
+            edge_node="Line1",
+            device="Pump1",
+            tag="speed",
+            channel=speed.key,
+            data_type=sy.DataType.FLOAT32,
+        ),
+    ],
+)
+
+client.tasks.configure(tsk)
+print("Task configured. Reading Plant/Line1. Press Ctrl+C to stop.")
+
+latest = {"sparkplug_temperature": 0.0, "sparkplug_speed": 0.0}
+try:
+    with tsk.run():
+        with client.open_streamer(list(latest)) as streamer:
+            while True:
+                frame = streamer.read()
+                for name in latest:
+                    if name in frame:
+                        latest[name] = frame[name].to_numpy()[-1]
+                print(
+                    f"temperature={latest['sparkplug_temperature']:.2f} "
+                    f"speed={latest['sparkplug_speed']:.1f}",
+                    end="\r",
+                    flush=True,
+                )
+except KeyboardInterrupt:
+    print("\nStopped.")
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

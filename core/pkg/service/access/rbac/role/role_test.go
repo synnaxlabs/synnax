@@ -1,0 +1,390 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package role_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/search"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Writer", func() {
+	var (
+		tx gorp.Tx
+		w  role.Writer
+	)
+	BeforeEach(func() {
+		tx = DeferClose(db.OpenTx())
+		w = svc.NewWriter(tx, true)
+	})
+
+	Describe("Create", func() {
+		It("Should reject a role with an empty name", func(ctx SpecContext) {
+			Expect(w.Create(ctx, &role.Role{})).
+				To(MatchError(ContainSubstring("name: required")))
+		})
+
+		It("Should create a role with auto-generated UUID", func(ctx SpecContext) {
+			r := &role.Role{
+				Name:        "admin",
+				Description: "Administrator role",
+			}
+			Expect(w.Create(ctx, r)).To(Succeed())
+			Expect(r.Key).ToNot(Equal(uuid.Nil()))
+		})
+
+		It("Should create a role with provided UUID", func(ctx SpecContext) {
+			key := uuid.New()
+			r := &role.Role{
+				Key:         key,
+				Name:        "viewer",
+				Description: "View-only role",
+			}
+			Expect(w.Create(ctx, r)).To(Succeed())
+			Expect(r.Key).To(Equal(key))
+		})
+
+		It("Should refuse a role whose key exists", func(ctx SpecContext) {
+			r := &role.Role{Name: "viewer"}
+			Expect(w.Create(ctx, r)).To(Succeed())
+			again := role.Role{Key: r.Key, Name: "renamed"}
+			Expect(w.Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("role %s already exists", r.Key)),
+			))
+		})
+
+		It(
+			"Should create an internal role when allowInternal is true",
+			func(ctx SpecContext) {
+				r := &role.Role{
+					Name:        "builtin-role",
+					Description: "A builtin role",
+					Internal:    true,
+				}
+				Expect(w.Create(ctx, r)).To(Succeed())
+				Expect(r.Key).ToNot(Equal(uuid.Nil()))
+			},
+		)
+
+		It(
+			"Should fail to create an internal role when allowInternal is false",
+			func(ctx SpecContext) {
+				restrictedWriter := svc.NewWriter(tx, false)
+				r := &role.Role{
+					Name:        "builtin-role",
+					Description: "A builtin role",
+					Internal:    true,
+				}
+				Expect(restrictedWriter.Create(ctx, r)).
+					Error().
+					To(MatchError(ContainSubstring("cannot create internal role")))
+			},
+		)
+	})
+
+	Describe("CreateMany", func() {
+		It("Should create multiple roles", func(ctx SpecContext) {
+			roles := []role.Role{
+				{
+					Name:        "role-many-1",
+					Description: "First role",
+				},
+				{
+					Name:        "role-many-2",
+					Description: "Second role",
+				},
+			}
+			Expect(w.CreateMany(ctx, &roles)).To(Succeed())
+
+			var retrieved []role.Role
+			Expect(svc.NewRetrieve().Where(role.MatchKeys(
+				roles[0].Key,
+				roles[1].Key,
+			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
+			Expect(retrieved).To(HaveLen(2))
+		})
+	})
+
+	Describe("Delete", func() {
+		var roles []role.Role
+		BeforeEach(func(ctx SpecContext) {
+			roles = []role.Role{
+				{Name: "role-1", Description: "First role"},
+				{Name: "role-2", Description: "Second role"},
+			}
+			for i := range roles {
+				Expect(w.Create(ctx, &roles[i])).To(Succeed())
+			}
+		})
+
+		It("Should delete a role", func(ctx SpecContext) {
+			Expect(w.Delete(ctx, roles[0].Key)).To(Succeed())
+
+			var r role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(roles[0].Key)).
+				Entry(&r).
+				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+		})
+
+		It(
+			"Should delete an internal role when allowInternal is true",
+			func(ctx SpecContext) {
+				r := &role.Role{
+					Name:        "internal-to-delete",
+					Description: "Internal role to delete",
+					Internal:    true,
+				}
+				Expect(w.Create(ctx, r)).To(Succeed())
+				Expect(w.Delete(ctx, r.Key)).To(Succeed())
+
+				var retrieved role.Role
+				Expect(svc.NewRetrieve().
+					Where(role.MatchKeys(r.Key)).
+					Entry(&retrieved).
+					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It(
+			"Should fail to delete an internal role when allowInternal is false",
+			func(ctx SpecContext) {
+				r := &role.Role{
+					Name:        "internal-protected",
+					Description: "Internal role that cannot be deleted",
+					Internal:    true,
+				}
+				Expect(w.Create(ctx, r)).To(Succeed())
+
+				restrictedWriter := svc.NewWriter(tx, false)
+				Expect(restrictedWriter.Delete(ctx, r.Key)).
+					Error().
+					To(MatchError(ContainSubstring("cannot delete builtin role")))
+			},
+		)
+	})
+
+	Describe("Replace", func() {
+		var from, to role.Role
+		BeforeEach(func(ctx SpecContext) {
+			from = role.Role{Name: "from"}
+			to = role.Role{Name: "to"}
+			Expect(w.Create(ctx, &from)).To(Succeed())
+			Expect(w.Create(ctx, &to)).To(Succeed())
+		})
+
+		It("Should delete the replaced role and keep the other", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, to.Key)).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(from.Key)).
+				Exists(ctx, tx)).To(BeFalse())
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(to.Key)).
+				Exists(ctx, tx)).To(BeTrue())
+		})
+
+		It("Should reject a role replaced by itself", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, from.Key)).
+				To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should fail when the replacing role does not exist", func(ctx SpecContext) {
+			Expect(w.Replace(ctx, from.Key, uuid.New())).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+})
+
+var _ = Describe("Retrieve", func() {
+	var (
+		tx    gorp.Tx
+		w     role.Writer
+		roles []role.Role
+	)
+	BeforeEach(func(ctx SpecContext) {
+		tx = DeferClose(db.OpenTx())
+		w = svc.NewWriter(tx, true)
+		roles = []role.Role{
+			{Name: "admin", Description: "Administrator"},
+			{Name: "engineer", Description: "Engineer"},
+			{Name: "viewer", Description: "Viewer"},
+		}
+		for i := range roles {
+			Expect(w.Create(ctx, &roles[i])).To(Succeed())
+		}
+	})
+
+	Describe("WhereKeys", func() {
+		It("Should retrieve a single role by key", func(ctx SpecContext) {
+			var r role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(roles[0].Key)).
+				Entry(&r).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(r.Key).To(Equal(roles[0].Key))
+			Expect(r.Name).To(Equal(roles[0].Name))
+		})
+
+		It("Should retrieve multiple roles by keys", func(ctx SpecContext) {
+			var rs []role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(roles[0].Key, roles[1].Key)).
+				Entries(&rs).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(rs).To(HaveLen(2))
+		})
+
+		It("Should return error when key not found", func(ctx SpecContext) {
+			var r role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchKeys(uuid.New())).
+				Entry(&r).
+				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("MatchName", func() {
+		It("Should retrieve a role by name", func(ctx SpecContext) {
+			var r role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchNames("admin")).
+				Entry(&r).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(r.Name).To(Equal("admin"))
+		})
+
+		It("Should return error when name not found", func(ctx SpecContext) {
+			var r role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchNames("nonexistent")).
+				Entry(&r).
+				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Limit", func() {
+		It("Should limit results", func(ctx SpecContext) {
+			var rs []role.Role
+			Expect(svc.NewRetrieve().
+				Limit(2).
+				Entries(&rs).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(rs).To(HaveLen(2))
+		})
+	})
+
+	Describe("MatchInternal", func() {
+		var internalRole, regularRole role.Role
+		BeforeEach(func(ctx SpecContext) {
+			internalRole = role.Role{
+				Name:        "internal-role",
+				Description: "An internal role",
+				Internal:    true,
+			}
+			regularRole = role.Role{
+				Name:        "regular-role",
+				Description: "A regular role",
+				Internal:    false,
+			}
+			Expect(w.Create(ctx, &internalRole)).To(Succeed())
+			Expect(w.Create(ctx, &regularRole)).To(Succeed())
+		})
+
+		It("Should retrieve only internal roles", func(ctx SpecContext) {
+			var rs []role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchInternal(true)).
+				Entries(&rs).
+				Exec(ctx, tx)).To(Succeed())
+			for _, r := range rs {
+				Expect(r.Internal).To(BeTrue())
+			}
+			Expect(rs).To(ContainElement(HaveField("Key", internalRole.Key)))
+		})
+
+		It("Should retrieve only non-internal roles", func(ctx SpecContext) {
+			var rs []role.Role
+			Expect(svc.NewRetrieve().
+				Where(role.MatchInternal(false)).
+				Entries(&rs).
+				Exec(ctx, tx)).To(Succeed())
+			for _, r := range rs {
+				Expect(r.Internal).To(BeFalse())
+			}
+			Expect(rs).To(ContainElement(HaveField("Key", regularRole.Key)))
+		})
+	})
+})
+
+var _ = Describe("Search", func() {
+	It("Should retrieve roles matching the search term", func(ctx SpecContext) {
+		r := role.Role{Name: "quasar-operator", Description: "Quasar operator"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx, true).Create(ctx, &r)
+		})).To(Succeed())
+		var rs []role.Role
+		Expect(svc.NewRetrieve().
+			Search("quasar").
+			Entries(&rs).
+			Exec(ctx, db)).To(Succeed())
+		Expect(rs).To(HaveExactElements(HaveField("Key", r.Key)))
+	})
+
+	It("Should return no roles when nothing matches", func(ctx SpecContext) {
+		var rs []role.Role
+		Expect(svc.NewRetrieve().
+			Search("zzz-no-such-role").
+			Entries(&rs).
+			Exec(ctx, db)).To(Succeed())
+		Expect(rs).To(BeEmpty())
+	})
+})
+
+var _ = Describe("Resources", func() {
+	var tx gorp.Tx
+	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
+
+	Describe("Search", func() {
+		It(
+			"Should return the roles whose name matches the term",
+			func(ctx SpecContext) {
+				r := &role.Role{
+					Name:        "turbopump operators",
+					Description: "Search test role",
+				}
+				Expect(svc.NewWriter(tx, true).Create(ctx, r)).To(Succeed())
+				q := search.Query[resource.ID]{Term: "turbopump", Limit: 10}
+				Expect(MustSucceed(svc.Resources().Search(ctx, tx, q)).Keys).
+					To(Equal([]resource.ID{r.ResourceID()}))
+			},
+		)
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[role.Key]{
+			Keys: []role.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+	})
+})

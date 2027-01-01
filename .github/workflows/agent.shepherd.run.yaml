@@ -1,0 +1,258 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Calls an agent to bring one pull request to done when the gate allows it and work is
+# left. Every run counts as one attempt. At the cap, the gate labels the pull request
+# agent/needs-human and asks for a person. The agent's pushes and reviews wake Agent -
+# Shepherd again, so the cap bounds the loop. Attempt comments use GITHUB_TOKEN, which
+# starts no workflows. The agent token cannot rerun CI, so the agent asks for a rerun in
+# its report and a later job starts Agent - Rerun for the failed CI run the gate found.
+# That run waits for the CI run to end, then reruns its failed jobs. Until it finishes,
+# shepherd_work.sh reports no CI work for that CI run. Nobody dequeues a pull request
+# for a flake while it is still in the merge queue. A rerun cannot put a removed pull
+# request back in the queue, and the old merge group run of a removed pull request is
+# never rerun, so after a queue removal the same request starts Merge - Auto. It turns
+# auto-merge on again only for a review/bot pull request, and GitHub queues that pull
+# request when the checks of its head pass.
+
+name: Agent - Shepherd run
+
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: The pull request number
+        required: true
+        type: number
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY:
+        required: false
+      CODEX_APP_PRIVATE_KEY:
+        required: false
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+      security-events: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      prompt: ${{ steps.gate.outputs.prompt }}
+      ci: ${{ steps.gate.outputs.ci }}
+      queue: ${{ steps.gate.outputs.queue }}
+      merge: ${{ steps.gate.outputs.merge }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Gate the attempt and find the work
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          PR: ${{ inputs.pr }}
+          CAP: 5
+        run: |
+          VERDICT=$(.github/scripts/agent_gate.sh "$PR" shepherd "$CAP")
+          echo "$VERDICT"
+          read -r verdict attempt <<< "$VERDICT"
+          [ "$verdict" != skip ] || exit 0
+          WORK=$(.github/scripts/shepherd_work.sh "$PR")
+          echo "Work: ${WORK:-none}"
+          [ -n "$WORK" ] || exit 0
+          # Relay - Review leaves Merge - Auto to this run when it wakes it for a
+          # person's approval with a body. A queue removal by the Review gate alone
+          # needs no agent: Check - Review and Merge - Auto judge it again. A label
+          # that GITHUB_TOKEN adds starts no workflow, so at the cap Merge - Auto turns
+          # auto-merge off here.
+          if [ "$verdict" = stop ] \
+            || grep -q -E '^(review |queue-gate$)' <<< "$WORK"; then
+            echo merge=true >> "$GITHUB_OUTPUT"
+          fi
+          WORK=$(grep -v '^queue-gate$' <<< "$WORK" || true)
+          [ -n "$WORK" ] || exit 0
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          COMMENTS="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
+          if [ "$verdict" = stop ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" > /dev/null \
+              -f 'labels[]=agent/needs-human'
+            gh api "$COMMENTS" > /dev/null -f body="Agents stopped after attempt \
+          ${CAP} of ${CAP}. A person must look. Remove the \`agent/needs-human\` label to \
+          let agents try again."
+            exit 0
+          fi
+          gh api "$COMMENTS" > /dev/null -f body="<!-- agent:shepherd -->
+          Agent attempt ${attempt} of ${CAP}: [run](${RUN_URL})."
+          EOF=$(openssl rand -hex 16)
+          {
+            echo "prompt<<$EOF"
+            cat .github/agents/shepherd.md
+            printf '\nThe pull request is #%s. The gate found this work:\n\n%s\n' \
+              "$PR" "$WORK"
+            echo "$EOF"
+            echo run=true
+            sed -n 's/^ci /ci=/p' <<< "$WORK"
+            sed -n '/^queue/{s/.*/queue=true/p;q;}' <<< "$WORK"
+          } >> "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions:
+      contents: read
+    # The agent pushes and replies itself, as its GitHub App.
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: ${{ needs.gate.outputs.prompt }}
+      agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
+      output: report
+      pr: ${{ inputs.pr }}
+      timeout-minutes: 60
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  rerun:
+    name: Rerun CI
+    needs:
+      - gate
+      - agent
+    if:
+      needs.gate.outputs.ci != '' && contains(needs.agent.outputs.report, '<!--
+      agent:rerun -->')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - &checkout-2
+        name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - &checkout-3
+        name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A second dispatch does no harm: Agent - Rerun reruns an attempt at most one time.
+      - name: Start Agent - Rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI: ${{ needs.gate.outputs.ci }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          read -r RUN ATTEMPT <<< "$CI"
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            -f "inputs[run]=$RUN" -f "inputs[attempt]=$ATTEMPT" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/agent.rerun.yaml/dispatches"
+
+  requeue:
+    name: Requeue
+    needs:
+      - gate
+      - agent
+    if:
+      needs.gate.outputs.queue == 'true' && contains(needs.agent.outputs.report, '<!--
+      agent:rerun -->')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *checkout-2
+      - *checkout-3
+
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # The Review gate of an agent pull request waits for the answer to each review body,
+  # and the answer is a comment, which starts no workflow.
+  merge:
+    name: Start Check - Review and Merge - Auto
+    needs:
+      - gate
+      - agent
+    # A second start is safe, so a failed gate starts it in case it found an approval.
+    if:
+      always() && (needs.gate.outputs.merge == 'true' || needs.gate.result != 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *checkout-2
+      - *checkout-3
+
+      - name: Start Check - Review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches"
+
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches"

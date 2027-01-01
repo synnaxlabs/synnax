@@ -1,0 +1,26 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { rack } from "@synnaxlabs/client";
+
+import { v0 } from "@/feature/opcua/device/types/versions";
+
+export const MAKE = v0.MAKE;
+
+/** The name a rack lists in its integrations when its Driver runs this one. */
+export const INTEGRATION_KEY = rack.integrationZ.enum.opc;
+
+export const BASIC128_RSA15_SECURITY_POLICY = v0.BASIC128_RSA15_SECURITY_POLICY;
+export const BASIC256_SECURITY_POLICY = v0.BASIC256_SECURITY_POLICY;
+export const BASIC256_SHA256_SECURITY_POLICY = v0.BASIC256_SHA256_SECURITY_POLICY;
+export const AES128_SHA256_RSAOAEP_SECURITY_POLICY =
+  v0.AES128_SHA256_RSAOAEP_SECURITY_POLICY;
+export const AES256_SHA256_RSAPSS_SECURITY_POLICY =
+  v0.AES256_SHA256_RSAPSS_SECURITY_POLICY;
+export type SecurityPolicy = v0.SecurityPolicy;

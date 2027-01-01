@@ -1,0 +1,154 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Raises a pull request to review/human when the results Check - Classify uploaded show
+# a changed interface or a failed report, and keeps one comment with the evidence. A
+# later run with no flagged report removes a review/human that it added, unless the
+# label was added again since. Otherwise the author picks the tier. A fork, or a change
+# to the classifier itself, always gets a human: either could forge the uploaded
+# results. So does a pull request that an agent wrote from a public issue. Check -
+# Classify dispatches this, and Relay - Sweep does for a fork or Dependabot. The
+# workflow runs from the default branch and never checks out or runs pull request code:
+# the artifacts are data. The label goes on with an App token, because a label set with
+# GITHUB_TOKEN starts no other workflow, and the review gate and auto-merge wait for it.
+# The classifier trusts only a comment that this App posted.
+
+name: Label - Classify
+# rerun_outage.py finds the pull request of a run by its title.
+run-name: "Label - Classify #${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The Check - Classify run that uploaded the results
+        required: true
+        type: string
+      head_sha:
+        description: The commit that run classified
+        required: true
+        type: string
+      group:
+        description: Concurrency group of the pull request branch
+        required: true
+        type: string
+      pr:
+        description: The pull request, when the results cannot be trusted to name it
+        required: false
+        type: string
+
+permissions: {}
+
+# One run per pull request branch at a time, so an older run never writes after a newer
+# one. A newer queued run replaces an older queued one.
+concurrency:
+  group: label-classify-${{ inputs.group }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label
+    runs-on: [self-hosted, control]
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+          persist-credentials: false
+
+      # The reads of the run use the App token too, so they do not spend the GITHUB_TOKEN
+      # limit that every workflow of the repository shares.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-contents: read
+          permission-issues: write
+          permission-pull-requests: write
+
+      # Picks the merge of the latest attempt. A run whose merge failed has no results,
+      # so the classifier marks each surface as an error. A failed request still fails
+      # the job.
+      - name: Find the results
+        id: find
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          names=$(.github/scripts/gh_api.sh --paginate \
+            "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | .name')
+          name=$(grep -E '^surfaces-[0-9]+$' <<< "$names" |
+            sort -t- -k2 -n | tail -n1 || true)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Download the results
+        if: steps.find.outputs.name != ''
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: ${{ steps.find.outputs.name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ steps.token.outputs.token }}
+          path: ${{ runner.temp }}/results
+          # Below the 10 minute job timeout, so a long wait fails with its own error.
+          max-wait-seconds: 300
+
+      - name: List the jobs of the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          .github/scripts/gh_api.sh --paginate \
+            "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq ".jobs[].name" > "$RUNNER_TEMP/results/jobs"
+
+      - name: Classify
+        env:
+          APP: ${{ steps.token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          PR: ${{ inputs.pr }}
+        run: python3 .github/scripts/classify.py "$RUNNER_TEMP/results"

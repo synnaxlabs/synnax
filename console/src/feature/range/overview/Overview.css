@@ -1,0 +1,72 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The color of a range, as the explorer shows it, held back so the name leads. */
+.console-range-overview__crumb-color {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.5rem;
+    background: var(--console-range-color, var(--pluto-gray-l8));
+    opacity: 0.8;
+}
+
+/* The nearest parent gives up its room last. */
+.console-range-overview__parent {
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+/* The caret that changes the parent keeps its space while hidden, so nothing moves. */
+.console-range-overview__parent-select {
+    opacity: 0;
+
+    .console-record-page__crumbs:hover &,
+    &:focus-visible,
+    &[aria-expanded="true"] {
+        opacity: 1;
+    }
+}
+
+/* Only the stage button reaches past the content edge, so a wrapped line starts on it. */
+.console-range-overview__timeline {
+    row-gap: 0.5rem;
+
+    & > :first-child {
+        margin-left: -2rem;
+    }
+}
+
+/* The labels fit the room beside the color, so the select takes that room. */
+.console-range-overview__labels-select {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* Puts the chip, not the box around it, on the content edge. */
+.console-range-overview__color {
+    margin-left: round(-0.65rem, 1px);
+}
+
+.console-range-overview__children {
+    max-height: 76rem;
+
+    & .console-range-timeline {
+        --console-range-timeline-label: 36rem;
+        --console-range-timeline-bg: var(--pluto-gray-l1);
+    }
+}
+
+@container record-page (width < 72rem) {
+    .console-range-overview__children .console-range-timeline {
+        --console-range-timeline-label: 18rem;
+    }
+}

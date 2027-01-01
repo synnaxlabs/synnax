@@ -1,0 +1,28 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { diagram } from "@/vis/diagram/aether";
+
+export * from "@/vis/diagram/align";
+export * from "@/vis/diagram/Background";
+export * from "@/vis/diagram/Commands";
+export * from "@/vis/diagram/Context";
+export * from "@/vis/diagram/controls";
+export * from "@/vis/diagram/Diagram";
+export * from "@/vis/diagram/menu";
+export * from "@/vis/diagram/Overlay";
+export * from "@/vis/diagram/snap";
+export { LIVE_ZOOM_CLASS, ZOOM_CLASS } from "@/vis/diagram/useWriteZoom";
+export * from "@/vis/diagram/util";
+
+export type Edge = diagram.Edge;
+export type EdgeEndpoint = diagram.EdgeEndpoint;
+export type Handle = diagram.Handle;
+export type Move = diagram.Move;
+export type Node = diagram.Node;

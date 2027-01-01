@@ -1,0 +1,20 @@
+# LeakSanitizer Suppression File
+# Format: leak:<pattern>
+# Pattern can match function names or library names
+# See: https://github.com/google/sanitizers/wiki/AddressSanitizerLeakSanitizer#suppressions
+
+# ===== External Hardware SDKs =====
+
+
+# ===== Third-Party Libraries =====
+
+
+# ===== Standard Library / System =====
+
+
+# ===== Known Issues (Temporary - Link to GitHub issues) =====
+
+# Add temporary suppressions here with issue links
+# Example:
+# leak:driver::pipeline::Source::allocate
+# Issue: https://github.com/synnaxlabs/synnax/issues/XXXX

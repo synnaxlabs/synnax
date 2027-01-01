@@ -1,0 +1,44 @@
+{
+  "productName": "Synnax Desktop",
+  "identifier": "com.synnaxlabs.desktop",
+  "build": {
+    "features": ["desktop"]
+  },
+  "bundle": {
+    "icon": [
+      "icons/desktop/32x32.png",
+      "icons/desktop/128x128.png",
+      "icons/desktop/128x128@2x.png",
+      "icons/desktop/icon.icns",
+      "icons/desktop/icon.icon",
+      "icons/desktop/icon.ico"
+    ],
+    "externalBin": ["binaries/synnax-core"],
+    "windows": { "nsis": null, "wix": null },
+    "macOS": { "files": null, "minimumSystemVersion": "13.3" },
+    "linux": {
+      "deb": {
+        "depends": ["desktop-file-utils", "libc6 (>= 2.39)", "libstdc++6 (>= 13)"]
+      }
+    }
+  },
+  "app": {
+    "security": {
+      "capabilities": [
+        "migrated",
+        {
+          "identifier": "login-link",
+          "description": "Reads the login link of Synnax Desktop",
+          "windows": ["*"],
+          "permissions": ["deep-link:default"]
+        }
+      ]
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://docs.synnaxlabs.com/releases/desktop/latest.json"]
+    },
+    "deep-link": { "mobile": [], "desktop": { "schemes": ["synnax-desktop"] } }
+  }
+}

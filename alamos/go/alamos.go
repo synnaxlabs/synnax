@@ -1,0 +1,161 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package alamos provides a collection of tools for instrumenting distributed services.
+// These tools cover all three pillars of observability: logs, traces, and metrics. The
+// intent of Alamos is not to provide implementations for these pillars, but instead
+// provide an opinionated interface for integrating with existing providers.
+//
+// The core data type of Alamos is the Instrumentation type, which is an aggregation of
+// the Logger (L), Tracer (T), and Reporter (R) services.
+//
+// The Logger (L) is an enhanced version of zap's logger that provides no-op logging
+// when nil.
+//
+// The Tracer (T) uses OpenTelemetry to provide tracing. It can also propagate tracing
+// information across RPC boundaries.
+//
+// The Reporter (R) holds no metadata. A part that describes itself, such as with its
+// config, implements ReportProvider.
+package alamos
+
+// Instrumentation is the Alamos core data type, and represents a collection of
+// instrumentation tools: a logger, a tracer, and a reporter.
+//
+// The zero value is a no-op instrumentation that does no logging, tracing, or
+// reporting. Embed Instrumentation in the config of a service:
+//
+//	type MyServiceConfig struct {
+//	    alamos.Instrumentation
+//	     // ...other fields
+//	}
+//
+// This provides access to instrumentation tools directly in the config:
+//
+//	cfg := MyServiceConfig{}
+//	// cfg.L is a no-op logger
+//	cfg.L.Debug("hello world")
+//
+// To instantiate the config with instrumentation, use the alamos.New function along
+// with the With* options:
+//
+//	// define a tracing config
+//	tracingConfig := alamos.TracingConfig{
+//		OtelProvider:   provider,
+//		OtelPropagator: propagator,
+//	}
+//	devTracer, err := alamos.NewTracer(tracingConfig)
+//	if err != nil {
+//		return err
+//	}
+//	ins := alamos.New("dev", alamos.WithTracer(devTracer))
+//
+// Use the same approach to configure the Logger and Reporter.
+//
+// Instrumentation is a hierarchy that matches the architecture of the application. Call
+// Child to make the instrumentation of a part, such as ins.Child("db") or
+// ins.Child("api"). Treat each exported field as read-only.
+type Instrumentation struct {
+	// L writes logs. A nil L drops them.
+	L *Logger
+	// T records trace spans. A nil T records none.
+	T *Tracer
+	// R is the reporter of this instrumentation. It holds no reports.
+	R *Reporter
+	// Meta holds the key and the path of this instrumentation in the hierarchy.
+	Meta InstrumentationMeta
+}
+
+// New returns a root Instrumentation with the given key and options.
+func New(key string, options ...Option) Instrumentation {
+	ins := Instrumentation{Meta: InstrumentationMeta{Key: key, Path: key}}
+	for _, option := range options {
+		option(&ins)
+	}
+	if ins.T != nil {
+		t := *ins.T
+		t.meta = ins.Meta
+		t.otel = t.config.OtelProvider.Tracer(ins.Meta.Key)
+		ins.T = &t
+	}
+	return ins
+}
+
+// IsZero returns true if the instrumentation is the zero value for its type.
+func (i Instrumentation) IsZero() bool { return i.Meta.IsZero() }
+
+// Child creates a child of this instrumentation with the given key. The child
+// instrumentation will have a path of 'parent.key'. All traces and logs created
+// by the child instrumentation will be tagged with the path.
+func (i Instrumentation) Child(key string) Instrumentation {
+	if i.Meta.IsZero() {
+		return Instrumentation{}
+	}
+	meta := i.Meta.child(key)
+	return Instrumentation{
+		Meta: meta,
+		L:    i.L.child(meta),
+		T:    i.T.child(meta),
+		R:    i.R.sub(),
+	}
+}
+
+// InstrumentationMeta is general metadata about the given instrumentation.
+type InstrumentationMeta struct {
+	// Key identifies this instrumentation. It must be unique among the children of its
+	// parent, as a file name is in a directory.
+	Key string
+	// Path is a keychain representing the parents of this instrumentation. For example,
+	// an instrumentation created from 'distribution' with a key of 'storage' would have
+	// a path of 'distribution.storage'.
+	Path string
+	// ServiceName is the name of the service that this instrumentation belongs to,
+	// and is typically identified by the host-name or container-name.
+	ServiceName string
+}
+
+// Report implements the ReportProvider interface.
+func (im InstrumentationMeta) Report() Report {
+	return Report{
+		"key":          im.Key,
+		"path":         im.Path,
+		"service_name": im.ServiceName,
+	}
+}
+
+func (im InstrumentationMeta) child(key string) InstrumentationMeta {
+	return InstrumentationMeta{
+		Key:         key,
+		Path:        im.extendPath(key),
+		ServiceName: im.ServiceName,
+	}
+}
+
+func (im InstrumentationMeta) extendPath(v string) string {
+	return im.Path + "." + v
+}
+
+// IsZero returns true if the meta is the zero value for its type.
+func (im InstrumentationMeta) IsZero() bool { return im.Key == "" }
+
+// Option is an options pattern used with New.
+type Option func(*Instrumentation)
+
+// WithTracer configures the instrumentation to use the given Tracer.
+func WithTracer(t *Tracer) Option { return func(ins *Instrumentation) { ins.T = t } }
+
+// WithReporter configures the instrumentation to use the given Reporter.
+func WithReporter(
+	r *Reporter,
+) Option {
+	return func(ins *Instrumentation) { ins.R = r }
+}
+
+// WithLogger configures the instrumentation to use the given Logger.
+func WithLogger(l *Logger) Option { return func(ins *Instrumentation) { ins.L = l } }

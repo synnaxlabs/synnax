@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { Action, UnknownAction } from "@reduxjs/toolkit";
+import { dimensions, xy } from "@synnaxlabs/x";
+
+import type { Event, Runtime } from "@/runtime";
+import type { StoreState } from "@/state";
+import type { WindowProps } from "@/window";
+
+export class MockRuntime<
+  S extends StoreState,
+  A extends Action = UnknownAction,
+> implements Runtime<S, A> {
+  _isMain = false;
+  _label = "mock";
+  markedReady = false;
+  hasClosed: string[] = [];
+  emissions: Array<Event<S, A>> = [];
+  hasCreated: Record<string, Omit<WindowProps, "key">> = {};
+  createErrors: Record<string, Error> = {};
+  subscribeCallback: (event: Event<S, A>) => void = () => {};
+  requestClosure: () => void = () => {};
+  props: WindowProps;
+
+  constructor(isMain: boolean, initialProps: WindowProps = { key: "mock" }) {
+    this._isMain = isMain;
+    this.props = { ...initialProps };
+    this._label = initialProps.key;
+  }
+
+  async configure(): Promise<void> {}
+
+  isMain(): boolean {
+    return this._isMain;
+  }
+
+  label(): string {
+    return this._label;
+  }
+
+  async emit(event: Omit<Event<S, A>, "emitter">): Promise<void> {
+    this.emissions.push({ ...event, emitter: this.label() });
+  }
+
+  async subscribe(lis: (event: Event<S, A>) => void): Promise<void> {
+    this.subscribeCallback = lis;
+  }
+
+  onCloseRequested(cb: () => void): void {
+    this.requestClosure = cb;
+  }
+
+  async listLabels(): Promise<string[]> {
+    return [];
+  }
+
+  async create(label: string, props: Omit<WindowProps, "key">): Promise<void> {
+    const error = this.createErrors[label];
+    if (error != null) throw error;
+    this.hasCreated[label] = props;
+  }
+
+  async close(key: string): Promise<void> {
+    this.hasClosed.push(key);
+  }
+
+  async focus(): Promise<void> {
+    this.props.focus = true;
+  }
+
+  async setMinimized(value: boolean): Promise<void> {
+    this.props.visible = !value;
+  }
+
+  async setMaximized(value: boolean): Promise<void> {
+    this.props.maximized = value;
+  }
+
+  async setVisible(value: boolean): Promise<void> {
+    this.props.visible = value;
+  }
+
+  async setFullscreen(value: boolean): Promise<void> {
+    this.props.fullscreen = value;
+  }
+
+  async center(): Promise<void> {
+    this.props.center = true;
+  }
+
+  async setPosition(crude: xy.Crude): Promise<void> {
+    this.props.position = xy.construct(crude);
+  }
+
+  async setSize(crude: dimensions.Crude): Promise<void> {
+    this.props.size = dimensions.construct(crude);
+  }
+
+  async setMinSize(crude: dimensions.Crude): Promise<void> {
+    this.props.minSize = dimensions.construct(crude);
+  }
+
+  async setMaxSize(crude: dimensions.Crude): Promise<void> {
+    this.props.maxSize = dimensions.construct(crude);
+  }
+
+  async setResizable(value: boolean): Promise<void> {
+    this.props.resizable = value;
+  }
+
+  async setSkipTaskbar(value: boolean): Promise<void> {
+    this.props.skipTaskbar = value;
+  }
+
+  async setAlwaysOnTop(value: boolean): Promise<void> {
+    this.props.alwaysOnTop = value;
+  }
+
+  async setTitle(title: string): Promise<void> {
+    this.props.title = title;
+  }
+
+  async show(): Promise<void> {
+    this.props.visible = true;
+  }
+
+  async setDecorations(value: boolean): Promise<void> {
+    this.props.decorations = value;
+  }
+
+  async getProps(): Promise<Omit<WindowProps, "key">> {
+    return this.props;
+  }
+}

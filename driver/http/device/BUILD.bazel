@@ -1,0 +1,51 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "device",
+    srcs = ["device.cpp"],
+    hdrs = ["device.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//driver/curl",
+        "//driver/curl:secrets",
+        "//driver/http/types",
+        "//driver/secret",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "@curl",
+    ],
+)
+
+cc_test(
+    name = "device_test",
+    srcs = ["device_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":device",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//driver/http/errors",
+        "//driver/secret",
+        "//driver/secret/testutil",
+        "//x/cpp/base64",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "//x/cpp/x509/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

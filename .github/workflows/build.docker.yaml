@@ -1,0 +1,331 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Builds an image and pushes it to GitHub Container Registry. A fork's token
+# cannot push, so a fork's pull request builds the image locally and uploads it as an
+# artifact named after its tag, which the start-service action loads.
+
+name: Build - Docker
+
+on:
+  workflow_call:
+    inputs: &inputs
+      module:
+        description:
+          Module path containing the Dockerfile and, for a Go image, go.mod (e.g. core,
+          freighter/integration)
+        required: true
+        type: string
+      dockerfile:
+        description: Dockerfile to build, when it is not <module>/Dockerfile
+        required: false
+        type: string
+        default: ""
+      repository:
+        description: Image repository to push to (e.g. ghcr.io/synnaxlabs/synnax)
+        required: true
+        type: string
+      unused_by_forks:
+        description: Whether no test of a fork loads the image, so a fork keeps no copy
+        required: false
+        type: boolean
+        default: false
+      prebuilt:
+        description:
+          Whether the runner builds the binary with <module>/docker-build.sh and the Go
+          cache that main saves, in place of the Dockerfile's stage named binary
+        required: false
+        type: boolean
+        default: false
+      warm:
+        description:
+          Whether this is the warm run of main, the only run that saves the Go cache of
+          a prebuilt binary
+        required: false
+        type: boolean
+        default: false
+      runner:
+        description: Runner label for the job
+        required: false
+        type: string
+        default: ubuntu-latest
+    outputs:
+      image:
+        description: The image, pinned by digest, or by tag when a fork built it
+        value: ${{ jobs.build.outputs.image }}
+  workflow_dispatch:
+    inputs: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build - Docker
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ inputs.runner }}
+    env:
+      FORK:
+        ${{ github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name != github.repository }}
+    outputs:
+      image: ${{ steps.digest.outputs.image }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # A build bot runs several jobs under one user. A private config stops another
+      # job from reading this job's token or overwriting its login.
+      - name: Use a private Docker config
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
+      - name: Login to GitHub Container Registry
+        if: env.FORK != 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
+
+      # The Dockerfile pins each base image by digest, so two commits with the same
+      # sources share an image.
+      - name: Tag the image
+        id: tag
+        env:
+          MODULE: ${{ inputs.module }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          REPOSITORY: ${{ inputs.repository }}
+        run: |
+          dockerfile=${DOCKERFILE:-$MODULE/Dockerfile}
+          echo "dockerfile=$dockerfile" >> "$GITHUB_OUTPUT"
+          if [ -f "$MODULE/go.mod" ]; then
+            go_version=$(awk '$1 == "go" { print $2 }' "$MODULE/go.mod")
+            if ! grep -qF "FROM golang:$go_version@sha256:" "$dockerfile"; then
+              echo "::error file=$dockerfile::Pin golang:$go_version to match go.mod"
+              exit 1
+            fi
+          fi
+          tag=$(.github/scripts/docker_source_tag.sh "$dockerfile")
+          echo "image=$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
+
+      # A failed inspect also builds, which is always correct.
+      - name: Check for the image
+        id: check
+        if: env.FORK != 'true'
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          if docker manifest inspect "$IMAGE" > /dev/null; then
+            echo "Found $IMAGE"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A build bot keeps the caches and leftovers of earlier jobs on its disk. A cold
+      # Core build keeps a copy of each package's output in $WORK until it ends, so it
+      # needs about 28 GB: twice what it adds to the Go cache.
+      - name: Free disk space
+        if:
+          runner.environment == 'self-hosted' && (steps.check.outputs.found != 'true' ||
+          inputs.warm && github.ref == 'refs/heads/main')
+        run: integration/scripts/clean_build_caches.sh 40
+
+      # The warm run builds the binary even when it finds the image, to save the Go cache
+      # that pull requests and merge groups restore.
+      - name: Set up Go
+        if:
+          &binary inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm
+          && github.ref == 'refs/heads/main')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.module }}/go.mod
+          cache: false
+
+      - name: Key the Go caches
+        id: go-key
+        if: *binary
+        env:
+          MODULE: ${{ inputs.module }}
+          SUM: ${{ hashFiles(format('{0}/go.sum', inputs.module)) }}
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "module=go-build-$MODULE-"
+            echo "sum=go-build-$MODULE-$SUM-"
+            echo "seconds=$(date +%s)"
+          } >> "$GITHUB_OUTPUT"
+
+      # A run reads the caches of its own ref and of main, never those of another pull
+      # request or merge group, so only main saves them, in the warm run.
+      # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
+      # an extract over it fails.
+      - name: Restore the Go caches
+        id: go-cache
+        if:
+          inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm &&
+          github.ref == 'refs/heads/main') && runner.environment == 'github-hosted'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go-key.outputs.build }}
+            ${{ steps.go-key.outputs.modules }}
+          key: ${{ steps.go-key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.go-key.outputs.sum }}
+            ${{ steps.go-key.outputs.module }}
+
+      - name: Build the binary
+        if: *binary
+        env:
+          MODULE: ${{ inputs.module }}
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          .github/scripts/go_mod_download.sh "$MODULE"
+          mkdir "$RUNNER_TEMP/binary"
+          cd "$MODULE" && ./docker-build.sh "$RUNNER_TEMP/binary"
+
+      # Go refreshes the mtime of an entry it uses, unless that mtime is less than an
+      # hour old, so an entry older than an hour before the build did not serve it.
+      - name: Trim the Go build cache
+        if: &save inputs.prebuilt && inputs.warm && github.ref == 'refs/heads/main'
+        env:
+          BUILD: ${{ steps.go-key.outputs.build }}
+          START: ${{ steps.go-key.outputs.seconds }}
+        run: |
+          cd "$BUILD"
+          find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 61 ))" -delete
+          du -sh .
+
+      - name: Save the Go caches
+        if: *save
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go-key.outputs.build }}
+            ${{ steps.go-key.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.found != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          buildkitd-config: .github/buildkitd.toml
+
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the image
+        if: steps.check.outputs.found != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./${{ steps.tag.outputs.dockerfile }}
+          platforms: linux/amd64
+          outputs:
+            ${{ env.FORK == 'true' && format('type=docker,dest={0}/image.tar',
+            runner.temp) || 'type=cacheonly' }}
+          tags: ${{ steps.tag.outputs.image }}
+          build-contexts:
+            &contexts ${{ inputs.prebuilt && format('binary={0}/binary', runner.temp) ||
+            '' }}
+          # A prebuilt binary leaves no layer worth a cache.
+          cache-from:
+            &cache ${{ !inputs.prebuilt && format('type=gha,scope=synnax-docker-{0}',
+            inputs.module) || '' }}
+          cache-to:
+            ${{ !inputs.prebuilt && format('type=gha,mode=max,scope=synnax-docker-{0}',
+            inputs.module) || '' }}
+
+      # GitHub Container Registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        if: env.FORK != 'true' && steps.check.outputs.found != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
+          context: .
+          file: ./${{ steps.tag.outputs.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tag.outputs.image }}
+          build-contexts: *contexts
+          cache-from: *cache
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Name the artifact of the image
+        id: artifact
+        if: env.FORK == 'true' && !inputs.unused_by_forks
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: echo "name=image-${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the image
+        if: env.FORK == 'true' && !inputs.unused_by_forks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 30
+
+      # A fork's image has no digest, since it never reached a registry. A pushed image
+      # takes the digest from the push, since GHCR can lag behind a push. Each push gives
+      # the image another digest, so the last one counts. Only an image that existed
+      # before this run needs the registry.
+      - name: Resolve the digest
+        id: digest
+        shell: bash
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          DIGEST:
+            ${{ steps.push-last.outputs.digest || steps.push-again.outputs.digest ||
+            steps.push.outputs.digest }}
+        run: |
+          if [ "$FORK" = true ]; then
+            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          digest=$DIGEST
+          if [ -z "$digest" ]; then
+            # GitHub Container Registry sometimes drops the connection.
+            for attempt in 1 2 3 4 5; do
+              if digest=$(docker buildx imagetools inspect "$IMAGE" \
+                --format '{{json .Manifest.Digest}}'); then
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "Could not resolve the digest of $IMAGE after 5 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 10))
+            done
+            digest=${digest//\"/}
+          fi
+          echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Log out of GitHub Container Registry
+        if: always() && env.FORK != 'true'
+        run: docker logout ghcr.io

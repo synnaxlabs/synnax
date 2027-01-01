@@ -1,0 +1,115 @@
+{
+  "name": "@synnaxlabs/client",
+  "version": "0.0.0",
+  "description": "The Synnax Client Library",
+  "keywords": [
+    "synnax",
+    "client",
+    "data acquisition",
+    "big data",
+    "telemetry",
+    "control systems"
+  ],
+  "homepage": "https://github.com/synnaxlabs/synnax/tree/main/client/ts",
+  "bugs": {
+    "url": "https://github.com/synnaxlabs/synnax/issues"
+  },
+  "license": "BUSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/synnaxlabs/synnax.git",
+    "directory": "client/ts"
+  },
+  "engines": {
+    "node": "^22.20.0 || ^24.5.0 || >=26"
+  },
+  "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
+    "build": "vite build",
+    "check-types": "tsc --noEmit",
+    "watch": "vite build --watch",
+    "test": "vitest",
+    "bench": "vitest bench --config vitest.bench.config.ts",
+    "cov": "vitest --coverage --project client --project provided-core --project chromium",
+    "lint": "eslint",
+    "fix": "eslint --fix",
+    "install-browsers": "playwright install chromium firefox webkit",
+    "smoke": "smoke/run.sh",
+    "smoke:alpine": "smoke/alpine.sh",
+    "smoke:electron": "smoke/electron.sh",
+    "smoke:install": "smoke/install.sh",
+    "smoke:next": "smoke/next.sh",
+    "smoke:oldest": "smoke/oldest.sh",
+    "size": "node smoke/size.mjs"
+  },
+  "dependencies": {
+    "@synnaxlabs/alamos": "catalog:",
+    "@synnaxlabs/freighter": "catalog:",
+    "@synnaxlabs/x": "catalog:",
+    "immer": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@rollup/plugin-node-resolve": "catalog:",
+    "@rollup/plugin-replace": "catalog:",
+    "@synnaxlabs/bench": "catalog:",
+    "@synnaxlabs/eslint-config": "catalog:",
+    "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "esbuild": "catalog:",
+    "eslint": "catalog:",
+    "playwright": "catalog:",
+    "rollup": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "webpack": "catalog:",
+    "ws": "catalog:"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "licenses",
+    "src",
+    "!**/*.spec.*",
+    "!**/*.bench.*",
+    "!**/internal/**",
+    "!**/testutil/**",
+    "!**/testutil.*"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./installation/internal": {
+      "types": "./dist/installation/internal/index.d.ts",
+      "default": "./dist/installation/internal/index.js"
+    },
+    "./package.json": "./package.json",
+    "./testutil": {
+      "types": "./dist/testutil/index.d.ts",
+      "default": "./dist/testutil/index.js"
+    },
+    "./testutil/core": {
+      "types": "./dist/testutil/core.d.ts",
+      "default": "./dist/testutil/core.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

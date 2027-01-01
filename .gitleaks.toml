@@ -1,0 +1,109 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# generic-api-key matches the UUID keys in JSON fixtures and generated code thousands of
+# times across history, and hides the findings that matter.
+[extend]
+useDefault = true
+disabledRules = ["generic-api-key"]
+
+[[allowlists]]
+description = "Test TLS keys for localhost; only test servers and specs use them."
+paths = [
+    '''^driver/http/(mock|testutil)/test_key\.pem$''',
+    '''^freighter/cpp/grpc/(mock|testutil)/test_(leaf_)?key\.pem$''',
+    '''^freighter/cpp/grpc/testutil/test_ml_dsa_(signed_rsa_)?leaf_key\.pem$''',
+    '''^freighter/cpp/grpc/testutil/test_rsa_signed_ml_dsa_leaf_key\.pem$''',
+    '''^core/pkg/service/driver/testdata/critical_extension_key\.pem$''',
+    '''^console/src-tauri/testdata/test_key\.pem$''',
+    '''^core/pkg/service/certificate/testdata/rsa1024_key\.pem$''',
+]
+
+[[allowlists]]
+description = "Removed 2024 OPC UA development keys for a local test server."
+paths = ['''^driver/opc/''']
+
+[[allowlists]]
+description = "License fixtures signed by a test key that release builds reject."
+paths = ['''^core/pkg/service/license/testdata/''']
+
+[[allowlists]]
+description = "License key UUID of the portal's test fixture."
+regexTarget = "match"
+regexes = ['''0f2c6a7e-6b1a-4c1d-9c3e-1f1f0b7a2d11''']
+
+[[allowlists]]
+description = "Search-only Algolia key that the docs site sends from the browser."
+regexTarget = "match"
+regexes = ['''1f8b0497301392c94adedf89a98afb6f''']
+
+[[allowlists]]
+description = "PostHog project key, which only sends events and ships in every install."
+regexTarget = "match"
+regexes = ['''phc_CaKeC8DVDWCYaiYSnUpEaWWXLrWptuXwgF7tTY3U6Q7t''']
+
+[[allowlists]]
+description = "Not secrets: a PagerDuty form placeholder and an organization UUID."
+regexTarget = "match"
+regexes = [
+    '''R022XIJR9M266DX570EVE6EXP1AFBN6D''',
+    '''64156293-6534-416c-99d1-8db73a22ca6a''',
+]
+
+[[allowlists]]
+description = "Tokens of the local Uptrace development stack, never deployed."
+regexTarget = "match"
+regexes = [
+    '''project1_secret_token''',
+    '''synnax_dev''',
+    '''102c1a557c314fc28198acd017960843''',
+]
+
+[[allowlists]]
+description = "Throwaway ECDSA keys in the secret, certificate, and X.509 tests."
+regexTarget = "match"
+regexes = [
+    '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgjJtOV99NCzRnmMoB''',
+    '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCEpmg8mYhXe2mUBp''',
+    '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXsLANwJSgnKYh56a''',
+    '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg160R6M902UlqFdVs''',
+    '''MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAh6l9s/jp0Z5gICCAAw''',
+]
+
+[[allowlists]]
+description = "Throwaway keys in the C++ source of the X.509 and WebSocket specs."
+targetRules = ["private-key"]
+paths = [
+    '''^driver/websocket/testutil/testutil\.h$''',
+    '''^x/cpp/x509/x509_test\.cpp$''',
+]
+
+[[allowlists]]
+description = "Made-up logins in the curl commands that the parser specs read."
+targetRules = ["curl-auth-user"]
+paths = [
+    '''^console/src/feature/http/curl/(command|curl)\.spec\.ts$''',
+    '''^console/src/feature/http/task/Read\.browser\.spec\.ts$''',
+    '''^x/ts/src/http/curl\.spec\.ts$''',
+]
+
+[[allowlists]]
+description = """
+Removed base64 of the Go zone database, which matches token patterns by chance. The \
+security scan reads the whole Git history, which still holds the file."""
+paths = ['''^x/go/tz/zoneinfo\.gen\.go$''']
+
+[[allowlists]]
+description = """
+Release statements that throwaway keys signed over a test file. Their public keys are \
+next to them, and only the Driver update specs trust those."""
+targetRules = ["jwt"]
+paths = [
+    '''^driver/update/testdata/synnax-driver-v0\.63\.0-linux\.(ed25519|mldsa)$''',
+]

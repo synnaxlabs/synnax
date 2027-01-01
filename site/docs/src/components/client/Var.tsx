@@ -1,0 +1,29 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ReactElement } from "react";
+
+import { choice } from "@/components/client/choice";
+import { sync } from "@/components/tabs/sync";
+
+export interface VarProps {
+  py: string;
+  ts: string;
+}
+
+/** Shows an identifier in the naming style of the chosen client. */
+export const Var = ({ py, ts }: VarProps): ReactElement => (
+  <code
+    {...{ [sync.QUERY_ATTRIBUTE]: "client", [choice.VAR_ATTRIBUTE]: "" }}
+    data-py={py}
+    data-ts={ts}
+  >
+    {py}
+  </code>
+);

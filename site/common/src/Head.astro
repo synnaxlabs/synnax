@@ -1,0 +1,71 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { CDN } from "./cdn";
+
+interface Article {
+    publishedTime?: string;
+    authors?: string[];
+}
+
+interface Props {
+    /** The full page title. */
+    title: string;
+    description?: string;
+    /** The canonical URL of the page. */
+    canonical: string;
+    /** The Open Graph image. Defaults to the Synnax card. */
+    image?: string;
+    imageAlt?: string;
+    /** Marks the page as an article for Open Graph. */
+    article?: Article;
+    /** Asks search engines to leave the page out of their index. */
+    unindexed?: boolean;
+}
+
+const DEFAULT_IMAGE = `${CDN}/docs/og-default.png`;
+
+const {
+    title,
+    description,
+    canonical,
+    image = DEFAULT_IMAGE,
+    imageAlt = "Synnax",
+    article,
+    unindexed = false,
+} = Astro.props;
+---
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title set:html={title} />
+<link rel="canonical" href={canonical} />
+{description && <meta name="description" content={description} />}
+<meta name="robots" content={`${unindexed ? "noindex" : "index"}, follow`} />
+<meta property="og:title" content={title} />
+<meta property="og:type" content={article == null ? "website" : "article"} />
+<meta property="og:image" content={image} />
+<meta property="og:url" content={canonical} />
+{description && <meta property="og:description" content={description} />}
+<meta property="og:site_name" content="Synnax" />
+<meta property="og:image:url" content={image} />
+<meta property="og:image:alt" content={imageAlt} />
+{article?.publishedTime && (
+    <meta property="article:published_time" content={article.publishedTime} />
+)}
+{article?.authors?.map((author) => (
+    <meta property="article:author" content={author} />
+))}
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:image" content={image} />
+{description && <meta name="twitter:description" content={description} />}
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />

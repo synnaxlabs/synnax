@@ -1,0 +1,384 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/project"
+import "schemas/synnax/rack"
+import "schemas/synnax/resource"
+import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/task"
+@go output  "core/pkg/service/task"
+@pb
+@py output  "client/py/synnax/task"
+@ts output  "client/ts/src/task"
+
+Key = uuid {
+    @doc value "is a unique identifier for a task."
+}
+
+StatusDetails struct<Data? = record> {
+    running     bool      {
+        @doc value "is true if the task is currently executing."
+    }
+    cmd         string = "" {
+        @doc value "is the last command executed on this task."
+    }
+    config_hash string = "" {
+        @doc value """
+            is the hash of the config the running task instance was built from. Empty
+            when no instance exists.
+        """
+    }
+    rack        rack.Key? {
+        @doc value """
+            is the key of the rack running the task instance. Absent when no rack runs
+            it.
+        """
+    }
+    data        Data?     {
+        @doc value "contains task-specific status data."
+    }
+
+    @doc value         """
+        contains task-specific status details including execution state.
+    """
+    @ts concrete_types
+}
+
+Status<Data? = record> = status.Status<StatusDetails<Data>> {
+    @doc value """
+        is task-specific status information including execution state and task-specific
+        data.
+    """
+}
+
+Tare struct {
+    channel channel.Key     {
+        @doc value     "is the channel whose values the offset is subtracted from."
+        @ref kind      use
+        @ref on_delete detach
+    }
+    offset  float64         {
+        @doc value "is what the task subtracts from each value, in its unit."
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
+
+ChannelSlot struct {
+    path      string[]         {
+        @doc value """
+            is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        """
+    }
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
+        """
+    }
+    data_type telem.DataType?  {
+        @doc value """
+            is the data type of the channel of the slot after the next deploy. Absent
+            when the slot then has no channel.
+        """
+    }
+    accepts   telem.DataType[] {
+        @doc value "holds the data types that a channel of the slot may have."
+    }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
+        """
+    }
+
+    @doc value "is a place in the config of a task that holds the key of a channel."
+}
+
+Task struct<
+    Type extends string = string,
+    Config extends record = record,
+    StatusData? = record
+> {
+    key           Key = create {
+        @doc value "is the unique identifier for this task."
+        @key
+    }
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the task in files, links, and scripts. It is unique in its project.
+        """
+        @index exempt  internal type "arc"
+        @index sibling project
+        @patch
+        @search
+    }
+    rack          rack.Key?           {
+        @doc value     """
+            is the key of the rack this task deploys to. Absent for a draft that has not
+            been assigned a rack; required to start.
+        """
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+    }
+    name          string              {
+        @doc value         "is a human-readable name for the task."
+        @index exempt      internal type "arc"
+        @index sibling     project
+        @index sorted
+        @patch
+        @search
+        @validate required
+    }
+    type          Type                {
+        @doc value """
+            is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
+            Determines which hardware integration handles the task.
+        """
+        @search
+    }
+    config        Config              {
+        @doc value """
+            is task-specific configuration stored as JSON. Structure varies by task
+            type.
+        """
+    }
+    config_hash   string = "" {
+        @doc value """
+            is the Core-assigned hash of config, rewritten on every write and ignored on
+            writes from clients. Compare against a status's config_hash to detect drift.
+        """
+    }
+    tares         Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
+        """
+    }
+    internal      bool = false {
+        @doc value "is true if this is an internal system task."
+    }
+    status        Status<StatusData>? {
+        @doc value  "is the current execution status of the task."
+        @go marshal omit
+        @include
+    }
+    project       project.Key?        {
+        @cpp omit
+        @doc value     """
+            is the project that holds the task. Absent when the task is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+    channel_slots ChannelSlot[]?      {
+        @doc value  """
+            are the places in the config that hold a channel, in deploy order. Only a
+            retrieve that asks for them fills them.
+        """
+        @go marshal omit
+        @include
+    }
+
+    action Create {
+        task Task
+
+        @doc value """
+            replaces the task with the given created state. Emitted by the Core when a
+            task is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value               """
+        is an executable unit of work in the Driver system. Tasks represent specific
+        hardware operations such as reading sensor data, writing control signals, or
+        scanning for devices.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @py name                 "Payload"
+    @resource type           "task"
+    @retrieve indexes
+    @ts coalesce_type_params
+    @ts concrete_types
+    @ts name                 "Payload"
+}
+
+Where filter Task {
+    key
+    handle
+    name
+    type
+    rack
+    on_rack  bool          {
+        @doc value "matches the tasks on a rack, or the drafts on no rack when false."
+    }
+    internal
+    arcs     uuid[]        {
+        @cpp omit
+        @doc value "matches the tasks that run any of the Arcs with the given keys."
+    }
+    icds     uuid[]        {
+        @cpp omit
+        @doc value "matches the tasks that use any of the ICDs with the given keys."
+    }
+    devices  resource.ID[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the given devices."
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the tasks in any of the given projects."
+        @pb omit
+    }
+
+    @doc value         "is a filter that selects tasks."
+    @go request_output "core/pkg/api/task"
+}
+
+Command struct {
+    task        Key    {
+        @doc value "is the key of the target task."
+    }
+    type        string {
+        @doc value "is the command type (e.g., 'start', 'stop', 'configure')."
+    }
+    key         string {
+        @doc value "is a unique identifier for this command instance."
+    }
+    config_hash string = "" {
+        @doc value """
+            is the config hash the sender wants running. Empty when the sender does not
+            know it. The Driver reuses its live instance when the hash matches and
+            redeploys when it differs.
+        """
+    }
+    args        record = {} {
+        @doc value        "contains optional arguments for the command."
+        @ts preserve_case
+    }
+    pinned      bool = false {
+        @doc value """
+            is true when the Driver must refuse a start whose config_hash differs from
+            the hash of the stored config.
+        """
+    }
+
+    @doc value  "is a command to execute on a task in the Driver system."
+    @go marshal
+}
+
+KeyedConfig struct {
+    key uuid = create {
+        @doc value "is the unique identifier for the stored configuration record."
+        @key
+    }
+
+    @doc value "is the base for every stored task configuration record."
+    @go entry
+    @pb omit
+}
+
+StartConfig struct extends KeyedConfig {
+    auto_start bool = false {
+        @doc value "is true when the task should start as soon as it is configured."
+    }
+
+    @doc value "carries the configuration fields shared by every task."
+    @pb omit
+}
+
+PersistConfig struct extends StartConfig {
+    data_saving_disabled bool = false {
+        @doc value "is true when task telemetry is not persisted to disk."
+    }
+
+    @doc value "carries the configuration fields shared by tasks that write telemetry."
+    @pb omit
+}
+
+ReadConfig struct extends PersistConfig {
+    sample_rate telem.Rate = 10Hz {
+        @doc value "is the per-channel hardware sample rate, in Hertz."
+        @ts type   "number"
+    }
+    stream_rate telem.Rate = 5Hz {
+        @doc value """
+            is the rate at which samples are streamed to Synnax, in Hertz. It must be at
+            most the sample rate. When only one of the two rates is set, the default of
+            the other one moves to fit it.
+        """
+        @ts type   "number"
+    }
+
+    @doc value "carries the configuration fields shared by hardware acquisition tasks."
+    @pb omit
+}
+
+ScanConfig struct extends KeyedConfig {
+    rate     telem.Rate = 0.2Hz {
+        @doc value "is the rate at which the scan runs, in Hertz."
+        @ts type   "number"
+    }
+    disabled bool = false {
+        @doc value "is true when scanning is paused."
+    }
+
+    @doc value "carries the fields shared by every scan task configuration."
+    @pb omit
+}

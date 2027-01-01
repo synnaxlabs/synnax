@@ -1,0 +1,254 @@
+---
+title: "NI digital write task"
+description: "Write command channel values to the digital output lines of an NI device."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+An NI digital write task writes the values of command channels to the digital output
+lines of NI devices. For example, a valve on a schematic can switch `port0/line0` of a
+USB-6343 through a relay.
+
+Each line has a command channel and a
+[state channel](/reference/hardware/tasks#write-tasks). Send 1 to turn a line on and 0
+to turn it off.
+
+Before you start, you need a
+[configured device](/reference/hardware/ni/configure-device).
+
+One task at a time controls an output, from its start to its stop. A second task that
+uses the same output does not start. Two tasks can control different outputs of one
+device.
+
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
+
+<Divider.Divider x />
+
+## Create an NI digital write task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create digital write
+   task**.
+2. Set **State update rate**, and **Execution rate** for a clocked task. See
+   [execution rate](#execution-rate).
+3. The task starts with one channel. To add more, click **Add channel**, or click a free
+   line in the map above the channel list. See [ports](/reference/hardware/tasks#ports).
+4. In the channel list, select the **Device** and enter the **Port** and the **Line** of
+   each channel. A new channel copies the device of the selected channel.
+5. Click <Icon.Play /> (**Deploy and start**).
+
+The Core creates the channels. For a device with the identifier `dev1`, port 0, line 0
+gives the command channel `dev1_do_0_0_cmd` and the state channel `dev1_do_0_0_state`.
+
+<Video
+  id="hardware/ni/digital-write-task"
+  label="Create and start an NI digital write task"
+/>
+
+  </Fragment>
+  <Fragment slot="python">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
+
+```python
+import synnax as sy
+from synnax import ni
+
+dev = client.ni.devices.retrieve(key="<device key>")
+state = client.channels.create(name="valve_1_state", data_type=sy.DataType.UINT8)
+cmd = client.channels.create(name="valve_1_cmd", data_type=sy.DataType.UINT8)
+
+task = ni.DigitalWriteTask(
+    name="Valves",
+    channels=[
+        ni.DOChannel(
+            device=dev.key,
+            port=0,
+            line=0,
+            cmd_channel=cmd.key,
+            state_channel=state.key,
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first, as in the Python example.
+
+```typescript
+import { ni } from "@synnaxlabs/client";
+
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
+const task = await client.tasks.configure({
+  name: "Valves",
+  rack: dev.rack,
+  type: "ni_digital_write",
+  config: ni.digitalWriteConfigZ.parse({
+    channels: [
+      {
+        device: dev.key,
+        port: 0,
+        line: 0,
+        cmdChannel: cmd.key,
+        stateChannel: state.key,
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                                 |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `state_rate`           | 10 Hz   | How often the task writes the state channels.                         |
+| `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                          |
+
+### Execution rate
+
+With an execution rate of 0, the task writes each command to the outputs at once. With a
+rate above 0, a clock on the device applies the commands at that rate. Each tick, the
+task writes the latest value of each output once, and the outputs change at the next
+tick. A command that a newer one replaces within one tick never reaches the outputs.
+
+Set the execution rate to about 2 times the rate of the commands. Then each command gets
+its own tick, also when commands come a little early or late. At the rate of the
+commands, two commands can come in one tick, and the first one never reaches the
+outputs.
+
+Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
+this mode, so the task fails to start with a rate above 0. With a rate, the task writes
+all its outputs as one NI-DAQmx task.
+
+<Divider.Divider x />
+
+## Channel reference
+
+Each channel has a `cmd_channel` and a `state_channel`.
+
+| Field    | Default | Notes                     |
+| -------- | ------- | ------------------------- |
+| `device` |         | The key of the NI device. |
+| `port`   | `0`     | The port.                 |
+| `line`   | `0`     | The line in the port.     |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Another channel uses port0/line0"}>
+<Problem.Cause>
+
+Two enabled channels use the same line.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the **Port** or the **Line** of one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The device has no digital output port0"}>
+<Problem.Cause>
+
+The channel uses a port that the device does not have, or a port that cannot write
+output.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the **Port** of the channel. The line map above the channel list shows the ports
+of the device.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"port0 has 8 lines, numbered 0 to 7"}>
+<Problem.Cause>
+
+The **Line** of the channel is past the last line of its port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the **Line** to a number in the range of the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The task 'Valves' controls port0/line1 on 'cDAQ1Mod3'. Stop that task first."}>
+<Problem.Cause>
+
+Another task that runs controls the same line.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or select a different output in one of the two tasks. To control
+the output from both places, send the commands of both to the command channel of one
+task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... has no control authority - it is currently held by ..."}>
+<Problem.Cause>
+
+Another running task writes to the same channel. The error names that task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop the other task, or move its channels into this task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Missed clock ticks"}>
+<Problem.Cause>
+
+The task wrote commands later than the clock of its execution rate. The outputs changed
+one or more ticks late. The warning shows until the task restarts.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Lower the **Execution rate**.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see
+[Configure an NI device](/reference/hardware/ni/configure-device#troubleshooting) and
+[Troubleshoot hardware](/reference/hardware/troubleshooting).

@@ -1,0 +1,41 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from typing import Unpack
+
+import synnax as sy
+from console.layout import LayoutClient
+from console.task.channels.analog import Analog, Options
+
+
+class Current(Analog):
+    """
+    Current channel type for NI analog read tasks.
+
+    Supported kwargs (in addition to Analog base kwargs):
+        shunt_resistor (str): "Default", "Internal", "External"
+        resistance (float): Shunt resistance value
+    """
+
+    chan_type = "Current"
+
+    def __init__(
+        self,
+        layout: LayoutClient,
+        name: str,
+        device: str,
+        *,
+        shunt_resistor: sy.ni.ShuntResistorLocation | None = None,
+        resistance: float | None = None,
+        **kwargs: Unpack[Options],
+    ) -> None:
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
+
+        self._configure_dropdown("Shunt resistor location", shunt_resistor)
+        self._configure_input("Shunt resistance", resistance)

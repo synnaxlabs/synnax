@@ -1,0 +1,520 @@
+{
+  "cases": [
+    {
+      "name": "worked example",
+      "keys": [6, 8],
+      "data_types": ["float32", "uint8"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "e803000000000000d007000000000000",
+              "clock": 5
+            },
+            {
+              "key": 6,
+              "data_type": "float64",
+              "data": "000000000000f03f0000000000000040",
+              "clock": 5
+            },
+            { "key": 8, "data_type": "uint8", "data": "0100" }
+          ],
+          "encoded": "bf010000000b090101000000050000000200000001000000e803000000000000d007000000000000030a05000000ffffffff000000000000f03f00000000000000400100"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "e803000000000000d007000000000000",
+              "clock": 5
+            },
+            {
+              "key": 6,
+              "data_type": "float32",
+              "data": "0000803f00000040",
+              "clock": 5
+            },
+            { "key": 8, "data_type": "uint8", "data": "0100" }
+          ],
+          "encoded": "3f0100000002000000e803000000000000d0070000000000000000803f000000400100"
+        }
+      ]
+    },
+    {
+      "name": "clock move",
+      "keys": [6],
+      "data_types": ["float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "0100000000000000",
+              "clock": 5
+            },
+            { "key": 6, "data_type": "float32", "data": "0000803f", "clock": 5 }
+          ],
+          "encoded": "bf010000000b090100000005000000010000000100000001000000000000000205000000ffffffff0000803f"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "0200000000000000",
+              "clock": 5
+            },
+            { "key": 6, "data_type": "float32", "data": "00000040", "clock": 5 }
+          ],
+          "encoded": "3f0100000001000000020000000000000000000040"
+        },
+        {
+          "name": "move to clock 7",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "00004040", "clock": 7 },
+            {
+              "key": 7,
+              "data_type": "timestamp",
+              "data": "0300000000000000",
+              "clock": 7
+            }
+          ],
+          "encoded": "bf010000000a010000000700000001000000000000000207000000ffffffff000040400300000000000000"
+        },
+        {
+          "name": "steady",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "00008040", "clock": 7 },
+            {
+              "key": 7,
+              "data_type": "timestamp",
+              "data": "0400000000000000",
+              "clock": 7
+            }
+          ],
+          "encoded": "3f0100000001000000000080400400000000000000"
+        }
+      ]
+    },
+    {
+      "name": "one key on two clocks in one frame",
+      "keys": [6],
+      "data_types": ["float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "0100000000000000",
+              "clock": 5
+            },
+            { "key": 6, "data_type": "float32", "data": "0000803f", "clock": 5 }
+          ],
+          "encoded": "bf010000000b090100000005000000010000000100000001000000000000000205000000ffffffff0000803f"
+        },
+        {
+          "name": "two clocks",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "0200000000000000",
+              "clock": 5
+            },
+            { "key": 6, "data_type": "float32", "data": "00000040", "clock": 5 },
+            { "key": 6, "data_type": "float32", "data": "00004040", "clock": 7 },
+            {
+              "key": 7,
+              "data_type": "timestamp",
+              "data": "0300000000000000",
+              "clock": 7
+            }
+          ],
+          "encoded": "be010000000a02000000050000000700000001000000020000000500000002000000000000000600000000000040060000000207000000ffffffff00004040070000000300000000000000"
+        },
+        {
+          "name": "shorter list",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "00008040", "clock": 7 },
+            {
+              "key": 7,
+              "data_type": "timestamp",
+              "data": "0400000000000000",
+              "clock": 7
+            }
+          ],
+          "encoded": "bf0100000008010000000700000001000000000080400400000000000000"
+        },
+        {
+          "name": "steady",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "0000a040", "clock": 7 },
+            {
+              "key": 7,
+              "data_type": "timestamp",
+              "data": "0500000000000000",
+              "clock": 7
+            }
+          ],
+          "encoded": "3f01000000010000000000a0400500000000000000"
+        }
+      ]
+    },
+    {
+      "name": "type override",
+      "keys": [6],
+      "data_types": ["float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [{ "key": 6, "data_type": "float64", "data": "000000000000f03f" }],
+          "encoded": "bf0100000003090100000000000000010affffffff000000000000f03f"
+        },
+        {
+          "name": "override again",
+          "series": [{ "key": 6, "data_type": "float64", "data": "0000000000000040" }],
+          "encoded": "bf01000000020100000000000000010affffffff0000000000000040"
+        },
+        {
+          "name": "steady",
+          "series": [{ "key": 6, "data_type": "float32", "data": "00004040" }],
+          "encoded": "3f010000000100000000004040"
+        }
+      ]
+    },
+    {
+      "name": "data channel without its time series",
+      "keys": [6],
+      "data_types": ["float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "0000803f", "clock": 5 }
+          ],
+          "encoded": "bf01000000030901000000000000000205000000ffffffff0000803f"
+        },
+        {
+          "name": "steady",
+          "series": [
+            { "key": 6, "data_type": "float32", "data": "00000040", "clock": 5 }
+          ],
+          "encoded": "3f010000000100000000000040"
+        }
+      ]
+    },
+    {
+      "name": "series shapes",
+      "keys": [1, 2, 3],
+      "data_types": ["string", "boolean", "timestamp"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "string",
+              "data": "020000006869",
+              "time_range": [10, 20],
+              "alignment": 8589934597
+            },
+            {
+              "key": 2,
+              "data_type": "boolean",
+              "data": "01",
+              "time_range": [30, 40],
+              "alignment": 8589934598
+            },
+            {
+              "key": 3,
+              "data_type": "int64",
+              "decoded_data_type": "timestamp",
+              "data": "0700000000000000",
+              "time_range": [50, 60],
+              "alignment": 12884901888
+            }
+          ],
+          "encoded": "8101000000010d100b060000000200000068690a000000000000001400000000000000050000000200000001000000011e000000000000002800000000000000060000000200000001000000070000000000000032000000000000003c000000000000000000000003000000"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "string",
+              "data": "020000006869",
+              "time_range": [10, 20],
+              "alignment": 8589934597
+            },
+            {
+              "key": 2,
+              "data_type": "boolean",
+              "data": "01",
+              "time_range": [30, 40],
+              "alignment": 8589934598
+            },
+            {
+              "key": 3,
+              "data_type": "int64",
+              "decoded_data_type": "timestamp",
+              "data": "0700000000000000",
+              "time_range": [50, 60],
+              "alignment": 12884901888
+            }
+          ],
+          "encoded": "0101000000060000000200000068690a000000000000001400000000000000050000000200000001000000011e000000000000002800000000000000060000000200000001000000070000000000000032000000000000003c000000000000000000000003000000"
+        }
+      ]
+    },
+    {
+      "name": "video samples",
+      "keys": [4],
+      "data_types": ["video"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 4,
+              "data_type": "video",
+              "data": "0a0000000101000000016764002809000000000100000001419a240a00000001020000000140010c01",
+              "time_range": [10, 20],
+              "alignment": 8589934597
+            }
+          ],
+          "encoded": "950100000001110a0000000000000014000000000000000500000002000000290000000a0000000101000000016764002809000000000100000001419a240a00000001020000000140010c01"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 4,
+              "data_type": "video",
+              "data": "0a0000000101000000016764002809000000000100000001419a240a00000001020000000140010c01",
+              "time_range": [10, 20],
+              "alignment": 8589934597
+            }
+          ],
+          "encoded": "15010000000a0000000000000014000000000000000500000002000000290000000a0000000101000000016764002809000000000100000001419a240a00000001020000000140010c01"
+        }
+      ]
+    },
+    {
+      "name": "two calculations on one clock, the second behind",
+      "keys": [6, 8],
+      "data_types": ["float32", "float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00ca9a3b000000000094357700000000005ed0b200000000",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00286bee0000000000f2052a0100000000bca06501000000",
+              "clock": 5,
+              "time_range": [4000000000, 6000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00286bee0000000000f2052a01000000",
+              "clock": 5,
+              "time_range": [4000000000, 5000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 6,
+              "data_type": "float32",
+              "data": "0000803f0000004000004040",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 6,
+              "data_type": "float32",
+              "data": "000080400000a0400000c040",
+              "clock": 5,
+              "time_range": [4000000000, 6000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 8,
+              "data_type": "float32",
+              "data": "000020410000a0410000f041",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 8,
+              "data_type": "float32",
+              "data": "0000204200004842",
+              "clock": 5,
+              "time_range": [4000000000, 5000000001],
+              "alignment": 12884901896
+            }
+          ],
+          "encoded": "80010000000b0909010000000500000003000000050000000300000000ca9a3b000000000094357700000000005ed0b20000000000ca9a3b00000000015ed0b2000000000200000003000000050000000300000000286bee0000000000f2052a0100000000bca0650100000000286bee0000000001bca065010000000800000003000000050000000200000000286bee0000000000f2052a0100000000286bee0000000001f2052a01000000080000000300000006000000020500000005000000030000000000803f000000400000404000ca9a3b00000000015ed0b20000000002000000030000000600000003000000000080400000a0400000c04000286bee0000000001bca065010000000800000003000000080000000205000000ffffffff03000000000020410000a0410000f04100ca9a3b00000000015ed0b20000000002000000030000000800000002000000000020420000484200286bee0000000001f2052a010000000800000003000000"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00ca9a3b000000000094357700000000005ed0b200000000",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00286bee0000000000f2052a0100000000bca06501000000",
+              "clock": 5,
+              "time_range": [4000000000, 6000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 5,
+              "data_type": "timestamp",
+              "data": "00286bee0000000000f2052a01000000",
+              "clock": 5,
+              "time_range": [4000000000, 5000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 6,
+              "data_type": "float32",
+              "data": "0000803f0000004000004040",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 6,
+              "data_type": "float32",
+              "data": "000080400000a0400000c040",
+              "clock": 5,
+              "time_range": [4000000000, 6000000001],
+              "alignment": 12884901896
+            },
+            {
+              "key": 8,
+              "data_type": "float32",
+              "data": "000020410000a0410000f041",
+              "clock": 5,
+              "time_range": [1000000000, 3000000001],
+              "alignment": 12884901890
+            },
+            {
+              "key": 8,
+              "data_type": "float32",
+              "data": "0000204200004842",
+              "clock": 5,
+              "time_range": [4000000000, 5000000001],
+              "alignment": 12884901896
+            }
+          ],
+          "encoded": "0001000000050000000300000000ca9a3b000000000094357700000000005ed0b20000000000ca9a3b00000000015ed0b2000000000200000003000000050000000300000000286bee0000000000f2052a0100000000bca0650100000000286bee0000000001bca065010000000800000003000000050000000200000000286bee0000000000f2052a0100000000286bee0000000001f2052a01000000080000000300000006000000030000000000803f000000400000404000ca9a3b00000000015ed0b20000000002000000030000000600000003000000000080400000a0400000c04000286bee0000000001bca0650100000008000000030000000800000003000000000020410000a0410000f04100ca9a3b00000000015ed0b20000000002000000030000000800000002000000000020420000484200286bee0000000001f2052a010000000800000003000000"
+        }
+      ]
+    },
+    {
+      "name": "units",
+      "keys": [1],
+      "data_types": ["float32"],
+      "frames": [
+        {
+          "name": "first frame of the state",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "float32",
+              "data": "0000803f",
+              "unit_key": 3
+            }
+          ],
+          "encoded": "bf0100000003090100000000000000040300ffffffff0000803f"
+        },
+        {
+          "name": "steady",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "float32",
+              "data": "00000040",
+              "unit_key": 3
+            }
+          ],
+          "encoded": "3f010000000100000000000040"
+        },
+        {
+          "name": "another type, clock, and unit",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "float64",
+              "data": "000000000000f03f",
+              "clock": 5,
+              "unit_key": 4
+            }
+          ],
+          "encoded": "bf01000000020100000000000000070a050000000400ffffffff000000000000f03f"
+        },
+        {
+          "name": "no unit",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "float32",
+              "data": "0000803f",
+              "clock": 5
+            }
+          ],
+          "encoded": "bf01000000020100000000000000040000ffffffff0000803f"
+        },
+        {
+          "name": "two units in one frame",
+          "series": [
+            {
+              "key": 1,
+              "data_type": "float32",
+              "data": "0000803f",
+              "clock": 5,
+              "unit_key": 1
+            },
+            {
+              "key": 1,
+              "data_type": "float32",
+              "data": "00000040",
+              "clock": 5,
+              "unit_key": 2
+            }
+          ],
+          "encoded": "be0100000002010000000000000001000000040100010000000000803f01000000040200ffffffff00000040"
+        }
+      ]
+    }
+  ]
+}

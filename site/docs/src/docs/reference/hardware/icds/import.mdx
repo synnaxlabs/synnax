@@ -1,0 +1,360 @@
+---
+title: "Import ICDs"
+description: "Import the messages of an ICD from a DBC, CSV, XLSX, or XTCE file."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Import a DBC file, an XTCE file, or a CSV or XLSX file with one line for each field,
+into an [ICD](/reference/hardware/icds). Each message that the file describes becomes a
+binary message, such as a CAN frame or a telemetry packet.
+
+<Divider.Divider x />
+
+## Import a file
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+To import a file as a new ICD, run the "Import ICD" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette), then
+select a `.dbc`, `.csv`, `.xlsx`, or `.xml` file. The new ICD takes the name of the file
+and opens in a tab.
+
+To import a file into an ICD that exists:
+
+1. Open the ICD.
+2. Click **Import** at the top of the ICD's tab. You can also right-click the ICD in the
+   **ICDs** page of the Library and select **Import**.
+3. Select a `.dbc`, `.csv`, `.xlsx`, or `.xml` file. The extension of the file selects
+   its format, and an `.xml` file is read as XTCE.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Give `key` to import into an ICD that exists, or `name` to import the file as a new ICD:
+
+```python
+from pathlib import Path
+
+data = Path("oven.dbc").read_bytes()
+oven = client.icds.import_file(data, "dbc", key=oven.key)
+engine = client.icds.import_file(data, "dbc", name="Engine")
+```
+
+The format is `"dbc"`, `"csv"`, `"xlsx"`, or `"xtce"`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Give the key of an ICD that exists, or `{ name }` to import the file as a new ICD:
+
+```typescript
+import { readFile } from "node:fs/promises";
+
+const data = await readFile("oven.dbc");
+const imported = await client.icds.import(oven.key, data, "dbc");
+const engine = await client.icds.import({ name: "Engine" }, data, "dbc");
+```
+
+The format is `"dbc"`, `"csv"`, `"xlsx"`, or `"xtce"`.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### What an import changes
+
+An import replaces all the messages of the ICD with the messages in the file:
+
+- A message in the file with the name of a message in the ICD keeps the key of that
+  message. Each of its fields keeps the key of the field with its name. Tasks that read
+  them continue to work.
+- A message or field that the file does not hold is removed from the ICD.
+
+A file that Synnax cannot read stops the import, and the ICD does not change. So does a
+value that breaks a rule of the ICD's schema, such as a field with no name. When the
+import of a new ICD stops, Synnax creates no ICD. Other problems that a
+[check](/reference/hardware/icds/create#check-an-icd) finds do not stop an import.
+
+<Divider.Divider x />
+
+## DBC files
+
+Synnax makes one message for each `BO_` definition in the file, with its CAN ID, and one
+field for each signal of the message. It skips `VECTOR__INDEPENDENT_SIG_MSG`, which
+holds the signals that no message sends.
+
+| In the DBC file                                                   | In the ICD                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Message name, or its long name when the file gives one            | Message name                                                      |
+| Signal name, or its long name when the file gives one             | Field name                                                        |
+| Start bit, size, and byte order (`@1` Intel, `@0` Motorola)       | Start bit, bit length, and byte order (little endian, big endian) |
+| Factor and offset                                                 | Scale and offset                                                  |
+| Minimum and maximum, unless both are 0                            | Min and max                                                       |
+| Unit                                                              | Units                                                             |
+| Float value type, or signed (`-`), or unsigned (`+`)              | Type: float, integer, or unsigned                                 |
+| Multiplexor signals (`M`, `m<N>`, `SG_MUL_VAL_`)                  | Multiplexor and multiplex values                                  |
+| `VFrameFormat`, `BusType`, or another message longer than 8 bytes | CAN FD                                                            |
+| A J1939 message longer than 8 bytes on a classic bus              | The J1939 transport                                               |
+| `TransportProtocolType` of `NMEATP`                               | The NMEA 2000 fast packet transport                               |
+| `CANFD_BRS` of 1                                                  | Bitrate switch                                                    |
+| J1939 `VFrameFormat` or `ProtocolType`                            | A mask that matches the parameter group                           |
+
+The mask of a J1939 message leaves out the priority and the source address, and for a
+PDU1 group the destination address. When two messages share a parameter group, the mask
+keeps the source address. When two PDU1 messages also share a source address, the mask
+keeps the destination address too.
+
+A DBC file for NMEA 2000 marks its fast packets with the `TransportProtocolType`
+attribute, as the files of CSS Electronics do. When a file does not mark them, each
+message longer than 8 bytes gets the J1939 transport. Open the ICD and change the
+**Transport** of each fast packet to **NMEA 2000 fast packet**.
+
+A J1939 message of 8 bytes or less imports as a single frame. When a device can send
+more bytes in that group, as active faults (DM1) does with two faults, change its
+**Transport** to **J1939**. A single frame does not read the longer messages.
+
+Synnax 0.62 imported a J1939 message longer than 8 bytes as CAN FD, and an upgrade keeps
+that. To read such a message on a classic bus, import the DBC file again, or change its
+**Transport** to **J1939** in the ICD editor.
+
+Synnax skips value tables and value descriptions (`VAL_TABLE_`, `VAL_`).
+
+<Divider.Divider x />
+
+## CSV and XLSX files
+
+The first line holds the names of the columns, in any order. Each line after it is one
+field. Lines with the same `message` make one message, with their fields in file order.
+Synnax reads the first sheet of an XLSX workbook, and skips empty lines.
+
+```csv
+message,id,length,field,start_bit,bit_length,kind,scale,units
+Status,0x101,8,state,0,8,,,
+Status,0x101,8,temperature,8,16,integer,0.1,degC
+Engine,0x200,8,rpm,0,16,unsigned,1,rpm
+```
+
+### Columns
+
+Column names are not case sensitive. `message`, `field`, `start_bit`, and `bit_length`
+are required.
+
+| Column       | Value                                                                      | Empty means                     |
+| ------------ | -------------------------------------------------------------------------- | ------------------------------- |
+| `message`    | The name of the message                                                    | Required                        |
+| `id`         | The CAN ID, in decimal or in hex with `0x`                                 | No identifier                   |
+| `extended`   | Whether the ID is extended: `true` or `false` (also `yes`, `no`, `1`, `0`) | Extended when the ID is > 0x7FF |
+| `length`     | The length of the message in bytes                                         | Variable length                 |
+| `field`      | The name of the field                                                      | Required                        |
+| `start_bit`  | The first bit of the field                                                 | Required                        |
+| `bit_length` | The number of bits, 1 to 64                                                | Required                        |
+| `byte_order` | `little_endian` or `intel`, `big_endian` or `motorola`                     | `little_endian`                 |
+| `kind`       | `float`, `integer`, or `unsigned`                                          | `unsigned`                      |
+| `scale`      | Multiplies the raw value                                                   | 1                               |
+| `offset`     | Added after the scale                                                      | 0                               |
+| `units`      | The units of the value                                                     | No units                        |
+| `min`, `max` | The range of values that a write task accepts                              | No range                        |
+
+`id`, `extended`, and `length` belong to the message. When more than one line of a
+message gives one of them, the lines must agree.
+
+<Divider.Divider x />
+
+## XTCE files
+
+XTCE (XML Telemetric and Command Exchange) describes the telemetry packets of a
+spacecraft or other system. Synnax reads XTCE 1.1 and 1.2 files, and files with no XML
+namespace.
+
+Synnax makes one message for each telemetry `SequenceContainer` that is not abstract and
+that no other container extends or includes. The message holds the entries of the
+container's base containers first, then its own entries, in order. An included container
+(`ContainerRefEntry`) adds its entries at the place it is included. When two messages
+have the same name, each takes the path of its container, such as
+`Spacecraft/HK/Packet`.
+
+| In the XTCE file                                                          | In the ICD                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------------- |
+| Container name                                                            | Message name                                      |
+| Parameter name                                                            | Field name                                        |
+| Entry position, `sizeInBits`, and `byteOrder`                             | Start bit, bit length, and byte order             |
+| `unsigned` or `twosComplement` integer encoding                           | Type: unsigned or integer                         |
+| 32-bit or 64-bit IEEE 754 float encoding                                  | Type: float                                       |
+| A `PolynomialCalibrator` of degree 1                                      | Scale and offset                                  |
+| Calibrated units of the `UnitSet`                                         | Units                                             |
+| `minInclusive` and `maxInclusive` of the `ValidRange`                     | Min and max                                       |
+| One `==` comparison in the `RestrictionCriteria` nearest to the container | An identifier: the field and the value it matches |
+| Total size of the entries                                                 | Length                                            |
+
+An entry starts at the bit after the entry before it, unless it has a
+`LocationInContainerInBits` with a `FixedValue` from the `previousEntry` or the
+`containerStart`. A boolean or enumerated parameter becomes an unsigned field of its
+integer encoding, and a comparison can name its label, such as `value="SCIENCE"`.
+
+A container that has no restriction, and no base container with one, gets no identifier.
+A CCSDS header restricts its packets by APID, for example, so each packet type becomes a
+message that matches its APID.
+
+An ICD message matches one field. When restrictions stack, such as an APID on a group of
+packets and a packet type on each packet, Synnax keeps the nearest one and leaves out
+the rest. It then refuses the file if a packet could match two messages: when the
+messages match different bits of the packet, or the same bits on the same value.
+
+Synnax skips command definitions (`MetaCommand`) and reads only telemetry. It refuses a
+file whose telemetry uses a feature it does not read, and names the container and the
+parameter. It does not read:
+
+- String, binary, time, array, and aggregate parameters.
+- Sizes or locations that depend on another value (`DynamicValue`), `RepeatEntry`,
+  `IncludeCondition`, and positions from the end of a container.
+- Restrictions with more than one comparison, a `BooleanExpression`, or another operator
+  than `==`.
+- Valid ranges with an exclusive bound (`minExclusive` or `maxExclusive`).
+- Spline, math, and context calibrators, and polynomials of degree 0, or of degree 2 or
+  more.
+- `leastSignificantBitFirst` bit order, and a `leastSignificantByteFirst` value that
+  does not start and end on a byte boundary.
+
+<Divider.Divider x />
+
+## Problems
+
+Most errors name the row or line of the file, or the path of the XTCE container. In the
+Console, an error shows under "Failed to import ICD". Fix the file and import it again.
+
+<Problem.List>
+
+<Problem.Item
+  message={[
+    'row <N>: missing required column "<column>": a table needs message, field, start_bit, and bit_length',
+  ]}
+>
+  <Problem.Cause>The header line does not name a required column.</Problem.Cause>
+  <Problem.Fix>Add the column to the header line.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'row <N>: unknown column "<column>": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
+    'row <N>: duplicate column "<column>"',
+  ]}
+>
+  <Problem.Cause>
+    The header line names a column that Synnax does not know, or names a column twice.
+  </Problem.Cause>
+  <Problem.Fix>Rename or remove the column.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["row <N>, column <column>: is required"]}>
+  <Problem.Cause>A line leaves a required cell empty.</Problem.Cause>
+  <Problem.Fix>Fill in the cell.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'row <N>, column <column>: invalid number "<value>"',
+    'row <N>, column <column>: invalid integer "<value>"',
+    'row <N>, column <column>: invalid boolean "<value>"',
+    'row <N>, column id: invalid id "<value>"',
+    'row <N>, column length: invalid length "<value>"',
+    'row <N>, column byte_order: invalid byte order "<value>"',
+    'row <N>, column kind: invalid kind "<value>", not float, integer, or unsigned',
+    "row <N>, column bit_length: <value> is not 1 to 64",
+  ]}
+>
+  <Problem.Cause>A cell holds a value that its column does not accept.</Problem.Cause>
+  <Problem.Fix>Change the value to one that the column accepts.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={["row <N>, column <column>: conflicts with the value in row <M>"]}
+>
+  <Problem.Cause>
+    Two lines of one message give different values for `id`, `extended`, or `length`.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each line of the message the same value, or leave the cell empty.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["row <N>, column extended: requires an id"]}>
+  <Problem.Cause>A message has an `extended` value but no `id`.</Problem.Cause>
+  <Problem.Fix>Add the `id`, or clear `extended`.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "line <N>: signal <signal> extends past the <size>-byte message <message>",
+    "line <N>: signal <signal> does not fit a message",
+  ]}
+>
+  <Problem.Cause>
+    A DBC signal ends after the last byte of its message, or its start bit is more than
+    65535.
+  </Problem.Cause>
+  <Problem.Fix>
+    Correct the start bit and size of the signal, or the size of the message.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "line <N>: signal <signal> has <bits> bits, not 1 to 64",
+    "line <N>: signal <signal> is a <B>-bit float but has <bits> bits",
+  ]}
+>
+  <Problem.Cause>
+    The size of a DBC signal is 0 or more than 64 bits, or a float signal is not 32 or
+    64 bits.
+  </Problem.Cause>
+  <Problem.Fix>
+    Correct the size of the signal, or the value type of a float signal.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={['"<container>": <feature> is not supported']}>
+  <Problem.Cause>An XTCE file uses a feature that Synnax does not read.</Problem.Cause>
+  <Problem.Fix>
+    Change the container or the parameter type to use only the features in [XTCE
+    files](#xtce-files), or remove the container from the file.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    '"<container>": parameter "<name>" does not exist',
+    '"<container>": parameter <name>: type "<name>" does not exist',
+    '"<container>": base container "<name>" does not exist',
+  ]}
+>
+  <Problem.Cause>
+    A name in an XTCE file refers to nothing. Synnax looks for a bare name in the
+    SpaceSystem of the reference, then in each SpaceSystem above it.
+  </Problem.Cause>
+  <Problem.Fix>
+    Correct the name, or give its full path, such as `/Spacecraft/APID`.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "the document has no telemetry container that is not abstract and not part of another container",
+  ]}
+>
+  <Problem.Cause>
+    An XTCE file defines no telemetry packets, only commands or types.
+  </Problem.Cause>
+  <Problem.Fix>Import a file that defines the telemetry containers.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>

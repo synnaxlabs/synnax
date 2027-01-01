@@ -1,0 +1,888 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+
+import { Custom } from "@/schematic/node/common/custom";
+import { Sketch } from "@/schematic/node/common/sketch";
+
+type Point = Sketch.Point;
+
+/** WIRE is the width of a line with no tube. A conductor in a device draws at it, so a
+ * wire meets the device with no step. */
+const WIRE = 2;
+/** TINT is how strongly a window, a face, and a winding tint in their medium. */
+const TINT = 0.22;
+
+/** EDGE is the edge of a window cut into the steel. */
+const EDGE = "var(--pluto-gray-l4)";
+
+/** CONDUCTOR marks the strokes in the node's color: a conductor or a winding. */
+const CONDUCTOR = "pluto-power__conductor";
+/** MARK marks the strokes in the color of the device's state, such as the IEC mark in a
+ * window. */
+const MARK = "pluto-power__mark";
+/** SIGN marks the fills in the color of the device's state: a word and an arrowhead. */
+const SIGN = "pluto-power__sign";
+/** GLOW marks the tint of a window or a face, which fills while the device is on. */
+const GLOW = "pluto-power__glow";
+/** ON marks what shows only while a device is on, such as a closed blade. */
+const ON = "pluto-power__on";
+/** OFF marks what shows only while a device is off, such as an open blade. */
+const OFF = "pluto-power__off";
+/** FAN marks a fan's blades and hub, which are lit while its device is on. */
+const FAN = "pluto-power__fan";
+/** CHARGED marks the fill of a battery, which follows its state of charge. */
+const CHARGED = "pluto-power__charge";
+/** FRONT marks the line along the front of a battery's charge, which moves with it. */
+const FRONT = "pluto-power__front";
+
+const { round: n, dot, polyline, xy, front: F, create: sketch, marked } = Sketch;
+
+/** path draws d filled in c and edged in e, w wide, with its ends round when round is
+ * set. */
+const path = (
+  d: string,
+  c: string,
+  e: string,
+  w: number,
+  { className, round = false }: { className?: string; round?: boolean } = {},
+): string =>
+  `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="${c}" ` +
+  `stroke="${e}" stroke-width="${n(w)}"${round ? ' stroke-linecap="round"' : ""} ` +
+  `stroke-linejoin="round" />`;
+
+/** ink strokes d, w wide, in the node's color. */
+const ink = (d: string, w: number, options: Sketch.StrokeOptions = {}): string =>
+  Sketch.stroke(d, Sketch.COLOR, w, {
+    ...options,
+    className: [CONDUCTOR, options.className].filter(Boolean).join(" "),
+  });
+
+/** conductor strokes d in the node's color at the width of a wire, square at its
+ * ends, so it meets the wire. */
+const conductor = (d: string): string => ink(d, WIRE, { cap: "butt" });
+
+/** CapOptions holds how a stroke ends. */
+type CapOptions = Pick<Sketch.StrokeOptions, "cap">;
+
+/** mark strokes d, w wide, in the color of its device's state. */
+const mark = (d: string, w: number, { cap }: CapOptions = {}): string =>
+  Sketch.stroke(d, Sketch.COLOR, w, { cap, className: MARK });
+
+/** box is a steel case w by h centered on (x, y), with corners of radius r. */
+const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
+  Sketch.plate(x - w / 2, y - h / 2, w, h, r);
+
+/** glow tints the inside of d while its device is on. */
+const glow = (d: string): string =>
+  Sketch.fill(d, "none", GLOW, ` fill-opacity="${TINT}"`);
+
+/** pane is a dark window w by h centered on (x, y), cut into a case. It tints while its
+ * device is on. */
+const pane = (x: number, y: number, w: number, h: number, r: number = 2): string =>
+  path(Sketch.rounded(x, y, w, h, r), Sketch.GROUND, EDGE, 1) +
+  glow(Sketch.rounded(x, y, w, h, r));
+
+interface WordOptions {
+  size: number;
+  weight: number;
+  family: string;
+}
+
+/**
+ * word sets s centered on (x, y) in a window, in the color of its device's state. The
+ * theme styles every text, so a word sets its type and its color in its own style. A
+ * look cannot fill a text over that style, so the span in it takes the look.
+ */
+const word = (
+  x: number,
+  y: number,
+  s: string,
+  { size, weight, family }: WordOptions,
+): string =>
+  `<text x="${n(x)}" y="${n(y)}" stroke="none" text-anchor="middle" ` +
+  `dominant-baseline="middle" style="fill: ${Sketch.COLOR}; font-size: ${size}px; ` +
+  `font-weight: ${weight}; line-height: 1; font-family: ${family}">` +
+  `<tspan class="${Custom.SOLID} ${SIGN}">${s}</tspan></text>`;
+
+/** Mark is a mark drawn in strokes: those that end round, and those that end square. */
+interface Mark {
+  round: string;
+  square: string;
+}
+
+/** MarkAt draws a mark centered on (x, y), s times its size. */
+type MarkAt = (x: number, y: number, s: number) => Mark;
+
+/** pen is the width of a mark drawn s times its size: thinner when small, so it stays a
+ * mark. */
+const pen = (s: number): number => Math.min(1.4, 0.5 + 0.9 * s);
+
+/** dc is the mark for direct current: a line over a dashed line. */
+const dc: MarkAt = (x, y, s) => ({
+  round: `M${n(x - 5 * s)} ${n(y - 1.7 * s)}H${n(x + 5 * s)}`,
+  square: [-5, -1, 3]
+    .map((d) => `M${n(x + d * s)} ${n(y + 1.7 * s)}h${n(2 * s)}`)
+    .join(""),
+});
+
+/** waves returns the mark for alternating current: a sine wave, cycles wide. */
+const waves =
+  (cycles: number): MarkAt =>
+  (x, y, s) => ({
+    round: polyline(
+      Array.from({ length: 33 }, (_, i): Point => {
+        const t = i / 32;
+        return [
+          x + (t - 0.5) * 10 * s,
+          y - 2.4 * s * Math.sin(t * cycles * 2 * Math.PI),
+        ];
+      }),
+    ),
+    square: "",
+  });
+
+const ac = waves(1);
+
+/** strokeMarks strokes the marks, each s times its size, with stroke. */
+const strokeMarks = (
+  marks: Mark[],
+  s: number,
+  stroke: (d: string, w: number, options: CapOptions) => string,
+): string => {
+  const round = marks.map((m) => m.round).join("");
+  const square = marks.map((m) => m.square).join("");
+  const draw = (d: string, cap: CapOptions["cap"]): string =>
+    d === "" ? "" : stroke(d, pen(s), { cap });
+  return draw(round, "round") + draw(square, "butt");
+};
+
+/**
+ * split is the converter: a window cut on its diagonal from the bottom left corner to
+ * the top right, with the input's mark above the cut and the output's below it.
+ */
+const split = (
+  [x, y, w, h]: [number, number, number, number],
+  [input, output]: [MarkAt, MarkAt],
+  s: number = 1,
+): string => {
+  const [x0, x1, y0, y1] = [x - w / 2, x + w / 2, y - h / 2, y + h / 2];
+  return (
+    pane(x, y, w, h) +
+    Sketch.stroke(
+      `M${n(x0 + 1)} ${n(y1 - 1)}L${n(x1 - 1)} ${n(y0 + 1)}`,
+      Sketch.REST,
+      1,
+    ) +
+    strokeMarks(
+      [input(x - w * 0.22, y - h * 0.22, s), output(x + w * 0.22, y + h * 0.22, s)],
+      s,
+      mark,
+    )
+  );
+};
+
+/** fan draws a fan seen from the front, r in radius at (x, y): curved blades on a hub
+ * in a round opening. Its blades are lit while its device is on. */
+const fan = (x: number, y: number, r: number): string => {
+  const [r0, r1] = [r * 0.28, r * 0.82];
+  const rm = (r0 + r1) * 0.55;
+  const at = (radius: number, a: number): Point => [
+    x + radius * Math.cos(a),
+    y + radius * Math.sin(a),
+  ];
+  const blades = Array.from({ length: 5 }, (_, k) => {
+    const a = (k * 2 * Math.PI) / 5;
+    return `M${xy(at(r0, a))}Q${xy(at(rm, a + 0.55))} ${xy(at(r1, a + 0.9))}`;
+  }).join("");
+  return (
+    path(dot(x, y, r), Sketch.GROUND, EDGE, 1) +
+    path(`${blades}${dot(x, y, r * 0.24)}`, Sketch.GROUND, Sketch.REST, 1.3, {
+      className: FAN,
+      round: true,
+    })
+  );
+};
+
+/** across places handles 1 and 2 at the ends of a device's conductors along its axis,
+ * at y. */
+const across = (reach: number, y: number = 0): Sketch.Handle[] => [
+  ["1", "left", [-reach, y]],
+  ["2", "right", [reach, y]],
+];
+
+const BATTERY = { w: 46, h: 24, cells: 4 };
+
+/**
+ * battery draws a battery: a body in its medium with a seam between its cells, filled
+ * from the left to its state of charge, with the positive terminal on the right. The
+ * negative end meets its wire on the left, and the sense harness leaves under the
+ * positive terminal.
+ */
+const battery = (): Sketch.Sketch => {
+  const { w, h, cells } = BATTERY;
+  const d = Sketch.rounded(0, 0, w, h, 4);
+  const seams = Array.from(
+    { length: cells - 1 },
+    (_, i) => `M${n(-w / 2 + ((i + 1) * w) / cells)} ${-h / 2}V${h / 2}`,
+  ).join("");
+  const shapes =
+    Sketch.fill(d, Sketch.GROUND) +
+    Sketch.fill(
+      d,
+      Sketch.COLOR,
+      `${Custom.SOLID} ${CHARGED}`,
+      ` fill-opacity="${Sketch.LIQUID}"`,
+    ) +
+    ink(`M${-w / 2} ${-h / 2}V${h / 2}`, 1.2, { cap: "butt", className: FRONT }) +
+    ink(seams, 1, { cap: "butt", extra: ' opacity="0.5"' }) +
+    ink(d, 1.5) +
+    Sketch.fill(Sketch.rounded(w / 2 + 2.5, 0, 5, 10, 1.2), Sketch.COLOR, Custom.SOLID);
+  return sketch(
+    shapes,
+    [-w / 2 - 0.75, -h / 2 - 0.75, w / 2 + 5, h / 2 + 0.75],
+    [
+      ["1", "right", [w / 2 + 5, 0]],
+      ["2", "left", [-w / 2, 0]],
+      ["3", "right", [w / 2, 8]],
+    ],
+  );
+};
+
+/** LEVELS are the voltages of a BMS's cell groups on an axis zoomed to their spread,
+ * from 0 to 1, in series order. */
+const LEVELS = [0.7, 0.86, 0.76, 0.82, 0.66, 0.9, 0.78, 0.62, 0.84, 0.74];
+
+/** bms draws a battery management system: a controller whose window shows the voltage
+ * of each cell group it watches as a bar. Sense wires enter on the left and data leaves
+ * on the right. */
+const bms = (): Sketch.Sketch => {
+  const [w, h, pw, ph] = [48, 30, 36, 18];
+  const step = (pw - 10) / (LEVELS.length - 1);
+  const base = ph / 2 - 4;
+  const bars = LEVELS.map(
+    (v, i) => `M${n(-pw / 2 + 5 + i * step)} ${base}V${n(base - v * (ph - 7))}`,
+  ).join("");
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(0, 0, pw, ph) +
+    Sketch.stroke(`M${-pw / 2 + 3} ${base + 2}H${pw / 2 - 3}`, Sketch.QUIET, 1) +
+    mark(bars, 1.8);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
+};
+
+/** STEPS are the steps of a cycler's schedule in its window: rest, charge at constant
+ * current, hold at constant voltage, pause, and discharge. */
+const STEPS: Record<string, Point[]> = {
+  rest: [
+    [-22, 0],
+    [-17, 0],
+  ],
+  charge: [
+    [-17, 0],
+    [-17, -6.5],
+    [-6, -6.5],
+  ],
+  hold: [
+    [-6, -6.5],
+    [-4, -4.4],
+    [-1.5, -3],
+    [1, -2.2],
+    [3, -1.8],
+  ],
+  pause: [
+    [3, -1.8],
+    [3, 0],
+    [8, 0],
+  ],
+  discharge: [
+    [8, 0],
+    [8, 6.5],
+    [19, 6.5],
+    [19, 0],
+    [22, 0],
+  ],
+};
+
+/** NOW is the step that a cycler shows as running. */
+const NOW = "hold";
+
+/** POLES is how far a cycler's positive and negative terminals sit from its axis. */
+const POLES = 6;
+
+/**
+ * cycler draws one channel of a battery cycler: an instrument whose window shows its
+ * schedule, with the step it runs in the color of its state. AC enters on the left, and
+ * the positive and negative of its DC side leave on the right.
+ */
+const cycler = (): Sketch.Sketch => {
+  const [w, h] = [60, 32];
+  const others = Object.entries(STEPS)
+    .filter(([k]) => k !== NOW)
+    .map(([, pts]) => polyline(pts))
+    .join("");
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(0, 0, 50, 22) +
+    Sketch.stroke("M-23 0H23", Sketch.QUIET, 0.8, {
+      cap: "butt",
+      extra: ' stroke-dasharray="1 2"',
+    }) +
+    Sketch.stroke(others, Sketch.REST, 1.1) +
+    mark(polyline(STEPS[NOW]), 1.8) +
+    conductor(`M${-w / 2} 0H-25M25 ${-POLES}H${w / 2}M25 ${POLES}H${w / 2}`);
+  return sketch(
+    shapes,
+    [-w / 2, -h / 2, w / 2, h / 2],
+    [
+      ["1", "left", [-w / 2, 0]],
+      ["2", "right", [w / 2, -POLES]],
+      ["3", "right", [w / 2, POLES]],
+    ],
+  );
+};
+
+/** knobs draws the round controls of an instrument's panel at x, one above the axis
+ * and one below, each with its pointer turned to its angle in degrees. */
+const knobs = (x: number, at: Array<[y: number, deg: number]>): string => {
+  const r = 3.6;
+  const pointers = at
+    .map(([y, deg]) => {
+      const a = Sketch.rad(deg);
+      const along = (d: number): Point => [x + Math.cos(a) * d, y + Math.sin(a) * d];
+      return `M${xy(along(0.8))}L${xy(along(r - 1))}`;
+    })
+    .join("");
+  return (
+    path(
+      at.map(([y]) => dot(x, y, r)).join(""),
+      Sketch.STEEL.lit,
+      Sketch.STEEL.edge,
+      1,
+    ) + Sketch.stroke(pointers, Sketch.GROUND, 1.1)
+  );
+};
+
+/** supply draws a DC power supply: an instrument with the DC mark on its display and
+ * two knobs. AC enters on the left and DC leaves on the right. */
+const supply = (): Sketch.Sketch => {
+  const [w, h] = [52, 28];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(-7, 0, 30, 18) +
+    strokeMarks([dc(-7, 0, 1.25)], 1.25, mark) +
+    knobs(15, [
+      [-5.5, -50],
+      [5.5, -130],
+    ]) +
+    conductor(`M${-w / 2} 0H-22M21 0H${w / 2}`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
+};
+
+/**
+ * electronicLoad draws an electronic load: an instrument with the variable resistor on
+ * its display, and a fan for the heat it sinks. Power enters on the left.
+ */
+const electronicLoad = (): Sketch.Sketch => {
+  const [w, h] = [56, 30];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(-10, 0, 28, 20) +
+    mark(`${Sketch.rounded(-10, 0, 14, 5.5, 0.8)}M-18.5 6.5L-2.8 -5.2`, 1.3) +
+    Sketch.fill(
+      "M-1.2 -6.4l-1.2 4.6l-3 -3.4Z",
+      Sketch.COLOR,
+      `${Custom.SOLID} ${SIGN}`,
+    ) +
+    fan(15, 0, 10) +
+    conductor(`M${-w / 2} 0H-24`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
+};
+
+/** inverter draws an inverter: a square wall box with the converter of DC to AC. */
+const inverter = (): Sketch.Sketch => {
+  const [w, h] = [40, 40];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    split([0, 0, 28, 28], [dc, ac]) +
+    conductor(`M${-w / 2} 0H-14M14 0H${w / 2}`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
+};
+
+/** dcConverter draws a DC-DC converter: a low brick with the converter of DC to DC. */
+const dcConverter = (): Sketch.Sketch => {
+  const [w, h] = [44, 28];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    split([0, 0, 34, 18], [dc, dc]) +
+    conductor(`M${-w / 2} 0H-17M17 0H${w / 2}`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
+};
+
+/** BANK_STEPS is how many resistor steps a load bank draws. */
+const BANK_STEPS = 3;
+
+/**
+ * bank draws a resistor or a load bank: a resistor for each step between two rails,
+ * and the fan that carries the heat away. Power enters on the left.
+ */
+const bank = (): Sketch.Sketch => {
+  const [w, h, x0, x1] = [60, 38, -23, 1];
+  const gap = 20 / (BANK_STEPS - 1);
+  const zig = (y: number): string =>
+    `${polyline(
+      Array.from({ length: 13 }, (_, i): Point => {
+        const x = x0 + 3 + ((x1 - x0 - 6) * i) / 12;
+        return [x, i === 0 || i === 12 ? y : y + (i % 2 === 1 ? -2 : 2)];
+      }),
+    )}M${x0} ${n(y)}h3M${x1 - 3} ${n(y)}h3`;
+  const steps = Array.from({ length: BANK_STEPS }, (_, i) => zig(-10 + i * gap)).join(
+    "",
+  );
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(-11, 0, 30, 30) +
+    mark(steps, 1.3) +
+    mark(`M${x0} -11.5V11.5M${x1} -11.5V11.5`, WIRE, { cap: "butt" }) +
+    fan(17, 0, 10) +
+    conductor(`M${-w / 2} 0H${x0 - 1}`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
+};
+
+/**
+ * SWITCH is the case of a switch: its size, its window, where its blade hinges and
+ * meets its fixed contact, and how far the blade swings open, in degrees. The blade is
+ * as wide as a wire, so a closed contact reads as one wire.
+ */
+const SWITCH = { w: 40, h: 28, pane: [32, 20], hinge: -10, jaw: 10, open: 32 } as const;
+
+/** Qualifier is the mark on a fixed contact that says what the switch can break, and
+ * the width it draws at. */
+interface Qualifier {
+  d: (x: number) => string;
+  w: number;
+}
+
+/** QUALIFIERS are the IEC 60617 marks on a fixed contact. */
+const QUALIFIERS = {
+  // A circuit breaker breaks fault current: an x.
+  breaker: { d: (x) => `M${x - 3.2} -3.2l6.4 6.4M${x - 3.2} 3.2l6.4 -6.4`, w: 1.5 },
+  // A disconnector breaks no load: a bar across.
+  disconnector: { d: (x) => `M${x} -4.4V4.4`, w: 1.8 },
+  // A contactor switches a load many times: a half circle.
+  contactor: { d: (x) => `M${x + 3.4} -3.4A3.4 3.4 0 0 0 ${x + 3.4} 3.4`, w: 1.5 },
+} as const satisfies Record<string, Qualifier>;
+
+/**
+ * contact draws a switch in its case: the line side, the blade on its hinge, and the
+ * fixed contact with its qualifier. Closed, the blade lies on the axis. Open, it swings
+ * up. Each side's conductor reaches reach from the center.
+ */
+const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
+  const { w, h, hinge, jaw, open } = SWITCH;
+  const [pw, ph] = SWITCH.pane;
+  const a = Sketch.rad(-open);
+  const tip: Point = [hinge + (jaw - hinge) * Math.cos(a), (jaw - hinge) * Math.sin(a)];
+  const q: Qualifier = QUALIFIERS[qualifier];
+  return (
+    F(box(0, 0, w, h)) +
+    pane(0, 0, pw, ph) +
+    conductor(`M${-reach} 0H${hinge}`) +
+    marked(ON, conductor(`M${hinge} 0H${reach}`)) +
+    marked(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
+    mark(q.d(jaw), q.w)
+  );
+};
+
+/** TOP is the top of a switch's case. */
+const TOP = -SWITCH.h / 2;
+
+/** COIL is a contactor coil's width, height, and the stem it sits on. */
+const COIL = { w: 18, h: 10, stem: 8 };
+
+/**
+ * contactor draws a contactor: the contact, and its coil on a stem above. The coil
+ * fills while the contactor is on, as a valve's actuator fills, and the blade shows
+ * the contact. The coil's control wire meets the top of the coil.
+ */
+const contactor = (): Sketch.Sketch => {
+  const reach = SWITCH.w / 2;
+  const cy = TOP - COIL.stem - COIL.h / 2;
+  const coil = Sketch.rounded(0, cy, COIL.w, COIL.h, 1.5);
+  const shapes =
+    contact("contactor", reach) +
+    Sketch.stroke(`M0 ${TOP}V${TOP - COIL.stem}`, Sketch.REST, 1.2, {
+      cap: "butt",
+      extra: ' stroke-dasharray="2 1.6"',
+    }) +
+    path(coil, Sketch.GROUND, Sketch.REST, 1.4) +
+    marked(
+      ON,
+      `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" ` +
+        `stroke="${Sketch.KEY}" stroke-width="1.4" stroke-linejoin="round" />`,
+    );
+  const top = cy - COIL.h / 2;
+  return sketch(
+    shapes,
+    [-reach, top - 0.7, reach, SWITCH.h / 2],
+    [...across(reach), ["3", "top", [0, top]]],
+  );
+};
+
+/** DRAWOUT is how far a drawout breaker's plug-in contacts reach past its case. */
+const DRAWOUT = 11;
+
+/**
+ * breaker draws a circuit breaker. A drawout breaker has plug-in contacts at each end,
+ * the chevrons of the one-line standards.
+ */
+const breaker = (drawout: boolean): Sketch.Sketch => {
+  const reach = SWITCH.w / 2 + (drawout ? DRAWOUT : 0);
+  const x = SWITCH.w / 2 + DRAWOUT - 2.5;
+  const chevrons = (s: number): string =>
+    `M${s * (x - 3)} -5L${s * x} 0L${s * (x - 3)} 5` +
+    `M${s * (x - 6)} -5L${s * (x - 3)} 0L${s * (x - 6)} 5`;
+  const shapes =
+    contact("breaker", reach) + (drawout ? ink(chevrons(-1) + chevrons(1), 1.4) : "");
+  return sketch(shapes, [-reach, TOP, reach, -TOP], across(reach));
+};
+
+/** disconnect draws a disconnect switch, worked by hand: the contact and its handle on
+ * a stem. */
+const disconnect = (): Sketch.Sketch => {
+  const reach = SWITCH.w / 2;
+  const shapes =
+    contact("disconnector", reach) +
+    Sketch.stroke(`M0 ${TOP}V${TOP - 10}M-7 ${TOP - 10}H7`, Sketch.REST, 1.6);
+  return sketch(shapes, [-reach, TOP - 10.8, reach, -TOP], across(reach));
+};
+
+const FUSE = { l: 21, r: 6.5, cap: 5.5 };
+
+/**
+ * fuse draws a cartridge fuse: two steel ferrules and a dark body, the IEC rectangle,
+ * with the element through it. A blown fuse's element parts at its neck.
+ */
+const fuse = (): Sketch.Sketch => {
+  const { l, r, cap } = FUSE;
+  const e = l - cap;
+  const t = WIRE / 2;
+  const neck = 0.4 * t;
+  const half = (s: number): string =>
+    `${polyline([
+      [s * e, -t],
+      [s * 3, -t],
+      [s * 1.4, -neck],
+      [0, -neck],
+      [0, neck],
+      [s * 1.4, neck],
+      [s * 3, t],
+      [s * e, t],
+    ])}Z`;
+  // parted is the part of a blown element on one side of the neck: from the ferrule
+  // to the break at x, where it ends in jagged points.
+  const parted = (s: number, x: number, jag: Point[]): string =>
+    `${polyline([[s * e, -t], [s * x, -t], ...jag, [s * x, t], [s * e, t]])}Z`;
+  const shapes =
+    path(Sketch.rounded(0, 0, 2 * e + 2, 2 * r, 2.5), Sketch.GROUND, Sketch.QUIET, 1) +
+    Sketch.fill(half(-1) + half(1), Sketch.COLOR, `${Custom.SOLID} ${OFF}`) +
+    Sketch.fill(
+      parted(-1, 3.6, [
+        [-2.6, -0.55 * t],
+        [-2.9, 0.2 * t],
+        [-2.4, 0.65 * t],
+      ]) +
+        parted(1, 3.8, [
+          [2.8, -0.4 * t],
+          [3.2, 0.35 * t],
+          [2.7, 0.75 * t],
+        ]),
+      Sketch.COLOR,
+      `${Custom.SOLID} ${ON}`,
+    ) +
+    F(
+      Sketch.plate(-l, -r - 1, cap, 2 * r + 2, 1.5),
+      Sketch.plate(l - cap, -r - 1, cap, 2 * r + 2, 1.5),
+    );
+  return sketch(shapes, [-l, -r - 1, l, r + 1], across(l));
+};
+
+/**
+ * transformer draws the IEC two winding transformer: two overlapping circles, each
+ * tinted in the medium of its winding, with the winding's connection inside it: delta
+ * on the line side, wye on the load side.
+ */
+const transformer = (): Sketch.Sketch => {
+  const [r, d] = [14, 9.5];
+  const disc = (x: number): string =>
+    `M${n(x - r)} 0A${r} ${r} 0 1 1 ${n(x + r)} 0A${r} ${r} 0 1 1 ${n(x - r)} 0Z`;
+  const delta = (x: number): string => `M${n(x)} -4.2L${n(x + 3.9)} 2.6H${n(x - 3.9)}Z`;
+  const wye = (x: number): string =>
+    `M${n(x)} 0V-4.4M${n(x)} 0L${n(x + 3.8)} 2.6M${n(x)} 0L${n(x - 3.8)} 2.6`;
+  const tint = ` fill-opacity="${TINT}"`;
+  const shapes =
+    Sketch.fill(disc(-d) + disc(d), Sketch.GROUND) +
+    Sketch.fill(disc(-d), Sketch.COLOR, Custom.SOLID, tint) +
+    Sketch.fill(disc(d), Sketch.COLOR, Custom.SOLID, tint) +
+    ink(disc(-d) + disc(d), 2) +
+    ink(delta(-d - 5) + wye(d + 5), 1.3);
+  const reach = d + r;
+  return sketch(shapes, [-reach - 1, -r - 1, reach + 1, r + 1], across(reach));
+};
+
+/** BUS is a bus bar's length, its height, where its incomer meets its top, and where
+ * each feeder leaves its bottom. */
+const BUS = { len: 270, h: 7, feed: -70, taps: [-105, -35, 35, 105] };
+
+/** bus draws a bus bar: a thick conductor that an incomer feeds from above and
+ * feeders leave below. */
+const bus = (): Sketch.Sketch => {
+  const { len, h, feed, taps } = BUS;
+  const shapes =
+    Sketch.fill(Sketch.rounded(0, 0, len, h, 2), Sketch.COLOR, Custom.SOLID) +
+    Sketch.stroke(`M${-len / 2 + 2} ${-h / 2 + 1.2}H${len / 2 - 2}`, Sketch.WHITE, 1, {
+      extra: ' stroke-opacity="0.3"',
+    });
+  return sketch(
+    shapes,
+    [-len / 2, -h / 2, len / 2, h / 2],
+    [
+      ["1", "top", [feed, -h / 2]],
+      ...taps.map((x, i): Sketch.Handle => [String(i + 2), "bottom", [x, h / 2]]),
+    ],
+  );
+};
+
+/** ground draws the IEC earth: three bars that shorten toward the earth, under the end
+ * of the wire that comes down to it. */
+const ground = (): Sketch.Sketch =>
+  sketch(
+    Sketch.stroke("M-11 0H11M-7 5H7M-3 10H3", Sketch.REST, 2.2),
+    [-12.1, -1.1, 12.1, 11.1],
+    [["1", "top", [0, 0]]],
+  );
+
+/** UTILITY is where the line leaves a utility tower's insulator. */
+const UTILITY: Point = [17, 4];
+
+/**
+ * utility draws the point where the site takes power from the grid: a lattice tower
+ * in steel, its line hanging from an insulator at the end of its arm.
+ */
+const utility = (): Sketch.Sketch => {
+  const base = 36;
+  const at = (y: number): number => 13 - (9 * (base - y)) / (base + 8);
+  const brace = (ya: number, yb: number): Sketch.Shape[] => [
+    Sketch.member(-at(ya), ya, at(yb), yb, 1.3),
+    Sketch.member(at(ya), ya, -at(yb), yb, 1.3),
+  ];
+  const insulator = [0, 1, 2].map((k) => Sketch.rounded(17, -5 + k * 2.6, 6, 1.6, 0.8));
+  const shapes =
+    Sketch.paint(
+      { fill: Sketch.STEEL.fill, edge: Sketch.STEEL.edge },
+      ...brace(base, 14),
+      ...brace(14, -8),
+    ) +
+    F(Sketch.member(-13, base, -4, -8, 2.4), Sketch.member(13, base, 4, -8, 2.4)) +
+    F(Sketch.member(-4, -8, 0, -22, 2.2)) +
+    F(Sketch.member(4, -8, 0, -22, 2.2)) +
+    F(Sketch.plate(-19, -9.5, 38, 2.8, 1), Sketch.plate(-17, base, 34, 2.6, 1)) +
+    Sketch.fill(
+      `${Sketch.rounded(17, -6.15, 1, 1.1, 0)}${insulator.join("")}`,
+      Sketch.REST,
+    ) +
+    conductor(`M17 1V${UTILITY[1]}`);
+  return sketch(shapes, [-19, -23.2, 20, base + 2.6], [["1", "bottom", UTILITY]]);
+};
+
+/** METER is the height of a power meter's head above the wire it measures, and the
+ * head's radius. */
+const METER = { cy: -27, r: 12.5, reach: 7.5 };
+
+/**
+ * meter draws a power meter: a current transformer around the wire, which passes on
+ * through it, and the round meter on a neck, with its quantity on its face.
+ */
+const meter = (): Sketch.Sketch => {
+  const { cy, r, reach } = METER;
+  const shapes =
+    conductor(`M${-reach} 0H${reach}`) +
+    F(
+      Sketch.plate(-4.5, -9.5, 9, 8, 1.5),
+      Sketch.plate(-4.5, 1.5, 9, 8, 1.5),
+      Sketch.plate(-2.5, -15.5, 5, 5.5, 0.5),
+    ) +
+    path(dot(0, cy, r), Sketch.STEEL.fill, Sketch.STEEL.edge, 1) +
+    Sketch.stroke(
+      `M-8.8 ${cy - 8.8}A${r} ${r} 0 0 1 8.8 ${cy - 8.8}`,
+      Sketch.STEEL.lit,
+      1,
+    ) +
+    Sketch.fill(dot(0, cy, 9.2), Sketch.GROUND) +
+    glow(dot(0, cy, 9.2)) +
+    word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: Sketch.MONO });
+  return sketch(shapes, [-r - 0.5, cy - r - 0.5, r + 0.5, 9.5], across(reach));
+};
+
+/**
+ * ups draws an uninterruptible power supply: a cabinet whose window shows its power
+ * path, as its own panel does. The rectifier feeds the DC link and the battery, the
+ * inverter feeds the load, and the static bypass waits above them.
+ */
+const ups = (): Sketch.Sketch => {
+  const [w, h, y, by] = [64, 52, 8, -11];
+  const conv = [-15, 15];
+  const small = 0.36;
+  const marks = [
+    ac(-15 - 2.6, y - 2.6, small),
+    dc(-15 + 2.6, y + 2.6, small),
+    dc(15 - 2.6, y - 2.6, small),
+    ac(15 + 2.6, y + 2.6, small),
+  ];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(0, 0, 56, 44) +
+    conductor(`M${-w / 2} ${y}H-21M-9 ${y}H9M21 ${y}H${w / 2}`) +
+    ink(`M0 ${y}V${y + 7}M-6 ${y + 7}H6`, 1.5) +
+    ink(`M-3 ${y + 10.5}H3`, 2.8, { cap: "butt" }) +
+    ink(`M-24 ${y}V${by}H-6M6 ${by}H24V${y}M-6 ${by}l9 -4.5`, 1.2) +
+    path(
+      conv.map((x) => Sketch.rounded(x, y, 12, 12, 1.5)).join(""),
+      Sketch.GROUND,
+      Sketch.REST,
+      1.2,
+    ) +
+    Sketch.stroke(
+      conv.map((x) => `M${x - 5} ${y + 5}L${x + 5} ${y - 5}`).join(""),
+      Sketch.REST,
+      0.9,
+    ) +
+    strokeMarks(marks, small, (d, w, options) =>
+      Sketch.stroke(d, Sketch.REST, w, options),
+    );
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2, y));
+};
+
+/** DRIVE_SPEED is how full a drive's keypad shows its output frequency. */
+const DRIVE_SPEED = 0.7;
+
+/**
+ * drive draws a variable frequency drive: a tall enclosure with its keypad on top,
+ * which shows the output frequency as a bar, and the converter of fixed AC to variable
+ * AC.
+ */
+const drive = (): Sketch.Sketch => {
+  const [w, h, y] = [34, 50, 7];
+  const shapes =
+    F(box(0, 0, w, h)) +
+    pane(0, -15, 24, 9, 1.5) +
+    mark(`M-9 -15H${n(-9 + 18 * DRIVE_SPEED)}`, 2, { cap: "butt" }) +
+    split([0, y, 24, 24], [waves(1.5), ac], 0.9) +
+    conductor(`M${-w / 2} ${y}H-12M12 ${y}H${w / 2}`);
+  return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2, y));
+};
+
+/**
+ * imd draws an insulation monitor: a DIN rail module with the resistance mark on its
+ * face. It sits between a live system above and earth below.
+ */
+const imd = (): Sketch.Sketch => {
+  const [w, h] = [26, 44];
+  const screws = [-6, 6]
+    .flatMap((x) => [-17.5, 17.5].map((y) => dot(x, y, 1.7)))
+    .join("");
+  const shapes =
+    F(box(0, 0, w, h, 2.5)) +
+    F(Sketch.plate(-w / 2 + 2, -11, w - 4, 22, 2)) +
+    path(screws, Sketch.GROUND, Sketch.STEEL.edge, 0.8) +
+    pane(0, -3, 16, 11, 1.5) +
+    word(0, -2.4, "Ω", { size: 9, weight: 600, family: Sketch.SANS }) +
+    mark("M-5 6.5H5", 1.6);
+  return sketch(
+    shapes,
+    [-w / 2, -h / 2, w / 2, h / 2],
+    [
+      ["1", "top", [0, -h / 2]],
+      ["2", "bottom", [0, h / 2]],
+    ],
+  );
+};
+
+/** Kind draws a device and names the parts that show only while it is on or off. */
+interface Kind {
+  draw: () => Sketch.Sketch;
+  behavior: Sketch.Behavior;
+  on?: string;
+  off?: string;
+}
+
+const KINDS = {
+  battery: { draw: battery, behavior: "reading" },
+  bms: { draw: bms, behavior: "report" },
+  cycler: { draw: cycler, behavior: "report" },
+  supply: { draw: supply, behavior: "report" },
+  electronicLoad: { draw: electronicLoad, behavior: "report" },
+  inverter: { draw: inverter, behavior: "report" },
+  dcConverter: { draw: dcConverter, behavior: "report" },
+  bank: { draw: bank, behavior: "report" },
+  contactor: { draw: contactor, behavior: "switch", on: "Closed", off: "Open" },
+  breaker: {
+    draw: () => breaker(false),
+    behavior: "switch",
+    on: "Closed",
+    off: "Open",
+  },
+  drawout: { draw: () => breaker(true), behavior: "switch", on: "Closed", off: "Open" },
+  disconnect: { draw: disconnect, behavior: "report", on: "Closed", off: "Open" },
+  fuse: { draw: fuse, behavior: "report", on: "Blown", off: "Intact" },
+  utility: { draw: utility, behavior: "still" },
+  transformer: { draw: transformer, behavior: "still" },
+  bus: { draw: bus, behavior: "still" },
+  ground: { draw: ground, behavior: "still" },
+  meter: { draw: meter, behavior: "report" },
+  ups: { draw: ups, behavior: "report" },
+  drive: { draw: drive, behavior: "report" },
+  imd: { draw: imd, behavior: "report" },
+} as const satisfies Record<string, Kind>;
+
+/** KindName names a kind of power device. */
+export type KindName = keyof typeof KINDS;
+
+/**
+ * rolesOf returns the roles of a device of kind, laid out in a box. A conductor takes
+ * the node's color, and the marks in a window take the color of the state. While on,
+ * the window tints in that color and a fan is lit. A battery's charge fills from the
+ * left to its value, and the line along its front moves with it.
+ */
+const rolesOf = (
+  { on = "On", off = "Off" }: Kind,
+  laid: Sketch.Layout,
+): Sketch.Role[] => [
+  [CONDUCTOR, "conductor", "Conductor", { stroke: Custom.NODE }],
+  [Custom.SOLID, "solid", "Solid", { fill: Custom.NODE }],
+  [MARK, "mark", "Mark", { stroke: Custom.ENTRY }],
+  [SIGN, "sign", "Sign", { fill: Custom.ENTRY }],
+  [GLOW, "glow", "Glow", { when: Custom.whenActive(1), fill: Custom.ENTRY }],
+  [FAN, "fan", "Fan", Sketch.LIT_WHILE_ON],
+  [ON, "on", on, Sketch.SHOWN_WHILE_ON],
+  [OFF, "off", off, Sketch.SHOWN_WHILE_OFF],
+  [CHARGED, "charge", "Charge", { motion: Sketch.LEVEL }],
+  [FRONT, "front", "Front", { motion: Sketch.move([0, 0], [BATTERY.w, 0], laid) }],
+];
+
+/** draw returns the spec of a power device of kind, which keeps one size. */
+export const draw = (kind: KindName): schematic.symbol.Spec => {
+  const k: Kind = KINDS[kind];
+  const laid = Sketch.layout(k.draw());
+  return Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS[k.behavior],
+    ...Sketch.looksOf(laid.svg, rolesOf(k, laid)),
+  });
+};

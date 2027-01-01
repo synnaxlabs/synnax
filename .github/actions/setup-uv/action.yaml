@@ -1,0 +1,55 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Set up uv
+description: Installs uv and restores its cache
+
+inputs:
+  cache-dependency-glob:
+    description: The files whose hash keys the uv cache
+    required: false
+    default: uv.lock
+  enable-cache:
+    description: Whether to restore and save the uv cache, or auto for hosted runners
+    required: false
+    default: auto
+  cache-suffix:
+    description: A suffix that keeps the cache of a job apart from other jobs
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # setup-uv downloads uv with no read timeout, so a stalled connection hangs the
+    # step until the job times out. Its fallback to GitHub runs only on an error. curl
+    # drops a stalled transfer and tries the next host, and setup-uv then finds uv in
+    # the tool cache.
+    - name: Download uv
+      id: unix
+      if: runner.os != 'Windows'
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/download.sh"
+
+    # A self-hosted Windows runner may have no bash on PATH, or WSL bash there.
+    - name: Download uv
+      id: windows
+      if: runner.os == 'Windows'
+      shell: powershell
+      run: |
+        & "$env:ProgramFiles\Git\bin\bash.exe" "$env:GITHUB_ACTION_PATH/download.sh"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: ${{ steps.unix.outputs.version || steps.windows.outputs.version }}
+        cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
+        enable-cache: ${{ inputs.enable-cache }}
+        cache-suffix: ${{ inputs.cache-suffix }}

@@ -1,0 +1,43 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Test - Format
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group:
+    format-${{ github.workflow }}-${{ github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Check formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the phase tables of the RFCs
+        run: python3 .github/scripts/phase_table.py --check docs/tech/rfc/*.md
+
+      - uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Check formatting
+        run: |
+          pnpm check-format ||
+            { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }

@@ -1,0 +1,22 @@
+<p align="center">
+<a href="https://synnaxlabs.com/">
+        <img src="../lyra/static/logo/icon-white-padded.png" width="20%"/>
+</a>
+</p>
+
+# Synnax
+
+The Synnax server is the core of the Synnax platform. For an introduction to the Synnax
+server, see the [architecture](../docs/tech/architecture.md) document.
+
+## Getting started
+
+To start a Synnax Core, visit the
+[deployment](https://docs.synnaxlabs.com/reference/enterprise) section of the Synnax
+documentation.
+
+## Contributing
+
+Read both the [Synnax Contribution Guide](../CONTRIBUTING.md) and the
+[server Contribution Guide](CONTRIBUTING.md) to learn about the codebase and our
+development practices.

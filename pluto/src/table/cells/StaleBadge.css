@@ -1,0 +1,60 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A tab in the corner of the cell, clear of its content: it takes no room, so a reading
+   holds its place when it goes stale. */
+.pluto-table__stale {
+    position: absolute;
+    top: 0;
+    display: flex;
+    overflow: hidden;
+    pointer-events: none;
+
+    &.lyra--location-left {
+        left: 0;
+        border-top-left-radius: inherit;
+    }
+
+    /* A cell can have two, side by side. */
+    & ~ .pluto-table__stale.lyra--location-left {
+        left: round(2.3333rem, 1px);
+    }
+
+    &.lyra--location-right {
+        right: 0;
+        border-top-right-radius: inherit;
+    }
+
+    /* The solid background keeps the sign readable on any fill. */
+    & > :is(.pluto-stale-badge, .pluto-problem-badge) {
+        height: round(2.3333rem, 1px);
+        min-width: round(2.3333rem, 1px);
+        padding: 0;
+        background: linear-gradient(
+                var(--pluto-warning-z-15),
+                var(--pluto-warning-z-15)
+            )
+            var(--pluto-gray-l0);
+
+        .lyra--location-left > & {
+            border-radius: 0 0 0.5rem;
+        }
+
+        .lyra--location-right > & {
+            border-radius: 0 0 0 0.5rem;
+        }
+
+        & :is(.pluto-stale-badge__icon, .pluto-problem-badge__icon) {
+            width: 2rem;
+            height: 2rem;
+        }
+    }
+}

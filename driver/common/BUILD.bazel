@@ -1,0 +1,316 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "last_stored",
+    hdrs = ["last_stored.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/framer",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "holders",
+    srcs = ["holders.cpp"],
+    hdrs = ["holders.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "holders_test",
+    size = "small",
+    srcs = ["holders_test.cpp"],
+    deps = [
+        ":holders",
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "input",
+    hdrs = ["input.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/scale",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "output",
+    hdrs = ["output.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":input",
+        "//client/cpp/channel",
+        "//client/cpp/scale",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/errors",
+        "//x/cpp/spatial",
+    ],
+)
+
+cc_library(
+    name = "common",
+    srcs = ["tare.cpp"],
+    hdrs = [
+        "block.h",
+        "claims.h",
+        "command_log.h",
+        "common.h",
+        "data_types.h",
+        "factory.h",
+        "raw.h",
+        "read_task.h",
+        "sample_clock.h",
+        "scaler.h",
+        "scan_task.h",
+        "status.h",
+        "sync.h",
+        "tare.h",
+        "units.h",
+        "write_task.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":input",
+        "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//client/cpp/errors",
+        "//client/cpp/framer",
+        "//client/cpp/rack:key",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//driver/bypass/pipeline",
+        "//driver/control",
+        "//driver/errors",
+        "//driver/pipeline",
+        "//driver/task",
+        "//freighter/cpp:freighter",
+        "//x/cpp/breaker",
+        "//x/cpp/curve",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/filter",
+        "//x/cpp/json",
+        "//x/cpp/log",
+        "//x/cpp/loop",
+        "//x/cpp/patch",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/time",
+        "@openssl//:crypto",
+    ],
+)
+
+cc_binary(
+    name = "scaler_bench",
+    srcs = ["scaler_bench.cpp"],
+    deps = [
+        "//driver/common",
+        "//x/cpp/curve",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "read_task_bench",
+    srcs = ["read_task_bench.cpp"],
+    deps = [
+        ":input",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "write_task_bench",
+    srcs = ["write_task_bench.cpp"],
+    deps = [
+        "//driver/common",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_test(
+    name = "common_test",
+    srcs = [
+        "block_test.cpp",
+        "claims_test.cpp",
+        "command_log_test.cpp",
+        "common_test.cpp",
+        "data_types_test.cpp",
+        "input_test.cpp",
+        "output_test.cpp",
+        "raw_test.cpp",
+        "read_task_test.cpp",
+        "sample_clock_test.cpp",
+        "scaler_test.cpp",
+        "scan_task_test.cpp",
+        "status_test.cpp",
+        "sync_test.cpp",
+        "tare_test.cpp",
+        "units_test.cpp",
+        "write_task_check_test.cpp",
+        "write_task_test.cpp",
+    ],
+    deps = [
+        ":input",
+        ":output",
+        ":testutil",
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/task/testutil",
+        "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
+        "//driver/common",
+        "//driver/errors",
+        "//driver/outbox/testutil",
+        "//driver/pipeline",
+        "//driver/pipeline/testutil",
+        "//freighter/cpp:freighter",
+        "//x/cpp/curve",
+        "//x/cpp/defer",
+        "//x/cpp/sync",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":common",
+        ":input",
+        "//x/cpp/json",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "scan_task_core_test",
+    srcs = ["scan_task_core_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/outbox/testutil",
+        "//driver/task",
+        "//x/cpp/defer",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "input_core_test",
+    srcs = ["input_core_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":input",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "last_stored_test",
+    srcs = ["last_stored_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/common:last_stored",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//x/cpp/sync",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

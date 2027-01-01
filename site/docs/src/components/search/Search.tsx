@@ -1,0 +1,51 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { ReactElement } from "react";
+
+import { Keys } from "@/components/keys/Keys";
+import { Results } from "@/components/search/Results";
+
+const SEARCH_COMMAND = "search";
+const SEARCH_KEYS = "Mod+K";
+const BINDINGS = { [SEARCH_COMMAND]: [SEARCH_KEYS] };
+
+/**
+ * Renders the search button and dialog. The page renders it closed, which also puts
+ * the results' styles in the page, and the island hydrates on its first click.
+ */
+export const Search = (): ReactElement => (
+  <Shortcut.Provider bindings={BINDINGS}>
+    <Dialog.Frame variant="modal" className="search-box">
+      <Dialog.Trigger
+        variant="outlined"
+        justify="center"
+        size="medium"
+        textColor={8}
+        command={SEARCH_COMMAND}
+      >
+        <Icon.Search />
+        Search
+        <Keys keys={SEARCH_KEYS} className="search-box__keys" />
+      </Dialog.Trigger>
+      <Dialog.Dialog
+        aria-label="Search the docs"
+        bordered={false}
+        pack
+        rounded={1}
+        className="search-results__content"
+      >
+        <Results />
+      </Dialog.Dialog>
+    </Dialog.Frame>
+  </Shortcut.Provider>
+);

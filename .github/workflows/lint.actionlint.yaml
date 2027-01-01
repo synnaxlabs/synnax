@@ -1,0 +1,62 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Lints every workflow with actionlint, which also runs ShellCheck on each run script.
+# .github/actionlint.yaml lists the self-hosted runner labels and config variables. Then
+# ShellCheck runs on every tracked .sh file.
+
+name: Lint - Actionlint
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      SHELLCHECK_VERSION: 0.12.0
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint and ShellCheck
+        run: |
+          actionlint_url=https://github.com/rhysd/actionlint/releases/download
+          shellcheck_url=https://github.com/koalaman/shellcheck/releases/download
+          actionlint="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "$actionlint_url/v$ACTIONLINT_VERSION/$actionlint"
+          shellcheck="shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/shellcheck.tar.xz" \
+            "$shellcheck_url/v$SHELLCHECK_VERSION/$shellcheck"
+          sha256sum -c - <<EOF
+          $ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz
+          $SHELLCHECK_SHA256  $RUNNER_TEMP/shellcheck.tar.xz
+          EOF
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/bin" actionlint
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP/bin" \
+            --strip-components=1 "shellcheck-v$SHELLCHECK_VERSION/shellcheck"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Run actionlint
+        run: actionlint -color
+
+      - name: Run ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning

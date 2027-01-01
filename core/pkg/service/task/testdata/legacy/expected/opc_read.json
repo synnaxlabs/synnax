@@ -1,0 +1,33 @@
+{
+  "auto_start": true,
+  "channels": [
+    {
+      "channel": 6010,
+      "data_type": "float64",
+      "disabled": false,
+      "field": "",
+      "key": "ch-opc-read-0",
+      "name": "fixture_opc_pressure",
+      "node_id": "NS=2;S=fixture.node.pressure",
+      "node_name": "FixturePressureNode"
+    },
+    {
+      "channel": 0,
+      "data_type": "int64",
+      "disabled": true,
+      "field": "",
+      "key": "ch-opc-read-1",
+      "name": "fixture_opc_timestamp",
+      "node_id": "NS=2;S=fixture.node.timestamp",
+      "node_name": "FixtureTimestampNode"
+    }
+  ],
+  "data_saving_disabled": true,
+  "device": "b8a1b2f2-9e70-59c6-8297-939de365d88c",
+  "nan_fill_enabled": false,
+  "sample_rate": 432.5,
+  "sampling": {
+    "type": "unary"
+  },
+  "stream_rate": 43.5
+}

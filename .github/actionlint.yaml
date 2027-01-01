@@ -1,0 +1,61 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+self-hosted-runner:
+  labels:
+    - control
+    - hitl
+    - macos-build-bot
+    - review
+    - ubuntu-build-bot
+    - ubuntu-cpp-bot
+    - ubuntu-test-bot
+    - windows-build-bot
+    - windows-test-bot
+
+config-variables:
+  - AGENT_DEFAULT
+  - AGENT_REVIEWER
+  - AGENT_LOGINS
+  - AGENT_RUNNER_ROLE_ARN
+  - AGENT_TRANSCRIPT_PUBLIC_KEY
+  - BAZEL_REMOTE_CACHE_GRPC_URL
+  - CLAUDE_CODE_CLIENT_ID
+  - CODEX_CLIENT_ID
+  - NIGHTLY_TRIAGE_ENABLED
+  - PREVIEW_DEVICES
+  - PREVIEW_DOMAIN
+  - PREVIEW_INSTANCE_ID
+  - PREVIEW_REGION
+  - PREVIEW_ROLE_ARN
+  - PREVIEW_SKIP_CORE_BUILD
+  - RELEASE_CLIENT_ID
+  - RUNNERS_GH_CLIENT_ID
+  - S3_CACHE_BUCKET
+  - S3_CACHE_REGION
+  - SECURITY_REPORT_PUBLIC_KEY
+  - SEDOSAUR_CLIENT_ID
+  - TURBO_TEAM
+  - UBUNTU_TEST_BOTS
+
+paths:
+  .github/workflows/build.synnax.yaml:
+    ignore:
+      # The sign jobs read these from the release-signing environment, which a caller
+      # cannot pass and actionlint does not know.
+      - 'property "release_ed25519_key" is not defined'
+      - 'property "release_ml_dsa_key" is not defined'
+  .github/workflows/cancel.merge-group.yaml:
+    ignore:
+      # GitHub sends the destroyed type, but actionlint knows only checks_requested.
+      - 'invalid activity type "destroyed"'
+  .github/workflows/deploy.docs.yaml:
+    ignore:
+      # GitHub accepts queue: max, but actionlint does not know the key.
+      - 'unexpected key "queue" for "concurrency" section'

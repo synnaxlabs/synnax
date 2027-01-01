@@ -1,0 +1,54 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import type { ReactElement } from "react";
+
+import { Color } from "@/color";
+import { Shell } from "@/schematic/node/common/shell";
+import type { NodeProps } from "@/schematic/node/spec";
+import { Cylinder } from "@/schematic/node/vessels/cylinder/Primitive";
+
+export const Symbol = (
+  props: NodeProps<schematic.CylinderNodeConfig>,
+): ReactElement => {
+  const {
+    onConfigChange,
+    config: { orientation = "left", fillColor, strokeColor, dimensions },
+  } = props;
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return (
+    <Shell.Shell
+      {...props}
+      grid={{
+        orientation,
+        onRotate: onConfigChange,
+        resizeValue: dimensions,
+        onResize: (dimensions) => onConfigChange({ dimensions }),
+      }}
+    >
+      <Cylinder
+        orientation={orientation}
+        strokeColor={stroke}
+        dimensions={dimensions}
+        fillColor={fill}
+      />
+    </Shell.Shell>
+  );
+};
+
+/** Renders the cylinder in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  strokeColor,
+  fillColor,
+  ...rest
+}: schematic.CylinderNodeConfig): ReactElement => {
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return <Cylinder {...rest} strokeColor={stroke} fillColor={fill} />;
+};

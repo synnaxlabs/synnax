@@ -1,0 +1,86 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+cc_library(
+    name = "task",
+    srcs = ["task.cpp"],
+    hdrs = [
+        "actions.gen.h",
+        "json.gen.h",
+        "proto.gen.h",
+        "task.h",
+        "types.gen.h",
+    ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:task_grpc",
+        "//x/go/filter:filter_grpc",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/common",
+        "//client/cpp/errors",
+        "//client/cpp/rack:key",
+        "//client/cpp/resource",
+        "//client/cpp/status",
+        "//core/pkg/api/task:task_grpc",
+        "//core/pkg/service/task:task_grpc",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/filter",
+        "//x/cpp/handle",
+        "//x/cpp/json",
+        "//x/cpp/patch",
+        "//x/cpp/pb",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "config_test",
+    srcs = ["config_test.cpp"],
+    deps = [
+        ":task",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "task_test",
+    srcs = ["task_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":task",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
+        "//x/cpp/json/testutil",
+        "//x/cpp/pb",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "actions_test",
+    srcs = ["actions_test.cpp"],
+    deps = [
+        ":task",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

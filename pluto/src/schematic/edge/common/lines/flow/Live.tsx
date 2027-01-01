@@ -1,0 +1,194 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
+
+import { Channel } from "@/channel";
+import type { Line } from "@/schematic/edge/common/lines/layout";
+import { tubular } from "@/schematic/edge/spec";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
+import { Custom } from "@/schematic/node/common/custom";
+import { Bind } from "@/schematic/node/symbol/bind";
+import { Problem } from "@/vis/problem";
+
+export interface LiveProps {
+  id: string;
+  line: Line;
+  config: schematic.EdgeConfig;
+  ink: string;
+  /** faded is whether ink is faded, so the marks fade to match. */
+  faded: boolean;
+  d: string;
+  width: number;
+  offset: number;
+  parts: Record<string, ReactElement[]>;
+}
+
+/** A line and its bridge use the same drawing, clock and channel subscription. */
+export const Live = ({
+  id,
+  line,
+  config,
+  ink,
+  faded,
+  d,
+  width,
+  offset,
+  parts,
+}: LiveProps): ReactElement => {
+  const { states, stalenessTimeout } = config;
+  const { readings, deleted } = Bind.use({
+    aetherKey: `line-${line.key}`,
+    states,
+    stalenessTimeout,
+  });
+  const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
+  const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType, variant: loaded } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  const flow = binding == null ? undefined : readings.get(binding.key)?.value;
+  const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
+  const missing =
+    deleted.length > 0 ||
+    (channel != null && dataType == null) ||
+    (flow != null && !Number.isFinite(flow)) ||
+    Flow.lineTint(contents, false) == null;
+  const stale = Bind.stale(readings);
+  const unreadable = loaded === "error";
+  const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
+  Problem.useReport(line.key, {
+    name: "",
+    group: line.pipeGroup,
+    stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
+    missing: Problem.useMissing(
+      Bind.channelsWhere(
+        states,
+        (s) =>
+          !Number.isFinite(valueOf(s)) ||
+          (s === binding?.key && dataType == null && !unreadable),
+      ),
+    ),
+    unmatched: Bind.channelsWhere(
+      states,
+      (s) =>
+        s === Flow.CONTENTS.key &&
+        Number.isFinite(valueOf(s)) &&
+        Flow.lineTint(valueOf(s), false) == null,
+    ),
+    unreadable: unreadable && channel != null ? [channel] : [],
+    deleted,
+  });
+  const { draw } = line;
+  const vacuum = draw === "vacuum";
+  const empty = contents === 0;
+  const hidden = missing || empty;
+  let fraction = 0;
+  if (!hidden && flow != null) {
+    const { upper } = binding?.bounds ?? Flow.FLOW.bounds;
+    if (dataType != null && Flow.showsState(dataType))
+      fraction = Custom.matched(Flow.ACTIVE, flow);
+    else if (upper > 0) fraction = flow / upper;
+  }
+  const moves = Flow.speed(fraction) !== 0;
+  Lens.useReport(line.key, { active: moves, lost: missing || stale });
+  const tint = missing ? 0 : (Flow.lineTint(contents, moves) ?? 0);
+  const light = Lens.ink("var(--pluto-gray-l11)", faded);
+  let mark = Lens.ink("white", faded);
+  if (vacuum) mark = light;
+  else if (tubular(draw)) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
+  let pattern = Flow.BORE;
+  if (!tubular(draw)) pattern = draw.glyph === "circle" ? Flow.DATA : Flow.WIRE;
+  const marks = useRef<SVGGElement>(null);
+  const tints = useRef<SVGGElement>(null);
+  const [motion] = useState(() => new Flow.Motion());
+  const [fade] = useState(() => new Flow.Fade());
+  const ctx = Custom.useMotionContext();
+  const points = vacuum ? (line.drawn ?? line.points) : undefined;
+  const path = useRef<SVGPathElement>(null);
+  const length = useRef(0);
+  useLayoutEffect(() => {
+    if (pattern === Flow.DATA && path.current != null)
+      length.current = path.current.getTotalLength();
+  }, [d, pattern]);
+  useLayoutEffect(
+    () => () => {
+      ctx?.loop.delete(motion);
+      ctx?.loop.delete(fade);
+    },
+    [ctx, motion, fade],
+  );
+  useLayoutEffect(() => {
+    if (tints.current == null) return;
+    if (fade.update(tints.current, tint, ctx?.reduced ?? true)) ctx?.loop.add(fade);
+    else ctx?.loop.delete(fade);
+  }, [ctx, fade, tint, parts]);
+  useLayoutEffect(() => {
+    if (ctx == null) return;
+    if (marks.current == null || hidden) {
+      ctx.loop.delete(motion);
+      motion.reset();
+      return;
+    }
+    const track = {
+      marks: marks.current,
+      width,
+      pattern,
+      vacuum: points,
+      offset,
+      total: length.current,
+    };
+    if (motion.update(track, { fraction, stale }, ctx.reduced)) ctx.loop.add(motion);
+    else ctx.loop.delete(motion);
+  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, hidden]);
+  const count = pattern === Flow.BORE ? 6 : 8;
+  const front = pattern.front * (contents === 1 ? 0.7 : 1);
+  return (
+    <>
+      <defs>
+        {Object.entries(parts)
+          .filter(([, children]) => children.length > 0)
+          .map(([name, children]) => (
+            <g
+              key={name}
+              ref={name === "tints" ? tints : undefined}
+              id={`${id}-${name}`}
+              color={ink}
+            >
+              {children}
+            </g>
+          ))}
+      </defs>
+      <g
+        id={`${id}-flow`}
+        ref={marks}
+        stroke={mark}
+        fill="none"
+        strokeWidth={vacuum ? 1.4 : width}
+        opacity={0}
+        visibility={hidden ? "hidden" : undefined}
+      >
+        {vacuum ? (
+          <path />
+        ) : (
+          Array.from({ length: count }, (_, i) => (
+            <path
+              key={i}
+              ref={i === 0 ? path : undefined}
+              d={d}
+              strokeOpacity={1 - (1 - front) ** (1 / count)}
+            />
+          ))
+        )}
+      </g>
+    </>
+  );
+};

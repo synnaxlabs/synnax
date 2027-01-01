@@ -1,0 +1,21 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+export { Close, type CloseProps } from "@/tabs/Close";
+export { Content, type ContentProps } from "@/tabs/Content";
+export { Frame, type FrameProps, KEY_ATTRIBUTE, KEY_SELECTOR } from "@/tabs/Frame";
+export {
+  LIST_ROLE,
+  LIST_SELECTOR,
+  Selector,
+  type SelectorOnDropParams,
+  type SelectorProps,
+  type Variant,
+} from "@/tabs/Selector";
+export { Tab, type TabProps } from "@/tabs/Tab";

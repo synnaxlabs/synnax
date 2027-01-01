@@ -1,0 +1,141 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# cspell:words libfake libold libunreadable linkshared
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "daqmx",
+    srcs = [
+        "prod.cpp",
+        "sugared.cpp",
+    ],
+    hdrs = [
+        "api.h",
+        "prod.h",
+        "sugared.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/errors",
+        "//driver/ni/daqmx:nidaqmx_official",
+        "//driver/ni/errors",
+        "//x/cpp/lib",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "mock",
+    testonly = True,
+    hdrs = ["mock.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":daqmx",
+        "@nlohmann_json//:json",
+    ],
+)
+
+# NI-DAQmx 26.8 (2026 Q4). nidaqmx.h is an exact copy of imports/include/NIDAQmx.h
+# from github.com/ni/grpc-device v2.21.0, which NI publishes under the MIT license in
+# LICENSE. Take the next version from there too, not from an NI installer.
+cc_library(
+    name = "nidaqmx_official",
+    hdrs = [
+        "nidaqmx.h",
+    ],
+    # Vendor SDK headers follow the vendor's conventions.
+    tags = ["no-clang-tidy"],
+    deps = [],
+)
+
+cc_test(
+    name = "mock_test",
+    srcs = ["mock_test.cpp"],
+    deps = [
+        ":mock",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sugared_test",
+    srcs = ["sugared_test.cpp"],
+    deps = [
+        ":mock",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "libfake_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":nidaqmx_official"],
+)
+
+cc_binary(
+    name = "libold_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    # Leaves out a function that every task calls.
+    local_defines = ["OLD_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":nidaqmx_official"],
+)
+
+cc_binary(
+    name = "libunreadable_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    # Leaves out the analog read function.
+    local_defines = ["UNREADABLE_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":nidaqmx_official"],
+)
+
+cc_test(
+    name = "prod_test",
+    srcs = ["prod_test.cpp"],
+    data = [
+        ":libfake_nidaqmx.so",
+        ":libold_nidaqmx.so",
+        ":libunreadable_nidaqmx.so",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":daqmx",
+        "//x/cpp/lib",
+        "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:scoped_mock_log",
+        "@googletest//:gtest_main",
+    ],
+)

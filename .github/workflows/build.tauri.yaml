@@ -1,0 +1,446 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Builds the Console or Synnax Desktop Tauri app. Only build.synnax.yaml calls it.
+
+name: Build - Tauri
+
+on:
+  workflow_call:
+    inputs:
+      desktop:
+        description: Build Synnax Desktop instead of the Console
+        type: boolean
+        default: false
+      os:
+        description: JSON list of runner labels
+        type: string
+        required: true
+      stage:
+        description: >-
+          all builds and bundles the app in one job. compile builds the app binary and
+          uploads it. bundle makes the bundles from that binary.
+        type: string
+        default: all
+      version:
+        description: Version of the Core this run built, which Desktop bundles
+        type: string
+        default: ""
+      app_version:
+        description: Version the app carries; empty falls back to Cargo.toml
+        type: string
+        default: ""
+      sign_binaries:
+        type: boolean
+        default: false
+      release_tag:
+        description: Upload the bundles to this GitHub release tag (empty skips upload)
+        type: string
+        default: ""
+      use_simple_artifact_names:
+        type: boolean
+        default: false
+      artifact_label:
+        description: Label in the artifact name of the Core that Desktop bundles
+        type: string
+        default: ""
+      updater_channel:
+        description: Updater channel the app polls, stable or next
+        type: string
+        default: stable
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_ID_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      KEYCHAIN_PASSWORD:
+        required: false
+      POSTHOG_CLI_API_KEY:
+        required: false
+      TURBO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    # gh release upload adds the bundles to the draft release.
+    permissions:
+      contents: write
+    env:
+      SYNNAX_TS_ENV: prod
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NODE_OPTIONS: "--max_old_space_size=4096"
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      VITE_DESKTOP: ${{ inputs.desktop }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      # The name that Tauri gives the bundles. On macOS, the Console keeps Synnax.app.
+      APP:
+        ${{ inputs.desktop && 'Synnax Desktop' || startsWith(matrix.os, 'windows') &&
+        'Synnax Console' || 'Synnax' }}
+      PRODUCT: ${{ inputs.desktop && 'desktop' || 'console' }}
+      OS_NAME: ${{ startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
+      EXECUTABLE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      HOG_VERSION: 1.3.4
+      BINARY_DIR: console/src-tauri/target/release
+      BUNDLE_DIR: console/src-tauri/target/release/bundle
+      # The bundle stage has the compiled app, so it only bundles. tauri bundle takes no
+      # features from the config, and without desktop it leaves out the key helper.
+      TAURI:
+        ${{ inputs.stage == 'bundle' && format('pnpm exec tauri bundle{0}',
+        inputs.desktop && ' --features desktop' || '') || 'pnpm build' }}
+      # The name must not start with synnax-desktop-, which release.yaml downloads as
+      # the bundles.
+      BINARY_ARTIFACT:
+        unbundled-synnax-${{ inputs.desktop && 'desktop' || 'console' }}-${{
+        startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Import Apple Developer Certificate
+        if:
+          startsWith(matrix.os, 'macos') && inputs.sign_binaries && inputs.stage !=
+          'compile'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_NAME: build-${{ runner.name }}.keychain
+        run: .github/scripts/import_apple_certificate.sh
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+        with:
+          # Signed builds run on macos-latest and windows-latest, which start cold and
+          # want the cache. An unsigned build takes macos-build-bot, which keeps a local
+          # store, so restoring the GitHub cache tarball only adds time.
+          cache: ${{ !endsWith(matrix.os, '-build-bot') }}
+          # A build bot hosts several runners out of one home directory, so a shared
+          # dest lets one job's store cleanup delete files another is installing.
+          dest:
+            ${{ endsWith(matrix.os, '-build-bot') && format('~/setup-pnpm-{0}',
+            runner.name) || '~/setup-pnpm' }}
+
+      # One --config carries the version and the updater endpoint, plus the whole
+      # Desktop config for Desktop. tauri.conf.json never changes. The MSI bundler
+      # accepts only a numeric pre-release, so a candidate X.Y.Z-rc.N runs as app
+      # version X.Y.Z-N.
+      - name: Write Tauri release config
+        id: config
+        working-directory: console
+        env:
+          APP_VERSION: ${{ inputs.app_version }}
+          CHANNEL: ${{ inputs.updater_channel == 'next' && 'next' || 'latest' }}
+        run: |
+          ENDPOINT="https://docs.synnaxlabs.com/releases/${PRODUCT}/${CHANNEL}.json"
+          RELEASE=false
+          if [ "$PRODUCT" = desktop ] && [ -n "$APP_VERSION" ]; then RELEASE=true; fi
+          if [ -z "$APP_VERSION" ]; then
+            APP_VERSION=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
+          fi
+          APP_VERSION="${APP_VERSION/-rc./-}"
+          BASE='{}'
+          # On Windows, jq ends its line with CRLF.
+          BUILD="$(jq -r .build.beforeBuildCommand src-tauri/tauri.conf.json |
+            tr -d '\r')"
+          if [ "$PRODUCT" = desktop ]; then
+            BASE="$(cat src-tauri/tauri.desktop.conf.json)"
+          fi
+          # A Desktop release sends its source maps to PostHog, which resolves exception
+          # stacks with them. The chunk IDs go in after the frontend builds and before
+          # tauri build bundles it.
+          if [ "$RELEASE" = true ]; then
+            BUILD="$BUILD && hog --host https://us.posthog.com error-tracking process"
+            BUILD="$BUILD dist --kind js --release-name synnax-desktop"
+            BUILD="$BUILD --release-version $APP_VERSION -o text"
+          fi
+          jq -n --argjson base "$BASE" --arg version "$APP_VERSION" \
+            --arg endpoint "$ENDPOINT" --arg build "$BUILD" \
+            '$base | .version = $version | .plugins.updater.endpoints = [$endpoint]
+              | .build.beforeBuildCommand = $build' \
+            > src-tauri/release.tauri.conf.json
+          echo "release=${RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        if: inputs.stage != 'bundle'
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: console/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-${{ env.PRODUCT }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          rust-src-dir: console/src-tauri
+          # A cache save deletes rustup from ~/.cargo/bin, which the build bots keep.
+          cache-bin: false
+
+      - name: Download Core binary
+        if: inputs.desktop && inputs.stage != 'compile'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ format('synnax-core-{0}{1}', inputs.artifact_label, env.OS_NAME) }}
+          path: core-artifact
+
+      - name: Install Core as the Desktop sidecar
+        if: inputs.desktop
+        env:
+          VERSION: ${{ inputs.version }}
+          STAGE: ${{ inputs.stage }}
+        run: |
+          # Tauri resolves a sidecar by the Rust host triple.
+          TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          EXT=""
+          case "$TRIPLE" in *windows*) EXT=".exe" ;; esac
+          mkdir -p console/src-tauri/binaries
+          SIDECAR="console/src-tauri/binaries/synnax-core-${TRIPLE}${EXT}"
+          # The app compiles only when the sidecar file exists. The compile stage
+          # uploads the app binary alone, so the empty file goes into no bundle.
+          if [ "$STAGE" = compile ]; then
+            : > "$SIDECAR"
+            exit 0
+          fi
+          cp "core-artifact/synnax-v${VERSION}${EXT}" "$SIDECAR"
+          chmod +x "$SIDECAR"
+
+      # The Console's version guard reads the TypeScript client's version. Desktop
+      # checks against the Core it embeds.
+      - name: Stamp package versions
+        if: inputs.stage != 'bundle' && (inputs.desktop || inputs.app_version != '')
+        env:
+          VERSION: ${{ inputs.desktop && inputs.version || inputs.app_version }}
+        run: .github/scripts/stamp_versions.sh ts "$VERSION"
+
+      # Only the dependencies build here. The Console's own vite build runs inside
+      # tauri build, where VITE_DESKTOP reaches it.
+      - name: Build workspace packages
+        if: inputs.stage != 'bundle'
+        run: pnpm exec turbo build --filter "@synnaxlabs/console^..."
+
+      # hog runs hog-worker from its own folder, so both files stay together.
+      - name: Install hog (macOS)
+        if:
+          inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
+          startsWith(matrix.os, 'macos')
+        env:
+          ASSET: hog-darwin-arm64.tar.gz
+          SHA256: 5d8d6d86d5345b71a4cb1ed2ce93bcf2d65554f1aceeb18824f4fc81a842ff72
+        run: |
+          base=https://github.com/PostHog/hog/releases/download
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$ASSET" \
+            "$base/v$HOG_VERSION/$ASSET"
+          echo "$SHA256  $RUNNER_TEMP/$ASSET" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/hog"
+          tar -xzf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP/hog"
+          echo "$RUNNER_TEMP/hog" >> "$GITHUB_PATH"
+
+      - name: Install hog (Windows)
+        if:
+          inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
+          startsWith(matrix.os, 'windows')
+        shell: powershell
+        env:
+          ASSET: hog-windows-x64.zip
+          SHA256: 0a73573ef897b91634aad81d88c26b4e11edf1e9f872bc25f94bbfd0d430dd5b
+        run: |
+          $base = "https://github.com/PostHog/hog/releases/download"
+          $zip = "$env:RUNNER_TEMP\$env:ASSET"
+          $url = "$base/v$env:HOG_VERSION/$env:ASSET"
+          curl.exe -fsSL --retry 5 --retry-all-errors -o $zip $url
+          if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SHA256) {
+            throw "$zip does not match its checksum"
+          }
+          $dir = "$env:RUNNER_TEMP\hog"
+          Expand-Archive -Force $zip $dir
+          Add-Content $env:GITHUB_PATH $dir
+
+      - name: Set up artifact-signing-cli
+        id: signer
+        if:
+          matrix.os == 'windows-latest' && inputs.sign_binaries && inputs.stage !=
+          'compile'
+        uses: ./.github/actions/setup-artifact-signing-cli
+
+      # The compile stage signs nothing, so it gets no signing key.
+      - name: Compile app
+        if: inputs.stage == 'compile'
+        env:
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
+          VITE_RELEASE: ${{ steps.config.outputs.release }}
+        working-directory: console
+        run: pnpm build --config src-tauri/release.tauri.conf.json --no-bundle
+
+      - name: Upload app binary as artifact
+        if: inputs.stage == 'compile'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ env.BINARY_ARTIFACT }}
+          # Only Desktop builds the key helper.
+          path: |
+            ${{ env.BINARY_DIR }}/synnax-console${{ env.EXECUTABLE }}
+            ${{ env.BINARY_DIR }}/synnax-desktop-key${{ env.EXECUTABLE }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Download app binary
+        if: inputs.stage == 'bundle'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ env.BINARY_ARTIFACT }}
+          path: ${{ env.BINARY_DIR }}
+
+      # An artifact does not keep the executable bit.
+      - name: Make app binaries executable
+        if: inputs.stage == 'bundle'
+        run: |
+          chmod +x "$BINARY_DIR/synnax-console$EXECUTABLE"
+          if [ "$PRODUCT" = desktop ]; then
+            chmod +x "$BINARY_DIR/synnax-desktop-key$EXECUTABLE"
+          fi
+
+      # tauri build signs the updater bundles and fails with no key. The sign jobs of
+      # release.yaml sign them again with the real key, so the build never holds it.
+      - name: Make a throwaway updater key
+        if: inputs.sign_binaries && inputs.stage != 'compile'
+        working-directory: console
+        run:
+          pnpm exec tauri signer generate --ci --password "" --write-keys
+          "$RUNNER_TEMP/throwaway-updater.key"
+
+      - name: Build app (signed)
+        if: inputs.sign_binaries && inputs.stage != 'compile'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ env.CERT_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          # Read by src-tauri/scripts/Sign.ps1.
+          SIGNER: ${{ steps.signer.outputs.path }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/throwaway-updater.key
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
+          # Only a release reports to analytics as production.
+          VITE_RELEASE: ${{ steps.config.outputs.release }}
+        working-directory: console
+        run: $TAURI --config src-tauri/release.tauri.conf.json
+
+      - name: Build app (unsigned)
+        if: ${{ !inputs.sign_binaries && inputs.stage != 'compile' }}
+        env:
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
+          VITE_RELEASE: ${{ steps.config.outputs.release }}
+        working-directory: console
+        run: $TAURI --config src-tauri/release.tauri.conf.json --no-sign
+
+      # With no actool from Xcode 26 or later, Tauri leaves the layered icon out and
+      # still passes.
+      - name: Check the layered icon (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        run: |
+          CATALOG="$BUNDLE_DIR/macos/${APP}.app/Contents/Resources/Assets.car"
+          if [ ! -f "$CATALOG" ]; then
+            echo "::error::The app has no layered icon. Is Xcode 26 or later selected?"
+            xcodebuild -version || true
+            exit 1
+          fi
+
+      # The name of the Console comes from InfoPlist.strings, which Tauri only copies.
+      - name: Check the name (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        env:
+          EXPECTED: ${{ inputs.desktop && 'Synnax Desktop' || 'Synnax Console' }}
+        run: |
+          SHOWN=$(osascript -l JavaScript -e 'ObjC.import("Foundation")' -e \
+            'function run(argv) {
+              return $.NSFileManager.defaultManager.displayNameAtPath(argv[0]).js
+            }' "$PWD/$BUNDLE_DIR/macos/${APP}.app")
+          if [ "$SHOWN" != "$EXPECTED" ]; then
+            echo "::error::macOS shows the app as \"$SHOWN\", not \"$EXPECTED\"."
+            exit 1
+          fi
+
+      - name: Stage bundles
+        if: inputs.stage != 'compile'
+        env:
+          APP_VERSION: ${{ steps.config.outputs.app_version }}
+        run: |
+          # GitHub rewrites a space in a release asset name, so the staged names have
+          # none. The updater manifest and the download page point at these names, so
+          # the files of the Console stay Synnax_*. The .sig files of the throwaway key
+          # stay out.
+          if [ "$PRODUCT" = desktop ]; then NAME=Synnax-Desktop; else NAME=Synnax; fi
+          mkdir -p bundles
+          stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
+          if [ "$OS_NAME" = "macos" ]; then
+            stage "dmg/${APP}_${APP_VERSION}_aarch64.dmg" \
+              "${NAME}_${APP_VERSION}_aarch64.dmg"
+            if [ -f "$BUNDLE_DIR/macos/${APP}.app.tar.gz" ]; then
+              stage "macos/${APP}.app.tar.gz" "${NAME}.app.tar.gz"
+            fi
+          else
+            stage "msi/${APP}_${APP_VERSION}_x64_en-US.msi" \
+              "${NAME}_${APP_VERSION}_x64_en-US.msi"
+            stage "nsis/${APP}_${APP_VERSION}_x64-setup.exe" \
+              "${NAME}_${APP_VERSION}_x64-setup.exe"
+          fi
+
+      - name: Upload bundles as artifact
+        if: inputs.stage != 'compile'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name:
+            ${{ inputs.use_simple_artifact_names && format('synnax-{0}-{1}',
+            env.PRODUCT, env.OS_NAME) || format('synnax-{0}-v{1}-{2}', env.PRODUCT,
+            steps.config.outputs.app_version, env.OS_NAME) }}
+          path: bundles
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload release assets
+        if: inputs.stage != 'compile' && inputs.release_tag != ''
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
+        with:
+          shell: bash
+          timeout_minutes: 5
+          max_attempts: 3
+          command: gh release upload --clobber "$RELEASE_TAG" bundles/*

@@ -1,0 +1,525 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/color"
+import "schemas/synnax/group"
+import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/synnax/text"
+import "schemas/synnax/vis"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+import "schemas/x/spatial"
+import "schemas/x/telem"
+import "schemas/x/text"
+
+@go output "core/pkg/service/table"
+@py output "client/py/synnax/table"
+@ts output "client/ts/src/table"
+
+Key = uuid {
+    @doc value "is a unique identifier for a table, represented as a UUID."
+}
+
+CellConfig union on variant {
+    text {
+        value      string = "" {
+            @doc value "is the text content of the cell."
+        }
+        text_color color.Ref? {
+            @doc value """
+                is the color of the cell text, a named color or a fixed color. Absent
+                uses the color of the text style, or else the text color of the theme.
+            """
+        }
+        text_style text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the cell text."
+        }
+
+        @doc value "is the configuration for static text cells."
+    }
+    readout extends vis.ReadoutConfig {
+        text_style text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
+        }
+        sparkline  Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
+        }
+
+        @doc value "is the configuration for a cell that shows the value of a channel."
+    }
+    button extends vis.ButtonConfig {
+        label string = "" {
+            @doc value "is the text on the button."
+        }
+
+        @doc value "is the configuration for a cell that sends a command on a press."
+    }
+    switch extends vis.SettableConfig {
+        @doc value "is the configuration for a cell that turns a device on and off."
+    }
+    setpoint extends vis.SetpointConfig {
+        level text.Level = text.LevelH5 {
+            @doc value "is the typography level of the value."
+        }
+
+        @doc value "is the configuration for a cell that sends a number."
+    }
+    select extends vis.SelectConfig {
+        @doc value "is the configuration for a cell that sends one of several states."
+    }
+
+    @doc value  """
+        is the configuration of one cell. The variant selects which Pluto cell component
+        renders the cell.
+    """
+    @go marshal
+}
+
+Cell struct {
+    key        string              {
+        @doc value "is the unique identifier for this cell within the table."
+    }
+    config     CellConfig          {
+        @doc value "is the content the cell draws and its settings."
+        @patch
+    }
+    fill_color color.Ref?          {
+        @doc value """
+            is the fill behind the cell, a named color or a fixed color. Absent paints
+            no fill.
+        """
+        @patch
+    }
+    borders    Borders = {} {
+        @doc value "are the lines on the edges of the cell."
+        @patch
+    }
+    align      spatial.LocationXY? {
+        @doc value """
+            is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
+        """
+        @patch
+    }
+    merge      string?             {
+        @doc value """
+            is the same for each cell of a merged cell. The cells that share it show as
+            one cell when they fill a rectangle and only the first one has content. Else
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
+        """
+        @patch
+    }
+
+    @doc value  "is one cell of a row, with its key and config."
+    @go marshal
+}
+
+Row struct {
+    key   string = create {
+        @doc value "is the unique identifier for this row within the table."
+    }
+    size  float64 = 36 {
+        @doc value "is the height of the row in pixels."
+    }
+    cells Cell[] = [] {
+        @doc value "are the cells of the row, from left to right."
+        @patch
+    }
+
+    @doc value  "is a single row in a table, with a key, height, and cells."
+    @go marshal
+}
+
+Column struct {
+    key  string = create {
+        @doc value "is the unique identifier for this column within the table."
+    }
+    size float64 = 72 {
+        @doc value "is the width of the column in pixels."
+    }
+
+    @doc value  "is a single column in a table, with a key and width."
+    @go marshal
+}
+
+Table struct {
+    key           Key = create {
+        @doc value "is the unique identifier for this table."
+        @key
+    }
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name          resource.Name {
+        @doc value     "is a human-readable name for the table."
+        @index sibling group project
+        @index sorted
+        @patch
+        @search
+    }
+    gridlines     Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
+    }
+    frozen_row    string?       {
+        @doc value """
+            is the key of the last row that stays in view while the other rows scroll.
+            The rows above it stay too. Absent, or the key of no row, keeps none.
+        """
+        @patch
+    }
+    frozen_column string?       {
+        @doc value """
+            is the key of the last column that stays in view while the other columns
+            scroll. The columns to the left of it stay too. Absent, or the key of no
+            column, keeps none.
+        """
+        @patch
+    }
+    rows          Row[] = [] {
+        @doc value "are the table rows in display order, top to bottom."
+        @patch
+    }
+    columns       Column[] = [] {
+        @doc value "are the table columns in display order, left to right."
+    }
+    group         group.Key?    {
+        @doc value     "is the group the table sits in, if any."
+        @group scope   project
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
+    project       project.Key?  {
+        @doc value     "is the project that holds the table."
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+
+    action Create {
+        table Table
+
+        @doc value """
+            replaces the document with the given created state. Emitted by the Core on
+            create so remote caches ingest new documents; clients never dispatch it.
+        """
+    }
+
+    action AddRow {
+        index         uint32
+        key           string = create
+        size          float64
+        cells         map<string, Cell> = {} {
+            @ts preserve_keys
+        }
+        cell_template Cell
+
+        @doc value """
+            inserts a row with the given key at the given index, which clamps to the
+            end. Each column gets the cell that cells holds under the key of the column,
+            or else a copy of cell_template, so the row always has one cell in each
+            column. A cell whose column is gone is dropped.
+
+            The key of a copy is the key of cell_template with the index of the column
+            as its last four hex digits.
+        """
+    }
+
+    action RemoveRow {
+        key string
+
+        @doc value """
+            removes the row with the given key and its cells. When it is the last frozen
+            row, the row above it becomes the last one. No-op if no row has the key.
+        """
+    }
+
+    action AddCol {
+        index         uint32
+        key           string = create
+        size          float64
+        cells         map<string, Cell> = {} {
+            @ts preserve_keys
+        }
+        cell_template Cell
+
+        @doc value """
+            inserts a column with the given key at the given index, which clamps to the
+            end. Each row gets the cell that cells holds under the key of the row, or
+            else a copy of cell_template, so the column always has one cell in each row.
+            A cell whose row is gone is dropped.
+
+            The key of a copy is the key of cell_template with the index of the row as
+            its last four hex digits.
+        """
+    }
+
+    action RemoveCol {
+        key string
+
+        @doc value """
+            removes the column with the given key and its cell in every row. When it is
+            the last frozen column, the one to its left becomes the last one. No-op if
+            no column has the key.
+        """
+    }
+
+    action ResizeRow {
+        key  string
+        size float64
+
+        @doc value "resizes the row with the given key. No-op if no row has the key."
+    }
+
+    action ResizeCol {
+        key  string
+        size float64
+
+        @doc value """
+            resizes the column with the given key. No-op if no column has the key.
+        """
+    }
+
+    action MoveRow {
+        key string
+        to  uint32
+
+        @doc value """
+            moves the row with the given key so that it ends up at index to, shifting
+            the rows in between by one. The row keeps its size and cells. A row that
+            moves in among the frozen rows is frozen too, and one that moves out is not.
+            No-op if no row has the key; to clamps to the last row.
+        """
+    }
+
+    action MoveCol {
+        key string
+        to  uint32
+
+        @doc value """
+            moves the column with the given key so that it ends up at index to, shifting
+            the columns in between by one. The column keeps its size and its cell in
+            every row. A column that moves in among the frozen columns is frozen too,
+            and one that moves out is not. No-op if no column has the key; to clamps to
+            the last column.
+        """
+    }
+
+    action SetCell {
+        cell Cell
+
+        @doc value """
+            replaces the config of the cell with the key cell.key, and keeps its format.
+            No-op if no row holds a cell with that key.
+        """
+    }
+
+    action EraseCells {
+        cells    string[]
+        template CellConfig
+
+        @doc value """
+            erases the cells whose keys are in cells. Any row whose every cell is in the
+            selection is removed entirely; same for columns. Cells that survive that
+            row/column removal have their config replaced with the template, keeping
+            their keys and format. Keys that no row holds are skipped.
+        """
+    }
+
+    action Set = patch.Set {
+        @doc value """
+            replaces the value at a path in the table's name, group, project, gridlines,
+            or frozen row or column, or in the config, fill, borders, alignment, or
+            merge of a cell. No-op when no row holds the cell.
+        """
+    }
+
+    action Remove = patch.Remove {
+        @doc value """
+            removes the table's group, project, gridlines, or frozen row or column, or
+            an entry or field in the config, fill, borders, alignment, or merge of a
+            cell. No-op when no row holds the cell.
+        """
+    }
+
+    action Insert = patch.Insert {
+        @doc value """
+            adds an entry to a list in the config of a cell. No-op when no row holds the
+            cell.
+        """
+    }
+
+    action Move = patch.Move {
+        @doc value """
+            moves an entry in a list in the config of a cell. No-op when no row holds
+            the cell.
+        """
+    }
+
+    @create
+    @doc value     """
+        is a tabular data display component for viewing structured telemetry data.
+        Tables support multiple columns, channel data sources, and customizable
+        formatting options.
+    """
+    @go entry
+    @go imex       prepare
+    @go marshal
+    @go migrate
+    @resource type "table"
+    @retrieve
+}
+
+Where filter Table {
+    key
+    handle
+    groups   group.Key[]   {
+        @doc value "matches the tables in any of the given groups."
+    }
+    grouped  bool          {
+        @doc value "matches the tables in a group, or in no group when false."
+    }
+    projects project.Key[] {
+        @doc value "matches the tables in any of the given projects."
+    }
+
+    @doc value         "is a filter that selects tables."
+    @go request_output "core/pkg/api/table"
+}
+
+SparklineStyle enum {
+    line = "line" {
+        @doc value "draws a line."
+    }
+    area = "area" {
+        @doc value "draws a line and fills the space under it."
+    }
+
+    @doc value "is how a sparkline draws its samples."
+}
+
+Sparkline struct {
+    visible         bool = false {
+        @doc value "is true when the cell draws the sparkline."
+    }
+    overlaid        bool = false {
+        @doc value """
+            is true when the sparkline fills the cell behind the value. When false, it
+            takes the free space beside, above, or below the value, and draws behind it
+            when there is none.
+        """
+    }
+    style           SparklineStyle = SparklineStyleLine {
+        @doc value "is how the sparkline draws its samples."
+    }
+    redline_visible bool = false {
+        @doc value "is true when the sparkline tints the bands of the cell's redline."
+    }
+    time_span       telem.TimeSpan = 2m {
+        @doc value "is the span of time that the sparkline shows."
+        @ts type   telem.NumericTimeSpan
+    }
+    channels        channel.Key[] = [] {
+        @doc value     """
+            are the channels that the sparkline draws beside the channel of the cell, on
+            the same scale.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
+    @go marshal
+}
+
+LineStyle enum {
+    solid  = "solid" {
+        @doc value "draws an unbroken line."
+    }
+    dashed = "dashed" {
+        @doc value "draws a dashed line."
+    }
+    dotted = "dotted" {
+        @doc value "draws a dotted line."
+    }
+    none   = "none" {
+        @doc value "draws no line, and hides the gridline."
+    }
+
+    @doc value "is how a line is drawn."
+}
+
+Line struct {
+    style LineStyle = LineStyleSolid {
+        @doc value "is how the line is drawn."
+    }
+    width uint8 = 1 {
+        @doc value "is the width of the line in pixels."
+    }
+    color color.Ref? {
+        @doc value """
+            is the color of the line, a named color or a fixed color. Absent takes the
+            color from the theme.
+        """
+    }
+
+    @doc value  "is a line on one edge of a cell."
+    @go marshal
+}
+
+Borders struct {
+    top    Line? {
+        @doc value "is the line on the top edge. Absent shows the gridline."
+    }
+    right  Line? {
+        @doc value "is the line on the right edge. Absent shows the gridline."
+    }
+    bottom Line? {
+        @doc value "is the line on the bottom edge. Absent shows the gridline."
+    }
+    left   Line? {
+        @doc value "is the line on the left edge. Absent shows the gridline."
+    }
+
+    @doc value  "are the lines on the edges of a cell."
+    @go marshal
+}
+
+Gridlines enum {
+    always  = "always" {
+        @doc value "shows the gridlines at all times."
+    }
+    editing = "editing" {
+        @doc value "shows the gridlines only while a person edits the table."
+    }
+    never   = "never" {
+        @doc value "never shows the gridlines."
+    }
+
+    @doc value "is when a table shows the thin lines between its cells."
+}

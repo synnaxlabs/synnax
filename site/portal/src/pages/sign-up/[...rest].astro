@@ -1,0 +1,25 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import Guest from "@/layouts/Guest.astro";
+import { guest } from "@/page";
+import { linked } from "@/server/invitation";
+import { landing } from "@/shell";
+import { Auth } from "@/ui/auth";
+
+const away = guest(Astro);
+if (away != null) return away;
+const target = landing(Astro.url.searchParams);
+const invited = await linked(Astro.locals.portal.store.query, target);
+---
+
+<Guest title="Create an account">
+    <Auth.SignUp client:load target={target} invited={invited} />
+</Guest>

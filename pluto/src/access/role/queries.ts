@@ -1,0 +1,106 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type access, query, type Synnax, type user } from "@synnaxlabs/client";
+import type { destructor } from "@synnaxlabs/x";
+
+import { Flux } from "@/flux";
+
+const RESOURCE_NAME = "role";
+const PLURAL_RESOURCE_NAME = "roles";
+
+export type RetrieveQuery = {
+  key: string;
+};
+
+const retrieveForUser = async (
+  client: Synnax,
+  key: user.Key,
+): Promise<access.role.Role> => {
+  const { role } = await client.users.retrieve(key);
+  return await client.access.roles.retrieve(role);
+};
+
+const cachedRoleKey = (client: Synnax, key: user.Key): access.role.Key | undefined => {
+  const u = client.users.watch(key).getCached();
+  return query.isLive(u) ? u.role : undefined;
+};
+
+const getCachedForUser = (
+  client: Synnax,
+  key: user.Key,
+): query.Cached<access.role.Role> | undefined => {
+  const role = cachedRoleKey(client, key);
+  return role == null ? undefined : client.access.roles.watch(role).getCached();
+};
+
+export const { use } = Flux.createRetrieve<RetrieveQuery, access.role.Role>({
+  name: RESOURCE_NAME,
+  retrieve: async ({ client, query }) => await client.access.roles.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.access.roles.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.access.roles.watch(query).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: access.role.Key[];
+};
+
+export const { use: useMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  access.role.Role[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.access.roles.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.access.roles.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) =>
+    client.access.roles.watch(keys).getCached(),
+});
+
+export type ForUserQuery = {
+  user: user.Key;
+};
+
+/** Retrieves the role a user holds. */
+export const { useResult: useResultForUser } = Flux.createRetrieve<
+  ForUserQuery,
+  access.role.Role
+>({
+  name: RESOURCE_NAME,
+  retrieve: async ({ client, query: { user: key } }) =>
+    await retrieveForUser(client, key),
+  onChange: ({ client, query: { user: key } }, handler) => {
+    // The answer reads the held role too, so an edit to it must notify.
+    let detachRole: destructor.Destructor = () => {};
+    const watchRole = (): void => {
+      detachRole();
+      const role = cachedRoleKey(client, key);
+      detachRole =
+        role == null
+          ? () => {}
+          : client.access.roles
+              .watch(role)
+              .onChange(() => handler(getCachedForUser(client, key)));
+    };
+    watchRole();
+    const detachUser = client.users.watch(key).onChange(() => {
+      watchRole();
+      retrieveForUser(client, key).then(handler, (error: unknown) =>
+        console.error(`failed to retrieve the role of user ${key}`, error),
+      );
+    });
+    return () => {
+      detachUser();
+      detachRole();
+    };
+  },
+  getCached: ({ client, query: { user: key } }) => getCachedForUser(client, key),
+});

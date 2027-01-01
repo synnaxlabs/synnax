@@ -1,0 +1,319 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/color"
+import "schemas/synnax/label"
+import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/ranger"
+@go output  "core/pkg/service/ranger"
+@pb
+@py output  "client/py/synnax/ranger"
+@ts output  "client/ts/src/ranger"
+
+Key = uuid {
+    @doc value "is a unique identifier for a range, represented as a UUID."
+}
+
+Range struct {
+    key           Key             {
+        @doc value "is the unique identifier for this range."
+        @key
+    }
+    name          resource.Name   {
+        @doc value    "is a human-readable name for the range."
+        @filter
+        @index sorted
+        @patch
+        @search
+    }
+    has_children  bool = false {
+        @doc value  """
+            is true when a range is nested in the range, derived on read and not
+            persisted.
+        """
+        @go marshal omit
+    }
+    time_range    telem.TimeRange {
+        @doc value    """
+            is the temporal extent of the range, defining its start and end timestamps.
+        """
+        @index sorted start end
+        @patch
+        @ts type      telem.TimeRangeBounded
+    }
+    color         color.Ref?      {
+        @doc value """
+            is an optional display color for visual identification of the range in user
+            interfaces, a named color or a fixed color.
+        """
+        @patch
+    }
+    labels        label.Key[] = [] {
+        @doc value     "are the keys of the labels attached to the range."
+        @patch
+        @ref kind      use
+        @ref on_delete detach
+    }
+    parent        Key?            {
+        @doc value     """
+            is the key of the range this range is nested in. Empty for a top-level
+            range.
+        """
+        @patch
+        @ref acyclic
+        @ref kind      place
+        @ref on_delete cascade
+    }
+    configuration Configuration?  {
+        @cpp omit
+        @doc value """
+            is the configuration that the range used. Absent until a person attaches it.
+        """
+        @pb omit
+    }
+
+    action Create {
+        range Range
+
+        @doc value """
+            replaces the range with the given created state. Emitted by the Core when a
+            range is created; clients never dispatch it.
+        """
+    }
+
+    action ConfigurationAttached {
+        @doc value """
+            reports that the configuration of the range changed, or that a create in the
+            same batch left it out. A client reads the range again to get the commits
+            that its user may see. Emitted by the Core; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @cpp name        "Range"
+    @doc value       """
+        is a user-defined region of time in the Synnax cluster. Ranges act as a method
+        for labeling and categorizing telemetry data within specific time periods.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @pb
+    @py name         "Payload"
+    @resource type   "range"
+    @retrieve custom
+    @ts name         "Payload"
+}
+
+Configuration struct {
+    time    telem.TimeStamp {
+        @doc value "is when a person attached the configuration."
+    }
+    commits UnitCommit[]    {
+        @doc value """
+            are the commits that the units of the Core had applied at that time. A unit
+            that had applied none is not in the list.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is the configuration of the Core at one time: the commit of each unit. A unit is
+        one project, or the Global tier.
+    """
+    @go marshal
+    @pb omit
+}
+
+UnitCommit struct {
+    project project.Key? {
+        @doc value     """
+            is the project that is the unit. Absent for the Global tier. A project that
+            is deleted later keeps its place.
+        """
+        @ref kind      use
+        @ref on_delete weak
+    }
+    hash    string       {
+        @doc value "is the hash of the commit."
+    }
+    path    string       {
+        @doc value """
+            is the folder of the unit at that commit, from the root of the repository.
+            Empty for the root. It starts at the root of the tree when the Core followed
+            no repository.
+        """
+    }
+
+    @cpp omit
+    @doc value  "is the commit that a unit had applied when a range recorded it."
+    @go marshal
+    @pb omit
+}
+
+AttachWarning union on type {
+    no_commit {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+
+        @doc value """
+            means that a unit has applied no commit, so the range does not record it.
+        """
+    }
+    commit_missing {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        hash    string       {
+            @doc value "is the hash of the commit."
+        }
+        reason  string       {
+            @doc value """
+                says why the Core could not fetch the commit and what to do now.
+            """
+        }
+
+        @doc value """
+            means that the range records the commit of a unit, but the Core does not
+            hold it, so nobody can open that version from the range.
+        """
+    }
+
+    @cpp omit
+    @doc value "is a part of the configuration that an attach could not record or keep."
+    @pb omit
+}
+
+Where filter Range {
+    key
+    name
+    overlaps  telem.TimeRange {
+        @doc value "matches ranges whose time range overlaps the given range."
+    }
+    labels    label.Key[]     {
+        @doc value "matches ranges that have any of the given labels."
+    }
+    parents   Key[]           {
+        @doc value "matches the ranges nested in any of the given ranges."
+    }
+    ancestors Key[]           {
+        @doc value "matches the ranges nested at any depth in any of the given ranges."
+    }
+    nested    bool            {
+        @doc value """
+            matches the ranges nested in a range, or top-level ranges when false.
+        """
+        @go match  MatchHasParent
+    }
+    labeled   bool            {
+        @doc value "matches ranges that have a label, or ranges with none when false."
+        @go match  MatchHasLabels
+    }
+    stages    Stage[]         {
+        @doc value "matches ranges in any of the given stages at the Core's clock."
+    }
+    recent    telem.TimeSpan  {
+        @doc value """
+            matches ranges that overlap the span ending now, or starting now if
+            negative.
+        """
+    }
+
+    @doc value         "is a filter that selects ranges."
+    @go marshal
+    @go request_output "core/pkg/api/ranger"
+}
+
+Stage enum {
+    to_do       = "to_do" {
+        @doc value "is a range that has not started."
+        @go name   "ToDo"
+    }
+    in_progress = "in_progress" {
+        @doc value "is a range that has started and not ended."
+    }
+    completed   = "completed" {
+        @doc value "is a range that has ended."
+    }
+
+    @doc value "is where a range stands against the current time."
+}
+
+Ref union on variant {
+    key {
+        key   Key              {
+            @doc value "is the key of a range saved in the Core."
+        }
+        t0    telem.TimeStamp? {
+            @doc value """
+                is the zero of the range on a relative time axis. Null is the range
+                start.
+            """
+        }
+        color color.Ref?       {
+            @doc value """
+                is the color that a relative time axis draws the range in. A line plot
+                write with no color gets the range's own color when it is clearly apart
+                from the other colors of the plot, else a series color.
+            """
+        }
+
+        @doc value "is a range saved in the Core."
+    }
+    window {
+        window telem.Window {
+            @doc value "is the window the reference resolves to."
+        }
+        color  color.Ref?   {
+            @doc value """
+                is the color that a relative time axis draws the window in. A line plot
+                write with no color gets a series color.
+            """
+        }
+
+        @doc value "is a window carried inline: rolling or fixed."
+    }
+
+    @cpp omit
+    @doc value  """
+        is the range a visualization shows: a range saved in the Core, or an inline
+        window.
+    """
+    @go marshal
+    @pb omit
+}
+
+New struct extends Range {
+    -has_children
+    -configuration
+    key?
+
+    @cpp omit
+    @doc value "contains parameters for creating a new range."
+    @go omit
+    @pb omit
+    @py omit
+    @ts {
+        name "New"
+        use_input
+    }
+}

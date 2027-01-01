@@ -1,0 +1,84 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+cc_library(
+    name = "key",
+    hdrs = ["key.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "rack",
+    srcs = ["rack.cpp"],
+    hdrs = [
+        "actions.gen.h",
+        "json.gen.h",
+        "proto.gen.h",
+        "rack.h",
+        "types.gen.h",
+    ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:rack_grpc",
+        "//x/go/filter:filter_grpc",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/common",
+        "//client/cpp/errors",
+        "//client/cpp/resource",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//core/pkg/api/rack:rack_grpc",
+        "//core/pkg/service/rack:rack_grpc",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/filter",
+        "//x/cpp/json",
+        "//x/cpp/patch",
+        "//x/cpp/pb",
+    ],
+)
+
+cc_test(
+    name = "rack_test",
+    srcs = ["rack_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":rack",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/pb",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "actions_test",
+    srcs = ["actions_test.cpp"],
+    deps = [
+        ":rack",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "types_test",
+    srcs = ["types_test.cpp"],
+    deps = [
+        ":rack",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

@@ -1,0 +1,100 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Synnax",
+  "build": {
+    "beforeBuildCommand": "pnpm build-vite",
+    "beforeDevCommand": "pnpm dev-vite",
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173"
+  },
+  "bundle": {
+    "active": true,
+    "category": "DeveloperTool",
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.icon",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "signCommand": "powershell -File scripts\\Sign.ps1 %1"
+    },
+    "macOS": {
+      "entitlements": null,
+      "frameworks": [],
+      "providerShortName": null,
+      "minimumSystemVersion": "12.0"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["desktop-file-utils"],
+        "conflicts": ["libwebkit2gtk-4.1-0 (<< 2.44)"],
+        "desktopTemplate": "linux/synnax.desktop"
+      }
+    }
+  },
+  "identifier": "com.synnaxlabs.dev",
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdCNUU2NkE0RjI3OUU1MTUKUldRVjVYbnlwR1plZTZzcnRkVDJXMGowMVJUZ0N2NVFKdHQxa3BnTWl3TEpGdXlPNGY0cHRGeWYK",
+      "endpoints": ["https://docs.synnaxlabs.com/releases/console/latest.json"],
+      "requireSignedVersion": true,
+      "dangerousInsecureTransportProtocol": true
+    },
+    "fs": { "scopeDroppedPaths": false }
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "fullscreen": false,
+        "height": 810,
+        "resizable": true,
+        "title": "Synnax Console",
+        "width": 1080,
+        "minWidth": 625,
+        "minHeight": 425,
+        "visible": false,
+        "acceptFirstMouse": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 12, "y": 23 },
+        "dragDropEnabled": false,
+        "backgroundThrottling": "disabled"
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-eval' 'wasm-unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "'self' data: ipc: http://ipc.localhost http: https: ws: wss:",
+        "worker-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' http://localhost:8097",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "'self' data: ipc: http://ipc.localhost http: https: ws: wss:",
+        "worker-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  }
+}

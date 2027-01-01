@@ -1,0 +1,190 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+module(name = "synnax")
+
+bazel_dep(name = "abseil-cpp", version = "20260817.0")
+
+# Nothing loads apple_support. It registers the macOS C++ toolchain, which rules_cc does
+# not have.
+bazel_dep(name = "apple_support", version = "2.13.0")
+bazel_dep(name = "asio", version = "1.34.2.bcr.1")
+bazel_dep(name = "cpp-httplib", version = "0.70.0")
+bazel_dep(name = "curl", version = "8.24.0")
+bazel_dep(name = "google_benchmark", version = "1.10.0")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+bazel_dep(name = "grpc", version = "1.86.1.bcr.1")
+bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.3")
+
+# The TLS library of gRPC, curl, and cpp-httplib. curl asks for OpenSSL 4, and the
+# override keeps the 3.5 long-term release.
+bazel_dep(name = "openssl", version = "3.5.10.bcr.1")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "protobuf", version = "37.1")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "rules_proto_grpc_cpp", version = "5.8.0")
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+# Runs clang-tidy as an aspect under --config=clang-tidy. The registry does not have it.
+bazel_dep(name = "bazel_clang_tidy", dev_dependency = True)
+bazel_dep(name = "rules_shell", version = "0.10.0", dev_dependency = True)
+
+archive_override(
+    module_name = "bazel_clang_tidy",
+    integrity = "sha256-Y1MQt22yPSQvyrVfgE9shIxZPJGs9LEnYBXTq65gfAQ=",
+    strip_prefix = "bazel_clang_tidy-8dc8c879c9e25ddf3ede2fecc695d3162023fe14",
+    urls = ["https://github.com/erenon/bazel_clang_tidy/archive/8dc8c879c9e25ddf3ede2fecc695d3162023fe14.tar.gz"],
+)
+
+# The clang-tidy that --config=clang-tidy runs, from its PyPI wheels. Bazel fetches only
+# the host's wheel. Keep the version equal to the clang-format version in
+# scripts/install_clang_format.sh.
+http_archive = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:http.bzl",
+    "http_archive",
+)
+
+CLANG_TIDY_BUILD = """
+package(default_visibility = ["//visibility:public"])
+
+filegroup(name = "clang_tidy", srcs = ["clang_tidy/data/bin/clang-tidy"])
+
+filegroup(
+    name = "clang_apply_replacements",
+    srcs = ["clang_tidy/data/bin/clang-apply-replacements"],
+)
+
+filegroup(
+    name = "resource_dir",
+    srcs = glob(["clang_tidy/data/lib/clang/*/include/**"]),
+)
+"""
+
+http_archive(
+    name = "clang_tidy_linux_aarch64",
+    build_file_content = CLANG_TIDY_BUILD,
+    sha256 = "f840527954e358b9f3cbf1aa65d6bf7c6c29e621f439e6143e5155e70049baf0",
+    type = "zip",
+    urls = ["https://files.pythonhosted.org/packages/23/7e/f0e0440a24aabd15ad29f20011c8dbfc00add162637c749cb62b0444e273/clang_tidy-23.1.8-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl"],
+)
+
+http_archive(
+    name = "clang_tidy_linux_x86_64",
+    build_file_content = CLANG_TIDY_BUILD,
+    sha256 = "d16f6fce21253a8794c0a4b9ac60eb79b60ede5c4386d5b5f853c9fb2ebab61f",
+    type = "zip",
+    urls = ["https://files.pythonhosted.org/packages/a8/9e/6fd835380ad84182b1c45c5dda71138625093523697940fbe3f9bd1cad14/clang_tidy-23.1.8-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"],
+)
+
+http_archive(
+    name = "clang_tidy_macos_arm64",
+    build_file_content = CLANG_TIDY_BUILD,
+    sha256 = "190e514cf9c4bb463200a91c829a9b0066108b776d9e719828d156c842ac0a55",
+    type = "zip",
+    urls = ["https://files.pythonhosted.org/packages/71/5e/7ba7d3fd167d079576a283fa7b1dd73c7c860e3c45da339c44b494ef5062/clang_tidy-23.1.8-py2.py3-none-macosx_11_0_arm64.whl"],
+)
+
+# The Arc runtime embeds the wasmtime C API. Each release publishes a static library and
+# headers for every platform. Bazel fetches only the host's archive.
+WASMTIME_VERSION = "51.0.2"
+
+WASMTIME_BUILD = """
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "wasmtime",
+    srcs = glob(
+        ["lib/*.a", "lib/wasmtime.lib"],
+        allow_empty = True,
+    ),
+    hdrs = glob(["include/**"]),
+    # System headers, so warnings in wasmtime's inline code never fail a -Werror build.
+    features = ["system_include_paths"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)
+"""
+
+[
+    http_archive(
+        name = "wasmtime_" + platform.replace("-", "_"),
+        build_file_content = WASMTIME_BUILD,
+        sha256 = sha256,
+        strip_prefix = "wasmtime-v%s-%s-c-api" % (WASMTIME_VERSION, platform),
+        urls = ["https://github.com/bytecodealliance/wasmtime/releases/download/v%s/wasmtime-v%s-%s-c-api.%s" % (
+            WASMTIME_VERSION,
+            WASMTIME_VERSION,
+            platform,
+            "zip" if "windows" in platform else "tar.xz",
+        )],
+    )
+    for platform, sha256 in {
+        "aarch64-linux": "8862c10642ebab729ee64531c776f2002839d8851e6ff7079654ec4396562028",
+        "aarch64-macos": "74f4af5c75168c6ddd10003459519e2bbb5dcb783fc51c25faa400d0a83e899c",
+        "x86_64-linux": "f3ba9833ebf8de262d21e1fa0c3ad584911d4525719d17c4ad912edf3efdfd72",
+        "x86_64-windows": "347b94aa34323358debd03a4cdba15e04a8daeb6db0073d1d11d8e3545e21962",
+    }.items()
+]
+
+single_version_override(
+    module_name = "c-ares",
+    patch_strip = 1,
+    # Older c-ares modules copy ares_build.h into bazel-bin, and the include path finds
+    # that copy first. A build without a sandbox then fails on an undeclared inclusion
+    # in each output base that built one. Copy the header again, so the copy is declared.
+    patches = ["//patches:c-ares-generate-ares-build-h.patch"],
+)
+
+single_version_override(
+    module_name = "grpc",
+    patch_strip = 1,
+    patches = [
+        # grpc puts its checked-in src/core/ext/{upb-gen,upbdefs-gen} dirs on the
+        # include path but no target owns those files, so MSVC builds reject every
+        # grpc_cc_library that includes a well-known-type upb header as an undeclared
+        # inclusion. Declare the checked-in headers as inputs so the check passes.
+        "//patches:grpc-declare-upb-gen-headers.patch",
+        "//patches:grpc-add-upb-gen-headers-dep.patch",
+        # Two targets include openssl/ssl.h but depend only on libssl. OpenSSL declares
+        # that header in libcrypto, so the layering check rejects them.
+        "//patches:grpc-openssl-crypto-headers.patch",
+        # OpenSSL gives ML-KEM groups no NID, so gRPC leaves out the name of the group
+        # it agreed on. Take the name from OpenSSL.
+        "//patches:grpc-openssl-group-name.patch",
+        # Windows sends the SYN again after a refusal, so a connect to a closed port
+        # takes about 2 s. Keep one resend, timed from a 250 ms RTT estimate.
+        "//patches:grpc-windows-refused-connect.patch",
+    ],
+)
+
+single_version_override(
+    module_name = "openssl",
+    patch_strip = 1,
+    patches = [
+        # When its registry key is missing, OpenSSL closes a handle that it never set.
+        "//patches:openssl-windows-registry-handle.patch",
+        # The Driver holds the openssl command that sets up the FIPS module, and the
+        # module has the command only as a program.
+        "//patches:openssl-fipsinstall-library.patch",
+    ],
+    version = "3.5.10.bcr.1",
+)
+
+# ESI registry blob from GitHub releases
+esi = use_extension("//vendor:esi.bzl", "esi")
+use_repo(esi, "esi_registry_blob")
+
+# The validated OpenSSL FIPS module from GitHub releases
+openssl_fips = use_extension("//vendor:openssl_fips.bzl", "openssl_fips")
+use_repo(
+    openssl_fips,
+    "openssl_fips_linux",
+    "openssl_fips_macos",
+    "openssl_fips_windows",
+)

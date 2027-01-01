@@ -1,0 +1,431 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# The code scanning rule on main blocks a pull request until it has an analysis for each
+# category main has. A pull request uploads an empty analysis for each language whose
+# inputs it does not change. Every other run scans all languages. A changed category
+# orphans the alerts filed under the old one.
+#
+# A pull request is scanned on any base, so a child has its gate before its parent
+# merges. GitHub then moves it to main and sends only an edited event. Never start this
+# on that event: each body edit sends it too, and after a newer run that skips its jobs,
+# GitHub expects the CodeQL gate check again.
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main, release/**]
+  pull_request:
+  merge_group:
+  schedule:
+    - cron: "0 6 * * 1" # 6am UTC on Monday
+  workflow_dispatch:
+
+# A new push to a pull request cancels the scan it replaces. Pushes to a branch scan one
+# at a time, and a newer push replaces the one that waits, so a burst of merges scans
+# only the first and last commit.
+concurrency:
+  group:
+    codeql-${{ github.event.pull_request.number || github.event_name == 'push' &&
+    github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    # The hold reads the approvals of the head.
+    permissions:
+      contents: read
+      pull-requests: read
+    # Keyed by CodeQL language, so analyze looks each one up by its matrix value.
+    outputs:
+      held: ${{ steps.hold.outputs.held }}
+      actions: ${{ steps.filter.outputs.codeql_actions }}
+      c-cpp: ${{ steps.filter.outputs.codeql_cpp }}
+      go: ${{ steps.filter.outputs.codeql_go }}
+      javascript-typescript: ${{ steps.filter.outputs.codeql_ts }}
+      python: ${{ steps.filter.outputs.codeql_python }}
+      rust: ${{ steps.filter.outputs.codeql_rust }}
+    timeout-minutes: 20
+    steps:
+      # GitHub can send the event after the pull request merges, with the base branch as
+      # the ref. The analyses would then replace those of the base branch.
+      - name: Fail without the merge ref
+        if: ${{ !startsWith(github.ref, 'refs/pull/') }}
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::The run is on $REF, not on the merge ref of a pull request."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The Go analysis builds the branch, and it waits for this job. A later push to
+      # the branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
+
+      # The merge ref's first parent is the base. A git diff against it lists the same
+      # files as the API, at no cost to the API limit.
+      - name: Find the base
+        id: base
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: filter
+        with:
+          base: ${{ steps.base.outputs.sha }}
+          filters: .github/filters.yaml
+          token: ""
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: changes
+    if:
+      ${{ !cancelled() && needs.changes.result != 'failure' && github.event_name !=
+      'merge_group' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, c-cpp, go, javascript-typescript, python, rust]
+    # A pull request that leaves a language unchanged uploads an empty analysis for it,
+    # so the code scanning rule still finds a result for every language.
+    env:
+      PLACEHOLDER:
+        ${{ github.event_name == 'pull_request' &&
+        needs.changes.outputs[matrix.language] != 'true' }}
+    # The C++ scan of main takes 38 to 60 minutes.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      - name: Download the Go modules
+        if: matrix.language == 'go' && env.PLACEHOLDER != 'true'
+        env:
+          GOPROXY: https://proxy.golang.org|direct
+        run: |
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: env.PLACEHOLDER != 'true'
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          queries: security-extended
+          config-file:
+            ${{ matrix.language == 'c-cpp' && './.github/codeql/c-cpp.yaml' || '' }}
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: env.PLACEHOLDER != 'true'
+        with:
+          category: /language:${{ matrix.language }}
+      - name: Write an empty analysis
+        if: env.PLACEHOLDER == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/placeholder.sarif" <<'EOF'
+          {
+            "version": "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [{ "tool": { "driver": { "name": "CodeQL" } }, "results": [] }]
+          }
+          EOF
+      # The wait polls the REST API, which every job shares. The gate already waits for
+      # an analysis of each language, and an empty analysis has nothing to fail on.
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: env.PLACEHOLDER == 'true'
+        with:
+          sarif_file: ${{ runner.temp }}/placeholder.sarif
+          category: /language:${{ matrix.language }}
+          wait-for-processing: false
+
+  # The CodeQL check fails on new alerts in changed lines that the main ruleset blocks.
+  # GitHub sends no event to the default branch for it, so this job also waits for it.
+  shepherd:
+    name: Wake the shepherd
+    needs: [changes, analyze, gate]
+    if:
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Agent - Shepherd when the CodeQL check or gate fails
+        shell: bash
+        env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          GATE: ${{ needs.gate.result }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
+          CHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"
+          for _ in {1..30}; do
+            CHECK=$(.github/scripts/gh_api.sh "$CHECKS" \
+              --jq '.check_runs[0] | "\(.status) \(.conclusion)"')
+            read -r STATUS CONCLUSION <<< "$CHECK"
+            [ "$STATUS" != completed ] || break
+            sleep 10
+          done
+          echo "CodeQL check: $STATUS $CONCLUSION"
+          # GitHub makes no CodeQL check for a pull request that closed first.
+          if [ "$STATUS" != completed ]; then
+            STATE=$(.github/scripts/gh_api.sh "repos/$GH_REPO/pulls/$PR" --jq .state)
+            [ "$STATE" = open ] && exit 1
+            echo "Pull request #$PR is $STATE, so it gets no CodeQL check."
+            exit 0
+          fi
+          [ "$CONCLUSION" = failure ] || [ "$GATE" = failure ] || exit 0
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # The CodeQL check fails only on new alerts in the lines a pull request changes. This
+  # gate fails on each alert open on the pull request that is not open on its base. A
+  # merge group passes, because each of its pull requests passed.
+  gate:
+    name: CodeQL gate
+    needs: analyze
+    if:
+      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
+      'merge_group') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    timeout-minutes: 100
+    steps:
+      - name: Pass the merge group
+        if: github.event_name == 'merge_group'
+        run: echo "The gate ran on each pull request of the merge group."
+
+      # Without each analysis, the gate would wait for one that does not come.
+      - name: Fail when an analysis did not finish
+        if: github.event_name == 'pull_request' && needs.analyze.result != 'success'
+        env:
+          RESULT: ${{ needs.analyze.result }}
+        run: |
+          echo "::error::The CodeQL analysis ended with $RESULT. Rerun the failed jobs."
+          exit 1
+
+      - name: Checkout the scripts
+        id: scripts-checkout
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # The analyses of the merge ref carry the merge commit, not the head. The
+      # categories match the analyze matrix.
+      - name: Fail on alerts that are not open on the base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          python3 .github/scripts/codeql_new_alerts.py "refs/pull/$PR/merge" \
+            "refs/heads/$BASE" "$GITHUB_SHA" /language:actions /language:c-cpp \
+            /language:go /language:javascript-typescript /language:python \
+            /language:rust
+
+  # A bot's pull request gets its review request only once this gate passes, so a pass
+  # starts Check - Review again. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of the gate.
+  review:
+    name: Relay the pass
+    needs: gate
+    if:
+      ${{ !cancelled() && needs.gate.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [changes, analyze, gate, shepherd, review]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

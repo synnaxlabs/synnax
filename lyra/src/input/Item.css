@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-input__item {
+    color: var(--pluto-primary-z);
+
+    & .lyra-input {
+        width: 100%;
+    }
+
+    &:focus-within .lyra-input-label {
+        color: var(--pluto-primary-z);
+    }
+
+    &:has(.lyra--visible) .lyra-input-label {
+        color: var(--pluto-primary-z);
+    }
+    /* stylelint-disable-next-line selector-not-notation -- The chained form outranks
+       .lyra-flex.lyra--grow by one class; the merged form ties with it. */
+    & > *:not(.lyra-input-label):not(.lyra-input-help-text) {
+        flex-grow: inherit;
+    }
+}

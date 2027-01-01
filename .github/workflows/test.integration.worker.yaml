@@ -1,0 +1,332 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Integration test run
+
+on:
+  workflow_call:
+    inputs:
+      test_matrix:
+        description: "JSON test matrix (e.g., from validate_test_coverage.sh)"
+        type: string
+        required: true
+      ref_run_id:
+        description: "Reference run ID for downloading build artifacts"
+        type: string
+        required: true
+      os:
+        description: "Runner label ('ubuntu-test-bot' or 'windows-test-bot')"
+        type: string
+        required: true
+      hosted_os:
+        description: GitHub-hosted runner for the suites the matrix marks hosted
+        type: string
+        required: false
+        default: ""
+      flags:
+        description: "Additional flags to pass to test-conductor"
+        type: string
+        required: false
+        default: ""
+    secrets:
+      PAGERDUTY_API_KEY:
+        required: false
+      PAGERDUTY_ROUTING_KEY:
+        required: false
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    # gh run download reads the build artifacts.
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 30
+    runs-on:
+      ${{ matrix.hosted && inputs.hosted_os || fromJSON(format('["self-hosted", "{0}"]',
+      inputs.os)) }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.test_matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Force quit existing Synnax processes (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: integration/scripts/KillSynnaxProcesses.ps1
+
+      - name: Force quit existing Synnax processes (Ubuntu)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: integration/scripts/kill_synnax_processes.sh
+
+      # The artifacts of this run come through the results service, which costs no REST
+      # API call. A build that another run cached still downloads through the REST API.
+      - name: Find whether the binaries are present (Windows)
+        id: present-windows
+        if: runner.os == 'Windows' && inputs.ref_run_id == github.run_id
+        shell: powershell
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/DownloadArtifacts.ps1
+
+      - name: Find whether the binaries are present (Ubuntu)
+        id: present-ubuntu
+        if: runner.os == 'Linux' && inputs.ref_run_id == github.run_id
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/download_artifacts.sh
+
+      # A download by name puts the files in path, so path names the folder of the
+      # artifact, as gh run download makes. A failed download falls back to the script,
+      # which retries a throttled store for longer and clears a partial download first.
+      - name: Download the Core artifact
+        id: core
+        continue-on-error: true
+        if:
+          inputs.ref_run_id == github.run_id && steps.present-windows.outputs.present !=
+          'true' && steps.present-ubuntu.outputs.present != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            binaries/synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+
+      - name: Download the Driver artifact
+        id: driver
+        continue-on-error: true
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            driver-binaries/synnax-driver-${{ runner.os == 'Windows' && 'windows' ||
+            'linux' }}
+
+      - name: Download the release-stamped Driver artifact
+        id: release
+        continue-on-error: true
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name:
+            synnax-driver-release-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            release-binaries/synnax-driver-release-${{ runner.os == 'Windows' &&
+            'windows' || 'linux' }}
+
+      - name: Download and setup artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/DownloadArtifacts.ps1
+
+      - name: Download and setup artifacts (Ubuntu)
+        if: runner.os == 'Linux'
+        env:
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/download_artifacts.sh
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      # The Kafka simulator runs a real Apache Kafka broker, which needs Java. The Kafka
+      # cases run in the Driver suite or in a run of custom flags, and skip on Windows.
+      - name: Install Java (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The CAN cases skip without vcan0. MTU 72 carries CAN FD frames, and vcan takes a
+      # new MTU only while it is down.
+      - name: Bring up the virtual CAN interface (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
+
+      # The release download can take minutes, which must not count against a test
+      # timeout. The simulator reuses the cached release.
+      - name: Install Kafka (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        working-directory: integration
+        run: uv run python -c "from examples.kafka_sim import install; install()"
+
+      - name: Install the packages that Chromium needs (Ubuntu)
+        if: runner.os == 'Linux'
+        working-directory: integration
+        run: >-
+          ../.github/scripts/apt_install.sh --playwright uv run playwright install-deps
+          chromium
+
+      # The Console cases use only Chromium. On Windows, --with-deps adds the Media
+      # Foundation feature that only WebKit needs, which takes 3 minutes.
+      - name: Install Playwright
+        working-directory: integration
+        run: uv run playwright install chromium
+
+      - name: Start resource sampler (Windows)
+        id: sampler-win
+        if: runner.os == 'Windows'
+        shell: powershell
+        working-directory: integration
+        run: |
+          Remove-Item -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\resources.stop"
+          Start-Process -FilePath uv -WindowStyle Hidden -WorkingDirectory . `
+            -ArgumentList 'run', 'python', '../.github/scripts/sample_resources.py', `
+            'sample', "$env:RUNNER_TEMP\resources.csv"
+
+      - name: Start resource sampler (Ubuntu)
+        id: sampler-unix
+        if: runner.os == 'Linux'
+        working-directory: integration
+        run: |
+          rm -f "$RUNNER_TEMP/resources.stop"
+          nohup uv run python ../.github/scripts/sample_resources.py sample \
+            "$RUNNER_TEMP/resources.csv" > /dev/null 2>&1 &
+
+      - name: Start Core (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 1
+        shell: powershell
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: integration/scripts/StartCore.ps1
+
+      - name: Start Core (Ubuntu)
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: integration/scripts/start_core.sh
+
+      - name: Test conductor (Windows)
+        if: runner.os == 'Windows'
+        id: test-conductor-win
+        timeout-minutes: 30
+        # Splitting TC_ARGS passes the flags as arguments, so they cannot add commands.
+        shell: powershell
+        working-directory: integration
+        # The Cores that --cores starts read the license from the conductor.
+        env:
+          PYTHONIOENCODING: utf-8
+          PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
+          PAGERDUTY_API_KEY: ${{ secrets.PAGERDUTY_API_KEY }}
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          TC_ARGS:
+            ${{ matrix.target && format('{0} {1}', matrix.target, matrix.args) ||
+            inputs.flags }}
+        run: |
+          $tcArgs = @("$env:TC_ARGS" -split '\s+' | Where-Object { $_ })
+          uv run test-conductor --name tc_win --password synnax-test-password `
+            --core-binary "$env:USERPROFILE\synnax-binaries\synnax.exe" `
+            --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" `
+            --release-driver-binary `
+            "$env:USERPROFILE\synnax-binaries\synnax-driver-release.exe" `
+            @tcArgs
+
+      - name: Test conductor (Ubuntu)
+        if: runner.os == 'Linux'
+        id: test-conductor-unix
+        timeout-minutes: 30
+        working-directory: integration
+        env:
+          PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
+          PAGERDUTY_API_KEY: ${{ secrets.PAGERDUTY_API_KEY }}
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          TC_ARGS:
+            ${{ matrix.target && format('{0} {1}', matrix.target, matrix.args) ||
+            inputs.flags }}
+        run: |
+          read -ra args <<< "$TC_ARGS"
+          uv run test-conductor --name tc_unix --password synnax-test-password \
+            --core-binary "$HOME/synnax-binaries/synnax" \
+            --driver-binary "$HOME/synnax-binaries/synnax-driver" \
+            --release-driver-binary "$HOME/synnax-binaries/synnax-driver-release" \
+            "${args[@]}"
+
+      # A conductor that fails before its bundle holds server.log leaves no Core log.
+      # The upload below takes this copy instead. !success() also covers a job timeout.
+      - name: Copy Core log (Windows)
+        if: ${{ !success() && runner.os == 'Windows' }}
+        shell: powershell
+        run: |
+          $log = "$env:USERPROFILE\synnax-data\synnax-core.log"
+          $bundled = Test-Path integration/tests/results/run-*/server.log
+          if ((Test-Path $log) -and -not $bundled) {
+            New-Item -ItemType Directory -Force integration/tests/results | Out-Null
+            Copy-Item $log integration/tests/results/
+          }
+
+      - name: Copy Core log (Ubuntu)
+        if: ${{ !success() && runner.os == 'Linux' }}
+        run: |
+          log="$HOME/synnax-data/synnax-core.log"
+          bundled="integration/tests/results/run-*/server.log"
+          if [ -f "$log" ] && ! compgen -G "$bundled" > /dev/null; then
+            mkdir -p integration/tests/results
+            cp "$log" integration/tests/results/
+          fi
+
+      # A failed measurement must not fail the tests it measured.
+      - name: Report resource use
+        continue-on-error: true
+        if:
+          always() && (steps.sampler-win.outcome == 'success' ||
+          steps.sampler-unix.outcome == 'success')
+        working-directory: integration
+        run: >-
+          uv run python ../.github/scripts/sample_resources.py report ${{ runner.temp
+          }}/resources.csv
+
+      # The conductor writes a per-run bundle to integration/tests/results/run-*/
+      # containing summary.json, server.log, and per-test subdirs (trace.zip,
+      # sliced server.log, screenshots, exports). Uploading the bundle is the
+      # single artifact CI and local devs share for debugging.
+      - name: Upload test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: test-results-${{ inputs.os }}-${{ matrix.name }}
+          path: integration/tests/results/*
+          retention-days: 7

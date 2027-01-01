@@ -1,0 +1,108 @@
+{
+  "name": "@synnaxlabs/pluto",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "build": "vite build",
+    "check-types": "tsc --noEmit",
+    "watch": "vite build --watch",
+    "test": "vitest",
+    "cov": "vitest --coverage --project jsdom --project builtins --project chromium",
+    "install-browsers": "playwright install chromium webkit",
+    "bench": "vitest bench --config vitest.bench.config.ts",
+    "bench:browser": "tsx bench/run.ts",
+    "dev": "vite",
+    "lint": "eslint && stylelint \"src/**/*.css\"",
+    "fix": "eslint --fix && stylelint --fix \"src/**/*.css\"",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@codingame/monaco-vscode-editor-api": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
+    "@fontsource/geist-mono": "catalog:",
+    "@synnaxlabs/alamos": "catalog:",
+    "@synnaxlabs/client": "catalog:",
+    "@synnaxlabs/freighter": "catalog:",
+    "@synnaxlabs/lyra": "catalog:",
+    "@synnaxlabs/x": "catalog:",
+    "@xyflow/react": "catalog:",
+    "vscode-languageclient": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@testing-library/react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@testing-library/react": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@codingame/monaco-vscode-api": "catalog:",
+    "@codingame/monaco-vscode-extension-api": "catalog:",
+    "@codingame/monaco-vscode-languages-service-override": "catalog:",
+    "@codingame/monaco-vscode-textmate-service-override": "catalog:",
+    "@codingame/monaco-vscode-theme-defaults-default-extension": "catalog:",
+    "@codingame/monaco-vscode-theme-service-override": "catalog:",
+    "@juggle/resize-observer": "catalog:",
+    "@synnaxlabs/arc": "catalog:",
+    "@synnaxlabs/bench": "catalog:",
+    "@synnaxlabs/eslint-config": "catalog:",
+    "@synnaxlabs/stylelint-config": "catalog:",
+    "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/d3-scale": "catalog:",
+    "@types/d3-time": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/ws": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "d3-scale": "catalog:",
+    "d3-time": "catalog:",
+    "dompurify": "catalog:",
+    "error-stack-parser": "catalog:",
+    "eslint": "catalog:",
+    "jsdom": "catalog:",
+    "playwright": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "source-map-js": "catalog:",
+    "stylelint": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-browser-react": "catalog:",
+    "vscode": "catalog:",
+    "vscode-jsonrpc": "catalog:",
+    "ws": "catalog:"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/pluto.js"
+    },
+    "./ether": {
+      "types": "./dist/src/ether.d.ts",
+      "default": "./dist/ether.js"
+    },
+    "./testutil": {
+      "types": "./dist/src/testutil/index.d.ts",
+      "default": "./dist/testutil.js"
+    },
+    "./dist/*": "./dist/*"
+  }
+}

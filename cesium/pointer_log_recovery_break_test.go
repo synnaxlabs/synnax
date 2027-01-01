@@ -1,0 +1,181 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"encoding/binary"
+	"math/rand/v2"
+	"os"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// brkLogWalk walks the valid frames of the log of generation in b as recovery does,
+// calls each with each one and its offset, and returns the end of the last one.
+func brkLogWalk(
+	b []byte,
+	generation uint64,
+	each func(off int64, f log.Frame),
+) int64 {
+	GinkgoHelper()
+	db := binary.LittleEndian.Uint64(b[16:])
+	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
+	seq, prev := h.Sequence, binary.LittleEndian.Uint32(b[60:64])
+	end := int64(log.FramesStart)
+	for {
+		found := false
+		for _, off := range []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)} {
+			f, err := log.DecodeFrame(b[off:], db, generation, uint64(off))
+			if err == nil && f.Sequence == seq && f.PrevCRC == prev {
+				each(off, f)
+				end, seq, prev, found = off+int64(f.Size()), f.Sequence+uint64(f.Count),
+					f.CRC, true
+				break
+			}
+		}
+		if !found {
+			return end
+		}
+	}
+}
+
+func brkReadFile(fs xfs.FS, name string) []byte {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(name, os.O_RDONLY))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	b := make([]byte, MustSucceed(f.Stat()).Size())
+	MustSucceed(f.ReadAt(b, 0))
+	return b
+}
+
+var _ = Describe("Pointer log recovery breaker", func() {
+	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, error) {
+		return cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs), heldIdentity(fs),
+			cesium.WithReadsChecked(),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		)
+	}
+	cycle := func(ctx context.Context, fs xfs.FS, work func(db *cesium.DB)) {
+		GinkgoHelper()
+		db := MustSucceed(open(ctx, fs))
+		stop := StartRun(db.Run)
+		if work != nil {
+			work(db)
+		}
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	}
+
+	DescribeTable("Should open with its committed data through one-time read faults",
+		func(ctx SpecContext, runKey uint64) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			keys := []cesium.ChannelKey{1, 2}
+			cycle(ctx, disk, func(db *cesium.DB) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    1,
+					Start:    10 * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      1,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+					),
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](10, 11, 12),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+			// Each first read of a block gets one flipped bit, and a second read of the
+			// same bytes is good, as fault 5a reads.
+			image := MustSucceed(disk.Crash(fault.CrashConfig{
+				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
+			}))
+			cycle(ctx, image, func(db *cesium.DB) {
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+				stamps := make([]telem.TimeStamp, 0, 3)
+				values := make([]int64, 0, 3)
+				for _, s := range fr.Get(1).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+				}
+				for _, s := range fr.Get(2).Series {
+					values = append(values, s.Unmarshal[int64]()...)
+				}
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(values).To(Equal([]int64{10, 11, 12}))
+			})
+		},
+		Entry("run key 0", uint64(0)),
+		Entry("run key 1", uint64(1)),
+		Entry("run key 2", uint64(2)),
+	)
+
+	It("Should refuse a log that is shorter than its header says",
+		func(ctx SpecContext) {
+			fs := xfs.NewMem()
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			const syncs = 1200
+			cycle(ctx, fs, func(db *cesium.DB) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    1 * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+					),
+				}))
+				for i := range syncs {
+					s := telem.TimeStamp(i + 1)
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						telem.NewSeriesSecondsTSV(s),
+						telem.NewSeriesV[int64](int64(s)),
+					}), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Sync(ctx)).To(Succeed())
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+			b := brkReadFile(fs, log.Name(1))
+			Expect(brkLogWalk(b, 1, func(int64, log.Frame) {})).
+				To(BeNumerically(">", 4<<20))
+			f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
+			Expect(f.Truncate(4 << 20)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			Expect(open(ctx, fs)).Error().To(MatchError(place.ErrCorrupt))
+		})
+})

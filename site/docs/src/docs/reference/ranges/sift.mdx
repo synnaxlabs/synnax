@@ -1,0 +1,323 @@
+---
+title: "Send data to Sift"
+description: "Upload stored data and stream live data from Synnax to Sift."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Synnax sends channel data to [Sift](https://www.siftstack.com) in two ways:
+
+- **Upload** -> sends the stored data of a [range](/reference/ranges) or of a time span
+  once, for example after a test.
+- **Stream** -> a stream task sends live data while it runs. After a stop, it sends the
+  data that Synnax stored while the task was stopped. It also sends data that arrives
+  late, for example after a network outage.
+
+The Synnax Core sends the data, so the computer that runs the Core needs network access
+to the Sift gRPC API. Synnax keeps the data. Sift gets a copy on the Sift asset that you
+choose for each upload or task.
+
+<Divider.Divider x />
+
+## Connect Sift
+
+Before you start, get the address of your Sift gRPC API, such as
+`grpc-api.siftstack.com:443`, and a Sift API key. Synnax keeps the API key as a secret,
+never in plain text.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **Sift**. You can also run the
+   "Connect Sift" command.
+2. Enter a **Name**, and leave **Connect from** set to the Core.
+3. Enter the host and port of the Sift gRPC API.
+4. Under **API key**, select the secret that holds the key. To add one, select **Create
+   secret** and paste the key.
+5. In **Encryption**, keep **TLS**, or select **None** for a Sift API with no TLS.
+6. Click **Connect**. The Core tests the address and the API key, and the Console saves
+   the environment when Sift answers. To save it without an answer, click **Save
+   anyway**.
+
+<Video id="ranges/sift/connect" label="Connect Sift from the devices toolbar" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+from x import net
+
+client = sy.Synnax()
+
+api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
+rack = client.racks.retrieve_embedded(sy.sift.INTEGRATION)
+sift = client.sift.environments.create(
+    sy.sift.environment.Environment(
+        rack=rack.key,
+        name="Sift",
+        address=net.Address(host="grpc-api.siftstack.com", port=443),
+        api_key=api_key.key,
+    )
+)
+```
+
+An environment uses TLS unless you pass
+`transport=sy.sift.environment.PlaintextTransport()`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const apiKey = await client.secrets.create({
+  name: "Sift API key",
+  source: "stored",
+  value: "<your-sift-api-key>",
+});
+const rack = await client.racks.retrieveEmbedded("sift");
+const environment = await client.sift.environments.create({
+  name: "Sift",
+  rack: rack.key,
+  address: { host: "grpc-api.siftstack.com", port: 443 },
+  apiKey: apiKey.key,
+});
+```
+
+An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Upload data
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+Open the upload dialog from one of these places. The Sift items show in these menus only
+while the Core has a Sift environment.
+
+- **A range** -> right-click the range in the ranges toolbar or in a range list, and
+  select <Icon.Logo.Sift /> **Upload to Sift**.
+- **The range overview** -> click <Icon.Add /> in the **Sift uploads** section.
+- **A line plot selection** ->
+  [select a region](/reference/visualize/line-plots#select-a-region), right-click it,
+  and select **Upload region to Sift**.
+- **A range annotation** -> right-click the annotation on a line plot and select
+  **Upload to Sift**.
+
+Then:
+
+1. Select the **Sift environment** to upload to.
+2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
+   asset of the last upload to the environment. To make an asset, click **Create asset**
+   and enter its name.
+3. Select the channels to upload. Select a folder to upload all of its channels.
+4. Click **Upload**.
+
+<Video id="ranges/sift/upload" label="Upload a range to a Sift asset" />
+
+To upload part of a test, select a region of a line plot and upload the selection:
+
+<Video id="ranges/sift/upload-region" label="Upload a region of a line plot to Sift" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+rng = client.ranges.retrieve(name="Hotfire 12")
+pressure = client.channels.retrieve("pressure")
+
+upload = sy.sift.upload(
+    client.tasks,
+    sift,
+    asset="Test stand 1",
+    channels=[pressure.key],
+    range_key=rng.key,
+)
+print(client.statuses.retrieve(key=upload).message)
+```
+
+`upload` returns the key of the status of the upload. To upload a time span with no
+range, pass `time_range=sy.TimeRange(start, end)` in place of `range_key`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rng = await client.ranges.retrieve("Hotfire 12");
+const pressure = await client.channels.retrieve("pressure");
+
+const upload = await client.sift.upload(environment, {
+  asset: "Test stand 1",
+  channels: [pressure.key],
+  rangeKey: rng.key,
+});
+console.log((await client.statuses.retrieve({ key: upload })).message);
+```
+
+`upload` returns the key of the status of the upload. To upload a time span with no
+range, pass `timeRange: new TimeRange(start, end)` in place of `rangeKey`. A refused
+upload throws an `UploadRejectedError`.
+
+  </Fragment>
+</Client.Tabs>
+
+The Core queues the upload and sends it in the background:
+
+- **Progress** -> the **Sift uploads** section of the range overview shows each upload
+  of the range, its progress, and its result or error. An upload of a time span shows
+  only in the [status](/reference/alarms/statuses) list.
+- **Runs** -> an upload of a range makes a Sift run with the name and span of the range.
+  The labels of the range become the tags of the run. When you upload the range again to
+  the same asset, the same run gets the new name, span, and tags. An upload of a time
+  span makes no run.
+- **Failures** -> when Sift is not available, the upload shows **Retrying upload to
+  Sift** and tries again. It continues from the data that Sift confirmed. After a
+  restart of the Core, the upload continues in the same way. When an upload ends with an
+  error, click <Icon.Refresh /> (**Upload again**) to queue a new upload with the same
+  environment, asset, channels, and range.
+- **Cancel** -> click <Icon.Close /> on the upload. Sift keeps the data that the upload
+  sent before you cancel it. The same button removes a finished upload from the list.
+
+An upload of a range that has not ended sends the data up to the current time.
+
+<Divider.Divider x />
+
+## Stream live data
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Run the "Create Sift stream task" command from the command palette, or right-click
+   the Sift environment in the devices toolbar and select **Create stream task**.
+2. Select the **Sift environment** and the **Asset**.
+3. Select the channels to send. Select a folder to send all of its channels. The task
+   does not send a channel that you add to the folder later.
+4. Optional: under **Runs**, select **Labels**. A range with one of these labels becomes
+   a Sift run.
+5. Click <Icon.Play /> (**Deploy and start**).
+
+<Video id="ranges/sift/stream-task" label="Create and start a Sift stream task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+hotfire = client.labels.retrieve(name="Hotfire")
+
+stream = sy.sift.StreamTask(
+    device=sift.key,
+    name="Test stand 1 to Sift",
+    asset="Test stand 1",
+    channels=[pressure.key],
+    labels=[hotfire.key],
+    auto_start=True,
+)
+client.tasks.configure(stream)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { sift } from "@synnaxlabs/client";
+
+const pressure = await client.channels.retrieve("pressure");
+const [hotfire] = await client.labels.retrieve({
+  where: { name: { eq: "Hotfire" } },
+});
+
+await client.tasks.create({
+  name: "Test stand 1 to Sift",
+  rack: environment.rack,
+  type: "sift_stream",
+  config: sift.streamConfigZ.parse({
+    device: environment.key,
+    asset: "Test stand 1",
+    channels: [pressure.key],
+    labels: [hotfire.key],
+    autoStart: true,
+  }),
+});
+```
+
+  </Fragment>
+</Client.Tabs>
+
+How the stream task sends data:
+
+- **First start** -> the task sends the data from the time that it starts. It does not
+  send older data. Upload older data instead.
+- **Restarts** -> the task saves how far Sift has confirmed the data every 10 seconds.
+  After a stop, a restart of the Core, or a lost connection, it sends the data from that
+  point. Sift can get a short span of data a second time. The task starts again with the
+  Core only when **Auto start** is on.
+- **Late data** -> when Synnax stores data behind data that it already has, the task
+  starts to send it to Sift within about 10 seconds, or at its next start. A long span
+  goes out in parts, so that live data does not wait for it. For example, a Driver that
+  loses its connection to the Core stores the samples of the outage once it connects
+  again. The task also sends data that you write after you delete the newest data of a
+  channel. It sends no late data from before its first start. The task can send some
+  late samples twice. Sift keeps one of them, but the sample count of the task can then
+  be a little high.
+- **Runs** -> when a range with one of the task labels ends and Sift has its data, the
+  task makes a Sift run for it. A change to the name, span, or labels of the range
+  updates the run. When a range loses its last task label while the task is stopped, the
+  task no longer sees the range, so the run keeps its old tags. Upload the range again
+  to the same asset to update them.
+- **Errors** -> when Sift rejects the API key, the task stops with an error. When Sift
+  rejects the run of one range, the task shows a warning and keeps sending data. Change
+  the range to make the run again.
+
+The stream task does not send this late data. Upload the range to send it:
+
+- Data that Synnax stores less than about one second before the Core crashes.
+- Data that Synnax stores behind a client writer that streams with auto-commit off and
+  has not committed yet.
+- Data of a channel that another Core of a cluster stores.
+
+The task follows the standard
+[task lifecycle](/reference/hardware/tasks#task-lifecycle). It saves its progress in a
+[status](/reference/alarms/statuses) with the name of the task, and the task form shows
+it under **Progress**. To start again from the current time, stop the task and delete
+that status.
+
+<Divider.Divider x />
+
+## Channels
+
+Synnax sends the samples of each channel that you select with their timestamps.
+
+- **Virtual and calculated channels** -> cannot be sent, because Synnax does not store
+  their data.
+- **Video channels** -> cannot be sent, because Sift does not store video.
+- **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
+  sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
+- **Units** -> Synnax sends the samples in the unit of the channel. When the channel
+  changes from one unit to another, the next stream starts a new Sift config with that
+  unit. Samples in a unit that does not convert are left out.
+
+<Divider.Divider x />
+
+## Stream task options
+
+| Field        | Default | Notes                                                                            |
+| ------------ | ------- | -------------------------------------------------------------------------------- |
+| `device`     |         | **Sift environment** in the Console. The key of the Sift environment to send to. |
+| `asset`      |         | The Sift asset that gets the data.                                               |
+| `channels`   |         | At least one channel.                                                            |
+| `labels`     | `[]`    | Labels that make a range a Sift run. Empty makes no run.                         |
+| `auto_start` | `false` | Starts the task when you configure it.                                           |

@@ -1,0 +1,33 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Opaque, so orbital ring arcs passing behind the mark are occluded rather than
+   shining through it. */
+.lyra-logo-mark {
+    width: 12rem;
+    height: 12rem;
+    flex-shrink: 0;
+    margin: 2rem 0 1rem;
+    background: var(--pluto-gray-l0);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l7);
+    border-radius: 50%;
+}
+
+/* The orbital centers the mark itself, so the standalone spacing comes off. */
+.lyra-orbital__stage .lyra-logo-mark {
+    margin: 0;
+}
+
+.lyra-logo-mark__icon {
+    height: 5.5rem;
+
+    --pluto-logo-color: var(--pluto-gray-l11);
+}

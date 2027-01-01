@@ -1,0 +1,330 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Runs the hitl suite against the real hardware of synnax-server-1. Its runner group
+# admits only this workflow and check.stations.yaml, both from main, so code from a fork
+# or a branch never reaches the station. It runs apart from the nightly run, whose build
+# uses the same artifact names.
+
+name: Test - HITL
+
+on:
+  # The hardware is free for CI from 06:00 to 14:00 UTC. A run takes about 80 minutes
+  # with its build, and over three hours when server-2 is busy. An attempt does nothing
+  # once a run on main passed its tests that day.
+  schedule:
+    # Off the hour, when GitHub drops the most scheduled runs.
+    - cron: "7 6 * * *" # after the nightly build frees the bots
+    - cron: "7 8 * * *"
+    # The last attempt. The digest posts a busy station only from this hour.
+    - cron: "7 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time holds the hardware. A whole run waits so its gate sees the last run.
+concurrency:
+  group: hitl
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check for a passed run
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    timeout-minutes: 10
+    steps:
+      # A skipped attempt also ends in success, so only a passed test job counts.
+      - name: Check for a passed run
+        id: check
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          skip=false
+          ids=$(gh run list --workflow test.hitl.yaml --branch main \
+            --status success --created ">=$(date -u +%F)" --json databaseId \
+            --jq '.[].databaseId')
+          for id in $ids; do
+            passed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == "Test (synnax-server-1)" and
+                .conclusion == "success")')
+            if [ -n "$passed" ]; then skip=true; fi
+          done
+          # The build takes about 40 minutes and the test job up to 160, and an attempt
+          # that waited for the one before it can start late.
+          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1035 ]; then
+            echo "::error::The attempt started too late to end by 14:00 UTC."
+            exit 1
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: gate
+    if: needs.gate.outputs.skip != 'true'
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build.synnax.yaml
+    with:
+      windows: true
+      # The Linux and NI Linux Real-Time Drivers build on the Ubuntu bots.
+      ubuntu: true
+      driver: true
+      nilinuxrt: true
+      core: true
+      use_simple_artifact_names: true
+    secrets:
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  test:
+    name: Test (synnax-server-1)
+    needs: build
+    runs-on: [self-hosted, hitl]
+    timeout-minutes: 160
+    # gh run download reads the build artifacts.
+    permissions:
+      actions: read
+      contents: read
+    env:
+      # The station's office network address, where the cRIO and the CX reach the Core.
+      CORE_HOST: 10.1.10.200
+      CORE_PORT: 9190
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The runner's user cannot end other users' processes, so this ends only what a
+      # past run left.
+      - name: Force quit existing Synnax processes
+        shell: powershell
+        run: integration/scripts/KillSynnaxProcesses.ps1
+
+      # The station's own services hold the hardware. The last step starts them again.
+      - name: Stop the station's Synnax services
+        id: services
+        shell: powershell
+        run: |
+          $running = @(Get-Service | Where-Object {
+            $_.Name -in 'SynnaxDriver', 'SynnaxCore' -and $_.Status -ne 'Stopped'
+          } | ForEach-Object { $_.Name })
+          # The output comes first, so a stop that fails still leaves the list.
+          $names = $running -join ','
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "running=$names`n")
+          foreach ($name in $running) {
+            try {
+              Stop-Service -Name $name
+            } catch {
+              $cause = $_.Exception.GetBaseException()
+              $text = "The service $name is $((Get-Service $name).Status) and did " +
+                "not stop: $($cause.Message)"
+              # 5 is ERROR_ACCESS_DENIED.
+              if ($cause.NativeErrorCode -eq 5) {
+                $text = "The account $(whoami) does not have the right to stop the " +
+                  "service $name. Give the account the right to stop and start the " +
+                  "service, then run the workflow again."
+              }
+              Write-Output "::error title=Cannot stop ${name}::$text"
+              exit 1
+            }
+          }
+
+      # The run needs the hardware to itself. A Core without a Driver holds none.
+      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles. A CAN
+      # monitor keeps an adapter for itself.
+      - name: Check that the hardware is free
+        id: hardware
+        shell: powershell
+        run: |
+          $names = 'synnax-driver', 'driver-[0-9a-f]{16}', 'DEWEsoft', 'RunExeFile',
+            'CanKing', 'cangaroo', 'SavvyCAN'
+          $procs = Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match "^($($names -join '|'))" }
+          if ($procs) {
+            # GetOwner needs an administrator to read other users' processes. quser
+            # does not, so the owner is the user of the process's session.
+            $users = @{}
+            cmd /c "quser 2>nul" | ForEach-Object {
+              if ($_ -match '^\s*>?(\S+)\s+(?:\S+\s+)?(\d+)\s+(Active|Disc)') {
+                $users[[int]$Matches[2]] = $Matches[1]
+              }
+            }
+            $list = ($procs | ForEach-Object {
+              $user = $users[[int]$_.SessionId]
+              if (-not $user) { $user = "session $($_.SessionId)" }
+              "$($_.Name) (PID $($_.ProcessId), $user)"
+            }) -join ", "
+            Write-Output ("::error title=Hardware in use::These programs use the " +
+              "station's hardware: $list. Close them, then run the workflow again.")
+            exit 1
+          }
+
+      # New factory-bench jobs on server-2 wait until the last step, so the jobs that run
+      # now can end while the Core downloads and starts.
+      - name: Pause the factory-bench jobs on server-2
+        id: pause
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 pause
+
+      - name: Download Core
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_RUN_ID: ${{ github.run_id }}
+        run: integration/scripts/DownloadArtifacts.ps1
+
+      # The cRIO runs the NI Linux Real-Time Driver, and the CX runs the Linux Driver.
+      - name: Download Linux Drivers
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          foreach ($os in "nilinuxrt", "linux") {
+            & "$env:ProgramFiles\Git\bin\bash.exe" `
+              .github/scripts/download_run_artifacts.sh `
+              $env:GITHUB_RUN_ID synnax-driver-$os $os
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Move-Item -Force `
+              (Get-Item $os\synnax-driver-$os\synnax-driver-v*-$os) `
+              "$env:USERPROFILE\synnax-binaries\synnax-driver-$os"
+          }
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Start Core
+        id: core
+        timeout-minutes: 1
+        shell: powershell
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run:
+          integration/scripts/StartCore.ps1 -Listen "${env:CORE_HOST}:${env:CORE_PORT}"
+
+      # A missing device skips only the cases that need it, so the rest still run. The
+      # last step fails the job for it, and for a check that could not finish.
+      - name: Check the station's hardware
+        id: station
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: powershell
+        working-directory: integration
+        env:
+          PYTHONIOENCODING: utf-8
+        run: >-
+          uv run python -m tests.hitl.station --server $env:CORE_HOST --port
+          $env:CORE_PORT --password synnax-test-password
+
+      # Builds that do not use the slots would keep server-2 busy through the whole wait.
+      # They stop here, and the last step continues them.
+      - name: Freeze the other builds on server-2
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 freeze
+
+      # A load on server-2 that is not the test's own skews the timing of its cases. A
+      # Bazel build there takes about 40 minutes, and the load needs a few more to fall.
+      - name: Wait for server-2 to be idle
+        id: idle
+        timeout-minutes: 47
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 wait -Seconds 2700
+
+      # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
+      # suite with no case left does not run, as tc stops with an error for it.
+      - name: Correctness tests
+        if: steps.station.outputs.hitl != 'false'
+        timeout-minutes: 45
+        shell: powershell
+        working-directory: integration
+        env:
+          PYTHONIOENCODING: utf-8
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
+            --port $env:CORE_PORT --password synnax-test-password @skip hitl
+
+      # The correctness tests run long enough for other load to come back.
+      - name: Wait for server-2 to be idle again
+        id: idle_perf
+        if: >-
+          !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
+          'success' && steps.station.outputs.hitl_perf != 'false'
+        timeout-minutes: 22
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 wait -Seconds 1200
+
+      - name: Performance tests
+        if: >-
+          !cancelled() && steps.idle_perf.outcome == 'success'
+        timeout-minutes: 25
+        shell: powershell
+        working-directory: integration
+        env:
+          PYTHONIOENCODING: utf-8
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST `
+            --port $env:CORE_PORT --password synnax-test-password @skip hitl_perf
+
+      - name: Fail for missing hardware
+        if: >-
+          !cancelled() && (steps.station.outcome == 'failure' ||
+          steps.station.outputs.missing > 0)
+        shell: powershell
+        env:
+          MISSING: ${{ steps.station.outputs.missing }}
+        run: |
+          if (-not $env:MISSING) {
+            Write-Output "::error::The hardware check did not finish. See its step."
+          } else {
+            Write-Output ("::error::Missing HITL hardware: $env:MISSING. See the " +
+              "job summary.")
+          }
+          exit 1
+
+      - name: Upload test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: test-results-hitl
+          path: integration/tests/results/*
+          retention-days: 7
+
+      # The Core's embedded Driver scans the station's devices until it stops.
+      - name: Stop Core
+        if: always()
+        shell: powershell
+        run: integration/scripts/KillSynnaxProcesses.ps1
+
+      - name: Start the station's Synnax services
+        if: always() && steps.services.outputs.running != ''
+        shell: powershell
+        env:
+          RUNNING: ${{ steps.services.outputs.running }}
+        run: Start-Service -Name ($env:RUNNING -split ',')
+
+      - name: Resume the jobs and builds on server-2
+        if: always() && steps.pause.outcome != 'skipped'
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 release

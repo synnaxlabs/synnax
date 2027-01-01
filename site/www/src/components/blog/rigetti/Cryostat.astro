@@ -1,0 +1,581 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Original, schematic illustration. The geometry does not depict a particular device.
+// Shapes paint from the lowest stage up: each plate hides the lines that pass through
+// it, and each line lies on the face of the plate below.
+interface Props {
+    id: string;
+    compact?: boolean;
+}
+
+interface Plate {
+    y: number;
+    radius: number;
+    rise: number;
+    thickness: number;
+}
+
+interface Stroke {
+    d: string;
+    color: string;
+}
+
+interface Feedthrough {
+    x: number;
+    y: number;
+    attenuator: boolean;
+}
+
+interface Support {
+    from: [number, number];
+    to: [number, number];
+}
+
+interface Layer {
+    plate?: Plate;
+    stage: number;
+    strokes: Stroke[];
+    feedthroughs: Feedthrough[];
+    supports: Support[];
+}
+
+const { id, compact = false } = Astro.props;
+const ref = (name: string) => `url(#${id}-${name})`;
+const round = (v: number) => Math.round(v * 100) / 100;
+
+const CENTER = 310;
+const PITCH = 16;
+const TAPER = 0.14;
+// Lines loop only in the upper gaps; lower down, a loop would touch the next line.
+const LOOP_GAPS = 3;
+const SUPPORT_AT = 0.95;
+
+const flange: Plate = { y: 128, radius: 203, rise: 44, thickness: 17 };
+const stages: Plate[] = [
+    { y: 230, radius: 162, rise: 35, thickness: 12 },
+    { y: 322, radius: 143, rise: 31, thickness: 11 },
+    { y: 411, radius: 123, rise: 27, thickness: 10 },
+    { y: 496, radius: 102, rise: 23, thickness: 10 },
+    { y: 574, radius: 80, rise: 19, thickness: 11 },
+];
+const last = stages[stages.length - 1];
+const sample = { y: 646, width: 40, height: 11, depth: 24 };
+const jacketBottom = sample.y + 6;
+const lineCount = compact ? 8 : 12;
+const half = lineCount / 2;
+
+const side = (i: number) => (i < half ? -1 : 1);
+const color = (i: number) =>
+    i === 1 || i === lineCount - 2 ? ref("signal") : "var(--cable)";
+// The x offset of a line from the center where it crosses a stage; -1 is the flange.
+const offset = (i: number, stage: number) =>
+    side(i) * (60 + (i % half) * PITCH) * (1 - Math.max(stage, 0) * TAPER);
+const span = ({ radius }: Plate, dx: number) =>
+    Math.sqrt(Math.max(0, 1 - (dx / radius) ** 2));
+const emerge = (plate: Plate, dx: number) =>
+    plate.y + plate.thickness + plate.rise * span(plate, dx);
+const land = (plate: Plate, dx: number) =>
+    plate.y + 0.35 * plate.rise * span(plate, dx);
+
+const edge = ({ y, radius, rise, thickness }: Plate) =>
+    `M ${CENTER - radius} ${y} a ${radius} ${rise} 0 0 0 ${radius * 2} 0 v ${thickness} a ${radius} ${rise} 0 0 1 ${-radius * 2} 0 Z`;
+const bolts = (radius: number, rise: number, y: number, count: number) =>
+    Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2 + Math.PI / count;
+        return { x: CENTER + Math.cos(a) * radius, y: y + Math.sin(a) * rise };
+    });
+const bend = (xa: number, ya: number, xb: number, yb: number) => {
+    const k = (yb - ya) / 2;
+    return ` C ${round(xa)} ${round(ya + k)}, ${round(xb)} ${round(yb - k)}, ${round(xb)} ${round(yb)}`;
+};
+
+// One cursive turn: a prolate trochoid, which crosses itself. It is drawn as two paths,
+// split at its far side, so the second path passes over the first.
+const TURN_ADVANCE = 0.76;
+const TURN_STEPS = 24;
+const turnLength = (lateral: number) => 2 * Math.PI * lateral * TURN_ADVANCE;
+const turn = (x: number, y: number, lateral: number, s: number): [string, string] => {
+    const at = (t: number) => {
+        const px = x + s * lateral * (1 - Math.cos(t));
+        const py = y + lateral * TURN_ADVANCE * t + lateral * 2 * Math.sin(t);
+        return `${round(px)} ${round(py)}`;
+    };
+    const trace = (from: number) =>
+        Array.from(
+            { length: TURN_STEPS },
+            (_, k) => ` L ${at(from + (Math.PI * (k + 1)) / TURN_STEPS)}`,
+        ).join("");
+    return [trace(0), `M ${at(Math.PI)}${trace(Math.PI)}`];
+};
+
+const gapStrokes = (gap: number): Stroke[] => {
+    const upper = gap === 0 ? flange : stages[gap - 1];
+    const lower = stages[gap];
+    const lateral = PITCH * (1 - gap * TAPER) * 0.3;
+    return Array.from({ length: lineCount }, (_, i) => {
+        const xa = CENTER + offset(i, gap - 1);
+        const xb = CENTER + offset(i, gap);
+        const start = emerge(upper, xa - CENTER) + 3;
+        const end = land(lower, xb - CENTER);
+        const head = `M ${round(xa)} ${upper.y} V ${round(start)}`;
+        if (gap >= LOOP_GAPS)
+            return [`${head}${bend(xa, start, xb, end - 6)} V ${round(end)}`];
+        const begin = end - 14 - turnLength(lateral);
+        const [near, far] = turn(xb, begin, lateral, side(i));
+        return [
+            `${head}${bend(xa, start, xb, begin)}${near}`,
+            `${far} V ${round(end)}`,
+        ];
+    }).flatMap((paths, i) => paths.map((d) => ({ d, color: color(i) })));
+};
+
+const sampleStrokes: Stroke[] = Array.from({ length: lineCount }, (_, i) => {
+    const xa = CENTER + offset(i, stages.length - 1);
+    const xb = CENTER + side(i) * (9 + (i % half) * 5);
+    const start = emerge(last, xa - CENTER) + 3;
+    return {
+        d: `M ${round(xa)} ${last.y} V ${round(start)}${bend(xa, start, xb, sample.y - 2)} V ${sample.y}`,
+        color: color(i),
+    };
+});
+
+const feedthroughsAt = (plate: Plate, stage: number): Feedthrough[] =>
+    Array.from({ length: lineCount }, (_, i) => {
+        const x = CENTER + offset(i, stage);
+        return {
+            x: round(x),
+            y: round(land(plate, x - CENTER)),
+            attenuator: i % 2 === 0,
+        };
+    });
+
+// The supports hang from the rim of the upper stage and land on the rim of the lower.
+const supportsBetween = (upper: Plate, lower: Plate): Support[] => {
+    const foot = round(lower.y + lower.rise * Math.sqrt(1 - SUPPORT_AT ** 2) * 0.6);
+    return [-1, 1].map((s) => ({
+        from: [round(CENTER + s * upper.radius * SUPPORT_AT), upper.y],
+        to: [round(CENTER + s * lower.radius * SUPPORT_AT), foot],
+    }));
+};
+
+const layers: Layer[] = [
+    { stage: stages.length, strokes: sampleStrokes, feedthroughs: [], supports: [] },
+    ...stages
+        .map((plate, stage) => ({
+            plate,
+            stage,
+            strokes: gapStrokes(stage),
+            feedthroughs: feedthroughsAt(plate, stage),
+            supports: stage > 0 ? supportsBetween(stages[stage - 1], plate) : [],
+        }))
+        .reverse(),
+];
+
+const box = {
+    left: CENTER - sample.width,
+    right: CENTER + sample.width,
+    top: sample.y - sample.height,
+    bottom: sample.y + sample.height,
+};
+---
+
+<svg
+    class="cryostat"
+    viewBox="0 0 620 720"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    focusable="false"
+>
+    <defs>
+        <linearGradient id={`${id}-face`} x1="0" y1="0" x2="0.75" y2="1">
+            <stop stop-color="var(--metal-top)" />
+            <stop offset="0.46" stop-color="var(--metal-mid)" />
+            <stop offset="1" stop-color="var(--metal-top)" />
+        </linearGradient>
+        <linearGradient id={`${id}-edge`} x1="0" y1="0" x2="1" y2="0">
+            <stop stop-color="var(--metal-side)" />
+            <stop offset="0.22" stop-color="var(--metal-mid)" />
+            <stop offset="0.49" stop-color="var(--metal-side)" />
+            <stop offset="0.81" stop-color="var(--metal-mid)" />
+            <stop offset="1" stop-color="var(--metal-side)" />
+        </linearGradient>
+        <linearGradient id={`${id}-rod`} x1="0" y1="0" x2="1" y2="0">
+            <stop stop-color="var(--metal-side)" />
+            <stop offset="0.42" stop-color="var(--metal-top)" />
+            <stop offset="0.68" stop-color="var(--metal-mid)" />
+            <stop offset="1" stop-color="var(--metal-side)" />
+        </linearGradient>
+        <linearGradient
+            id={`${id}-signal`}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            y1={flange.y}
+            x2="0"
+            y2={sample.y}
+        >
+            <stop stop-color="#3774d0" />
+            <stop offset="1" stop-color="#00b5ad" />
+        </linearGradient>
+    </defs>
+
+    <!-- Construction marks lightly suggest the removed outer jacket. -->
+    <g class="construction" stroke-width="0.8">
+        <path
+            d={`M 81 128 V ${jacketBottom} A 229 49 0 0 0 539 ${jacketBottom} V 128`}
+        />
+        <ellipse cx="310" cy="128" rx="229" ry="49" stroke-dasharray="3 5" />
+        <path
+            d={`M 81 ${jacketBottom} A 229 49 0 0 1 539 ${jacketBottom}`}
+            stroke-dasharray="3 5"
+        />
+        <path d="M 310 46 V 716" stroke-dasharray="4 8" />
+        <path
+            d={`M 69 128 H 93 M 81 116 V 140 M 527 128 H 551 M 539 116 V 140 M 298 ${jacketBottom + 49} H 322 M 310 ${jacketBottom + 37} V ${jacketBottom + 61}`}
+        />
+    </g>
+
+    <!-- Back suspension rods and the central services are behind the plates. -->
+    <g stroke="var(--metal-line)" stroke-width="0.8">
+        {[198, 422].map((x) => (
+            <g>
+                <rect x={x - 3} y="132" width="6" height="282" fill={ref("rod")} />
+                {[179, 269, 361].map((y) => (
+                    <rect
+                        x={x - 5}
+                        y={y}
+                        width="10"
+                        height="12"
+                        rx="1.5"
+                        fill={ref("edge")}
+                    />
+                ))}
+            </g>
+        ))}
+        {[242, 378].map((x) => (
+            <g>
+                <rect x={x - 2.5} y="412" width="5" height="161" fill={ref("rod")} />
+                {[450, 533].map((y) => (
+                    <rect
+                        x={x - 4.5}
+                        y={y}
+                        width="9"
+                        height="9"
+                        rx="1"
+                        fill={ref("edge")}
+                    />
+                ))}
+            </g>
+        ))}
+        <path
+            d="M 290 136 V 358 Q 290 381 310 381 H 329 V 543"
+            stroke="var(--metal-side)"
+            stroke-width="16"
+        />
+        <path
+            d="M 287 136 V 358 Q 287 385 310 385 H 326 V 543"
+            stroke="var(--metal-top)"
+            stroke-width="3"
+        />
+        {!compact &&
+            Array.from({ length: 14 }, (_, i) => (
+                <path
+                    d={`M 281 ${156 + i * 9} h 18`}
+                    stroke="var(--metal-line)"
+                    stroke-width="1.4"
+                />
+            ))}
+    </g>
+
+    <!-- The processor package hangs from the mixing chamber plate on a cold finger. -->
+    <g stroke="var(--metal-line)" stroke-width="0.8">
+        <path
+            d={`M ${box.left} ${sample.y} L ${CENTER} ${box.top} L ${box.right} ${sample.y} L ${CENTER} ${box.bottom} Z`}
+            fill={ref("face")}
+        />
+        <path
+            d={`M ${box.left} ${sample.y} V ${sample.y + sample.depth} L ${CENTER} ${box.bottom + sample.depth} V ${box.bottom} Z`}
+            fill="var(--metal-side)"
+        />
+        <path
+            d={`M ${box.right} ${sample.y} V ${sample.y + sample.depth} L ${CENTER} ${box.bottom + sample.depth} V ${box.bottom} Z`}
+            fill={ref("edge")}
+        />
+        <path
+            d={`M ${box.left + 9} ${sample.y + 5} V ${sample.y + 19} L ${CENTER - 8} ${box.bottom + 13} V ${box.bottom - 1} Z`}
+            fill="var(--hole)"
+            stroke="var(--metal-mid)"
+        />
+        <path
+            d={[4, 9, 14]
+                .map(
+                    (k) =>
+                        `M ${CENTER + 8} ${box.bottom + k} L ${box.right - 6} ${sample.y + k + 2}`,
+                )
+                .join(" ")}
+        />
+        <path
+            d={`M ${box.left + 10} ${sample.y + sample.depth + 3} L ${box.left + 21} ${sample.y + sample.depth + 6} M ${box.right - 21} ${sample.y + sample.depth + 6} L ${box.right - 10} ${sample.y + sample.depth + 3}`}
+            stroke="#00b5ad"
+            stroke-width="1.4"
+        />
+    </g>
+    <g stroke="var(--metal-line)" stroke-width="0.7">
+        <rect
+            x={CENTER - 5}
+            y={last.y}
+            width="10"
+            height={sample.y - last.y - 8}
+            fill={ref("rod")}
+        />
+        <ellipse cx={CENTER} cy={sample.y - 8} rx="8" ry="2.4" fill={ref("edge")} />
+    </g>
+
+    {layers.map(({ plate, stage, strokes, feedthroughs, supports }) => (
+        <g>
+            {plate && (
+                <g>
+                    <path
+                        d={edge(plate)}
+                        fill={ref("edge")}
+                        stroke="var(--metal-line)"
+                        stroke-width="0.9"
+                    />
+                    <ellipse
+                        cx={CENTER}
+                        cy={plate.y}
+                        rx={plate.radius}
+                        ry={plate.rise}
+                        fill={ref("face")}
+                        stroke="var(--metal-line)"
+                        stroke-width="0.9"
+                    />
+                    <ellipse
+                        cx={CENTER}
+                        cy={plate.y}
+                        rx={plate.radius - 9}
+                        ry={plate.rise - 4}
+                        stroke="var(--metal-line)"
+                        stroke-width="0.55"
+                        opacity="0.7"
+                    />
+                    {!compact && (
+                        <ellipse
+                            cx={CENTER}
+                            cy={plate.y}
+                            rx={plate.radius - 13}
+                            ry={plate.rise - 6}
+                            stroke="var(--metal-line)"
+                            stroke-width="0.4"
+                            opacity="0.35"
+                        />
+                    )}
+                    <path
+                        d={`M ${CENTER - plate.radius} ${plate.y + plate.thickness - 3} a ${plate.radius} ${plate.rise} 0 0 0 ${plate.radius * 2} 0`}
+                        stroke="var(--metal-top)"
+                        stroke-width="0.75"
+                    />
+                    {bolts(
+                        plate.radius - 20,
+                        plate.rise - 9,
+                        plate.y,
+                        compact ? 8 : 16,
+                    ).map(({ x, y }) => (
+                        <ellipse
+                            cx={x}
+                            cy={y}
+                            rx={stage < 3 ? 2.5 : 2}
+                            ry="1.3"
+                            fill="var(--hole)"
+                            opacity="0.8"
+                        />
+                    ))}
+                    <ellipse
+                        cx={CENTER}
+                        cy={plate.y - 2}
+                        rx="16"
+                        ry="4"
+                        fill="var(--metal-side)"
+                        stroke="var(--metal-line)"
+                        stroke-width="0.65"
+                    />
+                    <path
+                        d={`M ${CENTER - 8} ${plate.y - 1} h 16`}
+                        stroke="var(--metal-mid)"
+                    />
+                </g>
+            )}
+            <g stroke-linecap="round" stroke-linejoin="round">
+                {strokes.map(({ d, color }) => (
+                    <g>
+                        <path d={d} stroke="var(--cable-outline)" stroke-width="3.1" />
+                        <path d={d} stroke={color} stroke-width="1.35" />
+                    </g>
+                ))}
+            </g>
+            {feedthroughs.map(({ x, y, attenuator }) => (
+                <g transform={`translate(${x} ${y})`}>
+                    <ellipse
+                        rx="3"
+                        ry="1.3"
+                        fill="var(--hole)"
+                        stroke="var(--metal-line)"
+                        stroke-width="0.6"
+                    />
+                    {attenuator && (
+                        <g stroke="var(--metal-line)" stroke-width="0.7">
+                            <rect
+                                x="-3.2"
+                                y="-11"
+                                width="6.4"
+                                height="11"
+                                rx="1"
+                                fill={ref("rod")}
+                            />
+                            <path d="M -2.8 -8 h 5.6 M -2.8 -3 h 5.6" />
+                        </g>
+                    )}
+                </g>
+            ))}
+            {supports.map(({ from, to }) => (
+                <g stroke="var(--metal-line)" stroke-width="0.7">
+                    <path
+                        d={`M ${from[0]} ${from[1]} L ${to[0]} ${to[1]}`}
+                        stroke="var(--metal-side)"
+                        stroke-width="5"
+                    />
+                    <path
+                        d={`M ${from[0] - 1} ${from[1]} L ${to[0] - 1} ${to[1]}`}
+                        stroke="var(--metal-top)"
+                        stroke-width="1.6"
+                    />
+                    <rect
+                        x={to[0] - 4}
+                        y={to[1] - 4}
+                        width="8"
+                        height="8"
+                        rx="1"
+                        fill={ref("edge")}
+                    />
+                </g>
+            ))}
+        </g>
+    ))}
+
+    <!-- The room-temperature flange, with individually drawn feedthroughs. -->
+    <path d={edge(flange)} fill={ref("edge")} stroke="var(--metal-line)" />
+    <ellipse
+        cx="310"
+        cy="128"
+        rx="203"
+        ry="44"
+        fill={ref("face")}
+        stroke="var(--metal-line)"
+    />
+    <ellipse
+        cx="310"
+        cy="128"
+        rx="191"
+        ry="37"
+        stroke="var(--metal-line)"
+        stroke-width="0.65"
+    />
+    {bolts(184, 35, 128, compact ? 12 : 24).map(({ x, y }) => (
+        <g>
+            <ellipse cx={x} cy={y} rx="3" ry="1.6" fill="var(--hole)" />
+            <path
+                d={`M ${x - 1.3} ${y} h 2.6`}
+                stroke="var(--metal-mid)"
+                stroke-width="0.6"
+            />
+        </g>
+    ))}
+    <path
+        d="M 107 137 A 203 44 0 0 0 513 137"
+        stroke="var(--metal-top)"
+        stroke-width="0.8"
+    />
+    <g stroke="var(--metal-line)" stroke-width="0.8">
+        {[
+            { x: 265, y: 96, r: 22, h: 41 },
+            { x: 354, y: 111, r: 15, h: 27 },
+        ].map(({ x, y, r, h }) => (
+            <g>
+                <ellipse
+                    cx={x}
+                    cy={y + 3}
+                    rx={r + 6}
+                    ry={(r + 6) * 0.27}
+                    fill={ref("edge")}
+                />
+                <path
+                    d={`M ${x - r} ${y - h} v ${h} a ${r} ${r * 0.27} 0 0 0 ${r * 2} 0 v ${-h} Z`}
+                    fill={ref("rod")}
+                />
+                <ellipse cx={x} cy={y - h} rx={r} ry={r * 0.27} fill={ref("face")} />
+                <ellipse
+                    cx={x}
+                    cy={y - h}
+                    rx={r - 5}
+                    ry={(r - 5) * 0.27}
+                    fill="var(--hole)"
+                />
+                <path
+                    d={`M ${x - r} ${y - h + 7} a ${r} ${r * 0.27} 0 0 0 ${r * 2} 0`}
+                />
+                <path d={`M ${x - r} ${y - 7} a ${r} ${r * 0.27} 0 0 0 ${r * 2} 0`} />
+            </g>
+        ))}
+        {[-2, -1, 0, 1, 2].map((i) => (
+            <g transform={`translate(${310 + i * 20} ${132 + Math.abs(i) * -1.8})`}>
+                <ellipse rx="6.5" ry="2.5" fill={ref("edge")} />
+                <path
+                    d="M -4 0 v -12 a 4 1.6 0 0 1 8 0 v 12 a 4 1.6 0 0 1 -8 0"
+                    fill={ref("rod")}
+                />
+                <ellipse cy="-12" rx="4" ry="1.6" fill="var(--hole)" />
+            </g>
+        ))}
+        <!-- Each line enters through a connector on the flange. -->
+        {feedthroughsAt(flange, 0).map(({ x, y }) => (
+            <g transform={`translate(${x} ${y})`} stroke-width="0.6">
+                <ellipse rx="4" ry="1.6" fill={ref("edge")} />
+                <path
+                    d="M -2.2 0 v -3 a 2.2 0.9 0 0 1 4.4 0 v 3"
+                    fill={ref("rod")}
+                    stroke-width="0.5"
+                />
+                <ellipse cy="-3" rx="2.2" ry="0.9" fill="var(--hole)" stroke="none" />
+            </g>
+        ))}
+    </g>
+</svg>
+
+<style>
+    .cryostat {
+        --metal-top: light-dark(#f4f8fd, #53667c);
+        --metal-mid: light-dark(#dce6f1, #2c3d50);
+        --metal-side: light-dark(#9fb2c7, #172b3d);
+        --metal-line: light-dark(#7d93ad, #788da4);
+        --hole: light-dark(#6a8099, #101d2b);
+        --cable: light-dark(#5b7c9f, #b0c6d9);
+        --cable-outline: light-dark(#ecf2f9, #233345);
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+    }
+
+    .construction {
+        stroke: light-dark(#8093ac, #8295af);
+        opacity: 0.23;
+    }
+</style>

@@ -1,0 +1,487 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Test - C++
+
+on:
+  workflow_call:
+    inputs: &inputs
+      apt_packages:
+        description: Ubuntu packages to install before the build
+        required: false
+        type: string
+        default: ""
+      clang_tidy:
+        description: Whether to lint the targets with clang-tidy
+        required: false
+        type: boolean
+        default: false
+      core_image:
+        description: Core image to test against on Ubuntu, or empty for none
+        required: false
+        type: string
+        default: ""
+      coverage_flag:
+        description:
+          Codecov flag for coverage of the sources in `directories` on Ubuntu, or empty
+          for no coverage
+        required: false
+        type: string
+        default: ""
+      directories:
+        description: Directories clang-format checks, separated by spaces
+        required: false
+        type: string
+        default: ""
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
+      macos:
+        description: Whether to test on macOS
+        required: false
+        type: boolean
+        default: false
+      native_artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names. When set with
+          core_image, Windows starts a native Core from it, or empty to start none
+        required: false
+        type: string
+        default: ""
+      sanitizers:
+        description: Whether to build with the sanitizer configs
+        required: false
+        type: boolean
+        default: true
+      targets:
+        description: Bazel target patterns to test
+        required: true
+        type: string
+      test_flags:
+        description: Extra flags for every bazel test command
+        required: false
+        type: string
+        default: ""
+      test_tags:
+        description: Extra test tag filters, comma separated
+        required: false
+        type: string
+        default: ""
+      ubuntu:
+        description: Whether to test on Ubuntu
+        required: false
+        type: boolean
+        default: true
+      vcan:
+        description: Whether to bring up the vcan0 virtual CAN interface on Ubuntu
+        required: false
+        type: boolean
+        default: false
+      windows:
+        description: Whether to test on Windows
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs: *inputs
+
+# The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
+# pull request skips them. The merge queue runs the Ubuntu tests and, for a Driver
+# change, the Windows Driver tests, and Nightly runs clang-tidy. A release branch has no
+# merge queue, so the fork-release job fails a fork's pull request into one.
+env:
+  BAZEL_REMOTE_CACHE_FLAGS:
+    --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
+    --remote_cache_compression=true
+
+# The test services pull their images from GHCR.
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-build-bot, ubuntu-cpp-bot, windows-build-bot]
+        exclude:
+          - os: ${{ !inputs.macos && 'macos-build-bot' }}
+          - os: ${{ !inputs.ubuntu && 'ubuntu-cpp-bot' }}
+          - os: ${{ !inputs.windows && 'windows-build-bot' }}
+    runs-on: ${{ matrix.os }}
+    # A cold-cache build passes 30 minutes on every OS.
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
+
+      - name: Start Core
+        if: runner.os == 'Linux' && inputs.core_image != ''
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_LISTEN: localhost:9090
+          SYNNAX_VERBOSE: true
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ inputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: >-
+            SYNNAX_LISTEN SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+            SYNNAX_PASSWORD
+
+      - name: Install packages
+        timeout-minutes: 20
+        if: runner.os == 'Linux' && inputs.apt_packages != ''
+        env:
+          PACKAGES: ${{ inputs.apt_packages }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          .github/scripts/apt_install.sh "${packages[@]}"
+
+      # The SocketCAN specs skip without vcan0. MTU 72 carries CAN FD frames, and vcan
+      # takes a new MTU only while it is down.
+      - name: Bring up the virtual CAN interface
+        if: runner.os == 'Linux' && inputs.vcan
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
+
+      - name: Update submodules
+        shell: bash
+        run: .github/scripts/update_submodules.sh
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Set up uv
+        if: runner.os == 'Linux' && inputs.directories != ''
+        uses: ./.github/actions/setup-uv
+
+      - name: Install clang-format
+        if: runner.os == 'Linux' && inputs.directories != ''
+        run: scripts/install_clang_format.sh
+
+      - name: Check formatting
+        if: runner.os == 'Linux' && inputs.directories != ''
+        env:
+          DIRECTORIES: ${{ inputs.directories }}
+        run: |
+          read -ra directories <<< "$DIRECTORIES"
+          for directory in "${directories[@]}"; do
+            scripts/check_clang_format.sh "$directory"
+          done
+
+      - name: Check client includes
+        if: runner.os == 'Linux' && inputs.directories != ''
+        run: python3 scripts/check_client_includes_cpp.py
+
+      # The Core image is only for Linux, so Windows runs a native Core. A bot hosts
+      # several runners, so each runner's Core takes a port from its name, and the specs
+      # read it from SYNNAX_TEST_PORT. The port stays the same across jobs, which keeps
+      # the cached test results.
+      - name: Choose the native Core port
+        if:
+          &native runner.os == 'Windows' && inputs.core_image != '' &&
+          inputs.native_artifact != ''
+        shell: bash
+        run: |
+          sum=$(printf '%s' "$RUNNER_NAME" | cksum | cut -d ' ' -f 1)
+          echo "SYNNAX_TEST_PORT=$((10000 + sum % 30000))" >> "$GITHUB_ENV"
+
+      # The bot keeps its processes between jobs, so a Core that an earlier job on this
+      # runner left running stops first.
+      - name: Stop the native Core
+        if: *native
+        shell: powershell
+        run: &stop-native |
+          Get-Process synnax -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -like "$env:RUNNER_TEMP\native\*" } |
+            Stop-Process -Force
+
+      - name: Start the native Core
+        if: *native
+        uses: ./.github/actions/start-native
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          artifact: ${{ inputs.native_artifact }}
+          core: true
+          port: ${{ env.SYNNAX_TEST_PORT }}
+
+      # A test tagged requires-core needs the external tag, unless its job passes
+      # --nocache_test_results as the C++ client job does. The Core is not in the test's
+      # cache key, so without either Bazel serves a stale result after a Core change.
+      - name: Choose the test tags
+        id: tags
+        shell: bash
+        env:
+          EXTRA: ${{ inputs.test_tags }}
+          CORE:
+            ${{ runner.os == 'Linux' && inputs.core_image != '' || runner.os ==
+            'Windows' && inputs.core_image != '' && inputs.native_artifact != '' }}
+        run: |
+          tags=()
+          if [ "$RUNNER_OS" = macOS ]; then tags+=(-no-asan); fi
+          if [ "$CORE" = false ]; then tags+=(-requires-core); fi
+          if [ -n "$EXTRA" ]; then tags+=("$EXTRA"); fi
+          IFS=,
+          echo "flag=${tags[*]:+--test_tag_filters=${tags[*]}}" >> "$GITHUB_OUTPUT"
+
+      # On cancel, the runner signals only the step's shell, so each Bazel step execs
+      # Bazel. Otherwise the command outlives the job and the next job's Bazel fails.
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          # The HTTP/2 client in Go stalls Bazelisk downloads on the Mac build bots.
+          GODEBUG: http2client=0
+          TARGETS: ${{ inputs.targets }}
+          TAG_FLAG: ${{ steps.tags.outputs.flag }}
+          TEST_FLAGS: ${{ inputs.test_flags }}
+        run: |
+          read -ra args <<< "$TARGETS $TAG_FLAG $TEST_FLAGS"
+          exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
+            --test_output=errors "${args[@]}"
+
+      # The Ubuntu C++ bots swap only in RAM. A sanitized compile takes up to 3.5 GB and
+      # the Bazel server up to 4 GB, so the job count comes from the memory free at the
+      # start, up to four.
+      - name: Test (Ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          COVERAGE_FLAG: ${{ inputs.coverage_flag }}
+          DIRECTORIES: ${{ inputs.directories }}
+          TARGETS: ${{ inputs.targets }}
+          TAG_FLAG: ${{ steps.tags.outputs.flag }}
+          TEST_FLAGS: ${{ inputs.test_flags }}
+        run: |
+          lsan="$GITHUB_WORKSPACE/scripts/sanitizers/lsan_suppressions.txt"
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
+          verb="test"
+          if [ -n "$COVERAGE_FLAG" ]; then
+            verb=coverage
+            read -ra directories <<< "$DIRECTORIES"
+            filter=$(printf '^//%s[/:],' "${directories[@]}")
+            args+=(--combined_report=lcov --instrument_test_targets \
+              "--instrumentation_filter=${filter%,}")
+          fi
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 4096) / 3584))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} Bazel jobs"
+          exec bazel "$verb" --jobs="$jobs" \
+            ${{ inputs.sanitizers && '--config=asan-leak' || '' }} --test_output=errors \
+            --test_env=LSAN_OPTIONS=suppressions="$lsan" "${args[@]}"
+
+      # GCC counts the exception edge of every call as a branch, so Codecov marks most
+      # lines partial. Report line coverage only, as Go does.
+      - name: Strip branch coverage
+        if: runner.os == 'Linux' && inputs.coverage_flag != ''
+        run: |
+          grep -v '^BR[DFH]' bazel-out/_coverage/_coverage_report.dat \
+            > "$RUNNER_TEMP/coverage.lcov"
+
+      - name: Upload coverage
+        if: runner.os == 'Linux' && inputs.coverage_flag != ''
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: ${{ runner.temp }}/coverage.lcov
+          flags: ${{ inputs.coverage_flag }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          TARGETS: ${{ inputs.targets }}
+          TAG_FLAG: ${{ steps.tags.outputs.flag }}
+          TEST_FLAGS: ${{ inputs.test_flags }}
+        run: |
+          export MSYS_NO_PATHCONV=1
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
+          scripts/run_bazel.sh test --test_output=errors "${args[@]}"
+
+      # Defender once removed a test program that Bazel had just linked. These events name
+      # the threat and the file. The runners of one bot share the log, so an event can
+      # come from another job.
+      - name: Show Defender detections
+        if: failure() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $filter = @{
+            LogName = 'Microsoft-Windows-Windows Defender/Operational'
+            Id = 1006, 1007, 1008, 1015, 1116, 1117, 1118, 1119
+            StartTime = (Get-Date).AddHours(-3)
+          }
+          # Get-WinEvent errors when no event matches, which is a valid answer here.
+          try {
+            Get-WinEvent -FilterHashtable $filter -ErrorAction Stop |
+              Format-List TimeCreated, Id, Message
+          } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+              Write-Host 'Defender detected nothing in the last 3 hours.'
+            } else {
+              Write-Host "Could not read the Defender log: $_"
+            }
+          }
+
+      - name: Show the native Core log
+        if: failure() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: bash
+        run: tail -n +1 "$RUNNER_TEMP/core.log" || true
+
+      - name: Stop the native Core after the tests
+        if: always() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: powershell
+        run: *stop-native
+
+      - name: Clean build caches (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: integration/scripts/CleanBuildCaches.ps1 -MinFreeGB 30
+
+      - name: Stop the services
+        if: always() && runner.os == 'Linux'
+        run: docker rm --force synnax 2> /dev/null || true
+
+  # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
+  # input changed on main after the pull request branched. Both lint only the targets
+  # that own a changed file. Every other event, such as Nightly, lints all the targets.
+  lint:
+    name: Lint
+    if:
+      inputs.clang_tidy && (github.event_name != 'merge_group' ||
+      inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-cpp-bot
+    # Nightly can lint every file with a cold cache, which passes 60 minutes.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Clean build caches
+        run: integration/scripts/clean_build_caches.sh 25
+
+      - name: Install packages
+        timeout-minutes: 20
+        if: inputs.apt_packages != ''
+        env:
+          PACKAGES: ${{ inputs.apt_packages }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          .github/scripts/apt_install.sh "${packages[@]}"
+
+      - name: Update submodules
+        shell: bash
+        run: .github/scripts/update_submodules.sh
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      # The first parent is the base of a pull request, or the group ahead of a merge
+      # group.
+      - name: Choose the targets
+        id: targets
+        env:
+          CHANGED_ONLY:
+            ${{ github.event_name == 'pull_request' || github.event_name ==
+            'merge_group' }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          file="$RUNNER_TEMP/lint_targets"
+          if [ "$CHANGED_ONLY" = true ]; then
+            python3 .github/scripts/cpp_lint_targets.py "$(git rev-parse HEAD^1)" \
+              "${targets[@]}" > "$file"
+          else
+            printf '%s\n' "${targets[@]}" > "$file"
+          fi
+          echo "Targets to lint:"
+          cat "$file"
+          if [ -s "$file" ]; then echo "lint=true" >> "$GITHUB_OUTPUT"; fi
+
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
+      # swap only in RAM and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four, one for each vCPU. Without the
+      # skip flag, a named target that does not build on Linux fails the build.
+      - name: Lint
+        if: steps.targets.outputs.lint == 'true'
+        run: |
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 1024) / 2700))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
+          if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
+          exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file="$RUNNER_TEMP/lint_targets" "${args[@]}"
+
+  fork-release:
+    name: Fork into a release branch
+    if:
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail on a fork's C++ or Core change into a release branch
+        run: |
+          echo "::error::No run tests a fork's C++ or Core change into a release" \
+            "branch. A maintainer must push the branch to this repository and open" \
+            "the pull request from there."
+          exit 1

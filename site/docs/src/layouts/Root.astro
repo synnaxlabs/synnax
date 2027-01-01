@@ -1,0 +1,147 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import Header from "@/components/layout/Header.astro";
+import Mark from "@/components/platform/Mark.astro";
+import Lightbox from "@synnaxlabs/site-common/media/Lightbox.astro";
+import "@/styles/main.css";
+import Analytics from "@synnaxlabs/site-common/Analytics.astro";
+import { ClientRouter } from "astro:transitions";
+import Footer from "@synnaxlabs/site-common/Footer.astro";
+import Head from "@synnaxlabs/site-common/Head.astro";
+import { sectionOf } from "@/components/nav/tree";
+import { REFERENCE_PAGES } from "@/pages/_nav";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+import { rootOf } from "@/util/version";
+import VersionBanner from "@/components/version/Banner.astro";
+import { VERSION } from "@/version";
+const {
+    frontmatter: { title, heading, description },
+} = Astro.props;
+// Query strings (the ?client= switcher) and trailing slashes must not split a page
+// into duplicates.
+const route = normalizeRoute(Astro.url.pathname);
+const canonicalUrl = new URL(route, Astro.site).href;
+const section = sectionOf(REFERENCE_PAGES, route);
+const cleanTitle = title?.replace(/`/g, "");
+// An overview page has the name of its section, so the section shows once.
+const pageTitle =
+    cleanTitle && section && section !== cleanTitle
+        ? `${cleanTitle} | ${section}`
+        : cleanTitle;
+// The home page names the whole site, so its heading is the full title.
+const fullTitle =
+    route === "/reference" && heading != null
+        ? heading
+        : pageTitle
+          ? `${pageTitle} | Synnax`
+          : "Synnax";
+
+// Pages no version owns live on the root, so other versions link there.
+const root = rootOf(VERSION);
+const FOOTER_COLUMNS = [
+    {
+        title: "Documentation",
+        links: [
+            { label: "Reference", href: "/reference/" },
+            { label: "Channels", href: "/reference/channels" },
+            { label: "Client libraries", href: "/reference/client/quick-start" },
+            { label: "Control", href: "/reference/control" },
+        ],
+    },
+    {
+        title: "Resources",
+        links: [
+            { label: "Blog", href: "https://www.synnaxlabs.com/blog" },
+            { label: "Releases", href: `${root}/releases/` },
+            { label: "Reliability", href: `${root}/reliability/` },
+            { label: "GitHub", href: "https://github.com/synnaxlabs/synnax" },
+        ],
+    },
+    {
+        title: "Company",
+        links: [
+            { label: "About", href: "https://www.synnaxlabs.com/company" },
+            { label: "Contact", href: "https://synnaxlabs.com/#contact" },
+            { label: "Privacy policy", href: `${root}/privacy-policy` },
+            { label: "Terms of service", href: `${root}/terms-of-service` },
+        ],
+    },
+];
+// The root transition takes a name, since Astro numbers an unnamed one by render order,
+// and the order differs between page types.
+---
+
+<html lang="en" class="article-theme" transition:animate="none" transition:name="root">
+    <head>
+        <Head
+            title={fullTitle}
+            description={description}
+            canonical={canonicalUrl}
+            imageAlt={cleanTitle || "Synnax"}
+            unindexed={VERSION != null && VERSION.status !== "latest"}
+        />
+        <link
+            rel="alternate"
+            type="application/rss+xml"
+            title="Synnax blog"
+            href="https://www.synnaxlabs.com/blog/rss.xml"
+        />
+        <ClientRouter />
+        <Mark />
+        <slot name="head" />
+    </head>
+    <body>
+        <Header version={VERSION} transition:persist />
+        <VersionBanner version={VERSION} />
+        <slot name="subheader" />
+        <main>
+            <slot />
+        </main>
+        <Footer home="https://synnaxlabs.com" columns={FOOTER_COLUMNS} />
+        <Lightbox />
+        <Analytics privacy={`${root}/privacy-policy`} />
+    </body>
+    <script>
+        import { choice as clientChoice } from "@/components/client/choice";
+        import { addCodeButtonListeners } from "@synnaxlabs/site-common/code/codeUtil";
+        import { lightbox } from "@synnaxlabs/site-common/media/lightbox";
+        import { playback } from "@synnaxlabs/site-common/media/playback";
+        import { collapse } from "@/components/nav/collapse";
+        import { onThisPage } from "@synnaxlabs/site-common/outline/onThisPage";
+        import { bindHeadingAnchors } from "@synnaxlabs/site-common/util/headingAnchor";
+        import { sidebar } from "@/components/nav/sidebar";
+        import { choice as platformChoice } from "@/components/platform/choice";
+        import { sync } from "@/components/tabs/sync";
+        import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
+        import { startUpdatingIframeHref } from "@/util/iframe";
+
+        sidebar.start();
+        collapse.start();
+        playback.start();
+        lightbox.start();
+        // Before the tabs, so the outline hears the first tab change.
+        onThisPage.start(sync.CHANGE_EVENT);
+        sync.start({
+            client: clientChoice.QUERY,
+            platform: platformChoice.QUERY,
+            context: {},
+        });
+        addCodeButtonListeners();
+        startUpdatingIframeHref();
+        bindHeadingAnchors();
+        startPinningHashTarget();
+        document.addEventListener("astro:after-swap", () => {
+            addCodeButtonListeners();
+            startUpdatingIframeHref();
+            bindHeadingAnchors();
+        });
+    </script>
+</html>

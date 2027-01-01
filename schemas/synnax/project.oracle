@@ -1,0 +1,81 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+
+@cpp output "client/cpp/project"
+@go output  "core/pkg/service/project"
+@py output  "client/py/synnax/project"
+@ts output  "client/ts/src/project"
+
+Key = uuid {
+    @doc value "is a unique identifier for a project, represented as a UUID."
+}
+
+Project struct {
+    key    Key = create {
+        @doc value "is the unique identifier for this project."
+        @key
+    }
+    handle handle.Handle = "" {
+        @doc value     """
+            names the project in files, links, and scripts. It is unique in the Core.
+        """
+        @index sibling
+        @search
+    }
+    name   resource.Name {
+        @doc value     "is a human-readable name for the project."
+        @index sibling
+        @index sorted
+        @search
+    }
+
+    action Create {
+        project Project
+
+        @doc value """
+            replaces the project with the given created state. Emitted by the Core when
+            a project is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @cpp omit
+    @create
+    @doc value     """
+        is a named, persistable container that groups the panels of the Console
+        application.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "project"
+    @retrieve
+}
+
+Where filter Project {
+    key
+    handle
+    name
+
+    @cpp omit
+    @doc value         "is a filter that selects projects."
+    @go request_output "core/pkg/api/project"
+}

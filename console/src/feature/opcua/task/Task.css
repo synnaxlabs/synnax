@@ -1,0 +1,78 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-task-configure--opc_read,
+.console-task-configure--opc_write {
+    .console-channel-list {
+        max-width: 100% !important;
+
+        & .console-channel-name__container {
+            max-width: calc(100% - 10rem);
+        }
+    }
+}
+
+.console-task-configure--opc_write .console-channel-list {
+    flex-grow: 5;
+}
+
+/* An open scale is wide, so the list takes a share of the width and not what it holds,
+   which leaves the browser its place. */
+.console-task-configure--opc_read .console-channel-list {
+    flex-basis: 0;
+    flex-grow: 7;
+
+    /* The name and the node ID fade before the scale leaves the item. */
+    & .console-channel-name__container {
+        min-width: 0;
+    }
+}
+
+.console-opc-task-header,
+.console-opc-browser > .lyra-header {
+    height: 6rem;
+    flex-shrink: 0;
+    flex-grow: 0;
+}
+
+.console-opc-task-empty-text {
+    display: inline-block;
+    max-width: 300px;
+}
+
+.console-opc-task-variable-icon {
+    font-size: 2.5rem;
+    transform: translateY(0.5rem);
+}
+
+/* The width of the stream rate field it replaces, so the row does not move. */
+.console-opc-array-size-field {
+    width: 115px;
+    flex-shrink: 0;
+}
+
+/* A fixed width, so a long node name fades and the fields beside it do not move. */
+.console-opc-time-field {
+    width: 180px;
+    flex-shrink: 0;
+}
+
+/* As tall as the inputs beside it, so the text lines up with theirs. */
+.console-opc-time-field__value {
+    height: var(--pluto-height-medium);
+    min-width: 0;
+}
+
+/* A fixed width, so a long scale name fades and the item keeps its size. */
+.console-opc-channel__scale {
+    width: 22rem;
+    flex-shrink: 0;
+}

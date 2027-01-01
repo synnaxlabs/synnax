@@ -1,0 +1,122 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type breaker, id, observe, sleep, TimeSpan } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
+
+import { DisconnectedError, isConnectionError } from "@/index";
+import {
+  createProxiedTestClient,
+  FAST_RETRY,
+  type ProxiedTestClient,
+  waitForStreamLive,
+} from "@/testutil";
+
+interface ProxiedClient extends ProxiedTestClient {
+  internal: Error[];
+  retries: Error[];
+}
+
+const createProxiedClient = async (
+  retry: breaker.Config = FAST_RETRY,
+): Promise<ProxiedClient> => {
+  const internal: Error[] = [];
+  const retries: Error[] = [];
+  const { proxy, client } = await createProxiedTestClient({
+    retry,
+    onInternalError: (error) => internal.push(error),
+    onRetry: (error) => retries.push(error),
+  });
+  return { proxy, client, internal, retries };
+};
+
+const chainOf = (err: unknown): string => {
+  const parts: string[] = [];
+  let current: unknown = err;
+  while (current instanceof Error) {
+    parts.push(current.message);
+    current = current.cause;
+  }
+  return parts.join(" <- ");
+};
+
+describe("downtime", () => {
+  it("should reconnect to the same cluster after escalated downtime", async () => {
+    const name = `recovered ${id.create()}`;
+    const { proxy, client, internal, retries } = await createProxiedClient();
+    await client.connect();
+    const firstKey = client.connection.status.details.clusterKey;
+    const project = await client.projects.create({ name: `survivor ${id.create()}` });
+    await client.projects.retrieve([project.key]);
+    await proxy.sever();
+    // The default 30s heartbeat cannot notice the outage this fast: reaching
+    // error proves the dropped change stream drove the state machine.
+    await observe.until(
+      client.connection,
+      () => client.connection.status,
+      ({ variant, details }) => variant === "error" && details.reason === "unreachable",
+    );
+    // A cached read never leaves the process, so it survives the outage.
+    const offline = await client.projects.retrieve([project.key]);
+    expect(offline).toHaveLength(1);
+    // A write must reach the cluster, so it short-circuits instead of hanging.
+    await expect(client.projects.create({ name: "unreachable" })).rejects.toThrow(
+      DisconnectedError,
+    );
+    await proxy.restore();
+    const status = await waitForStreamLive(client.connection);
+    expect(status.details.clusterKey).toBe(firstKey);
+    // A fresh write proves the unary path recovered, not just the check loop.
+    const recovered = await client.projects.create({ name });
+    expect(recovered.name).toBe(name);
+    expect(internal.map(chainOf)).toEqual([]);
+    expect(retries).not.toHaveLength(0);
+  });
+
+  it("should classify wire and short-circuit failures alike as connection errors", async () => {
+    const { proxy, client, internal } = await createProxiedClient();
+    await client.connect();
+    await proxy.sever();
+    // Still degraded, so the request reaches the wire and dies there.
+    await expect(client.projects.create({ name: "on-the-wire" })).rejects.toSatisfy(
+      isConnectionError,
+    );
+    await observe.until(
+      client.connection,
+      () => client.connection.status,
+      ({ variant, details }) => variant === "error" && details.reason === "unreachable",
+    );
+    // Escalated, so the connection short circuits before the wire.
+    await expect(client.projects.create({ name: "short-circuited" })).rejects.toSatisfy(
+      isConnectionError,
+    );
+    expect(internal.map(chainOf)).toEqual([]);
+  });
+
+  it("should carry an in-flight request through a brief blip", async () => {
+    const name = `blip ${id.create()}`;
+    // Backoff slow enough that escalation cannot win the race against restore,
+    // so the retrying request must ride through instead of short-circuiting.
+    const { proxy, client, internal } = await createProxiedClient({
+      baseInterval: TimeSpan.milliseconds(250),
+      scale: 1.5,
+    });
+    await client.connect();
+    await proxy.sever();
+    // A create cannot be served from cache, so the breaker must retry it
+    // across the outage and land it once the link returns.
+    const inFlight = client.projects.create({ name });
+    await sleep.sleep(TimeSpan.milliseconds(50));
+    await proxy.restore();
+    const created = await inFlight;
+    expect(created.name).toBe(name);
+    await waitForStreamLive(client.connection);
+    expect(internal.map(chainOf)).toEqual([]);
+  });
+});

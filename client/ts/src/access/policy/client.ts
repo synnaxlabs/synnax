@@ -1,0 +1,184 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
+
+import { createOf, reduceAll } from "@/access/policy/actions";
+import { type Action, scopedActionZ } from "@/access/policy/actions.gen";
+import {
+  type Key,
+  keyZ,
+  type New,
+  type Policy,
+  policyZ,
+  type RetrieveRequest,
+  retrieveRequestZ,
+  retrieveResponseZ,
+  type Where,
+} from "@/access/policy/types.gen";
+import {
+  compareCursors,
+  cursor,
+  type Lines,
+  LIST_FIELDS,
+  matches,
+  retrieveInputZ,
+  serverComputed,
+} from "@/access/policy/where.gen";
+import { actions } from "@/actions";
+import { query } from "@/query";
+import { user } from "@/user";
+import { util } from "@/util";
+
+export const ACTION_CHANNEL_NAME = "sy_policy_action_set";
+export const DELETE_CHANNEL_NAME = "sy_policy_delete";
+
+const retrieveMultiParamsZ = z.union([
+  query.keysRequestZ(keyZ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
+]);
+
+export type RetrieveSingleParams = { key: Key };
+export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
+
+// The roles of a subject live on the subject, so only the Core can check subjects.
+const LINES: Lines = {
+  subjects: null,
+  roles: ({ role }, roles) => roles.includes(role),
+};
+
+const singleCreateParamsZ = policyZ.transform((p) => ({ policies: [p] }));
+export type SingleCreateParams = z.input<typeof singleCreateParamsZ>;
+
+export const multipleCreateParamsZ = policyZ
+  .array()
+  .transform((policies) => ({ policies }));
+
+export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
+export type CreateParams = z.input<typeof createParamsZ>;
+
+const createReqZ = z.object({
+  policies: policyZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
+
+const createResZ = z.object({ policies: policyZ.array() });
+const deleteReqZ = z.object({ keys: keyZ.array() });
+const deleteResZ = z.object({});
+
+export interface ClientConfig {
+  unary: UnaryClient;
+  cache: query.Cache;
+  /** Holds the roles of users, so a role change refetches the policies of a user. */
+  users: user.Client;
+}
+
+/** @returns whether any subjects line of where names the user with the given key. */
+const namesUser = (where: Where | undefined, key: user.Key): boolean =>
+  where != null &&
+  (where.subjects?.some(
+    ({ type, key: k }) => type === user.TYPE_RESOURCE_ID.type && k === key,
+  ) === true ||
+    where.and?.some((w) => namesUser(w, key)) === true ||
+    where.or?.some((w) => namesUser(w, key)) === true ||
+    namesUser(where.not, key));
+
+export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Policy> {
+  private readonly cfg: ClientConfig;
+  private readonly store: query.Table<Key, Policy>;
+  private readonly dispatcher: actions.Controller<Key, Policy, Action>;
+
+  constructor(cfg: ClientConfig) {
+    const { cache } = cfg;
+    const store = cache.createTable<Key, Policy>({
+      name: "policies",
+      fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    // Every write to a policy reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Policy, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      ...actions.cacheHooks(cache),
+      reduce: reduceAll,
+      createOf,
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    super(cache, {
+      name: "policy",
+      table: store,
+      request: {
+        list: { cursor, compare: compareCursors },
+        schema: retrieveMultiParamsZ,
+        fetch: async (req) => await this.execRetrieve(req),
+        matches: (policy, req) => matches(LINES, policy, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
+        triggers: [
+          query.trigger(cfg.users.store, ({ key }, req: RetrieveRequest) =>
+            namesUser(req.where, key) ? "refetch" : null,
+          ),
+        ],
+      },
+    });
+    this.cfg = cfg;
+    this.store = store;
+    this.dispatcher = dispatcher;
+  }
+
+  async create(policy: New, opts?: query.NameOptions): Promise<Policy>;
+  async create(policies: New[], opts?: query.NameOptions): Promise<Policy[]>;
+  async create(
+    policies: CreateParams,
+    opts: query.NameOptions = {},
+  ): Promise<Policy | Policy[]> {
+    const isMany = Array.isArray(policies);
+    // Parsed once so the create holds the keys it generated.
+    const req = zod.parse(createParamsZ, policies, { label: "policy" });
+    const res = await this.dispatcher.create(
+      req.policies.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/access/policy/create",
+          { ...req, dispatchKey, renameIfTaken: opts.renameIfTaken },
+          createReqZ,
+          createResZ,
+        ),
+    );
+    this.store.set(res.policies);
+    return isMany ? res.policies : res.policies[0];
+  }
+
+  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
+      onOptimistic: opts.onOptimistic,
+      commit: async (keys) =>
+        await this.cfg.unary.send(
+          "/access/policy/delete",
+          { keys },
+          deleteReqZ,
+          deleteResZ,
+        ),
+    });
+  }
+
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Policy>> {
+    const res = await this.cfg.unary.send(
+      "/access/policy/retrieve",
+      params,
+      retrieveRequestZ,
+      retrieveResponseZ,
+    );
+    return { records: res.policies, seq: res.seq };
+  }
+}
