@@ -12,8 +12,8 @@
 package formatter
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -281,11 +281,12 @@ func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
 
 	imports := ctx.AllImportStmt()
 	if len(imports) > 0 {
-		sorted := make([]parser.IImportStmtContext, len(imports))
-		copy(sorted, imports)
-		sort.Slice(sorted, func(i, j int) bool {
-			return sorted[i].STRING_LIT().GetText() < sorted[j].STRING_LIT().GetText()
-		})
+		sorted := slices.SortedFunc(
+			slices.Values(imports),
+			func(a, b parser.IImportStmtContext) int {
+				return cmp.Compare(a.STRING_LIT().GetText(), b.STRING_LIT().GetText())
+			},
+		)
 		for _, imp := range sorted {
 			f.formatImport(imp)
 		}

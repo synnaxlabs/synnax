@@ -23,7 +23,7 @@
 
 namespace driver::ethercat::engine {
 /// @brief library info for the packet capture dependency required by SOEM.
-const LibraryInfo PCAP_LIBRARY_INFO = {
+inline const LibraryInfo PCAP_LIBRARY_INFO = {
     "Npcap (packet capture for EtherCAT)",
     "https://npcap.com/#download"
 };

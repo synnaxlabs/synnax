@@ -29,7 +29,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -295,7 +295,7 @@ var _ = Describe("Cesium identity", func() {
 		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
 		old := MustSucceed(pebblev1.Open(filepath.Join(dir, "kv"), &pebblev1.Options{
 			FormatMajorVersion: pebblev1.FormatMostCompatible,
-			Logger:             pebblekv.NewNoopLogger(),
+			Logger:             NewNoopLogger(),
 		}))
 		Expect(old.Close()).To(Succeed())
 		l, closeLayer := MustSucceed2(openOnLog(

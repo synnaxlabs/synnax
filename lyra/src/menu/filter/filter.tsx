@@ -232,7 +232,7 @@ export const useFilter = (): Filter => {
     if (items.length === 0) return;
     e.preventDefault();
     const index = moveIndex(key, items.indexOf(target), items.length, e.repeat);
-    if (index != null) items[index].focus();
+    if (index != null) items[index]?.focus();
   };
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     const surface = ref.current;

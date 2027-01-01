@@ -119,14 +119,14 @@ export const reportConflicts = <C extends Claim>(
 ): void => {
   const indexOf = new Map(channels.map(({ key }, i) => [key, i]));
   const reported = new Set<string>();
-  claims.forEach((list, port) => {
-    if (!conflicts(list)) return;
+  for (const [port, list] of claims) {
+    if (!conflicts(list)) continue;
     const enabled = list.filter((c) => !c.disabled);
-    enabled.forEach((c) => {
+    for (const c of enabled) {
       const i = indexOf.get(c.channel);
-      if (i == null || reported.has(c.channel)) return;
+      if (i == null || reported.has(c.channel)) continue;
       reported.add(c.channel);
       report(["channels", i, field], message(port, c, enabled));
-    });
-  });
+    }
+  }
 };

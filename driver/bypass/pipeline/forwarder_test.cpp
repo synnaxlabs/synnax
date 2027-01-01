@@ -1697,7 +1697,10 @@ TEST(ForwarderTest, SendsOpsInQueueOrderAcrossAReopen) {
     ASSERT_EQ(server->authority_changes->size(), 2);
     EXPECT_EQ(server->authority_changes->at(0).authorities[0], 100);
     EXPECT_EQ(server->authority_changes->at(1).authorities[0], 200);
-    EXPECT_EQ(server->config.authorities, std::vector<x::control::Authority>{100});
+    EXPECT_EQ(
+        server->last_config().authorities,
+        std::vector<x::control::Authority>{100}
+    );
 }
 
 /// @brief it should call on_close once for each Core writer it opens, a failed one
@@ -5117,7 +5120,10 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityOfASpooledBackoff) {
     gate.set_value();
     ASSERT_AWAITED_SAME(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
+    ASSERT_EQ(
+        server->last_config().authorities,
+        (std::vector<x::control::Authority>{100})
+    );
     ASSERT_AWAITED_SAME(server->persisted->size(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->authority_changes->size(), 0);
@@ -11187,7 +11193,10 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringAnOutage) {
         [&] { return same(server->writer_opens.load(), 2); },
         "server->writer_opens.load() == 2"
     ));
-    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{150}));
+    ASSERT_EQ(
+        server->last_config().authorities,
+        (std::vector<x::control::Authority>{150})
+    );
     ASSERT_NIL(forwarder.close());
     std::vector<x::control::Authority> sent;
     for (const auto &auth: server->authority_changes->snapshot())
@@ -11216,7 +11225,10 @@ TEST(ForwarderTest, OpensAtTheAuthorityOfItsQueuedFrames) {
         [&] { return same(server->writer_opens.load(), 2); },
         "server->writer_opens.load() == 2"
     ));
-    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EQ(
+        server->last_config().authorities,
+        (std::vector<x::control::Authority>{200})
+    );
     ASSERT_TRUE(awaited(
         [&] { return same(server->authority_changes->size(), 1); },
         "server->authority_changes->size() == 1"
