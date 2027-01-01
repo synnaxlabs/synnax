@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -254,11 +254,15 @@ func (h hoister) isStep(item parser.IBodyItemContext) (step, known bool) {
 		return true, true
 	}
 	local := decl.LocalVariable()
-	if local == nil || local.Type_() != nil || !parser.InSequence(decl) {
+	if local == nil || local.Type_() != nil {
 		return false, true
 	}
+	// The lines of a body move with the hoists of that body, so the body stays.
 	if local.VariableBody() != nil {
 		return true, true
+	}
+	if !parser.InSequence(decl) {
+		return false, true
 	}
 	name, call := parser.ExpressionCall(local.Expression())
 	switch {
