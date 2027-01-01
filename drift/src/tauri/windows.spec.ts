@@ -10,8 +10,8 @@
 import type { Reducer } from "@reduxjs/toolkit";
 import { deep } from "@synnaxlabs/x";
 import { TauriEvent } from "@tauri-apps/api/event";
-import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import {
@@ -58,6 +58,7 @@ class Shell {
   private listeners: Array<z.infer<typeof listenZ>> = [];
 
   constructor(...windows: string[]) {
+    // No spec clears the mock: a store that still emits would fail without end.
     this.windows = windows;
     mockWindows(MAIN_WINDOW);
     mockIPC((cmd, args) => this.handle(cmd, args));
@@ -121,7 +122,6 @@ describe("windows across starts of the app", () => {
     await expect.poll(() => shell.windows).toEqual([MAIN_WINDOW, "a", "b"]);
     state = store.getState();
   });
-  afterEach(() => clearMocks());
 
   it("should not open a window again that the OS destroyed", async () => {
     shell = new Shell(MAIN_WINDOW);
