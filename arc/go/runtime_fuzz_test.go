@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/metrics"
+	"strings"
 	"testing"
 	gotime "time"
 
@@ -43,12 +44,11 @@ import (
 )
 
 const (
-	// fuzzLoopBudget is small, so a program with an endless loop ends each cycle fast.
+	// fuzzLoopBudget is small, so a program with an endless loop ends its cycle fast.
 	fuzzLoopBudget = 1000
 	// fuzzCycleTimeout is far above the time of a cycle that uses its whole budget.
 	fuzzCycleTimeout = 30 * gotime.Second
-	// fuzzMaxHeap is far above what the limits of strings and series let a program
-	// hold.
+	// fuzzMaxHeap is far above what the limits of strings and series let it hold.
 	fuzzMaxHeap = 2 << 30
 )
 
@@ -78,7 +78,7 @@ func (r *anyChannel) Resolve(_ context.Context, name string) (*symbol.Symbol, er
 	}
 	dt := r.dataType
 	for _, t := range fuzzDataTypes {
-		if len(name) > len(t) && name[len(name)-len(t):] == string(t) {
+		if strings.HasSuffix(name, string(t)) {
 			dt = t
 		}
 	}
