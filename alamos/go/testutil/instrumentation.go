@@ -113,7 +113,9 @@ func newLogger() *alamos.Logger {
 
 func newReports() *alamos.Reporter {
 	ginkgo.GinkgoHelper()
-	return testutil.MustSucceed(alamos.NewReporter())
+	return testutil.MustSucceed(alamos.NewReporter(alamos.ReporterConfig{
+		Filter: func(alamos.Environment, string) bool { return true },
+	}))
 }
 
 // Instrumentation builds Instrumentation from the given config. When tracing is enabled

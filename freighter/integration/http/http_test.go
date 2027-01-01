@@ -58,7 +58,7 @@ var _ = Describe("BindTo", func() {
 			"/unary/emptyResponse",
 		}
 		for _, path := range routes {
-			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req := httptest.NewRequest(http.MethodPost, path, http.NoBody)
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			Expect(rec.Code).ToNot(Equal(http.StatusNotFound), path)

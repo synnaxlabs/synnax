@@ -215,10 +215,11 @@ var _ = Describe("Writer", func() {
 			)).To(BeEmpty())
 			green := MustSucceed(xcolor.Parse("#00ff00"))
 			Expect(retrieve(ctx, n.Key)).To(Equal(color.Named{
-				Key:   n.Key,
-				Name:  "Valve",
-				Light: red,
-				Dark:  &green,
+				Key:    n.Key,
+				Handle: "breaker",
+				Name:   "Valve",
+				Light:  red,
+				Dark:   &green,
 			}))
 		})
 		It("Should refuse a result that is not valid", func(ctx SpecContext) {

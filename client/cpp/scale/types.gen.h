@@ -23,6 +23,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/timestamp.h"
@@ -78,6 +79,9 @@ struct RawReadings {
 struct Scale {
     /// @brief key is the key of the scale.
     Key key;
+    /// @brief handle names the scale in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief name is the name of the scale.
     std::string name;
     /// @brief raw_unit is the unit of the raw readings that the scale takes, such as V.
@@ -117,6 +121,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
 

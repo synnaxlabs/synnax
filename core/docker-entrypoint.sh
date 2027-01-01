@@ -17,6 +17,8 @@ CERTS_DIR=""
 LOG_FILE_PATH=""
 
 i=1
+# POSIX sh has no other way to read argument number $i, and the eval sets arg.
+# shellcheck disable=SC1083,SC2154
 while [ $i -le $# ]; do
     eval arg=\${$i}
     case "$arg" in
@@ -57,6 +59,8 @@ chown -R nonroot:nonroot "$DATA_DIR" "$CERTS_DIR" /home/nonroot/.cache 2> /dev/n
 # The Core writes a log file only when --log-file-path or SYNNAX_LOG_FILE_PATH is set.
 if [ -n "$LOG_FILE_PATH" ]; then
     LOG_DIR=$(dirname "$LOG_FILE_PATH")
+    # Only the log folder itself must be private.
+    # shellcheck disable=SC2174
     mkdir -p -m 700 "$LOG_DIR" 2> /dev/null || true
     chown -R nonroot:nonroot "$LOG_DIR" 2> /dev/null || true
 fi

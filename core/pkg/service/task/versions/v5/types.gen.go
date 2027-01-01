@@ -12,6 +12,7 @@
 package v5
 
 import (
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -21,9 +22,12 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a task.
 type Key = v4.Key
@@ -104,6 +108,8 @@ type ChannelSlot struct {
 type Task struct {
 	// Key is the unique identifier for this task.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the task in files, links, and scripts. It is unique in its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack this task deploys to. Absent for a draft that has not
 	// been assigned a rack; required to start.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
@@ -143,6 +149,8 @@ type Task struct {
 // schema constraints.
 func (t Task) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", t.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	if t.Rack != nil {
 		v.GreaterThanEq("rack", *t.Rack, 1)
 	}

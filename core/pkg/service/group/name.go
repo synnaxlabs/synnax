@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -144,7 +145,7 @@ func (t NamedTable[K, E]) NumberDuplicates(
 ) ([]Rename, error) {
 	entries, err := placedEntries(ctx, tx, t.SiblingOf, func(e E) bool {
 		return slices.Contains(builtins, e.GorpKey())
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -211,16 +212,19 @@ func (t NamedTable[K, E]) heldElsewhere(
 type placedEntry[K gorp.Key] struct {
 	key   K
 	place Sibling
+	order string
 }
 
-// placedEntries returns the stored entries that have a place, in key order: first those
-// that isBuiltin reports, then the others with no project, then those of a project. A
-// nil isBuiltin reports none.
+// placedEntries returns the stored entries that have a place: first those that
+// isBuiltin reports, then the others with no project, then those of a project, each in
+// the order of the text that orderOf returns, then of their keys. A nil isBuiltin
+// reports none, and a nil orderOf orders by key alone.
 func placedEntries[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
 	siblingOf func(E) (Sibling, bool),
 	isBuiltin func(E) bool,
+	orderOf func(E) string,
 ) (placed []placedEntry[K], err error) {
 	stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
 	if err != nil {
@@ -234,6 +238,9 @@ func placedEntries[K gorp.Key, E gorp.Entry[K]](
 			continue
 		}
 		entry := placedEntry[K]{key: e.GorpKey(), place: place}
+		if orderOf != nil {
+			entry.order = orderOf(e)
+		}
 		if isBuiltin != nil && isBuiltin(e) {
 			placed = append(placed, entry)
 		} else if _, isOwned := place.Unowned(); isOwned {
@@ -241,6 +248,11 @@ func placedEntries[K gorp.Key, E gorp.Entry[K]](
 		} else {
 			global = append(global, entry)
 		}
+	}
+	for _, tier := range [][]placedEntry[K]{placed, global, owned} {
+		slices.SortStableFunc(tier, func(a, b placedEntry[K]) int {
+			return strings.Compare(a.order, b.order)
+		})
 	}
 	return slices.Concat(placed, global, owned), nil
 }
