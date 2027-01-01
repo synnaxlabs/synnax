@@ -260,17 +260,18 @@ class LinePlot(ConsoleCase):
         plot.expect_annotations_visible(visible=True)
 
     def test_range_zoom_keeps_selection(self, plot: Plot) -> None:
-        """Test that a zoom to a range keeps the selection, which marks the same times
-        in the new view."""
+        """Test that a zoom to a range and back keeps the selection."""
         self.log("Testing a range zoom keeps the selection")
 
-        plot.select_region()
-        plot.expect_menu_option("Create range from selection")
+        center = plot.select_region()
+        plot.expect_menu_option("Create range from selection", at=center)
         plot.click_range()
         plot.expect_paused()
-        plot.expect_menu_option("Create range from selection")
+        # The range spans days, so the box is now too thin for a right click to hit.
+        plot.expect_selection_shown()
         plot.click_range()
         plot.expect_paused(paused=False)
+        plot.expect_menu_option("Create range from selection", at=center)
 
     def test_click_range_to_zoom(self, plot: Plot) -> None:
         """Test that a click on a range pauses the plot and a second click resumes."""

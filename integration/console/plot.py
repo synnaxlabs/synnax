@@ -375,9 +375,21 @@ class Plot(ConsolePage):
         """Assert the plot shows no breaks toggle."""
         expect(self.get_breaks_toggle()).to_have_count(0, timeout=timeout)
 
-    def _open_menu(self) -> None:
-        """Open the plot menu over the left quarter of the plot, clear of the seam
-        between two ranges of equal length."""
+    def expect_selection_shown(self, *, timeout: int = 5000) -> None:
+        """Assert the plot shows a selection box."""
+        selection = self.pane_locator.locator(".pluto-viewport-mask__selection")
+        expect(selection).to_be_visible(timeout=timeout)
+
+    def _open_menu(self, *, at: dict[str, float] | None = None) -> None:
+        """Open the plot menu.
+
+        :param at: Where to click, in page pixels. Defaults to the left quarter of the
+            plot, clear of the seam between two ranges of equal length. A click outside
+            the selection box clears the selection.
+        """
+        if at is not None:
+            self.layout.ctx_menu.open_at(at["x"], at["y"])
+            return
         box = self.pane_locator.bounding_box()
         if box is None:
             raise RuntimeError("Could not get plot bounding box")
@@ -387,10 +399,16 @@ class Plot(ConsolePage):
         )
 
     def expect_menu_option(
-        self, option: str, *, offered: bool = True, timeout: int = 5000
+        self,
+        option: str,
+        *,
+        offered: bool = True,
+        at: dict[str, float] | None = None,
+        timeout: int = 5000,
     ) -> None:
-        """Open the plot menu and assert whether it offers an option."""
-        self._open_menu()
+        """Open the plot menu, as _open_menu does, and assert whether it offers an
+        option."""
+        self._open_menu(at=at)
         menu = self.page.get_by_role("menu").first
         items = menu.get_by_role("menuitem").filter(has_text=option)
         expect(items).to_have_count(1 if offered else 0, timeout=timeout)
