@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -260,6 +260,30 @@ describe("wrapForm", () => {
     expect(await stored()).toBe(tsk.name);
     gate.resolve();
     await waitFor(async () => expect(await stored()).toBe(name));
+  });
+
+  it("should save an edit before the edits of its nested forms settle", async () => {
+    const client = createTestClient();
+    const tsk = await createTask(client);
+    const flush = vi.fn(async () => true);
+    const settled = () => new Promise<void>(() => {});
+    const NestedForm: FC = () => {
+      Task.useFlushFirst(flush, settled);
+      return null;
+    };
+    await renderTaskFormTab(createRenderer({ Form: NestedForm }), {
+      client,
+      taskKey: tsk.key,
+    });
+    const input = await waitFor(findNameInput);
+    const name = uniqueName("Renamed Test Task");
+    await act(async () => commitFieldInput(input, name));
+    // The form's client caches the edit before it sends, so another client reads.
+    const other = createTestClient();
+    await waitFor(async () =>
+      expect((await other.tasks.retrieve(tsk.key)).name).toBe(name),
+    );
+    expect(flush).toHaveBeenCalled();
   });
 
   describe("save rule", () => {
@@ -644,6 +668,38 @@ describe("wrapForm", () => {
       await clickDeploy(container);
       // Writing the configured task flushes the nested form again.
       await waitFor(() => expect(order.slice(0, 2)).toEqual(["flush", "configure"]));
+    });
+
+    it("should configure once the edits of its nested forms settle", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
+      const gate = Promise.withResolvers<void>();
+      const settled = vi.fn(async () => await gate.promise);
+      const flush = async () => true;
+      const NestedForm: FC = () => {
+        Task.useFlushFirst(flush, settled);
+        return null;
+      };
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+        async (_client, config) => [config, 0],
+      );
+      const Renderer = createRenderer({
+        Form: NestedForm,
+        deployConfigZ: z.unknown(),
+        onConfigure,
+      });
+      const { container } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await waitFor(() => expect(settled).toHaveBeenCalledOnce());
+      await act(async () => {});
+      expect(onConfigure).not.toHaveBeenCalled();
+      gate.resolve();
+      await waitFor(() => expect(onConfigure).toHaveBeenCalledOnce());
     });
 
     it("should not deploy while a nested form holds an unsent edit", async () => {
