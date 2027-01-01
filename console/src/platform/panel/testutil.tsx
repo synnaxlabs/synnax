@@ -210,6 +210,8 @@ export interface RenderResourceTabParams extends Pick<
   client: Synnax;
   tab: Panel.Tab;
   resource: resource.ID;
+  /** The project of the resource, or a new one for a global resource. */
+  project?: project.Key;
   /** Provides what the tab reads, such as the items of the tree. */
   provider?: FC<PropsWithChildren>;
 }
@@ -229,10 +231,11 @@ export const renderResourceTab = async ({
   client,
   tab: { Name, Content, Guard },
   resource,
+  project: resourceProject,
   provider: Provider = Fragment,
   ...rest
 }: RenderResourceTabParams): Promise<RenderedResourceTab> => {
-  const project = await createPanelProject(owner);
+  const project = resourceProject ?? (await createPanelProject(owner));
   const { panelKey, tabKey } = await createResourceTab(owner, resource, project);
   const { wrapper, store } = await createPanelWrapper({
     client,

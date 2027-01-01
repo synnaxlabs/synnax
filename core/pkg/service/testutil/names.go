@@ -42,11 +42,11 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// NumberDuplicateNames is the method of the service. Nil for a service whose
 	// records had unique names from their first release.
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
+	// SharedNames is true for a service that lets two records have one name.
+	SharedNames bool
 	// AnyName is true for a service whose records do not follow the rule of
 	// resource.Name.
 	AnyName bool
-	// SharedNames is true for a service that lets two records have one name.
-	SharedNames bool
 }
 
 // nameRule is the text of the error of a name that breaks the rule of resource.Name.

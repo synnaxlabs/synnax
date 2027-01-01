@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,9 +9,9 @@
 
 import "@/schematic/edge/common/lines/Lines.css";
 
-import type { schematic } from "@synnaxlabs/client";
+import type { color, schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import type { xy } from "@synnaxlabs/x";
+import type { color as xcolor, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
 import { Fragment, type ReactElement, useId, useSyncExternalStore } from "react";
 
@@ -252,12 +252,15 @@ const sameInput = (a: Input, b: Input): boolean =>
  * double where tubes meet, and draws every other variant with its own path. Where lines
  * cross, the line on top bridges a gap in the line below.
  */
-export const Drawing = (props: DrawingProps): ReactElement => (
-  <Paths {...props} resolve={Color.useResolve()} />
-);
+export const Drawing = (props: DrawingProps): ReactElement => {
+  const refs = props.lines.map((ln) => ln.color);
+  const values = Color.useValues(refs);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
+  return <Paths {...props} resolve={(ref) => colors.get(ref)} />;
+};
 
 interface PathsProps extends DrawingProps {
-  resolve?: ReturnType<typeof Color.useResolve>;
+  resolve?: (ref?: color.Ref) => xcolor.Color | undefined;
 }
 
 // Drag previews draw in the default ink outside the color library.

@@ -59,7 +59,7 @@ var _ = Describe("Resolver.Slots", func() {
 			channelOf(scaled.Base().Key, 0, new(telem.Float32T)),
 		)}))
 		Expect(slots).To(HaveLen(3))
-		Expect(slots[0].Name).To(Equal("dev_temp_cmd"))
+		Expect(slots[0].Default).To(Equal("dev_temp_cmd"))
 		Expect(slots[0].DataType).To(Equal(telem.Float64T))
 		Expect(slots[0].Virtual).To(BeFalse())
 		Expect(slots[0].Exclusive).To(BeFalse())
@@ -75,6 +75,32 @@ var _ = Describe("Resolver.Slots", func() {
 		Expect(slots[1].Virtual).To(BeTrue())
 		Expect(slots[2].DataType).To(Equal(telem.Float32T))
 		Expect(slots[2].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
+	})
+
+	It("Should give the stored name and the default name of a channel", func(
+		ctx SpecContext,
+	) {
+		named := func(field icd.FieldKey, name string) icd.WriteBinding {
+			return icd.WriteBinding{Variant: icd.ChannelWriteBinding{
+				WriteBaseBinding: icd.WriteBaseBinding{Field: field}, Name: name,
+			}}
+		}
+		slots := MustSucceed(resolver.Slots(ctx, db, []write.SlotWrite{slotWrite(
+			named(temp.Base().Key, "engine.fuel.setpoint"),
+			named(mode.Base().Key, "engine.fuel."),
+		)}))
+		Expect(slots).To(HaveExactElements(
+			SatisfyAll(
+				HaveField("Name", "engine.fuel.setpoint"),
+				HaveField("Default", "dev_temp_cmd"),
+			),
+			SatisfyAll(
+				HaveField("Name", "engine.fuel."), HaveField("Default", "dev_mode_cmd"),
+			),
+		))
+		Expect(slots[0].NamePosition).To(Equal(
+			[]string{"targets", "1", "message", "bindings", "0", "name"},
+		))
 	})
 
 	It("Should set each key beside the ones before it, and keep the config", func(

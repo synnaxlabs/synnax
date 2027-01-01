@@ -190,7 +190,7 @@ class Client:
         :param key: The key of the chassis.
         :param name: The new name of the chassis.
         :raises NotFoundError: If no chassis has the key.
-        :raises ValidationError: If the name is empty.
+        :raises ValidationError: If the name is empty or has whitespace at an end.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))

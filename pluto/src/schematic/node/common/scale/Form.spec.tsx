@@ -18,7 +18,6 @@ import { assert, describe, expect, it, vi } from "vitest";
 import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Box } from "@/schematic/node/general/box";
-import { Scale } from "@/schematic/node/general/scale";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createSynnaxWrapper } from "@/testutil";
 
@@ -68,19 +67,6 @@ const swatchColor = (container: HTMLElement, label: string): string => {
 };
 
 describe("scale display fields", () => {
-  it("should show the scale's value and axis unless they are hidden", () => {
-    const { getByRole, getByText } = render(
-      <FormWrapper
-        values={{ ...Node.createConfig({ variant: "scale" }), caretHidden: true }}
-      >
-        <Scale.spec.Form />
-      </FormWrapper>,
-    );
-    fireEvent.click(getByText("Style"));
-    expect(checked(getByRole("checkbox", { name: "Value" }))).toBe(false);
-    expect(checked(getByRole("checkbox", { name: "Scale" }))).toBe(true);
-  });
-
   it("should hide the tank's value and axis unless they are visible", () => {
     const { getByRole } = render(
       <FormWrapper
@@ -176,8 +162,8 @@ const precisionInput = (container: HTMLElement): HTMLInputElement => {
 describe("precision", () => {
   it("should show 2 places when the precision is absent", () => {
     const { container } = render(
-      <FormWrapper values={Node.createConfig({ variant: "scale" })}>
-        <Scale.spec.Form tab="telemetry" onTabChange={vi.fn()} />
+      <FormWrapper values={Node.createConfig({ variant: "tank" })}>
+        <Tank.spec.Form tab="fill" onTabChange={vi.fn()} />
       </FormWrapper>,
     );
     expect(precisionInput(container).value).toBe("2");
@@ -185,10 +171,8 @@ describe("precision", () => {
 
   it("should show an explicit precision of 0", () => {
     const { container } = render(
-      <FormWrapper
-        values={{ ...Node.createConfig({ variant: "scale" }), precision: 0 }}
-      >
-        <Scale.spec.Form tab="telemetry" onTabChange={vi.fn()} />
+      <FormWrapper values={{ ...Node.createConfig({ variant: "tank" }), precision: 0 }}>
+        <Tank.spec.Form tab="fill" onTabChange={vi.fn()} />
       </FormWrapper>,
     );
     expect(precisionInput(container).value).toBe("0");
@@ -198,10 +182,10 @@ describe("precision", () => {
     const onPrecisionChange = vi.fn();
     const { getByText } = render(
       <FormWrapper
-        values={Node.createConfig({ variant: "scale" })}
+        values={Node.createConfig({ variant: "tank" })}
         onPrecisionChange={onPrecisionChange}
       >
-        <Scale.spec.Form tab="telemetry" onTabChange={vi.fn()} />
+        <Tank.spec.Form tab="fill" onTabChange={vi.fn()} />
       </FormWrapper>,
     );
     const input = getByText("Precision")

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -788,6 +788,7 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       channels: this.channels.store,
+      groups: this.groups.store,
       statuses: this.statuses,
       lookUpChannels: async (lookups, project) =>
         await this.channels.lookUp(lookups, { project }),

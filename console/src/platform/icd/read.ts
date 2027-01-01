@@ -12,7 +12,6 @@ import { ICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, payload, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
-import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
 export interface ReadSource {
@@ -210,13 +209,6 @@ export const moveBindings = <B extends { field: icd.FieldKey }>(
     return fits ? [{ ...b, field: is.key }] : [];
   });
 };
-
-/** @returns read with each field that it reads or switched off on a new channel. */
-export const unbindMessage = (read: icd.ReadMessage): icd.ReadMessage => ({
-  ...read,
-  bindings: read.bindings.map(Task.unbindRead),
-  disabledBindings: read.disabledBindings.map(Task.unbindRead),
-});
 
 /**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The

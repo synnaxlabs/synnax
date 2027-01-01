@@ -108,6 +108,18 @@
   and the state at the right edge. The state is that of the named record, and a click
   anywhere on the item opens that record. A task looks as it does in the Tasks toolbar.
   Labeled fields are for facts about the record of the page, such as Details.
+- A section whose change acts on live data, such as Calculation on a channel page, reads
+  as plain text and has an edit mode, so nobody takes typing for a live edit. A pencil
+  in the header opens it. The text stays where it was and becomes an editor. Nothing
+  changes before Save. A calculation has no other place to edit it: no menu, no palette
+  action, and a dialog that only creates.
+- The edit mode ends with Cancel and the filled Save (Cmd+Enter) at the bottom right, as
+  a dialog does. The header then holds no action. Cancel waits while a save is in
+  flight. A refused save keeps the text. Its error shows under the field at fault, or
+  else at the left of the buttons.
+- Each input in the edit mode has its name on its line and its help text under it. These
+  lines have no hover background. The plain text leaves out a field that is not set,
+  such as the primary input of a calculation. The edit mode always shows its input.
 - A section that shows one picture, such as Saved data, SHOULD need no labels: the
   place, the unit, and the words of a fact say what it is. Its main number sits beside
   its title in gray, and "Deletes after 90 days" sits at the right edge of the header.

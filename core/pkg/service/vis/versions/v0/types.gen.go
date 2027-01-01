@@ -17,6 +17,7 @@ import (
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -129,6 +130,56 @@ func (r ReadoutConfig) Validate() error {
 	v.Exec(r.StalenessConfig.Validate)
 	if r.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.TextColor.Validate(), "text_color") })
+	}
+	return v.Error()
+}
+
+// GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
+type GaugeConfig struct {
+	NumericTelemConfig
+	StalenessConfig
+	// Bounds is the range of values along the gauge, in its unit. It can go from high
+	// to low.
+	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
+	// Units is the unit suffix shown with the number.
+	Units string `json:"units" msgpack:"units"`
+	// Redline holds the limits as threshold bands.
+	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
+	// TargetChannel is the channel whose value the target marks, or 0 when there is no
+	// target.
+	TargetChannel channel.Key `json:"target_channel" msgpack:"target_channel"`
+	// BarColor is the color of the bar that fills to the value, a named color or a
+	// fixed color. Absent draws gray, and a transparent color draws no bar.
+	BarColor *servicecolor.Ref `json:"bar_color,omitzero" msgpack:"bar_color,omitempty"`
+	// BarWidth is the thickness of the bar in pixels. Absent takes it from the size.
+	BarWidth *uint16 `json:"bar_width,omitzero" msgpack:"bar_width,omitempty"`
+	// LimitsWidth is the thickness of the limits in pixels when they draw beside the
+	// bar. Absent takes it from the size.
+	LimitsWidth *uint16 `json:"limits_width,omitzero" msgpack:"limits_width,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GaugeConfig) SetDefaults() {
+	g.NumericTelemConfig.SetDefaults()
+	g.StalenessConfig.SetDefaults()
+	g.Bounds.Upper = 100
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GaugeConfig) Validate() error {
+	v := validate.New()
+	if g.BarWidth != nil {
+		v.GreaterThanEq("bar_width", *g.BarWidth, 1)
+	}
+	if g.LimitsWidth != nil {
+		v.GreaterThanEq("limits_width", *g.LimitsWidth, 1)
+	}
+	v.Exec(g.NumericTelemConfig.Validate)
+	v.Exec(g.StalenessConfig.Validate)
+	v.Exec(func() error { return validate.PathedError(g.Bounds.Validate(), "bounds") })
+	if g.BarColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.BarColor.Validate(), "bar_color") })
 	}
 	return v.Error()
 }
