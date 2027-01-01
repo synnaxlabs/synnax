@@ -32,8 +32,8 @@ Each Core must allow an update from another computer:
 - **Its setting** -> **Updates from the Console** is on in
   [Synnax Core Manager](/reference/enterprise/service#update-from-the-console) on the
   computer of the Core. It is off on a new Core.
-- **TLS** -> the connection of your Console and the link both use TLS. Without TLS,
-  `http://localhost` does not count, also on the computer of Central.
+- **TLS** -> the link uses [TLS](/reference/enterprise/tls), and so does your Console.
+  In a browser, open the Console of Central with `https://`, also on its own computer.
 - **Your role** -> you are an Owner on Central. The user of the link has the role
   Managing Core or Owner on the other Core. A link from an earlier release can still
   have the role Engineer, so change it there in **Settings** > **Users**.
