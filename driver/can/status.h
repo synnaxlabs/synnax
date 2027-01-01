@@ -64,7 +64,7 @@ using Report = std::function<void(const synnax::can::bus::Status &status)>;
 
 /// @brief COUNTS_PERIOD is the least time between two reports of a status whose counts
 /// alone change.
-const x::telem::TimeSpan COUNTS_PERIOD = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan COUNTS_PERIOD = x::telem::SECOND;
 /// @brief LOAD_STEP is the least change of the bus load, in percent of the bus time,
 /// that makes a report of its own. The load of a bus changes all the time.
 constexpr int LOAD_STEP = 5;

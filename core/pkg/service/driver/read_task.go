@@ -11,6 +11,7 @@ package driver
 
 import (
 	"context"
+	"sync"
 	"time"
 	"uuid"
 
@@ -175,6 +176,9 @@ func (c ReadTaskConfig) Validate() error {
 type ReadTask struct {
 	*Runner
 	cfg ReadTaskConfig
+	// endRun ends the reads of the current run. open sets it, and a stop never calls it
+	// during open.
+	endRun func()
 }
 
 var _ Task = (*ReadTask)(nil)
@@ -193,6 +197,7 @@ func NewReadTask(cfgs ...ReadTaskConfig) (*ReadTask, error) {
 		Instrumentation: cfg.Instrumentation,
 		Task:            cfg.Task,
 		Open:            t.open,
+		EndRun:          func() { t.endRun() },
 	})
 	if err != nil {
 		return nil, err
@@ -208,19 +213,39 @@ func (t *ReadTask) open(ctx context.Context) (func(context.Context) error, error
 	if t.cfg.Scaler != nil {
 		t.cfg.Scaler.Reset()
 	}
-	return func(ctx context.Context) error { return t.run(ctx, r) }, nil
+	ending := make(chan struct{})
+	t.endRun = func() { close(ending) }
+	return func(ctx context.Context) error { return t.run(ctx, r, ending) }, nil
 }
 
 // errWriterClosed is the error of a run whose writer stops before the run does.
 var errWriterClosed = errors.New("writer closed unexpectedly")
 
-func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
+// run reads frames from r and writes them until ending closes, ctx ends, or a read or a
+// write fails. When ending closes, the writer still writes the last frame and commits.
+func (t *ReadTask) run(
+	ctx context.Context,
+	r Reader,
+	ending <-chan struct{},
+) (err error) {
 	// A failed write cancels readCtx, so that a source that waits for its next frame
-	// does not hide the failure.
+	// does not hide the failure. A stop cancels it too, and leaves ctx live for the
+	// writer.
 	readCtx, fail := context.WithCancelCause(ctx)
-	var w *frameWriter
+	var (
+		w  *frameWriter
+		wg sync.WaitGroup
+	)
+	wg.Go(func() {
+		select {
+		case <-ending:
+			fail(errRunStopped)
+		case <-readCtx.Done():
+		}
+	})
 	defer func() {
 		fail(nil)
+		wg.Wait()
 		if w != nil {
 			err = errors.Combine(w.close(), err)
 		}
@@ -231,28 +256,41 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-ending:
+			return nil
 		default:
 			return context.Cause(readCtx)
 		}
 	}
-	brk, err := breaker.NewBreaker(t.cfg.Breaker)
-	if err != nil {
+	if w, err = t.openWriter(ctx, fail); err != nil {
 		return err
 	}
-	if w, err = t.openWriter(ctx, fail); err != nil {
+	return t.copy(readCtx, r, w, stopped)
+}
+
+// copy writes each frame of r to w until ctx ends or a read or a write fails. stopped
+// returns the result of a run whose ctx ended.
+func (t *ReadTask) copy(
+	ctx context.Context,
+	r Reader,
+	w *frameWriter,
+	stopped func() error,
+) error {
+	brk, err := breaker.NewBreaker(t.cfg.Breaker)
+	if err != nil {
 		return err
 	}
 	r.Start(w.clocks)
 	t.showScaling(ctx)
 	for {
-		b, err := r.Read(readCtx)
-		if b.Empty() && readCtx.Err() != nil {
+		b, err := r.Read(ctx)
+		if b.Empty() && ctx.Err() != nil {
 			return stopped()
 		}
 		if errors.Is(err, ErrTemporary) {
 			t.Report(ctx, "Failed to read data", err)
-			if !brk.Wait(readCtx) {
-				if readCtx.Err() != nil {
+			if !brk.Wait(ctx) {
+				if ctx.Err() != nil {
 					return stopped()
 				}
 				return err
@@ -286,13 +324,12 @@ type frameWriter struct {
 	cancel   context.CancelFunc
 }
 
-// openWriter opens a writer that calls fail with its first error.
+// openWriter opens a writer that calls fail with its first error. The writer runs until
+// it closes. When ctx ends first, it drops the frames that it has not written.
 func (t *ReadTask) openWriter(
 	ctx context.Context,
 	fail context.CancelCauseFunc,
 ) (*frameWriter, error) {
-	// A stop cancels ctx, but the writer must still write its last frames and commit.
-	ctx = context.WithoutCancel(ctx)
 	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   t.cfg.Task.Name,
@@ -312,8 +349,10 @@ func (t *ReadTask) openWriter(
 	)
 	sw.InFrom(requests)
 	sw.OutTo(responses)
-	// The writer runs apart from ctx. Closing the requests stops it.
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(t.cfg.Instrumentation))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(t.cfg.Instrumentation),
+	)
 	sw.Flow(
 		sCtx, confluence.CloseOutputInletsOnExit(), confluence.RecoverWithErrOnPanic(),
 	)

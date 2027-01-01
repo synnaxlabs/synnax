@@ -64,7 +64,9 @@ export const useControlPlacement = (
         lines.subscribeCommit(onChange),
         keepouts.subscribeItems(onChange),
       ];
-      return () => destructors.forEach((u) => u());
+      return () => {
+        for (const u of destructors) u();
+      };
     },
   });
 };

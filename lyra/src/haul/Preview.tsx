@@ -125,7 +125,7 @@ export const Copy = ({ of }: CopyProps): ReactElement => {
   const handleRef = (el: HTMLDivElement | null): void => {
     if (el == null) return;
     const copy = of.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll(OMIT_SELECTOR).forEach((part) => part.remove());
+    for (const part of copy.querySelectorAll(OMIT_SELECTOR)) part.remove();
     Object.assign(copy.style, { margin: "0", transform: "none", opacity: "1" });
     el.replaceChildren(wrapInAncestors(of, copy));
   };

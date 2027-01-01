@@ -117,16 +117,16 @@ const listTags = async (list: List): Promise<Device.BrowseResult<TagNode>> => {
   const { items, truncated } = await list();
   const tags: TagNode[] = [];
   const programs = new Map<string, TagNode[]>();
-  items.forEach((item) => {
+  for (const item of items) {
     if (!item.name.startsWith(PROGRAM_PREFIX)) {
       tags.push(createTag(item.name, item.name, item));
-      return;
+      continue;
     }
     const dot = item.name.indexOf(".");
     const program = item.name.slice(0, dot);
     const tag = createTag(item.name, item.name.slice(dot + 1), item);
     map.getOrInsert(programs, program, () => []).push(tag);
-  });
+  }
   return {
     nodes: [...tags, ...Array.from(programs.keys(), createProgram)],
     children: programs,

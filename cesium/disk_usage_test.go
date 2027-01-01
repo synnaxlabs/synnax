@@ -530,7 +530,7 @@ var _ = Describe("Disk usage", func() {
 		) {
 			var (
 				disk  = &unreadFS{FS: xfs.NewMem()}
-				start = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+				start = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
 				clock = timetestutil.NewClock(start)
 			)
 			watch, head := watchHeads()
