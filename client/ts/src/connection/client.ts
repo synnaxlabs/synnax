@@ -51,7 +51,6 @@ import {
   isStreamRefusal,
   isTLSError,
   LinkError,
-  LinkReleaseError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -276,8 +275,9 @@ export interface ClientParams {
   /** Check cadence while connected. Defaults to 30 seconds. */
   heartbeatInterval?: CrudeTimeSpan;
   /**
-   * Heartbeats between re-probes of a denied change stream. Only a policy
-   * change lifts a denial, and the client cannot hear about one. Defaults to 10.
+   * Heartbeats between re-probes of a denied change stream. The client cannot hear
+   * about a policy change, or about an update of the Core with the link to this one.
+   * Defaults to 10.
    */
   deniedStreamProbeAfter?: number;
   /** Levers on the change stream, pulled when transitions demand it. */
@@ -552,14 +552,11 @@ export class Client implements Handle {
   /**
    * Consumes this check's turn at re-demanding a dark stream, returning whether it gets
    * one. A denied stream probes on a slow cadence: every probe costs an open the
-   * cluster refuses until an administrator changes the caller's policies. A stream
-   * refused for the release of a linked Core gets none: the lifecycle lifts that denial
-   * when the release can have changed.
+   * cluster refuses until an administrator changes the caller's policies, or until two
+   * linked Cores run one release.
    */
   private takeStreamProbe(): boolean {
-    const { streamDenied, error } = this.current.details;
-    if (!streamDenied) return true;
-    if (LinkReleaseError.matches(error)) return false;
+    if (!this.current.details.streamDenied) return true;
     if (this.probeCountdown > 0) {
       this.probeCountdown -= 1;
       return false;

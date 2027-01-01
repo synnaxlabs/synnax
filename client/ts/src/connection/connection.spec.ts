@@ -1895,46 +1895,66 @@ describe("connection", () => {
       await client.close();
     });
 
-    it("should ask for a stream refused for a release only once per release", async () => {
-      const internal: Error[] = [];
-      let checks = 0;
-      let probes = 0;
-      let nodeVersion = "0.63.0";
-      const unary: UnaryClient = {
-        send: vi.fn().mockImplementation(async () => {
-          checks += 1;
-          const nodeTime = TimeStamp.now();
-          return { clusterKey: "test-cluster", nodeVersion, nodeTime, license: "ok" };
-        }),
-        use: vi.fn(),
-      };
-      const client: connection.Client = createClient(unary, {
-        requiresStream: true,
-        deniedStreamProbeAfter: 1,
-        stream: {
-          reset: async () => {},
-          ensure: async () => {
-            probes += 1;
-            if (nodeVersion === "0.64.0") {
-              client.notify({ type: "stream.live" });
-              return;
-            }
-            const error = new LinkReleaseError("Turbines runs 0.63.0");
-            client.notify({ type: "stream.denied", error });
-            throw error;
+    describe("a client whose stream is refused for the release", () => {
+      /** Opens a client whose stream is refused until core.refuses is false. */
+      const openRefused = async (deniedStreamProbeAfter: number) => {
+        const core = { nodeVersion: "0.63.0", refuses: true, checks: 0, probes: 0 };
+        const internal: Error[] = [];
+        const unary: UnaryClient = {
+          send: vi.fn().mockImplementation(async () => {
+            core.checks += 1;
+            const { nodeVersion } = core;
+            const nodeTime = TimeStamp.now();
+            return { clusterKey: "test-cluster", nodeVersion, nodeTime, license: "ok" };
+          }),
+          use: vi.fn(),
+        };
+        const client: connection.Client = createClient(unary, {
+          requiresStream: true,
+          deniedStreamProbeAfter,
+          stream: {
+            reset: async () => {},
+            ensure: async () => {
+              core.probes += 1;
+              if (!core.refuses) {
+                client.notify({ type: "stream.live" });
+                return;
+              }
+              const error = new LinkReleaseError("Turbines runs 0.63.0");
+              client.notify({ type: "stream.denied", error });
+              throw error;
+            },
           },
-        },
-        onInternalError: (error) => internal.push(error),
+          onInternalError: (error) => internal.push(error),
+        });
+        onTestFinished(async () => await client.close());
+        await untilStatus(client, (s) => s.details.streamDenied);
+        return { client, core, internal };
+      };
+
+      it("should ask again at once when the release changes, and not before", async () => {
+        const { client, core, internal } = await openRefused(1_000);
+        const { checks } = core;
+        await expect.poll(() => core.checks - checks, POLL).toBeGreaterThanOrEqual(5);
+        expect(core.probes).toEqual(1);
+        core.refuses = false;
+        core.nodeVersion = "0.64.0";
+        await untilStatus(client, (s) => s.variant === "success");
+        expect(core.probes).toEqual(2);
+        expect(internal).toEqual([]);
       });
-      await untilStatus(client, (s) => s.details.streamDenied);
-      const checksAtDenial = checks;
-      await expect.poll(() => checks - checksAtDenial, POLL).toBeGreaterThanOrEqual(5);
-      expect(probes).toEqual(1);
-      nodeVersion = "0.64.0";
-      await untilStatus(client, (s) => s.variant === "success");
-      expect(probes).toEqual(2);
-      expect(internal).toEqual([]);
-      await client.close();
+
+      it("should go live on a slow try when no check shows a change", async () => {
+        const { client, core, internal } = await openRefused(3);
+        core.refuses = false;
+        const { checks } = core;
+        await untilStatus(client, (s) => s.variant === "success");
+        expect(core.checks - checks).toBeGreaterThanOrEqual(3);
+        expect(client.status.details.streamDenied).toBe(false);
+        expect(client.status.details.error).toBeUndefined();
+        expect(core.probes).toEqual(2);
+        expect(internal).toEqual([]);
+      });
     });
 
     it("should leave a failed login on the stream to the auth status", async () => {
