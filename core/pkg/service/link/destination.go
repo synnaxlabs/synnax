@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(l *Link) {
-			l.Name, l.Status = "", nil
+			l.Handle, l.Name, l.Status = "", "", nil
 			// The user of a link that this Core opens only limits the calls of the
 			// other Core. In an answer, the user is who gets the API key.
 			if d, ok := l.Route.Variant.(DialRoute); ok {
