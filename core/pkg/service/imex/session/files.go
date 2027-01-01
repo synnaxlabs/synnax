@@ -74,6 +74,19 @@ type TreeFile struct {
 	Unnamed []Unnamed
 }
 
+// Content returns the bytes of f on disk, as text. JSON is indented, and ends in a
+// newline. The same record always gives the same content.
+func (f TreeFile) Content() (string, error) {
+	if f.Text != nil {
+		return *f.Text, nil
+	}
+	text, err := encode(f.Envelope)
+	if err != nil {
+		return "", err
+	}
+	return text + "\n", nil
+}
+
 // Unnamed is a link that a file leaves out, since no path names its record alone.
 type Unnamed struct {
 	// Record is the record that holds the link.
@@ -82,6 +95,9 @@ type Unnamed struct {
 	Path []string
 	// Target is the record that the link names.
 	Target resource.ID
+	// Name is the name of Target. It is empty when the Core has no such record, and
+	// when the subject cannot retrieve it.
+	Name string
 }
 
 // Tree writes the files of a tree for the records of one project, or for the global
@@ -441,10 +457,13 @@ func (t *Tree) file(
 			}
 			return to, true, nil
 		}
+		target := resource.ID{Type: l.Type, Key: from.Text}
+		name, err := t.recs.shownName(target)
+		if err != nil {
+			return imex.Name{}, false, err
+		}
 		unnamed = append(unnamed, Unnamed{
-			Record: id,
-			Path:   at,
-			Target: resource.ID{Type: l.Type, Key: from.Text},
+			Record: id, Path: at, Target: target, Name: name,
 		})
 		return imex.Name{}, false, nil
 	}); err != nil {

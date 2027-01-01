@@ -827,6 +827,15 @@ func (i ImportApplyParams) Validate() error {
 	return v.Error()
 }
 
+// TreeExportRequest names the units of a tree to export. With none, it exports every
+// unit.
+type TreeExportRequest struct {
+	// Projects are the projects to export, each as one unit.
+	Projects []project.Key `json:"projects" msgpack:"projects"`
+	// Global exports the records that are in no project.
+	Global bool `json:"global" msgpack:"global"`
+}
+
 // UnitFindRequest asks which project the files of a unit belong to.
 type UnitFindRequest struct {
 	// Path is the folder of the unit in the tree, or empty for the Global tier.
@@ -834,6 +843,9 @@ type UnitFindRequest struct {
 	// Projects maps the folder of each project in the tree to the name in its
 	// project.json.
 	Projects map[string]string `json:"projects" msgpack:"projects"`
+	// Pick is the project that a person picked for the files. Absent lets the Core find
+	// it.
+	Pick *project.Key `json:"pick,omitzero" msgpack:"pick,omitempty"`
 }
 
 // UnitFindResponse names the project of a unit and the commit that it last applied.

@@ -2207,14 +2207,20 @@ var _ = Describe("Applier", func() {
 
 	Describe("Find", func() {
 		all := func(project.Key) bool { return true }
+		// unitQuery asks for the project of a tree with one project.
+		unitQuery := func(folder, name string) session.UnitQuery {
+			return session.UnitQuery{
+				Path: folder, Projects: map[string]string{folder: name},
+			}
+		}
 		It("Should find a project by the folder of its last apply", func(
 			ctx SpecContext,
 		) {
 			p := c.createProject(ctx, "Stand 3")
 			applied(ctx, p)
-			found := MustSucceed(applier.Find(ctx, c.db, standFolder, map[string]string{
-				standFolder: "Renamed in the files",
-			}, all))
+			found := MustSucceed(applier.Find(
+				ctx, c.db, unitQuery(standFolder, "Renamed in the files"), all,
+			))
 			Expect(found.Project).To(HaveValue(Equal(p.Key)))
 			Expect(found.Commit.Hash).To(Equal(firstCommit))
 		})
@@ -2222,9 +2228,7 @@ var _ = Describe("Applier", func() {
 		It("Should find a project by its name", func(ctx SpecContext) {
 			p := c.createProject(ctx, "Stand 3")
 			found := MustSucceed(
-				applier.Find(ctx, c.db, "projects/a", map[string]string{
-					"projects/a": "Stand 3",
-				}, all),
+				applier.Find(ctx, c.db, unitQuery("projects/a", "Stand 3"), all),
 			)
 			Expect(found).To(Equal(session.FoundUnit{Project: &p.Key}))
 		})
@@ -2236,9 +2240,7 @@ var _ = Describe("Applier", func() {
 			applied(ctx, p)
 			c.createProject(ctx, "Never applied")
 			found := MustSucceed(
-				applier.Find(ctx, c.db, "projects/a", map[string]string{
-					"projects/a": "Stand 4",
-				}, all),
+				applier.Find(ctx, c.db, unitQuery("projects/a", "Stand 4"), all),
 			)
 			Expect(found).To(Equal(session.FoundUnit{Candidates: []project.Key{p.Key}}))
 		})
@@ -2249,12 +2251,27 @@ var _ = Describe("Applier", func() {
 			p := c.createProject(ctx, "Stand 3")
 			applied(ctx, p)
 			named := c.createProject(ctx, "Stand 4")
-			found := MustSucceed(applier.Find(ctx, c.db, standFolder, map[string]string{
-				standFolder: "Stand 4",
-			}, all))
+			found := MustSucceed(applier.Find(
+				ctx, c.db, unitQuery(standFolder, "Stand 4"), all,
+			))
 			Expect(found).To(Equal(session.FoundUnit{
 				Candidates: []project.Key{p.Key, named.Key},
 			}))
+		})
+
+		It("Should return the last commit of the project that a person picks", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			applied(ctx, p)
+			q := unitQuery("projects/a", "Stand 4")
+			q.Pick = &p.Key
+			found := MustSucceed(applier.Find(ctx, c.db, q, all))
+			Expect(found.Project).To(HaveValue(Equal(p.Key)))
+			Expect(found.Candidates).To(BeEmpty())
+			Expect(found.Commit.Hash).To(Equal(firstCommit))
+			Expect(applier.Find(ctx, c.db, q, func(project.Key) bool { return false })).
+				Error().To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should pass over a project with the name whose files are in another folder",
@@ -2262,8 +2279,11 @@ var _ = Describe("Applier", func() {
 				p := c.createProject(ctx, "Stand 3")
 				applied(ctx, p)
 				found := MustSucceed(applier.Find(
-					ctx, c.db, "projects/a", map[string]string{
-						"projects/a": "Stand 3", standFolder: "Stand 4",
+					ctx, c.db, session.UnitQuery{
+						Path: "projects/a",
+						Projects: map[string]string{
+							"projects/a": "Stand 3", standFolder: "Stand 4",
+						},
 					}, all,
 				))
 				Expect(found).To(Equal(session.FoundUnit{}))
@@ -2282,7 +2302,7 @@ var _ = Describe("Applier", func() {
 					})
 				})
 				found := MustSucceed(applier.Find(
-					ctx, c.db, standFolder, map[string]string{standFolder: name}, all,
+					ctx, c.db, unitQuery(standFolder, name), all,
 				))
 				Expect(found).To(want(first.Key, second.Key))
 			},
@@ -2310,21 +2330,24 @@ var _ = Describe("Applier", func() {
 		) {
 			p := c.createProject(ctx, "Stand 3")
 			applied(ctx, p)
-			Expect(applier.Find(ctx, c.db, standFolder, map[string]string{
-				standFolder: "Stand 3",
-			}, func(project.Key) bool { return false })).To(Equal(session.FoundUnit{}))
+			Expect(applier.Find(
+				ctx,
+				c.db,
+				unitQuery(standFolder, "Stand 3"),
+				func(project.Key) bool { return false },
+			)).To(Equal(session.FoundUnit{}))
 		})
 
 		It(
 			"Should return the last commit of the global records",
 			func(ctx SpecContext) {
 				Expect(
-					applier.Find(ctx, c.db, "", nil, all),
+					applier.Find(ctx, c.db, session.UnitQuery{}, all),
 				).To(Equal(session.FoundUnit{}))
 				MustSucceed(apply(ctx, session.Unit{
 					Files: filesOf(ctx, nil), Commit: firstCommit,
 				}, session.UnitOptions{}))
-				found := MustSucceed(applier.Find(ctx, c.db, "", nil, all))
+				found := MustSucceed(applier.Find(ctx, c.db, session.UnitQuery{}, all))
 				Expect(found.Commit.Hash).To(Equal(firstCommit))
 			},
 		)
@@ -2336,7 +2359,9 @@ var _ = Describe("Applier", func() {
 				projects map[string]string,
 				message string,
 			) {
-				Expect(applier.Find(ctx, c.db, "projects/a", projects, all)).
+				Expect(applier.Find(ctx, c.db, session.UnitQuery{
+					Path: "projects/a", Projects: projects,
+				}, all)).
 					Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),

@@ -412,6 +412,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -758,6 +759,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcauth
 svcs

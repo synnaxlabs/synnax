@@ -46,7 +46,7 @@ type records struct {
 	byPlace map[place][]record
 	// matched holds the records that match gave a path, by the type and that path.
 	matched map[place][]record
-	// siblings holds each record of types in the project of the files.
+	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
@@ -81,6 +81,14 @@ func newRecords(
 	}
 }
 
+// in returns the finder of the records that the files of project name, or the global
+// files for the zero ID. It shares the records that r listed.
+func (r *records) in(project resource.ID) *records {
+	c := *r
+	c.project = project
+	return &c
+}
+
 // record is a record with its place in the tree.
 type record struct {
 	resource.Resource
@@ -100,12 +108,14 @@ type place struct {
 	path    string
 }
 
-// sibling is the name of a record of one type in a folder. The zero folder is the place
-// outside every folder.
+// sibling is the name of a record of one type in a folder of project. The zero folder
+// is the place outside every folder, and the zero project the one outside every
+// project.
 type sibling struct {
-	typ    resource.Type
-	folder resource.ID
-	name   string
+	typ     resource.Type
+	project resource.ID
+	folder  resource.ID
+	name    string
 }
 
 // folder returns the folder that holds the record, or the zero ID for none.
@@ -134,7 +144,9 @@ func (r *records) at(
 	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	id, ok = r.siblings[sibling{typ: t, folder: folder, name: name}]
+	id, ok = r.siblings[sibling{
+		typ: t, project: r.project, folder: folder, name: name,
+	}]
 	return id, ok, nil
 }
 
@@ -325,6 +337,20 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	return name, nil
 }
 
+// shownName returns the name of the record id, in a tree or not. It returns an empty
+// name when id names no record, and when readable refuses the record.
+func (r *records) shownName(id resource.ID) (string, error) {
+	found, err := r.resources.Retrieve(r.ctx, r.snap, r.readable, id)
+	if _, denied := errors.AsType[resource.DeniedError](err); denied {
+		return "", nil
+	}
+	// A stored link can hold a key that no record can have.
+	if err = errors.Skip(err, validate.ErrValidation); err != nil || len(found) == 0 {
+		return "", err
+	}
+	return found[0].Name, nil
+}
+
 // findAnywhere returns the one record of type t that name names, as nameAnywhere wrote
 // it. It returns a validation error when name names no record or more than one.
 func (r *records) findAnywhere(
@@ -396,9 +422,9 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
-		if rec.project == r.project {
-			r.siblings[sibling{typ: t, folder: rec.folder(), name: rec.Name}] = rec.ID
-		}
+		r.siblings[sibling{
+			typ: t, project: rec.project, folder: rec.folder(), name: rec.Name,
+		}] = rec.ID
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)

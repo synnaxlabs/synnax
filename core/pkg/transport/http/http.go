@@ -255,6 +255,13 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/impact/import/apply",
 			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
+		ImpactTreeExport: unary[
+			apiimpact.TreeExportRequest,
+			imex.ExportedFiles,
+		](
+			router,
+			"/api/v1/impact/tree/export",
+		),
 		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
 			router,
 			"/api/v1/impact/unit/find",

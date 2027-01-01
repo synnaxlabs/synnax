@@ -607,6 +607,7 @@ var _ = Describe("Project files", func() {
 				Record: panel.ResourceID(p.Key),
 				Path:   []string{"root", "first", "tabs", "0", "resource"},
 				Target: rng,
+				Name:   "Fill 1",
 			}}))
 		})
 
@@ -633,7 +634,11 @@ var _ = Describe("Project files", func() {
 			p.Project = &proj.Key
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
-				HaveField("Target", bench), HaveField("Target", pressure),
+				SatisfyAll(HaveField("Target", bench), HaveField("Name", "Bench")),
+				SatisfyAll(
+					HaveField("Target", pressure),
+					HaveField("Name", "Pressure"),
+				),
 			))
 			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
 			Expect(stored(ctx, p.Key)).To(Equal(p))
@@ -869,6 +874,7 @@ var _ = Describe("Project files", func() {
 				Record: moved.ResourceID(),
 				Path:   []string{"nodes", "0", "config", "page"},
 				Target: bench.ResourceID(),
+				Name:   "Bench",
 			}}))
 			c.apply(ctx, files, proj.ResourceID(), resource.TypeSchematic)
 			Expect(pages(ctx, c, "Overview")).

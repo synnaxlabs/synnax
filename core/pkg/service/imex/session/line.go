@@ -493,9 +493,9 @@ func (w *unitApply) token() (string, error) {
 	return h.Sum(), nil
 }
 
-// encode returns the text of env as a file of a tree holds it.
+// encode returns env as indented JSON, with no newline at the end.
 func encode(env imex.Envelope) (string, error) {
-	encoded, err := json.Marshal(env)
+	encoded, err := json.Marshal(env, json.Deterministic(true))
 	if err != nil {
 		return "", err
 	}
