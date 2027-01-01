@@ -197,6 +197,9 @@ describe("Gauge form", () => {
       const { value } = renderScale();
       type("Length", "240");
       expect(value(scalePath.length)).toBe(240);
+      // The Core refuses a scale with no length.
+      type("Length", "0");
+      expect(value(scalePath.length)).toBe(1);
     });
   });
 

@@ -287,17 +287,23 @@ describe("gauge/aether/Gauge", () => {
       expect(fillsIn(shapes, faint(GREEN))).toHaveLength(0);
     });
 
-    it("should blend a smooth scale with no gaps", () => {
-      const { recorder, draw } = setup({
-        state: { scale: { ...LIMITS, smooth: true } },
-      });
-      draw();
-      const stops = recorder.upper2d.calls.filter(({ op }) => op === "addColorStop");
-      expect(stops.map(({ args }) => args)).toEqual([
-        [0, color.hex(faint(GREEN))],
-        [1, color.hex(faint(RED))],
-      ]);
-    });
+    it.each([
+      ["low to high", { lower: 0, upper: 100 }, [GREEN, RED]],
+      ["high to low", { lower: 100, upper: 0 }, [RED, GREEN]],
+    ])(
+      "should blend a smooth scale from %s with no gaps",
+      (_, bounds, [first, last]) => {
+        const { recorder, draw } = setup({
+          state: { scale: { ...LIMITS, smooth: true }, bounds },
+        });
+        draw();
+        const stops = recorder.upper2d.calls.filter(({ op }) => op === "addColorStop");
+        expect(stops.map(({ args }) => args)).toEqual([
+          [0, color.hex(faint(first))],
+          [1, color.hex(faint(last))],
+        ]);
+      },
+    );
   });
 
   describe("color", () => {

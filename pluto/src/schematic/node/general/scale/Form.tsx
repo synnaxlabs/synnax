@@ -18,6 +18,10 @@ import type { FormProps } from "@/schematic/node/spec";
 import { Gauge as VisGauge } from "@/vis/gauge";
 
 const path = deep.path<schematic.ScaleNodeConfig>();
+const LENGTH_INPUT_PROPS = {
+  ...Form.DIMENSIONS_INPUT_PROPS,
+  bounds: { lower: 1, upper: 2000 },
+};
 
 export const ScaleForm = (props: FormProps): ReactElement => (
   <Gauge.Form {...props}>
@@ -25,7 +29,7 @@ export const ScaleForm = (props: FormProps): ReactElement => (
       path={path.length}
       label="Length"
       padHelpText={false}
-      inputProps={Form.DIMENSIONS_INPUT_PROPS}
+      inputProps={LENGTH_INPUT_PROPS}
     />
     <Form.NegatedSwitchField
       path={path.valueHidden}

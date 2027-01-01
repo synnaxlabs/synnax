@@ -135,8 +135,8 @@ const TICK_COUNT = 5;
 interface Zone extends bounds.Bounds {
   band: color.Band | null;
   nominal: boolean;
-  /** The color at its upper end, on a scale that blends. */
-  to?: color.Color;
+  /** The colors at its lower and upper ends, on a scale that blends. */
+  blend?: [color.Color, color.Color];
 }
 
 /** What a view gives a gauge to lay out. */
@@ -243,11 +243,14 @@ export class Gauge
   private findZones(): Zone[] {
     const { bounds: ends, scale } = this.state;
     const { sorted } = this.internal.bands;
-    const zones: Zone[] = bands.zones(sorted, ends).map((zone, i) => ({
-      ...zone,
-      nominal: !color.isOffNominal(zone.band),
-      to: scale.smooth ? sorted.at(i + 1)?.color : undefined,
-    }));
+    const isFlipped = ends.lower > ends.upper;
+    const zones: Zone[] = bands.zones(sorted, ends).map((zone, i) => {
+      const nominal = !color.isOffNominal(zone.band);
+      const own = zone.band.color;
+      const next = scale.smooth ? sorted.at(i + 1)?.color : undefined;
+      if (next == null) return { ...zone, nominal };
+      return { ...zone, nominal, blend: isFlipped ? [next, own] : [own, next] };
+    });
     const unowned = bands.unownedZone(sorted, ends);
     if (unowned != null) zones.unshift({ ...unowned, band: null, nominal: true });
     return zones.filter(({ lower, upper }) => upper > lower);
@@ -481,12 +484,12 @@ export class Gauge
     const faint = (c: color.Color): color.Color =>
       bands.weaken(b.paint(c, null), gray.l1, bands.ZONE_OPACITY);
     zones.forEach((zone) => {
-      const { band, to } = zone;
-      if (band == null || (to == null && color.opacity(band.color) === 0))
+      const { band, blend } = zone;
+      if (blend != null)
+        this.fillPart(layout, zone, limits, faint(blend[0]), faint(blend[1]));
+      else if (band == null || color.opacity(band.color) === 0)
         this.fillPart(layout, this.parted(zone), limits, gray.l4);
-      else if (to == null)
-        this.fillPart(layout, this.parted(zone), limits, faint(band.color));
-      else this.fillPart(layout, zone, limits, faint(band.color), faint(to));
+      else this.fillPart(layout, this.parted(zone), limits, faint(band.color));
     });
   }
 
