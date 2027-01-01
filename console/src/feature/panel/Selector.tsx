@@ -54,6 +54,7 @@ import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Errors as PlatformErrors } from "@/platform/errors";
+import { Handle } from "@/platform/handle";
 import { Modals } from "@/platform/modals";
 import { View } from "@/platform/view";
 import { Vis } from "@/platform/vis";
@@ -114,7 +115,10 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   return (
     <CMenu.Menu>
       {canUpdate && keys.length === 1 && (
-        <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`tab-${key}`))} />
+        <>
+          <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`tab-${key}`))} />
+          <Handle.ChangeMenuItem id={panel.resourceID(key)} />
+        </>
       )}
       {canUpdate && keys.length === 1 && (
         <Menu.Item itemKey="change-icon" onClick={() => openIconPicker(key)}>

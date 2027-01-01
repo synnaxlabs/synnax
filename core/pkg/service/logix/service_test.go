@@ -481,6 +481,7 @@ var _ = Describe("Service", func() {
 				Position:     []string{"channels", "0", "cmd_channel"},
 				NamePosition: []string{"channels", "0", "name"},
 				Exclusive:    true,
+				Command:      true,
 			}}))
 		})
 

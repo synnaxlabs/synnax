@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"path"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/framework"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -129,7 +129,7 @@ func (g *aliasFileGenerator) GenerateFile(
 	if _, ok := g.pathMap[ctx.OutputPath]; !ok {
 		return "", nil
 	}
-	content, err := renderResolved(
+	content, err := RenderResolved(
 		ctx.OutputPath, ctx.RepoRoot,
 		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
 			return g.render(ctx, aliasOverrides)
@@ -184,11 +184,11 @@ func (g *aliasFileGenerator) render(
 	if len(ad.Types) == 0 {
 		return nil, nil, nil
 	}
-	var buf bytes.Buffer
-	if err := aliasTemplate.Execute(&buf, ad); err != nil {
+	content, err := plugin.Render(aliasTemplate, ad)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), ad.Conflicts(), nil
+	return content, ad.Conflicts(), nil
 }
 
 // buildAliasDecls returns the alias declarations re-exporting d's type from

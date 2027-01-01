@@ -20,6 +20,7 @@ import (
 
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
@@ -31,7 +32,7 @@ var validatePattern0 = regexp.MustCompile("^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
 
 var validatePattern1 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern2 = regexp.MustCompile("[^[:space:]]")
+var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a CAN bus.
 type Key = uuid.UUID
@@ -391,7 +392,7 @@ type Bus struct {
 	// Rack is the key of the rack whose Driver opens the bus.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the bus.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Adapter is the CAN adapter that the Driver opens to reach the bus.
 	Adapter Adapter `json:"adapter" msgpack:"adapter"`
 	// Bitrate is the nominal bitrate of the bus, in bits/s.
@@ -440,7 +441,7 @@ func (b Bus) Validate() error {
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
-		v.Ternary("name", !validatePattern2.MatchString(string(b.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern2.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.GreaterThan("bitrate", b.Bitrate, 0)
 	v.Exec(func() error { return validate.PathedError(b.Adapter.Validate(), "adapter") })

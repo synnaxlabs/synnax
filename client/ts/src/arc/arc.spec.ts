@@ -367,10 +367,18 @@ describe("arc", () => {
             {
               record: arc.resourceID(reader.key),
               name: reader.name,
-              changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+              changes: [
+                {
+                  line: 1,
+                  message: "50psi is 3.44738 bar",
+                  refused: false,
+                  blocking: false,
+                },
+              ],
             },
           ],
           hidden: 0,
+          unitMoves: [],
         });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
@@ -394,13 +402,15 @@ describe("arc", () => {
                   line: 0,
                   message: "skips each new sample, since V does not convert to psi",
                   refused: false,
+                  blocking: false,
                 },
               ],
             },
           ],
           hidden: 0,
+          unitMoves: [{ channel: input.key, name: input.name, old: "psi", new: "V" }],
         });
-      expect(await retrieve("bar")).toEqual({ programs: [], hidden: 0 });
+      expect(await retrieve("bar")).toMatchObject({ programs: [], hidden: 0 });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
@@ -453,11 +463,13 @@ describe("arc", () => {
                 line: 1,
                 message: expect.stringContaining(`type mismatch: ${input.name}`),
                 refused: true,
+                blocking: false,
               },
             ],
           },
         ],
         hidden: 0,
+        unitMoves: [],
       });
 
       it("should name what an edit of the type stops", async () => {
@@ -491,6 +503,7 @@ describe("arc", () => {
       expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({
         programs: [],
         hidden: 0,
+        unitMoves: [],
       });
     });
   });

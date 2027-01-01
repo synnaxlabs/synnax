@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { createResizeObserver } from "@/hooks";
 import { prefersReducedMotion } from "@/util";
 
 /**
@@ -141,7 +142,7 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
   const refresh = (): void => {
     if (!isMoving()) last = measure();
   };
-  const resizes = new ResizeObserver(refresh);
+  const resizes = createResizeObserver(refresh);
   resizes.observe(surface);
   for (const el of last.lines.keys()) resizes.observe(el);
 

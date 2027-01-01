@@ -1,0 +1,127 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/recursion"
+@go marshal
+
+Type struct {
+	name string
+	elem Type?
+}
+
+Tree struct {
+	name     string
+	children Tree[]
+}
+
+Solid struct {
+	value float64
+}
+
+Fill union on type {
+	solid Solid
+}
+
+Ring struct {
+	fill Fill
+}
+
+Shape union on type {
+	ring Ring
+}
+
+Node struct {
+	fill     Fill
+	next     Node?
+	children Node[]
+	by_name  map<string, Node>
+}
+
+Wrap struct {
+	knot Knot
+}
+
+Knot struct {
+	fill Fill
+	wrap Wrap?
+}
+
+Leaf struct {
+	value float64
+}
+
+Child union on type {
+	branch {
+		branch Branch
+	}
+	leaf Leaf
+}
+
+Branch struct {
+	fill     Fill
+	children Child[]
+	first    Child?
+	pair     Child[2]
+}
+
+Expr union on type {
+	add {
+		left  Expr
+		right Expr
+	}
+	literal {
+		value float64
+	}
+}
+
+Term union on type {
+	product {
+		left  Term
+		right Term
+	}
+	filled {
+		fill Fill
+	}
+}
+
+Group struct {
+	children Element[]
+}
+
+Element union on variant {
+	leaf  Leaf
+	group Group
+}
+
+A struct {
+	b B
+}
+
+B struct {
+	c C
+}
+
+C struct {
+	d D
+	e E
+}
+
+D struct {
+	shape Shape
+}
+
+E struct {
+	value int32
+}
+
+Root struct {
+	node Node
+	expr Expr
+	a    A
+}

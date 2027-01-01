@@ -89,7 +89,9 @@ public:
             const auto from = written.find(channel);
             if (from == written.end()) continue;
             settle(to->second, from->second);
-            if (from->second.key == to->second.key) continue;
+            if (from->second.key == to->second.key &&
+                (!to->second.named() || from->second.text == to->second.text))
+                continue;
             auto &series = frame.series->at(i);
             if (!x::unit::measures(series.data_type())) continue;
             auto known = this->steps.find(channel);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// ReportProvider can provide a Report to a Reporter.
+// ReportProvider returns a Report that describes it, such as its config.
 type ReportProvider interface {
 	// Report generates and returns a Report.
 	Report() Report
@@ -45,8 +45,8 @@ func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	return r
 }
 
-// Reporter attaches reports (key-value metadata) to Instrumentation, such as the config
-// of a service.
+// Reporter is the reporter of an Instrumentation. It holds no reports. A part that has
+// a Report implements ReportProvider.
 type Reporter struct{}
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
@@ -59,7 +59,7 @@ func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
 	return &Reporter{}, nil
 }
 
-// Report is key-value metadata that you attach to an Instrumentation. All values must
+// Report is key-value metadata that describes a part of a service. All values must
 // be JSON-serializable. Use snake_case for keys.
 type Report map[string]any
 

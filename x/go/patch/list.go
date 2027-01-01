@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,8 +28,8 @@ type Entry[T any] interface {
 }
 
 // List applies the action at c to a list of entries that paths name by key. It copies
-// the list before it changes, and does nothing when the path goes through a missing
-// entry.
+// the list before it changes. A path through a missing entry does nothing, but an
+// insert through one fails when its value has no key and its guards hold.
 func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if c.Done() {
 		switch c.kind {

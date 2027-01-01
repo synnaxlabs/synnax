@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -324,7 +324,7 @@ var _ = Describe("Text", func() {
 				applied := applyFix(source, fix)
 				Expect(applied).To(Equal(fixed[i]))
 				_, after := analyzeText(ctx, applied)
-				Expect(*after).To(BeEmpty())
+				Expect(after).To(HaveNoDiagnostics())
 			}
 			return found[0]
 		}
@@ -1087,7 +1087,7 @@ var _ = Describe("Text", func() {
 					ctx,
 					"func f(t i64 s) i64 {\nreturn 10 / t\n}",
 				)
-				Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1097,7 +1097,7 @@ var _ = Describe("Text", func() {
 					_, diagnostics := analyzeText(ctx, "func f(t i64 s) {\nx "+
 						declaration+"\n"+write+"\n}")
 					if message == "" {
-						Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						continue
 					}
 					Expect(diagnostics.String()).To(ContainSubstring(message))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,15 +19,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -182,5 +186,48 @@ var _ = Describe("CreateStatus", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(s.Name).To(Equal("status-1"))
 		Expect(s.Variant).To(Equal(status.VariantInfo))
+	})
+})
+
+var _ = Describe("ExpectRateBounded", func() {
+	var db *gorp.DB
+	BeforeEach(func() {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+	})
+	openScan := func(
+		ctx SpecContext,
+		rates func(*kafka.ScanConfig) []*telem.Rate,
+	) *config.Service[kafka.ScanConfig, *kafka.ScanConfig] {
+		GinkgoHelper()
+		return MustOpen(config.OpenService(
+			ctx,
+			config.ServiceConfig[kafka.ScanConfig, *kafka.ScanConfig]{
+				DB:            db,
+				Type:          kafka.ScanTaskType,
+				Ladder:        kafkaversions.ScanConfigLadder,
+				SetEntryKey:   (*kafka.ScanConfig).SetKey,
+				PatchEntry:    (*kafka.ScanConfig).Patch,
+				HashEntry:     (*kafka.ScanConfig).HashContent,
+				ValidateEntry: (*kafka.ScanConfig).Validate,
+				Rates:         rates,
+			},
+		))
+	}
+
+	It("Should pass for a store that bounds its rate", func(ctx SpecContext) {
+		tasktestutil.ExpectRateBounded(ctx, db, openScan(
+			ctx,
+			func(c *kafka.ScanConfig) []*telem.Rate { return []*telem.Rate{&c.Rate} },
+		))
+	})
+
+	It("Should fail for a store that does not lower an older rate", func(
+		ctx SpecContext,
+	) {
+		store := openScan(ctx, nil)
+		Expect(InterceptGomegaFailures(func() {
+			tasktestutil.ExpectRateBounded(ctx, db, store)
+		})).To(ConsistOf(ContainSubstring("to be ==\n    <float64>: 1e+09")))
 	})
 })

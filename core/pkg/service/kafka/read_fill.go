@@ -466,6 +466,7 @@ func (f *filler) write(ctx context.Context, g *missedGroup, rows []row) error {
 		cfg := f.live.writerConfig()
 		cfg.Keys, cfg.TimeGroups = g.Channels, []channel.Keys{g.Channels}
 		cfg.Start, cfg.Mode = rows[0].ts, framer.WriterModePersistOnly
+		cfg.Units, cfg.UnitKeys = task.UnitsOf(f.live.task, cfg.Keys)
 		// A stop lets the write in progress finish.
 		w, err := f.live.factoryCfg.Framer.
 			OpenWriter(context.WithoutCancel(ctx), cfg)

@@ -698,6 +698,35 @@ TEST_F(DrainerTest, DrainsASegmentSpooledBeforeADataTypeChange) {
     ASSERT_NIL(iter.close());
 }
 
+/// @brief it should store a segment in a unit that its channel never had.
+TEST_F(DrainerTest, DrainsASegmentInANewUnit) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto header = this->header(this->cluster);
+    header.unit_keys = {x::unit::NAMED_KEY};
+    header.unit_texts = {{this->data.key, "bar"}};
+    this->write_segment({start}, header);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost().frames, 0);
+    const auto ch = ASSERT_NIL_P(this->client->channels.retrieve(this->data.key));
+    const auto &units = ch.units.value();
+    const auto bar = std::ranges::find_if(units, [](const auto &unit) {
+        return unit.second == "bar";
+    });
+    ASSERT_NE(bar, units.end());
+    auto iter = ASSERT_NIL_P(this->client->telem.open_iterator(
+        synnax::framer::IteratorConfig{
+            .channels = {this->data.key},
+            .bounds = x::telem::TimeRange(start, start + x::telem::SECOND),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND)));
+    ASSERT_EQ(iter.value.size(), 1);
+    EXPECT_EQ(iter.value.series->at(0).unit_key, bar->first);
+    ASSERT_NIL(iter.close());
+}
+
 /// @brief it should store a segment in the unit it was spooled in after a channel edit
 /// changes the unit of its channel.
 TEST_F(DrainerTest, DrainsASegmentSpooledBeforeAUnitChange) {

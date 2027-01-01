@@ -1,0 +1,45 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+
+@go output "core/pkg/service/structs"
+@go marshal
+
+Base struct {
+	port string = ""
+}
+
+Meta struct {
+	name string
+}
+
+Other struct {
+	meta string
+}
+
+Empty struct {}
+
+Child struct extends Base {
+	port  string = "AIN0"
+	label string
+}
+
+Foreign struct extends common.Meta, Empty {
+	d string
+}
+
+Narrowed struct extends Base, Other {
+	-port
+	e string
+}
+
+Grandchild struct extends Child {
+	f int32
+}

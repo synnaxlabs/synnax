@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -36,6 +37,20 @@ type AffectedProgramsRequest struct {
 	Actions []channel.Action `json:"actions" msgpack:"actions"`
 	// Tasks are tasks to deploy, in this order.
 	Tasks []task.Key `json:"tasks" msgpack:"tasks"`
+	// CorrectUnits reports whether the deploy corrects units, as in
+	// provision.Writer.CorrectUnits.
+	CorrectUnits bool `json:"correct_units" msgpack:"correct_units"`
+}
+
+// UnitMove is a channel whose new samples get another unit.
+type UnitMove struct {
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Name is the name of Channel.
+	Name string `json:"name" msgpack:"name"`
+	// Old is the unit of the stored samples.
+	Old string `json:"old" msgpack:"old"`
+	// New is the unit of the new samples.
+	New string `json:"new" msgpack:"new"`
 }
 
 // AffectedProgramsResponse holds the records whose programs a change affects.
@@ -44,6 +59,9 @@ type AffectedProgramsResponse struct {
 	Programs []channel.AffectedProgram `json:"programs" msgpack:"programs"`
 	// Hidden is the number of records that the subject cannot retrieve.
 	Hidden int `json:"hidden" msgpack:"hidden"`
+	// UnitMoves are the channels that the change gives another unit, and that the
+	// subject can retrieve.
+	UnitMoves []UnitMove `json:"unit_moves" msgpack:"unit_moves"`
 }
 
 // named returns the records that r names, or an error wrapping validate.ErrValidation
@@ -66,6 +84,11 @@ func (r AffectedProgramsRequest) named() ([]resource.ID, error) {
 	v.Ternary("arc", kinds != 1, "must name an Arc, a channel, or tasks")
 	v.Ternary(
 		"actions", r.Channel == 0 && len(r.Actions) > 0, "must be empty for no channel",
+	)
+	v.Ternary(
+		"correct_units",
+		r.CorrectUnits && len(r.Tasks) == 0,
+		"must be false for no tasks",
 	)
 	return ids, v.Error()
 }
@@ -102,7 +125,7 @@ func (s *Service) AffectedPrograms(
 			}
 		}
 		if len(req.Tasks) > 0 {
-			changes, err = s.provision.Changes(ctx, snap, req.Tasks)
+			changes, err = s.provision.Changes(ctx, snap, req.Tasks, req.CorrectUnits)
 		} else if req.Channel != 0 {
 			changes, err = s.editOf(ctx, snap, req)
 		}
@@ -125,7 +148,9 @@ func visible(
 	arcs []channel.AffectedProgram,
 	allowed func(resource.ID) bool,
 ) AffectedProgramsResponse {
-	res := AffectedProgramsResponse{Programs: []channel.AffectedProgram{}}
+	res := AffectedProgramsResponse{
+		Programs: []channel.AffectedProgram{}, UnitMoves: []UnitMove{},
+	}
 	for _, a := range arcs {
 		if allowed(a.Record) {
 			res.Programs = append(res.Programs, a)
@@ -156,7 +181,7 @@ func (s *Service) editOf(
 	return channel.Changes{{Prev: ch, Next: next}}, nil
 }
 
-// affectedBy returns the Arcs and the calculations that changes affect.
+// affectedBy returns the Arcs, the calculations, and the tasks that changes affect.
 func (s *Service) affectedBy(
 	ctx context.Context,
 	changes channel.Changes,
@@ -174,8 +199,24 @@ func (s *Service) affectedBy(
 	if err != nil {
 		return AffectedProgramsResponse{}, err
 	}
-	res := visible(arcs, allowed)
+	var tasks []channel.AffectedProgram
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		tasks, err = s.provision.AffectedBy(ctx, snap, changes)
+		return err
+	}); err != nil {
+		return AffectedProgramsResponse{}, err
+	}
+	res := visible(slices.Concat(arcs, tasks), allowed)
 	res.Programs = append(res.Programs, calculations...)
 	res.Hidden += hidden
+	for _, c := range changes {
+		old, next := c.Prev.UnitText(), c.Next.UnitText()
+		if c.Moves() && old != "" && next != "" &&
+			allowed(channel.ResourceID(c.Prev.Key())) {
+			res.UnitMoves = append(res.UnitMoves, UnitMove{
+				Channel: c.Prev.Key(), Name: c.Prev.Name, Old: old, New: next,
+			})
+		}
+	}
 	return res, nil
 }

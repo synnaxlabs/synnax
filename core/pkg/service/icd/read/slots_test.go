@@ -124,6 +124,22 @@ var _ = Describe("Resolver.Slots", func() {
 		Expect(rm).To(Equal(readOf(status, saving(bind(temp, 0), 0), bind(state, 0))))
 	})
 
+	It("Should give the unit of each field, on its raw readings too", func(
+		ctx SpecContext,
+	) {
+		level := jsonField("level", "/level", icd.FloatJSONField{})
+		base := level.Base()
+		base.Units = "bar"
+		level.SetBase(base)
+		tank := jsonMessage("Tank", level, temp)
+		slots := slotsOf(ctx, []icd.Message{tank}, readOf(
+			tank, saving(bind(level, 0), 0), bind(temp, 0),
+		))
+		Expect(lo.Map(slots, func(s config.Slot, _ int) string { return s.Unit })).
+			To(Equal([]string{"bar", "bar", ""}))
+		Expect(slots[1].RawOf).To(BeTrue())
+	})
+
 	DescribeTable("Should take the data type that the binding names",
 		func(ctx SpecContext, b icd.ReadBinding, named, expected telem.DataType) {
 			b.DataType = &named

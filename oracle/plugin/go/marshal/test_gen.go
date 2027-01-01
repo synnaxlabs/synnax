@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,16 +10,15 @@
 package marshal
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
@@ -174,17 +173,17 @@ func renderTestCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse test template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, r.fo); err != nil {
+	content, err := plugin.Render(tmpl, r.fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // importsName reports whether an import in imports binds name.
 func importsName(imports map[string]string, name string) bool {
 	for path, alias := range imports {
-		if alias == name || (alias == "" && filepath.Base(path) == name) {
+		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
 			return true
 		}
 	}
@@ -1563,7 +1562,7 @@ func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 			alias = naming.DeriveVersionedAlias(goPath, b.packageName)
 		}
 	}
-	actualPkg := filepath.Base(importPath)
+	actualPkg := naming.AssumedImportName(importPath)
 	if alias == actualPkg {
 		if _, ok := b.imports[importPath]; !ok {
 			b.imports[importPath] = ""
@@ -1590,7 +1589,7 @@ func (b *testValueBuilder) aliasCollides(importPath, alias string) bool {
 			continue
 		}
 		if existing == "" {
-			existing = filepath.Base(path)
+			existing = naming.AssumedImportName(path)
 		}
 		if existing == alias {
 			return true

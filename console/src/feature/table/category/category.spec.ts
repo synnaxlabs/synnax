@@ -25,9 +25,13 @@ const create = <V extends Table.Cell.Variant>(
 
 const PSI = 1;
 const BAR = 2;
+const CELSIUS = 4;
+const FAHRENHEIT = 5;
 const UNITS = new Map([
   [PSI, "psi"],
   [BAR, "bar"],
+  [CELSIUS, "°C"],
+  [FAHRENHEIT, "°F"],
 ]);
 
 const paste = (
@@ -109,6 +113,22 @@ describe("Category", () => {
       });
     });
 
+    describe("a step", () => {
+      const pasted = (source: Fields<"setpoint">, target: Fields<"setpoint">) =>
+        paste(create("setpoint", source), create("setpoint", target), ["control"]);
+
+      it("should convert to the unit of the target by the ratio alone", () => {
+        expect(
+          pasted({ step: 5, commandChannel: CELSIUS }, { commandChannel: FAHRENHEIT }),
+        ).toMatchObject({ step: 9, units: "" });
+      });
+
+      it("should clear when the source has none", () => {
+        const next = pasted({}, { step: 5 }) as Table.Cell.ConfigOf<"setpoint">;
+        expect(next.step).toBeUndefined();
+      });
+    });
+
     it("should paste a sparkline and keep the channels of the target", () => {
       const base = create("readout").sparkline;
       const source = create("readout", {
@@ -154,11 +174,20 @@ describe("Category", () => {
     });
 
     it("should never change the type or the channels of a control", () => {
-      const source = create("button", { commandChannel: 1, onClickDelay: 500 });
-      const target = create("button", { commandChannel: 2, label: "Open" });
+      const source = create("button", {
+        commandChannel: 1,
+        stateChannel: 3,
+        onClickDelay: 500,
+      });
+      const target = create("button", {
+        commandChannel: 2,
+        stateChannel: 4,
+        label: "Open",
+      });
       expect(paste(source, target, Category.KEYS)).toMatchObject({
         variant: "button",
         commandChannel: 2,
+        stateChannel: 4,
         label: "Open",
         onClickDelay: 500,
       });

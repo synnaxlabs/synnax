@@ -19,8 +19,8 @@ export interface SetParams {
 }
 
 interface UpdateParams extends SetParams {
-  /** Asks before a deploy of the tasks that keeps a program from starting again. */
-  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
+  /** Asks before a deploy that changes what others use. A no resolves to null. */
+  confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
 
 /** @returns whether the task runs, so that only a restart applies the setting. */
@@ -40,9 +40,13 @@ const save = async (
   return t.status?.details.running === true;
 };
 
-const restart = async (client: Synnax, key: task.Key): Promise<void> => {
+const restart = async (
+  client: Synnax,
+  key: task.Key,
+  options: task.ProvisionOptions,
+): Promise<void> => {
   try {
-    await client.tasks.provision(key);
+    await client.tasks.provision(key, [], options);
     await client.tasks.executeCommand({ task: key, type: "start" });
   } catch (e) {
     // The newer command applies the saved setting or stops the task.
@@ -77,13 +81,15 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
       return saved.status === "fulfilled" && saved.value;
     });
     // The check reads the stored configs, so it comes after the saves.
-    const confirmed = running.length > 0 && (await confirmDeploy(client, running));
-    const restarts = confirmed
-      ? await PlatformTask.retrieveRunning(client, running)
-      : [];
-    const results = await Promise.allSettled(
-      restarts.map(async (key) => await restart(client, key)),
-    );
+    const options = running.length > 0 ? await confirmDeploy(client, running) : null;
+    const results =
+      options == null
+        ? []
+        : await Promise.allSettled(
+            (await PlatformTask.retrieveRunning(client, running)).map(
+              async (key) => await restart(client, key, options),
+            ),
+          );
     throwFailures([...saves, ...results]);
     return data;
   },
@@ -91,8 +97,8 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
 
 /**
  * Returns a function that turns data saving on or off for tasks, then restarts the ones
- * that run. It first asks once when the restarts keep a program from starting again,
- * and a no leaves the setting saved. It resolves to false when a task fails.
+ * that run. It first asks once when the restarts change what others use, and a no
+ * leaves the setting saved. It resolves to false when a task fails.
  */
 export const useSet = (): ((params: SetParams) => Promise<boolean>) => {
   const confirmDeploy = PlatformTask.useConfirmDeploy();

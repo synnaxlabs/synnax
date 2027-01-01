@@ -72,7 +72,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
             key={next}
             note={retypeNote(ch.payload.virtual)}
             title="These automations and calculations will not start again until you fix them:"
-            query={{ channel: { key: ch.key, dataType: next } }}
+            edit={{ key: ch.key, dataType: next }}
             label="Change data type"
             saving={variant === "loading"}
             onConfirm={() => update({ key: ch.key, dataType: next })}

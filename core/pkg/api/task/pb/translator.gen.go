@@ -136,8 +136,9 @@ func OrdersFromPB(pbs []*Order) ([]task.Order, error) {
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r task.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
-		SearchTerm:    r.SearchTerm,
-		IncludeStatus: r.IncludeStatus,
+		SearchTerm:          r.SearchTerm,
+		IncludeStatus:       r.IncludeStatus,
+		IncludeChannelSlots: r.IncludeChannelSlots,
 	}
 	if r.Where != nil {
 		var err error
@@ -178,6 +179,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (task.RetrieveRequest, error) {
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
 	r.IncludeStatus = pb.IncludeStatus
+	r.IncludeChannelSlots = pb.IncludeChannelSlots
 	if pb.Where != nil {
 		val, err := taskpb.WhereFromPB(pb.Where)
 		if err != nil {

@@ -269,10 +269,12 @@ These rules hold for every reader and writer:
   gets samples from after the channel lost its unit with key 65535, since a program that
   loaded the channel before cannot know their key, and would drop them.
 - **Wire**: `IteratorRequest` and `StreamerRequest` in `framer.proto` get the units of
-  the reader: a text or a key for each channel, or all as stored. `WriterConfig` gets a
-  map from channel to text, and one to key. The codec sends the unit of a series as it
-  sends its clock: once, and again only when it changes. A client from before this phase
-  refuses a frame that holds a unit.
+  the reader: a text or a key for each channel. Over HTTP, a reader can also ask for all
+  as stored, and the Core answers with the keys. gRPC has neither, because its only
+  client, in C++, names each unit itself. `WriterConfig` gets a map from channel to
+  text, and one to key. The codec sends the unit of a series as it sends its clock:
+  once, and again only when it changes. A client from before this phase refuses a frame
+  that holds a unit.
 
 ```python
 client.read(tr, "ox_tank_pressure")                # all in the channel's unit, bar
@@ -310,19 +312,21 @@ with its own data type.
   changes how its new samples convert. It does not light Redeploy for those, since their
   program stays the same. It leaves out symbols, cells, and axes: each shows its new
   unit itself. A fix back is one more fix, so it also changes a symbol that named the
-  other unit on purpose.
+  other unit on purpose. It lists each output task whose commands now convert in another
+  way, and each one that does not take the unit, for which the Core refuses the change.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
 change of a stored channel while such a writer has it open, as it refuses a delete
 (`core/pkg/distribution/framer/writer/claims.go`). It also refuses it while a task that
 feeds the channel and states no unit runs by its last status, because the Driver of that
-task can be offline. The error names the writer or the task, and the person stops it,
-sets the unit, and starts it. Phase 2 checks the open writers, and phase 7 adds the
-running tasks. A virtual channel stores nothing, and no person can stop the writer of a
-calculated one, so its unit changes at any time. A label has no such limit, because it
-changes no key. Neither has a deploy: until the task restarts, its old writer does send
-the old unit.
+task can be offline. A change to no unit goes on, since it converts no sample. The error
+names the writer or the task, and the person stops it, sets the unit, and starts it.
+Phase 2 checks the open writers, and phase 7 adds the running tasks. A virtual channel
+stores nothing, and no person can stop the writer of a calculated one, so an open writer
+never blocks its unit. A label has no such limit, because it changes no key. Neither has
+a deploy: until the task restarts, its old writer does send the old unit. Besides, a
+channel keeps the unit that a task states (§3.6).
 
 **A calculation**: A new unit on its output says that the calculation now gives that
 unit. When the expression has a unit of its own, such as psi from its inputs, the result
@@ -338,9 +342,9 @@ do not convert to. It also refuses one that gives a calculation of whole numbers
 fraction, since its channel does not hold it, until the expression gives an `f64`.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
-and the channel page offers to label it. From phase 8 on, it makes the list of §3.5 too,
-which lists each output task that states another unit, since its commands had no unit
-before and would now convert.
+and the channel page offers to label it. It makes the list of §3.5 too, which names each
+output task that states another unit, since its commands had no unit before and would
+now convert.
 
 ### 3.5 What happens to the numbers people wrote
 
@@ -382,9 +386,11 @@ named is no such change: it gives the channel its first unit (§3.4).
   a whole number that goes to another unit and back can come out one too low.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
-  change while the config of an output task names the channel and states no unit,
-  whether or not the task runs, and it names the task. It checks this in the transaction
-  of the change.
+  change while the config of an output task names the channel and states no unit that
+  the new one converts to, whether or not the task runs, and it names the task. It
+  refuses a first unit and a label fix too when the task states a unit that they do not
+  convert to. It checks this in the transaction of the change. The Driver skips a
+  command whose unit does not convert, with a warning.
 - **Records that come in later**: A file, a commit of a project, and a copy on a linked
   Core can hold numbers from before the change. An export writes the text of the unit
   that each number is in, and an import writes it into `units` when the channel is in
@@ -416,9 +422,7 @@ named is no such change: it gives the channel its first unit (§3.4).
   that will not compile, because converted whole numbers become an `f64`, and one that
   cuts the fraction of each converted sample until its next deploy. It also names the
   calculation for which the Core refuses the change. The clients read the same list
-  (`/arc/affected-programs`). It uses the check of §3.7, and no dialog opens. `Open:` a
-  rename that also changes the unit, and a check that the list is still current, stay
-  out. Default: out.
+  (`/arc/affected-programs`). It uses the check of §3.7, and no dialog opens.
 - **Access**: The person needs update on the channel and on each record that gets a
   unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
   change and names the record. A label (§3.7) follows the same rule. A writer that names
@@ -432,21 +436,30 @@ named is no such change: it gives the channel its first unit (§3.4).
 
 - **A deploy**: Each input and output states its unit, on its slot beside its data type.
   That is the `scaled_unit` of its scale, else the unit of its sensor type or ICD field,
-  else empty. An empty unit changes nothing, because a person can have labeled the
-  channel by hand. So when a person removes a scale and the input has no unit of its
-  own, such as a Modbus register, the form offers to take the unit off the channel. A
-  script takes it off itself, and the docs say so. A raw channel takes the raw unit,
-  never the one of the slot it copies. PR #14221 brings the slots for LabJack, and the
-  other devices follow it. The form and the task menu ask for the list of §3.5 before
-  the deploy, once for all the tasks of it, and only when a program would not start
-  again. The scaled unit joins the hash of the task config
-  (`core/pkg/service/scale/use.go`), so an edit to it alone shows the task as changed.
-- **A new text on the same scale**: When a deploy changes only the text of the unit, the
-  numbers stay as they were, so the old text was wrong or the sensor is another one. The
-  plan offers both: new samples are in bar, which is the default, or all of them were,
-  which is a label fix. A script gets the default.
+  else empty. The Core works it out each time that it reads the slots, and stores none.
+  An output converts its commands, so a deploy gives a command channel only its first
+  unit, and refuses one whose unit does not convert. Two inputs of one task that write
+  one channel in two units state none. An empty unit changes nothing, because a person
+  can have labeled the channel by hand. So when a person removes a scale and the input
+  has no unit of its own, such as a Modbus register, the form offers to take the unit
+  off the channel. A script takes it off itself, and the docs say so. A raw channel
+  takes the unit of its port, else the raw unit of the scale, and never the scaled one.
+  The form and the task menu ask for the list of §3.5 before the deploy, once for all
+  the tasks of it, and only when a channel gets another unit or the list is not empty.
+  The scaled unit joins the hash of the task config (`core/pkg/service/scale/use.go`),
+  and so does the unit of each channel after its first. So a change of either shows the
+  task as changed, and a first unit or a label fix does not.
+- **Another unit at a deploy**: The sensor is another one, or the old text was wrong.
+  The question before the deploy offers both: new samples are in bar, which is the
+  default, or all of them were, which is a label fix. One choice covers all the channels
+  of the deploy. It goes with the deploy, so the list, the units, and the config are one
+  transaction. A script gets the default, and can fix the label first.
 - **A person**, on the channel page, when no task states one. When a task does, the page
-  names the task, since its next deploy sets the unit again.
+  shows the unit read-only and links to the scale that states it, or to the task when
+  its input does. The Core refuses a change away from the stated unit, from a script
+  too, and names each such task. It still takes a change or a label fix to the stated
+  unit. So one place sets the unit, and the next deploy never undoes an edit. A deploy
+  of another task that writes the channel goes through, and the last deploy decides.
 - **A calculation output** has the unit a person gives it.
 - **Files and copies**: A channel file holds the text of the current unit. A copy to a
   linked Core sends `units` before the data, and reads the numbers as stored.
@@ -459,10 +472,9 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 - **Schematics and tables**: The unit changes in edit mode, in the properties or the
   context menu. In view mode it is plain text. A setpoint follows the same rule, and
   sends its command in the unit that its writer named at its open. When its own unit
-  cannot convert to that one, it shows and sends in that one. Open: a readout in another
-  unit than its channel always shows its unit, also in a cell or beside a sparkline
-  where a narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default
-  it does.
+  cannot convert to that one, it shows and sends in that one. A readout in another unit
+  than its channel always shows its unit, also in a cell or beside a sparkline, where a
+  narrow readout leaves it out (`docs/agents/ux/symbols.md`).
 - **Plots**: A plot has no edit mode, so a person who can edit it clicks the unit on the
   axis.
 - **Two units on one axis**: The lines draw in the axis unit, which starts as the unit

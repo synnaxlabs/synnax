@@ -16,6 +16,7 @@ import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
 import { Retention } from "@/platform/retention";
@@ -181,10 +182,13 @@ export const createTreeItems = (
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(first, rootID)}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(first, rootID)}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <Handle.ChangeMenuItem id={firstID} />
+          </>
         )}
         <Menu.Divider />
         {isSingle && hasUpdatePermission && (

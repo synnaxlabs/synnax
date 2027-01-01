@@ -137,6 +137,15 @@ struct ChannelSlot {
     std::optional<::x::telem::DataType> data_type;
     /// @brief accepts holds the data types that a channel of the slot may have.
     std::vector<::x::telem::DataType> accepts;
+    /// @brief channel is the channel in the slot. Absent when it holds none.
+    std::optional<::synnax::channel::Key> channel;
+    /// @brief unit is the unit that the task gives the samples of the channel in, or
+    /// takes them in. Empty when the task does not know it.
+    std::string unit = "";
+    /// @brief unit_key is the key of unit on the channel, or of the unit that the
+    /// channel has now when unit is empty. Absent when the channel never had the unit,
+    /// or has none.
+    std::optional<::synnax::channel::UnitKey> unit_key;
 
     static ChannelSlot parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -332,6 +341,9 @@ struct Task {
     bool internal = false;
     /// @brief status is the current execution status of the task.
     std::optional<Status> status;
+    /// @brief channel_slots are the places in the config that hold a channel, in deploy
+    /// order. Only a retrieve that asks for them fills them.
+    std::optional<std::vector<ChannelSlot>> channel_slots;
 
     static Task parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -366,6 +378,8 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_status includes the status of each record.
     bool include_status = false;
+    /// @brief include_channel_slots includes the channel_slots of each record.
+    bool include_channel_slots = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve tasks.
@@ -382,6 +396,8 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_status includes the status of each record.
     bool include_status = false;
+    /// @brief include_channel_slots includes the channel_slots of each record.
+    bool include_channel_slots = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -392,6 +408,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
+            .include_channel_slots = options.include_channel_slots,
         };
     }
 

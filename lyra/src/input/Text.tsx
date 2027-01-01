@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -220,9 +220,12 @@ export const Text = ({
   // The mark waits for the next frame. In WebKit its restyle can lay out the scrollbars
   // of an ancestor again, and a resize inside this callback loops the observer.
   const cutFrame = useRef(0);
-  const resizeRef = useResize<HTMLInputElement>((_, el) => {
-    cutFrame.current = requestAnimationFrame(() => measureCut(el));
-  });
+  const resizeRef = useResize<HTMLInputElement>(
+    (_, el) => {
+      cutFrame.current = requestAnimationFrame(() => measureCut(el));
+    },
+    { deferred: true },
+  );
   useLayoutEffect(() => () => cancelAnimationFrame(cutFrame.current), []);
   useLayoutEffect(
     () => measureCut(internalRef.current),

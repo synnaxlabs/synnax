@@ -1,0 +1,107 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/hw"
+
+@go output "core/pkg/service/unions"
+@go marshal
+
+Base struct {
+	key  string
+	port uint8 = 1
+}
+
+Tank struct {
+	width float64
+}
+
+Motor struct {}
+
+Element union on variant extends Base {
+	tank   Tank
+	spare  Tank
+	motor  Motor
+	inline {
+		port  uint8 = 2
+		label string
+		color uint8?
+		any   any
+	}
+	ai_bare {
+		-port
+		units string
+	}
+	empty {}
+}
+
+Transport union on type {
+	plaintext {}
+	tls {
+		cert string {
+			@go marshal omit
+		}
+	}
+}
+
+Node union on variant extends hw.Labeled {
+	valve hw.Valve
+}
+
+Holder struct {
+	element Element
+}
+
+Boxed struct<T> {
+	value T
+}
+
+Bin struct<T?> {
+	value T
+}
+
+Pairs struct {
+	pair Transport[2]
+}
+
+Lax struct {
+	transport Transport?
+}
+
+Bare struct {
+	none Transport[0]
+}
+
+Twice struct {
+	a Tank
+	b Tank
+}
+
+Loose struct {
+	count int32
+	bin   Bin
+}
+
+Config struct {
+	element   Element
+	maybe     Element?
+	elements  Element[]
+	pair      Element[2]
+	by_key    map<string, Element>
+	transport Transport
+	node      Node
+	edge      hw.Edge
+	edges     hw.Edge[]?
+	holders   Holder[2]
+	boxes     Boxed<Transport>[2]
+	pairs     Pairs[2]
+	lax       Lax[2]
+	bare      Bare[2]
+	twice     Twice[2]
+	loose     Loose[2]
+}

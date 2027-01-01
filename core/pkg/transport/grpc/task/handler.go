@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -162,11 +162,9 @@ func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (task.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (task.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return task.DeleteRequest{}, common.Invalid(err, "keys")
+		return task.DeleteRequest{}, err
 	}
 	return task.DeleteRequest{Keys: keys}, nil
 }
@@ -190,19 +188,11 @@ func (dispatchRequestTranslator) Backward(
 	ctx context.Context,
 	req *DispatchRequest,
 ) (task.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return task.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svctask.Action](req.Actions)
-	if err != nil {
-		return task.DispatchRequest{}, err
-	}
-	return task.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svctask.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 // Forward drops the actions that the Core computed, as a gRPC client holds no cached

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -207,17 +207,7 @@ var _ = Describe("Rewrite", func() {
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
 				records, done := replacing(id)
-				began := make(chan *state.Delete, 1)
-				go func() {
-					defer GinkgoRecover()
-					began <- MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 0, 100))
-				}()
-				Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
-				Expect(a.durable(records)).To(Succeed())
-				Eventually(done).Should(Receive(Succeed()))
-				var d *state.Delete
-				Eventually(began).Should(Receive(&d))
-				Expect(d.Release()).To(Succeed())
+				expectDeleteWaits(a, key, records, done)
 			},
 			Entry("of its key", uint32(6)),
 			Entry("of its clock", uint32(5)),

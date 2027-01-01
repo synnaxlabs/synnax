@@ -14,10 +14,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -105,5 +110,50 @@ var _ = Describe("Migration", func() {
 		old := v1.Device{Key: uuid.New(), Name: "NI 9205"}
 		got := MustSucceed(v2.MigrateDevice(ctx, old))
 		Expect(got.Identifier).To(BeNil())
+	})
+})
+
+var _ = Describe("NewNameMigration", func() {
+	It("Should give the corrected name to the status of the NI device", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		named := v2.Device{Key: uuid.New(), Rack: 1, Name: "USB-6000 "}
+		blank := v2.Device{Key: uuid.New(), Rack: 1, Name: "  "}
+		owner := resource.ID{Type: resource.TypeNIDevice, Key: named.Key.String()}
+		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
+			Entries(new([]*v2.Device{&named, &blank})).
+			Exec(ctx, db)).To(Succeed())
+		// The owner table is not open, so the status skips reference checks.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statuses.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+				Key:     "stored",
+				Owner:   &owner,
+				Name:    named.Name,
+				Variant: status.VariantSuccess,
+				Message: "Connected",
+				Time:    telem.Now(),
+			})
+		})).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "ni_device",
+			Migrations: []gorp.Migration{v2.NewNameMigration(statuses)},
+		})).To(Succeed())
+		var got []v2.Device
+		Expect(gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Device](), &got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(lo.Map(got, func(e v2.Device, _ int) string { return e.Name })).
+			To(ConsistOf("USB-6000", "NI device "+blank.Key.String()[:8]))
+		var s status.Status[any]
+		Expect(statuses.NewRetrieve[any]().
+			Where(status.MatchOwners[any](owner)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		Expect(s.Name).To(Equal("USB-6000"))
+		Expect(s.Message).To(Equal("Connected"))
 	})
 })

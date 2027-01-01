@@ -82,7 +82,9 @@ func electricCfg() schematic.EdgeConfig {
 
 // groupCfg constructs an unlocked group box config.
 func groupCfg() schematic.NodeConfig {
-	return schematic.NodeConfig{Variant: schematic.GroupBoxNodeConfig{}}
+	return schematic.NodeConfig{
+		Variant: defaults.Fill(schematic.GroupBoxNodeConfig{}),
+	}
 }
 
 // fields returns the JSON form of v, as a client sends a whole config.

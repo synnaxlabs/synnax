@@ -106,6 +106,8 @@ func (w SlotWrite) slots(msg icd.Message) []config.Slot {
 			Misfit:       config.MisfitRefuse,
 			Virtual:      dataType.IsVariable(),
 			Entry:        entry,
+			Unit:         f.unit,
+			Command:      true,
 			Disabled:     w.Disabled,
 			Set: func(key channel.Key) ([]string, any) {
 				bound.Channel = key

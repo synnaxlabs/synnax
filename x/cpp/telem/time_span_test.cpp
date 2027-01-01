@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <limits>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/args/args.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -437,5 +439,17 @@ TEST(SpanFieldTests, testArgsInvalid) {
     args::Parser p(std::vector<std::string>{"program", "--a", "30x"});
     ASSERT_EQ(span_field(p, "a", SECOND, SECOND), SECOND);
     ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+}
+
+/// @brief it should serialize to JSON as a number of nanoseconds, alone, in a list, and
+/// in a map.
+TEST(TimeSpanTests, testJSON) {
+    const x::json::json j = 5 * SECOND;
+    EXPECT_EQ(j, x::json::json(5000000000));
+    EXPECT_EQ(TimeSpan::parse(x::json::Parser(j)), 5 * SECOND);
+    const x::json::json list = std::vector{TimeSpan(5), TimeSpan(7)};
+    EXPECT_EQ(list, x::json::json::parse("[5, 7]"));
+    const x::json::json map = std::map<std::string, TimeSpan>{{"a", TimeSpan(5)}};
+    EXPECT_EQ(map, x::json::json::parse(R"({"a": 5})"));
 }
 }

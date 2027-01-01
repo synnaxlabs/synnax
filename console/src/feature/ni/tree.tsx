@@ -19,6 +19,7 @@ import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
@@ -182,10 +183,13 @@ const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && onRename != null && (
-        <ContextMenu.RenameItem
-          onClick={() => onRename(resources[0])}
-          shortcut={rename}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => onRename(resources[0])}
+            shortcut={rename}
+          />
+          <Handle.ChangeMenuItem id={ids[0]} />
+        </>
       )}
       {hasUpdatePermission && editMenuItems}
       <Menu.Divider />

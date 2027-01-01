@@ -26,7 +26,8 @@ var _ = Describe("Resolver.Slots", func() {
 	var (
 		resolver write.Resolver
 		scaled   = withScale(jsonField("gain", icd.IntegerJSONField{}), 2, 0)
-		command  = jsonMessage("Command", temp, mode, scaled)
+		limit    = withUnit(jsonField("limit", icd.FloatJSONField{}), "bar")
+		command  = jsonMessage("Command", temp, mode, scaled, limit)
 		key      icd.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -75,6 +76,18 @@ var _ = Describe("Resolver.Slots", func() {
 		Expect(slots[1].Virtual).To(BeTrue())
 		Expect(slots[2].DataType).To(Equal(telem.Float32T))
 		Expect(slots[2].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
+	})
+
+	It("Should give the unit of each field as the unit of its commands", func(
+		ctx SpecContext,
+	) {
+		slots := MustSucceed(resolver.Slots(ctx, db, []write.SlotWrite{slotWrite(
+			channelOf(temp.Base().Key, 0, nil), channelOf(limit.Base().Key, 0, nil),
+		)}))
+		Expect(slots).To(HaveLen(2))
+		Expect(slots[0].Unit).To(BeEmpty())
+		Expect(slots[1].Unit).To(Equal("bar"))
+		Expect(slots[1].Command).To(BeTrue())
 	})
 
 	It("Should give the stored name and the default name of a channel", func(

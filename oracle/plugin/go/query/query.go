@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@
 package query
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -519,30 +518,14 @@ func generateRetrieveFile(
 	targets refdomain.Targets,
 	repoRoot string,
 ) ([]byte, error) {
-	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, targets, repoRoot, nil,
+	return types.RenderResolved(
+		outputPath, repoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return renderRetrieveFile(
+				outputPath, structs, roots, table, targets, repoRoot, aliasOverrides,
+			)
+		},
 	)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
-	}
-	// Two packages with one name derive the same alias. Rebind them and render again.
-	var conflicted []string
-	for _, paths := range conflicts {
-		conflicted = append(conflicted, paths...)
-	}
-	overrides := naming.ImportAliases(
-		conflicted,
-		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
-	)
-	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, targets, repoRoot, overrides,
-	)
-	if err == nil && len(conflicts) > 0 {
-		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
-		)
-	}
-	return content, err
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
@@ -589,11 +572,11 @@ func renderRetrieveFile(
 		References: refRoots,
 		Manager:    imps,
 	}
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(retrieveTemplate, data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), imps.Conflicts(), nil
+	return content, imps.Conflicts(), nil
 }
 
 // extractInfos returns the retrieves of structs and the references of roots.
