@@ -62,7 +62,9 @@ describe("MQTT.Broker.useConnectModal", () => {
       keepAlive: TimeSpan.seconds(45),
     });
     await openEdit(broker.key);
-    await screen.findByRole("button", { name: "Client ID press-1 1 changed" });
+    await screen.findByRole("button", {
+      name: "Session press-1 client ID, 30s keep alive 1 changed",
+    });
     screen.getByRole("button", { name: "Timing 45s keep alive 1 changed" });
   });
 
@@ -273,7 +275,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
-      await openSection("Client ID");
+      await openSection("Session");
       fireEvent.change(await screen.findByPlaceholderText("Auto"), {
         target: { value: "plant-client" },
       });
@@ -291,7 +293,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         clientId: "stored-client",
       });
       await openEdit(broker.key);
-      await openSection("Client ID");
+      await openSection("Session");
       expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();
     });
 
@@ -301,7 +303,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         clientId: "stored-client",
       });
       await openEdit(broker.key);
-      await openSection("Client ID");
+      await openSection("Session");
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
         target: { value: "" },
       });
@@ -317,7 +319,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
-      await openSection("Timing");
+      await openSection("Session");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45s");
       await submitAndPass(rack.key);
       await waitFor(async () =>
@@ -333,7 +335,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         keepAlive: Number(TimeSpan.seconds(45).valueOf()),
       });
       await openEdit(broker.key);
-      await openSection("Timing");
+      await openSection("Session");
       expect(await screen.findByDisplayValue("45s")).toBeTruthy();
     });
 
@@ -341,7 +343,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
-      await openSection("Timing");
+      await openSection("Session");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45");
       await submitAndPass(rack.key);
       await waitFor(async () =>
@@ -355,7 +357,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
-      await openSection("Timing");
+      await openSection("Session");
       const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: "1.5s" } });
@@ -368,7 +370,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
-      await openSection("Timing");
+      await openSection("Session");
       const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: "65536s" } });

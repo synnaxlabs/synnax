@@ -43,7 +43,7 @@ describe("the layout of the connect forms", () => {
   });
 
   it.each([
-    ["http", ["Timing 1s timeout", "Requests 6 at once"]],
+    ["http", ["Health check GET base path", "Timing 1s timeout", "Requests 6 at once"]],
     [
       "modbus",
       [
@@ -53,7 +53,7 @@ describe("the layout of the connect forms", () => {
     ],
     [
       "mqtt",
-      ["Client ID auto", "Timing 30s keep alive", "Sparkplug B passive, all groups"],
+      ["Session auto client ID, 30s keep alive", "Sparkplug B passive, all groups"],
     ],
     ["opc", ["Timing 5s request, 20min session, 10min channel"]],
     ["websocket", ["Headers and query parameters none", "Messages up to 16 MiB"]],

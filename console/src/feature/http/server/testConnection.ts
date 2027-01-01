@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type Synnax, TimeSpan } from "@synnaxlabs/client";
+import { z } from "zod";
 
 import { SCAN_TYPE } from "@/feature/http/device/scan";
 import type { FormValues } from "@/feature/http/server/queries";
@@ -38,3 +39,15 @@ export const testConnection = async (
     { timeout: wait.add(MARGIN), args: { server }, sources: HTTP.grantSources(values) },
   );
 };
+
+const healthCheckFailureZ = z.object({
+  cause: z.object({
+    details: z.object({ data: z.object({ healthCheckFailed: z.literal(true) }) }),
+  }),
+});
+
+/**
+ * @returns whether the server answered and took the login, but failed the health check.
+ */
+export const isHealthCheckFailure = (error: unknown): boolean =>
+  healthCheckFailureZ.safeParse(error).success;

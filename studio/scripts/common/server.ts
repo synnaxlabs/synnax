@@ -88,10 +88,9 @@ export const HTTP: Server = {
     await session.press("ControlOrMeta+a");
     await session.type("8081");
     await session.hold(300);
-    await session.click(
-      fieldItem(modal, "Health check").getByText("Custom", { exact: true }),
-      { text: true },
-    );
+    await session.click(modal.getByRole("button", { name: /^Health check/ }), {
+      text: true,
+    });
     await session.hold(400);
     await session.click(fieldItem(modal, "Request").locator("input").first());
     await session.type("/health");

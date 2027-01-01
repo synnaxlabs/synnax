@@ -160,12 +160,12 @@ certificate that Synnax keeps.
 The Driver sends the credentials on the request that opens the connection. Under
 **Security**, select how it logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| None           | No credentials.                                                                                  |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                     |
-| API key        | The **Key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
-| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.            |
+| Console option | Sends                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| None           | No credentials.                                                                                      |
+| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                         |
+| API key        | The **API key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
+| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.                |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no

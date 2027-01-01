@@ -19,6 +19,7 @@ import * as z from "zod";
 
 import { Device } from "@/platform/device";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import { getBySelector } from "@/testutil";
 
 const client = createTestClient();
 
@@ -154,12 +155,43 @@ describe("createUseConnectForm", () => {
     const test = failingTest();
     const { save, result } = await open(test, { stored: true });
     type("Name", "Stand 4 PLC");
-    connect();
+    fireEvent.click(findButton("Save"));
     expect(await result()).toBe(STORED.key);
     expect(test).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: "Stand 4 PLC" }),
     );
+  });
+
+  it("should say Save only while a press tests nothing", async () => {
+    await open(vi.fn<Test>(), { stored: true });
+    await screen.findByDisplayValue("Stand 3 PLC");
+    findButton("Connect");
+    type("Name", "Stand 4 PLC");
+    await waitFor(() => findButton("Save"));
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull();
+    type("Host", "10.0.0.2");
+    await waitFor(() => findButton("Connect"));
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+  });
+
+  it("should offer one way to save a stored device renamed after a failed test", async () => {
+    await open(failingTest(), { stored: true });
+    await screen.findByDisplayValue("Stand 3 PLC");
+    connect();
+    await screen.findByText("Save anyway");
+    type("Name", "Stand 4 PLC");
+    await waitFor(() => findButton("Save"));
+    expect(screen.queryByText("Save anyway")).toBeNull();
+  });
+
+  it.each([
+    ["a new device", false, "Connect"],
+    ["a stored device", true, "Edit connection"],
+  ])("should name the step of %s in the header", async (_, stored, step) => {
+    await open(vi.fn<Test>(), { stored });
+    const header = getBySelector(document, ".lyra-modal__header");
+    expect(header.textContent).toContain(`Device${step}Test device`);
   });
 
   it("should test a stored device whose name and connection changed", async () => {

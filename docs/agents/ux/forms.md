@@ -134,14 +134,16 @@ keeps the select.
   as a baud rate. Every other field sits in a closed section (`Form.OptionalSection`),
   so each form opens at 1280x800 with no scroll.
 - The header of a closed section shows the values of its fields and how many differ from
-  the defaults. The section opens when one of its fields has an error.
+  the defaults. The section opens when one of its fields has an error, or when a check
+  of the whole section fails, such as the health check of an HTTP server.
 - Only those sections open and close. Connection and Security have no caret, so a caret
   always means "you can skip this". The caret hangs in the margin, so every title and
   label starts on one edge.
 - Connect tries the connection before it saves. When that fails, the form stays open,
   the footer shows the reason, and **Save anyway** sits between Cancel and Connect until
   the connection changes. Cancel and Back stop a test. A rename alone saves with no
-  test.
+  test, and the button then says **Save**. The header of a stored device says "Edit
+  connection" in place of "Connect".
 - In a window too narrow for its lines, a connect form puts each field on its own line
   and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside
@@ -167,7 +169,7 @@ keeps the select.
   Modbus connect dialog has no tabs.
 - A section holds a whole topic, so a short topic joins its neighbor: the OPC UA login
   and its certificates sit in Security. An action that fills a field sits beside that
-  field ("Find endpoints" beside Mode), not on a line of its own.
+  field ("Find endpoints" beside Message security), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field shows its error as text under it, also in a row or beside another field. An

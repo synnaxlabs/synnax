@@ -115,7 +115,7 @@ const answerGetCertificate = async (
 const openWithDriverCertificate = async (as = client) => {
   const opened = await openOnRunningRack(undefined, as);
   const loaded = await answerGetCertificate(opened.scan);
-  fireEvent.click(within(getInputItem("Mode")).getByText("Sign"));
+  fireEvent.click(within(getInputItem("Message security")).getByText("Sign"));
   await loaded.answered;
   await screen.findByText(DRIVER_THUMBPRINT);
   return opened;
@@ -245,7 +245,7 @@ const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
 // The endpoint select sits in the Mode field, beside the security mode buttons.
 const findEndpointTrigger = async (): Promise<HTMLElement> =>
   await waitFor(() => {
-    const trigger = getInputItem("Mode").querySelector<HTMLElement>(
+    const trigger = getInputItem("Message security").querySelector<HTMLElement>(
       '[aria-haspopup="dialog"]',
     );
     if (trigger == null) throw new Error("the endpoint select is not shown");
@@ -999,7 +999,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should remove the security of a stored pinned server", async () => {
     const old = await createServerCertificate();
     const opened = await openStored(async () => pinned(old.key));
-    fireEvent.click(within(getInputItem("Mode")).getByText("None"));
+    fireEvent.click(within(getInputItem("Message security")).getByText("None"));
     expect(await saveSecurity(opened)).toEqual({ mode: "none" });
   });
 
@@ -1143,7 +1143,9 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await findDialogTriggerByText(first.name));
     await pickOption(second.name, "Search Drivers...");
     await findDialogTriggerByText(second.name);
-    expect(getInputItem("Mode").querySelector('[aria-haspopup="dialog"]')).toBeNull();
+    expect(
+      getInputItem("Message security").querySelector('[aria-haspopup="dialog"]'),
+    ).toBeNull();
   });
 
   describe("Driver certificate", () => {

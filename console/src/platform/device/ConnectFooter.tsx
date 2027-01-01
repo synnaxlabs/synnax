@@ -26,6 +26,8 @@ export interface ConnectFooterProps {
   message?: string;
   /** Whether a connection test runs. Cancel and Back stop it. */
   testing?: boolean;
+  /** Whether onConnect saves with no connection test. The button then says Save. */
+  untested?: boolean;
   onConnect: () => void;
   /** Saves the device after a failed test. Adds a "Save anyway" action. */
   onSaveAnyway?: () => void;
@@ -38,6 +40,7 @@ export const ConnectFooter = ({
   variant,
   message,
   testing = false,
+  untested = false,
   onConnect,
   onSaveAnyway,
   onCancel,
@@ -93,7 +96,7 @@ export const ConnectFooter = ({
           shortcut
           disabled={reason != null}
         >
-          Connect
+          {untested ? "Save" : "Connect"}
         </Button.Button>
       </Nav.Bar.End>
     </Modal.Footer>

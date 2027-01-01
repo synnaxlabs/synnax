@@ -1110,6 +1110,19 @@ TEST(HTTPScanTask, TestConnectionRejected) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Health check failed");
     EXPECT_EQ(status.description, "The server responded with HTTP 401: unauthorized");
+    EXPECT_FALSE(status.details.data.contains("health_check_failed"));
+}
+
+/// @brief it should say that the health check failed when the server has no such path.
+TEST(HTTPScanTask, TestConnectionHealthCheckFailed) {
+    const auto mock = start_server("not found", 404);
+    const auto status = test_connection_once(
+        {{"server", make_server(mock->base_url()).to_json()}}
+    );
+    mock->stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(status.details.data.value("health_check_failed", false), true);
 }
 
 /// @brief it should answer with an error when the response pointer is malformed.

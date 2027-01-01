@@ -137,14 +137,18 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
     });
     const [opened] = useState(() => form.value());
 
-    const handleConnect = () => {
+    const isRenamed = () => {
       const values = form.value();
-      const connection = connectionOf(values);
-      const renamed =
+      return (
         deviceKey != null &&
         values.name !== opened.name &&
-        deep.equal(connection, connectionOf(opened));
-      accepted.current = renamed ? connection : null;
+        deep.equal(connectionOf(values), connectionOf(opened))
+      );
+    };
+    const untested = useSyncExternalStore(form.bind, isRenamed, isRenamed);
+
+    const handleConnect = () => {
+      accepted.current = isRenamed() ? connectionOf(form.value()) : null;
       save();
     };
     const handleSaveAnyway = () => {
@@ -177,6 +181,8 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
       form,
       rack,
       reason,
+      editing: deviceKey != null,
+      untested,
       testing,
       error,
       variant: error == null ? result.variant : ("error" as const),
@@ -186,7 +192,8 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
           : status.fromException(error, FAILED_MESSAGE).description,
       connectWith,
       onConnect: handleConnect,
-      onSaveAnyway: error == null ? undefined : handleSaveAnyway,
+      // An untested save already saves without a test.
+      onSaveAnyway: error == null || untested ? undefined : handleSaveAnyway,
     };
   };
   return useConnectForm;

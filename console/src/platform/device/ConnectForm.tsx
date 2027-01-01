@@ -31,6 +31,8 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   icon: Icon.ReactElement;
   /** The kind of device, such as "MQTT broker". It ends the header of the modal. */
   title: string;
+  /** Whether the form edits a stored device. */
+  editing: boolean;
   namePlaceholder: string;
 }
 
@@ -46,6 +48,8 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   testing,
   icon,
   title,
+  editing,
+  untested,
   namePlaceholder,
   reason,
   onConnect,
@@ -56,7 +60,9 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   children,
 }: ConnectFormProps<Schema>): ReactElement => (
   <ConnectFrame fullHeight={fullHeight}>
-    <Modal.Header icon={icon}>{["Device", "Connect", title]}</Modal.Header>
+    <Modal.Header icon={icon}>
+      {["Device", editing ? "Edit connection" : "Connect", title]}
+    </Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>
         <Form.TextField
@@ -73,6 +79,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
       variant={variant}
       message={message}
       testing={testing}
+      untested={untested}
       onConnect={onConnect}
       onSaveAnyway={onSaveAnyway}
       onCancel={onCancel}
