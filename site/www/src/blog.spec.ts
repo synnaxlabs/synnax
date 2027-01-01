@@ -95,6 +95,6 @@ describe("blog", () => {
   // A raw image skips the image service, so it ships at its full size.
   it.each(SLUGS)("should size every picture of %s", (slug) => {
     const source = fs.readFileSync(path.join(DIR, slug, "index.mdx"), "utf8");
-    expect(source).not.toMatch(/<img\b/);
+    expect(source).not.toMatch(/<img\b|!\[[^\]]*\]\(/);
   });
 });
