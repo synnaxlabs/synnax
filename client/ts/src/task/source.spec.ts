@@ -9,7 +9,7 @@
 
 import { DataType, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { MultipleFoundError, NotFoundError, PathError } from "@/index";
@@ -17,7 +17,7 @@ import { labjack } from "@/labjack";
 import type { project } from "@/project";
 import type { rack } from "@/rack";
 import { task } from "@/task";
-import { createTestClient } from "@/testutil";
+import { createTestClient, startRackHeartbeat } from "@/testutil";
 
 const client = createTestClient();
 
@@ -220,6 +220,8 @@ describe("changeSource", () => {
   });
 
   it("should stop a running task with no channels left, then start the other", async () => {
+    // The Core marks a rack with no heartbeat as down, which ends the wait for a reply.
+    onTestFinished(await startRackHeartbeat(client, r));
     const [a, b] = await createChannels(2);
     const old = await createRead((await createDevice()).key, [a]);
     const other = await createDevice();
