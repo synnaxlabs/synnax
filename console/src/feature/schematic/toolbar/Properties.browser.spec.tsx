@@ -1012,17 +1012,16 @@ describe("Schematic toolbar Properties", () => {
       );
     });
 
-    it("shows the first series color as the stroke of auto-stroked gauges", async () => {
-      const [first] = (
-        await client.colors.retrieve({ groups: [clientColor.SERIES_PALETTE] })
-      ).sort(clientColor.compare);
+    it("shows the gray that gauges with no color fill with as their color", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: () => Schematic.Node.createConfig({ variant: "gauge" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
-      await waitFor(() => expect(shownColor("Color")).toBe(color.hex(first.light)));
+      await waitFor(() =>
+        expect(shownColor("Color")).toBe(color.hex(LIGHT.colors.gray.l9)),
+      );
     });
 
     it("shows Auto when kinds with different auto colors are all on Auto", async () => {

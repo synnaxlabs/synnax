@@ -13,11 +13,12 @@ import { create, PARK, setup } from "./common/calculated-channel";
 
 /**
  * Docs `client/calculated-channels/edit`: right-click a calculated channel in the
- * Channels toolbar, select Edit calculation, change the expression, select the Max
- * operation with a 15s Window, and click Save.
+ * Channels toolbar, select Open, click the pencil of the Calculation section, change
+ * the expression, select the Max operation with a 15s Window, and click Save.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const m = await setup(session);
+  const { page } = session;
   // Off-camera: startRecording drops the input events of the create.
   const item = await create(session, m);
   await session.moveTo({ x: 800, y: 450 });
@@ -26,9 +27,13 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   session.startRecording();
   await session.hold(1500);
 
-  await capture.contextMenu(session, item, "Edit calculation");
+  await capture.contextMenu(session, item, "Open");
+  const pencil = page.getByRole("button", { name: "Edit calculation" });
+  await session.waitFor(pencil);
+  await session.hold(1000);
+  await session.click(pencil);
   await session.waitFor(m.editor);
-  await m.zoom();
+  await capture.zoomCenter(session, m.editor, 1.4);
   await session.hold(300);
 
   await m.focusEditor();
@@ -40,10 +45,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await m.blurEditor();
   await session.hold(300);
 
-  await session.click(m.modal.getByText("Max", { exact: true }).first(), {
-    text: true,
-  });
-  const windowInput = m.modal.locator(".console-operations__window input").first();
+  await session.click(page.getByText("Max", { exact: true }).first(), { text: true });
+  const windowInput = page.locator(".console-channel-overview__window input").first();
   await session.waitFor(windowInput);
   await session.hold(300);
   await session.click(windowInput);

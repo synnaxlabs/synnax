@@ -1,0 +1,147 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
+)
+
+// FillHandles gives each stored Arc and folder with no handle one from its name. An
+// import path in a text names modules and folders, so a module or a folder whose
+// name can be a handle takes its name as it is. The other modules and folders
+// choose next, and the automations last. In each of these groups the global entries
+// choose first, then the lowest key.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	var (
+		arcs []Arc
+		dirs []folder.Folder
+	)
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
+		return err
+	}
+	if err := s.folders.NewRetrieve().
+		Where(folder.MatchNested(true)).
+		Entries(&dirs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var (
+		missing []unhandled
+		beside  = make(map[folder.Key][]entry)
+	)
+	add := func(e entry, module bool) {
+		if e.handle != "" {
+			at := e.placement().folder
+			beside[at] = append(beside[at], e)
+			return
+		}
+		missing = append(missing, unhandled{entry: e, turn: turnOf(e, module)})
+	}
+	for _, d := range dirs {
+		add(folderEntry(d), true)
+	}
+	for _, a := range arcs {
+		add(arcEntry(a), a.Type() == TypeModule)
+	}
+	slices.SortFunc(missing, unhandled.compare)
+	w := s.NewWriter(tx)
+	for _, u := range missing {
+		e, at := u.entry, u.placement()
+		if u.turn == turnNamed {
+			e.handle = e.name
+		} else {
+			e.handle = w.neighborsAmong(at, beside[at.folder], e.id).freeHandle(e)
+		}
+		beside[at.folder] = append(beside[at.folder], e)
+		if err := w.storeHandle(ctx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// turn is when an entry chooses its handle in FillHandles.
+type turn uint8
+
+const (
+	// turnNamed is a module or a folder whose name can be a handle.
+	turnNamed turn = iota
+	// turnModule is any other module or folder.
+	turnModule
+	turnAutomation
+)
+
+func turnOf(e entry, module bool) turn {
+	switch {
+	case !module:
+		return turnAutomation
+	case handle.FitsCased(e.name):
+		return turnNamed
+	default:
+		return turnModule
+	}
+}
+
+// unhandled is a stored entry with no handle.
+type unhandled struct {
+	entry
+	turn turn
+}
+
+func (u unhandled) compare(o unhandled) int {
+	return cmp.Or(
+		cmp.Compare(u.turn, o.turn),
+		compareGlobalFirst(u.entry, o.entry),
+		cmp.Compare(u.id.Key, o.id.Key),
+	)
+}
+
+func compareGlobalFirst(a, b entry) int {
+	switch {
+	case (a.project == nil) == (b.project == nil):
+		return 0
+	case a.project == nil:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// storeHandle writes the handle of e to its stored Arc or folder.
+func (w Writer) storeHandle(ctx context.Context, e entry) error {
+	key, err := resource.ParseUUIDKey(e.id)
+	if err != nil {
+		return err
+	}
+	if e.id.Type == resource.TypeArcFolder {
+		return w.folders.NewWriter(w.tx).Update(ctx, key, func(
+			d folder.Folder,
+		) (folder.Folder, error) {
+			d.Handle = e.handle
+			return d, nil
+		})
+	}
+	return w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Arc](key)).
+		Change(func(_ gorp.Context, a *Arc) *Arc {
+			b := a.Base()
+			b.Handle = e.handle
+			a.SetBase(b)
+			return a
+		}).
+		Exec(ctx, w.tx)
+}

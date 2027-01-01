@@ -28,6 +28,7 @@
 #include "client/cpp/color/json.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -67,7 +68,7 @@ inline Enumeration Enumeration::parse(x::json::Parser parser) {
     Enumeration result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .handle = parser.field<::x::handle::Handle>("handle", ""),
-        .name = parser.field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .entries = parser.field<std::vector<Entry>>("entries", std::vector<Entry>{}),
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
@@ -122,7 +123,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

@@ -71,7 +71,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this view. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the view. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * icon is the key of the icon that marks the view in lists. When null, the Console
    * draws its default view icon.
@@ -110,7 +110,7 @@ const cursorZSchema = z.object({
   /** key is the key of the view at the position. */
   key: keyZ,
   /** name is the name of the view at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

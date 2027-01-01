@@ -12,18 +12,32 @@
 package secret
 
 import (
+	"regexp"
 	"strconv"
 
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	servicesecret "github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Cursor is a position in an order of secrets: the sort value and the key of a secret.
 type Cursor struct {
 	// Key is the key of the secret at the position.
 	Key servicesecret.Key `json:"key" msgpack:"key"`
 	// Name is the name of the secret at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Name != nil {
+		v.Ternary("name", !validatePattern0.MatchString(string(*c.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
 }
 
 // OrderField is a field that secrets can be sorted by.
@@ -81,6 +95,9 @@ func (r RetrieveRequest) Validate() error {
 	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }
