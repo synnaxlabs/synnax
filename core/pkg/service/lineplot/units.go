@@ -115,7 +115,9 @@ func (s *Service) adoptedUnits(
 			key channel.Key, c channel.Channel,
 		) bool {
 			label, ok := labels[key]
-			if !ok || c.UnitText() != label.New {
+			// The label of older samples leaves an axis. In a heal, snap does not hold
+			// the channel.
+			if !ok || c.UnitText() != label.New && c.Key() != 0 {
 				return false
 			}
 			// An axis names a unit only once a channel gave it one, so the first unit
