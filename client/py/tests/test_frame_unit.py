@@ -299,6 +299,24 @@ class TestUnit:
         latest = client.read_latest(pressure.key, unit="bar")
         assert latest.to_numpy() == pytest.approx([1])
 
+    def test_copy(self, client: sy.Synnax, pressure: sy.Channel) -> None:
+        """Should refuse a copy in another unit until the script names it."""
+        data = client.read(sy.TimeRange(_at(1), _at(2)), pressure.key, unit="kPa")
+        copy = client.channels.create(
+            name=f"copy_{random_name()}", data_type="float64", unit="psi"
+        )
+        error = f'channel {copy.name} is in psi: pass unit="kPa"'
+        with pytest.raises(sy.ValidationError, match=error):
+            client.write(_at(1), copy.key, data, time=[_at(1)])
+        with (
+            client.open_writer(_at(1), copy.key) as w,
+            pytest.raises(sy.ValidationError, match=error),
+        ):
+            w.write({"time": [_at(1)], copy.key: data})
+        client.write(_at(1), copy.key, data, time=[_at(1)], unit="kPa")
+        copied = client.read(sy.TimeRange.MAX, copy.key)
+        assert copied.to_numpy() == pytest.approx([10])
+
     def test_read_stored(self, client: sy.Synnax, pressure: sy.Channel) -> None:
         """Should give the numbers as recorded, one series for each unit."""
         data = client.read(sy.TimeRange.MAX, pressure.key, unit="stored")
