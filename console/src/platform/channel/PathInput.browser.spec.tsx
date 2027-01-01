@@ -135,6 +135,14 @@ describe("PathInput", () => {
     expect(input.value).toBe("engine.tank");
   });
 
+  it("should complete a folder that the user types in another case", async () => {
+    const input = await renderInput({ initial: "" });
+    await type(input, "ENG");
+    await findFolders();
+    await press("{Enter}");
+    expect(input.value).toBe("engine.");
+  });
+
   it("should complete a folder with Tab and leave the field with the next one", async () => {
     const input = await renderInput({ initial: "" });
     await type(input, "engine.f");

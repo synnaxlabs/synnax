@@ -18,6 +18,7 @@ export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
 export { DescriptionInput } from "@/platform/channel/DescriptionField";
 export {
+  folderPath,
   FOLDERS,
   newFolder,
   retrieveChain,

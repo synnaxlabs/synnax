@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Modals } from "@/platform/modals";
+import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitTare,
@@ -27,6 +28,7 @@ import {
   renderInTaskForm,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { openSubmenu } from "@/testutil";
 
 const path = deep.path<{ config: { channels: Task.Channel[] } }>();
@@ -264,10 +266,10 @@ describe("ChannelList", () => {
         parent: group.resourceID(engine.key),
       });
       const { form } = await renderInTaskFormWithClient(
-        <>
+        <Tree.Provider items={{}}>
           <Harness selected={inputs.map(({ key }) => key)} />
           <Modals.Stack />
-        </>,
+        </Tree.Provider>,
         {
           client,
           values: { project: home, config: { channels: inputs } },
@@ -383,6 +385,34 @@ describe("ChannelList", () => {
         const { group: moved } = await client.channels.retrieve(existing.key);
         expect(moved).toBe(ox.key);
       });
+    });
+
+    it.each([
+      { answer: "Cancel", isMoved: false },
+      { answer: "Move", isMoved: true },
+    ])("should settle both channels on $answer", async ({ answer, isMoved }) => {
+      const home = await createHome();
+      const existing = await createChannel(home);
+      // The text of the calculation names the channel, so the move asks first.
+      await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${existing.name} * 2`,
+        project: home,
+      });
+      const { ox, inOx, names } = await setup(
+        [newInput("a", "tank"), { ...newInput("b", ""), channel: existing.key }],
+        home,
+      );
+      await pickFolder("item-a", ox.name);
+      await screen.findByText(`Move channel ${existing.name} to ${inOx}`);
+      expect(names()).toEqual(["tank", ""]);
+      fireEvent.click(await findLastEnabledButton(answer));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(names()).toEqual([isMoved ? `${inOx}.tank` : "tank", ""]),
+      );
+      const { group: moved } = await client.channels.retrieve(existing.key);
+      expect(moved).toBe(isMoved ? ox.key : undefined);
     });
 
     it("should not show for inputs that hold no channel", async () => {

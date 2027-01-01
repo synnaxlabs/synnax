@@ -29,18 +29,19 @@ import { CSS } from "@/platform/css";
 // Picks no folder. No folder has this path.
 const TOP = SEPARATOR;
 
+const startsWith = (path: string, typed: string): boolean =>
+  path.toLowerCase().startsWith(typed.toLowerCase());
+
 /**
  * @returns the folders that the typed text starts, then those where it starts a name on
  * the path.
  */
-const matching = (folders: string[], text: string): string[] => {
-  const typed = text.toLowerCase();
+const matching = (folders: string[], typed: string): string[] => {
   const starts: string[] = [];
   const holds: string[] = [];
   folders.forEach((folder) => {
-    const path = folder.toLowerCase();
-    if (path.startsWith(typed)) starts.push(folder);
-    else if (path.split(SEPARATOR).some((name) => name.startsWith(typed)))
+    if (startsWith(folder, typed)) starts.push(folder);
+    else if (folder.split(SEPARATOR).some((name) => startsWith(name, typed)))
       holds.push(folder);
   });
   return [...starts, ...holds];
@@ -218,7 +219,7 @@ export const PathInput = ({
     onChange(next === TOP ? kept : `${next}${SEPARATOR}${kept}`);
     setListing(CLOSED);
   };
-  const isCompleted = isTyped && data.length > 0 && data[0].startsWith(value);
+  const isCompleted = isTyped && data.length > 0 && startsWith(data[0], value);
   return (
     <Dialog.Frame
       variant="connected"
