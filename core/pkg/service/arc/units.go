@@ -59,17 +59,17 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
-	arcs, err := s.users(ctx, tx, slices.Collect(maps.Keys(first))...)
+	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(first))...)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.base
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
+		units := channel.IgnoreUnits(b.Units, u.channels, first)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
@@ -87,13 +87,13 @@ func (s *Service) KeepUnits(
 	move channel.UnitMove,
 	keep func(holder gorp.Target) bool,
 ) error {
-	arcs, err := s.users(ctx, tx, key)
+	users, err := s.unitUsers(ctx, tx, key)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.base
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}

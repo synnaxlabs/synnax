@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -140,7 +140,7 @@ func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	}
 	for _, a := range arcs {
 		if len(s.importsOf(a)) > 0 {
-			trigger(s.cfg.L, s.taskSync, syncKey{arc: a.Base().Key})
+			s.schedule(syncKey{arc: a.Base().Key})
 		}
 	}
 }

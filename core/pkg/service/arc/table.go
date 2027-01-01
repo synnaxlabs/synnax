@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,7 +81,8 @@ type Table struct {
 	root    folder.Key
 	drifts  *gorp.Table[drift.Key, *drift.Record]
 	state   *actions.State[Key, Action]
-	resyncs *gorp.Attachment[Key]
+	// resyncs holds the Arcs whose channel lists can differ from their source.
+	resyncs *unsynced
 	// params returns the channel params of each standard flow function, built at its
 	// first call, since only a graph Arc reads them.
 	params func() channelParams
@@ -99,7 +100,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	t := &Table{
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		resyncs: gorp.NewAttachment[Key](),
+		resyncs: newUnsynced(),
 		params: sync.OnceValue(func() channelParams {
 			return newChannelParams(standardSymbols())
 		}),
@@ -131,7 +132,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			key := a.Base().Key
 			t.state.Dispatcher().
 				Attach(tx, key, NewCreateAction(CreatePayload{Arc: *a}))
-			t.resyncs.Add(tx, key)
+			t.resyncs.add(tx, key)
 			return nil
 		},
 		// The program of an Arc holds the data type of each channel that it uses.
@@ -141,7 +142,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 				tx gorp.Tx,
 				a *Arc,
 			) error {
-				t.resyncs.Add(tx, a.Base().Key)
+				t.resyncs.add(tx, a.Base().Key)
 				return nil
 			},
 		},
