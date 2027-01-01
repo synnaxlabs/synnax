@@ -678,15 +678,21 @@ describe("useRuleModal", () => {
       name: uniqueName("edge"),
       dataType: DataType.FLOAT64,
     });
-    // A new rule starts in a day, and the Core rounds its limit down to a full day.
-    const limit = TimeStamp.now().sub(TimeSpan.days(29)).truncate(TimeSpan.DAY);
+    const target = targetOf(ch);
+    const keep = TimeSpan.days(30);
+    await createRule(target, { keep, keepLonger: [] });
+    // The Core rounds the limit of the rule down to a full day on its own clock.
+    const { starts } = await client.retentionRules.preview({
+      target: target.id,
+      keep,
+      keepLonger: [],
+    });
+    const limit = starts.sub(keep).truncate(TimeSpan.DAY);
     const time = [1, 2].map((second) => limit.add(TimeSpan.seconds(second)));
     await client.write(time[0], { time, [ch.key]: [1, 2] });
     await createTestRange(client, {
       timeRange: new TimeRange(limit, limit.add(TimeSpan.seconds(3))),
     });
-    const target = targetOf(ch);
-    await createRule(target, { keep: TimeSpan.days(30), keepLonger: [] });
     await open(target);
     expect(await screen.findByText("Nothing to delete")).toBeTruthy();
     expect(screen.getByText("No range loses data.")).toBeTruthy();
