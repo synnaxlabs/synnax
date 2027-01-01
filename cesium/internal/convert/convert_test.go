@@ -1886,6 +1886,27 @@ var _ = Describe("Read", func() {
 		)
 
 		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"the index lost an uncounted number of stamps after its last good one",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 9))
+				root.pointers(1, old{7, 8, 1, 0, 24})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c"))
+				root.pointers(2, old{7, 8, 1, 0, 15})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(5)),
+				)))
+			},
+		)
+
+		It(
 			"Should count the samples of a variable-type pointer whose bytes are too few "+
 				"for the stamps of its index pointer",
 			func() {
