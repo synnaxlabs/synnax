@@ -196,6 +196,8 @@ func withConnection(
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout.Duration())
 	defer cancel()
+	creds := &handshakeCreds{TransportCredentials: c.creds}
+	c.creds = creds
 	conn, err := c.open()
 	if err != nil {
 		return err
@@ -205,5 +207,11 @@ func withConnection(
 			cfg.L.Warn("failed to close connection", zap.Error(err))
 		}
 	}()
-	return failure(c.addr, f(ctx, conn))
+	if err = f(ctx, conn); err == nil {
+		return nil
+	}
+	if rejected := creds.rejected.Load(); rejected != nil {
+		return *rejected
+	}
+	return failure(c.addr, err)
 }

@@ -95,8 +95,6 @@ export const Preview = ({
   axisColor,
   ...rest
 }: schematic.ScaleNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return (
-    <Scale {...rest} levelColor={resolve(levelColor)} axisColor={resolve(axisColor)} />
-  );
+  const [level, axis] = Color.useValues([levelColor, axisColor]);
+  return <Scale {...rest} levelColor={level} axisColor={axis} />;
 };

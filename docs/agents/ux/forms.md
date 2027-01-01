@@ -55,7 +55,7 @@ Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is i
 - Delete data and Download data set the time in the same way: fields above a timeline of
   the saved data. Red shows what a delete takes, and blue shows what a file holds.
 - Download data opens on the last hour that has saved data, with its real dates. From a
-  range or a plot, it opens on that time.
+  range, a plot, or a channel on a plot, it opens on that time.
 - Several ranges show by name, each with a button that leaves it out. The other ranges
   on the timeline fade, and a Shift click adds one.
 

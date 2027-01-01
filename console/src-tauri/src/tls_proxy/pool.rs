@@ -174,7 +174,7 @@ mod tests {
     use super::*;
 
     fn target(port: u16) -> Target {
-        let uri: Uri = format!("/s/core.lan/{port}/").parse().unwrap();
+        let uri: Uri = format!("/s/cnsa2/core.lan/{port}/").parse().unwrap();
         Target::parse(&uri, "s").unwrap().0
     }
 

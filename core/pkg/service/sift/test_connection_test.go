@@ -10,7 +10,11 @@
 package sift_test
 
 import (
+	"io"
+	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"uuid"
 
@@ -127,6 +131,26 @@ var _ = Describe("Connection test", func() {
 		// A freed port can go to the fake server of a parallel process.
 		stat := testWith(ctx, newEnvironment("127.0.0.1:1", &key), key)
 		expectFailure(stat, "Failed to reach Sift", "127.0.0.1:1")
+	})
+
+	It("Should name the certificate that a server is not trusted for", func(
+		ctx SpecContext,
+	) {
+		untrusted := httptest.NewUnstartedServer(http.NotFoundHandler())
+		untrusted.Config.ErrorLog = log.New(io.Discard, "", 0)
+		// A gRPC client offers only HTTP/2, and the handshake checks that first.
+		untrusted.EnableHTTP2 = true
+		untrusted.StartTLS()
+		DeferCleanup(untrusted.Close)
+		key := createAPIKey(ctx, fakeKey)
+		e := newEnvironment(untrusted.Listener.Addr().String(), &key)
+		e.Transport = environment.Transport{Variant: environment.TLSTransport{
+			TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			},
+		}}
+		stat := testWith(ctx, e, key)
+		expectFailure(stat, "Certificate not trusted", "Set the CA certificate")
 	})
 
 	It("Should refuse an API key that the grant does not hold", func(ctx SpecContext) {
