@@ -1139,6 +1139,48 @@ TEST(HTTPReadTask, AllEndpoints5xxBacksOff) {
     EXPECT_NE(res.error.data().find("/b returned 503"), std::string::npos);
 }
 
+/// @brief it should send nothing during the wait that a server asks for, and warn with
+/// no error, so that no backoff adds to the wait.
+TEST(HTTPReadTask, WaitsWhenServerAsks) {
+    auto busy = route("/busy", "slow down", 429);
+    busy.response_headers = {{"Retry-After", "60"}};
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {busy, route("/ok", R"({"value": 1.0})")}}
+    );
+    ASSERT_NIL(server.start());
+    const auto ok = local_endpoint("/ok");
+    auto refused = local_endpoint("/busy");
+    refused.channels[0].key = 3;
+    refused.endpoint.messages[0].bindings[0].channel = 3;
+    auto resources = resources_of(ok);
+    resources.icds.push_back(refused.ic);
+    resources.channels.emplace(3, refused.channels[0]);
+    const auto cfg = create_config({ok, refused});
+    auto [source, processor] = make_source(
+        ASSERT_NIL_P(build_endpoints(resources, cfg.endpoints)),
+        cfg,
+        server.base_url()
+    );
+    const common::Warning warning{
+        .message = "Waiting for server",
+        .description = "The server answered 429: slow down. It asked the Driver to "
+                       "wait, so the Driver sends it no requests for 60 s.",
+    };
+
+    const auto [first, first_res] = read_from(*source);
+    ASSERT_NIL(first_res.error);
+    EXPECT_EQ(first_res.warning, warning);
+    // The other endpoint answered before the wait, so its value is kept.
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_EQ(first.at<double>(2, 0), 1.0);
+
+    const auto [second, second_res] = read_from(*source);
+    ASSERT_NIL(second_res.error);
+    EXPECT_EQ(second_res.warning, warning);
+    EXPECT_TRUE(second.empty());
+    EXPECT_EQ(server.received_requests().size(), 2);
+}
+
 /// @brief a mix of 4xx and 5xx rejections on every endpoint should return a temporary
 /// error carrying each code.
 TEST(HTTPReadTask, MixedStatusFailuresBackOff) {

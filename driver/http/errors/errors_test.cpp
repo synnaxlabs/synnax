@@ -54,6 +54,12 @@ STATUS_TEST(700, CRITICAL_ERROR)
 STATUS_TEST(800, CRITICAL_ERROR)
 STATUS_TEST(900, CRITICAL_ERROR)
 
+/// @brief it should be temporary, but not unreachable, since the server answered.
+TEST(Held, MatchesOnlyTemporary) {
+    EXPECT_TRUE(HELD_ERROR.matches(TEMPORARY_ERROR));
+    EXPECT_FALSE(HELD_ERROR.matches(UNREACHABLE_ERROR));
+}
+
 TEST(Skipped, MatchesUnreachableAndTemporary) {
     EXPECT_TRUE(SKIPPED_ERROR.matches(UNREACHABLE_ERROR));
     EXPECT_TRUE(SKIPPED_ERROR.matches(TEMPORARY_ERROR));

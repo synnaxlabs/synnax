@@ -140,6 +140,15 @@ void set_reply(
         status.message = message;
         status.description = description;
     };
+    if (resp.hold.has_value()) {
+        fail(
+            true,
+            synnax::status::VARIANT_WARNING,
+            "Waiting for server",
+            resp.hold->description
+        );
+        return;
+    }
     // A status code means the server answered before the transfer failed.
     if (err && resp.status_code != 0) {
         fail(true, synnax::status::VARIANT_ERROR, "Health check failed", err.data());
@@ -391,6 +400,10 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         return;
     }
     const auto [resp, err] = this->processor->execute(request);
+    if (resp.hold.has_value()) {
+        fail("Waiting for server", resp.hold->description);
+        return;
+    }
     if (err.matches(errors::TOO_LARGE_ERROR)) {
         fail(
             "Response too large to sample",

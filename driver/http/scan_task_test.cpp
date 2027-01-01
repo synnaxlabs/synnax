@@ -151,6 +151,37 @@ TEST(HTTPScanTask, CheckFailsOnNon2xxStatus) {
     mock->stop();
 }
 
+/// @brief it should send no health check during the wait that a server asks for, and
+/// show the server as connected with a warning.
+TEST(HTTPScanTask, CheckWaitsWhenServerAsks) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .status_code = 503,
+                .response_body = "updating",
+                .response_headers = {{"Retry-After", "60"}},
+            }},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    const auto server = make_server(mock.base_url());
+    Processor processor;
+    for (int i = 0; i < 2; i++) {
+        const auto status = check_health(processor, offline_reader(), {server}).at(0);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+        EXPECT_EQ(status.message, "Waiting for server");
+        EXPECT_EQ(
+            status.description,
+            "The server answered 503: updating. It asked the Driver to wait, so the "
+            "Driver sends it no requests for 60 s."
+        );
+        EXPECT_TRUE(status.details.connected);
+    }
+    EXPECT_EQ(mock.received_requests().size(), 1);
+}
+
 /// @brief it should report a server that stops answering as unreachable.
 TEST(HTTPScanTask, CheckRepeatedAfterServerStops) {
     const auto mock = start_server("{}");
@@ -803,6 +834,21 @@ TEST(HTTPScanTask, SampleNon2xxStatus) {
     EXPECT_EQ(
         status.description,
         "The server responded with HTTP 503: Service Unavailable"
+    );
+}
+
+/// @brief it should answer a sample with the wait that the server asked for.
+TEST(HTTPScanTask, SampleShowsWaitOfServer) {
+    const auto status = sample_route({
+        .status_code = 429,
+        .response_headers = {{"Retry-After", "60"}},
+    });
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Waiting for server");
+    EXPECT_EQ(
+        status.description,
+        "The server answered 429. It asked the Driver to wait, so the Driver sends it "
+        "no requests for 60 s."
     );
 }
 

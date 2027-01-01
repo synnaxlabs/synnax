@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -18,6 +19,7 @@
 #include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
+#include "driver/http/retryafter/retryafter.h"
 
 namespace driver::http {
 namespace {
@@ -36,6 +38,23 @@ const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
     "not sent, an earlier request to the device was unreachable"
 );
+
+/// @returns the result of a request that hold kept from being sent.
+std::pair<Response, x::errors::Error> held_result(const Hold &hold) {
+    return {
+        Response{.hold = hold},
+        x::errors::Error(http::errors::HELD_ERROR, hold.description),
+    };
+}
+
+/// @returns the value of the header of the last response of handle, or an empty string
+/// when it has none.
+std::string header(CURL *handle, const char *name) {
+    struct curl_header *h = nullptr;
+    if (curl_easy_header(handle, name, 0, CURLH_HEADER, -1, &h) != CURLHE_OK) return "";
+    return h->value;
+}
+
 size_t write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
     auto *response = static_cast<std::string *>(userdata);
     response->append(ptr, size * nmemb);
@@ -300,7 +319,48 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     return handle;
 }
 
-Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
+void Processor::start_hold(CURL *handle, const std::string &base_url, Response &resp) {
+    if (resp.status_code != 429 && resp.status_code != 503) return;
+    const auto wait = retryafter::parse(
+        header(handle, "Retry-After"),
+        header(handle, "Date"),
+        this->clock.wall()
+    );
+    if (wait <= x::telem::TimeSpan::ZERO()) return;
+    const auto until = this->clock.steady() + wait.chrono();
+    auto &held = this->holds[base_url];
+    if (until > held.until) {
+        auto answer = "The server answered " + std::to_string(resp.status_code);
+        if (!resp.body.empty()) answer += ": " + resp.body_excerpt();
+        if (!answer.ends_with('.')) answer += '.';
+        held = {
+            .until = until,
+            .description = answer +
+                           " It asked the Driver to wait, so the Driver sends it no "
+                           "requests for " +
+                           std::to_string(static_cast<int>(wait.seconds())) + " s.",
+        };
+    }
+    resp.hold = this->find_hold(base_url);
+}
+
+std::optional<Hold> Processor::find_hold(const std::string &base_url) {
+    if (this->holds.empty()) return std::nullopt;
+    const auto it = this->holds.find(base_url);
+    if (it == this->holds.end()) return std::nullopt;
+    const auto remaining = it->second.until - this->clock.steady();
+    if (remaining <= std::chrono::steady_clock::duration::zero()) {
+        this->holds.erase(it);
+        return std::nullopt;
+    }
+    return Hold{
+        .description = it->second.description,
+        .remaining = x::telem::TimeSpan(remaining),
+    };
+}
+
+Processor::Processor(const x::telem::TimeSpan active_poll_timeout, Clock clock):
+    clock(std::move(clock)),
     active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())) {
     curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
@@ -376,6 +436,11 @@ void Processor::run() {
             std::lock_guard lock(this->queue_mutex);
             while (!this->pending.empty()) {
                 auto &p = this->pending.front();
+                if (const auto hold = this->find_hold(p.request->base_url)) {
+                    p.promise.set_value(held_result(*hold));
+                    this->pending.pop_front();
+                    continue;
+                }
                 auto [gate_it, opened] = this->gates.try_emplace(p.request->base_url);
                 auto &gate = gate_it->second;
                 if (opened) gate.cap = p.request->max_concurrent_requests;
@@ -416,6 +481,7 @@ void Processor::run() {
             if (it == this->active.end()) continue;
             auto &transfer = it->second;
             auto result = build_result(handle, msg->data.result, transfer);
+            this->start_hold(handle, transfer.base_url, result.first);
             const bool unreachable = result.second.matches(
                 http::errors::UNREACHABLE_ERROR
             );
@@ -447,6 +513,11 @@ void Processor::run() {
                 gate.waiting.clear();
             }
             gate.unreachable_start = x::telem::Timestamp(0);
+            if (const auto hold = this->find_hold(gate_it->first)) {
+                for (auto &p: gate.waiting)
+                    p.promise.set_value(held_result(*hold));
+                gate.waiting.clear();
+            }
             while (gate.in_flight < gate.cap && !gate.waiting.empty()) {
                 auto next = std::move(gate.waiting.front());
                 gate.waiting.pop_front();
