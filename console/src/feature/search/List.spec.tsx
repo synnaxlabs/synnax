@@ -30,7 +30,7 @@ import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
 import { Tree } from "@/platform/tree";
-import { createConsoleWrapper } from "@/testutil";
+import { createConsoleWrapper, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 
@@ -330,7 +330,7 @@ describe("Search.List", () => {
       });
 
       it("runs nothing when nothing matches", async () => {
-        const { held } = await enterEarly(() => uniqueName("absent"));
+        const { held } = await enterEarly(() => uniqueToken());
         held.release();
         await screen.findByText("No resources found");
         expect(onSelect).not.toHaveBeenCalled();
