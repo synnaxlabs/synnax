@@ -1123,65 +1123,65 @@ var _ = Describe("Calculator", Ordered, func() {
 				if unit != "" {
 					ch.Units = map[channel.UnitKey]string{0: "bar"}
 				}
-				change := func(change func(w channel.Writer) error) {
+				edit := func(fn func(w channel.Writer) error) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return change(channelSvc.NewWriter(tx))
+						return fn(channelSvc.NewWriter(tx))
 					})).To(Succeed())
 				}
-				change(func(w channel.Writer) error { return w.Create(ctx, &ch) })
-				retype := func(dt telem.DataType) {
-					GinkgoHelper()
-					change(func(w channel.Writer) error {
-						return w.ChangeDataType(ctx, ch.Key(), dt)
-					})
-				}
+				edit(func(w channel.Writer) error { return w.Create(ctx, &ch) })
 				second := telem.TimeStamp(1)
 				for _, part := range parts {
-					retype(part.DataType)
+					edit(func(w channel.Writer) error {
+						return w.ChangeDataType(ctx, ch.Key(), part.DataType)
+					})
 					w := MustSucceed(framerSvc.OpenWriter(ctx, writer.Config{
 						Keys:           channel.Keys{ch.Key()},
 						Start:          second * telem.SecondTS,
 						ControlSubject: control.Subject{Name: "calculator_test"},
 					}))
-					stamps := seconds(second, second+telem.TimeStamp(part.Len())-1)
+					end := second + telem.TimeStamp(part.Len())
 					Expect(w.Write(frame.NewMulti(
 						channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
-						[]telem.Series{telem.NewSeriesSecondsTSV(stamps...), part},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(seconds(second, end-1)...), part,
+						},
 					))).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
-					second += telem.TimeStamp(part.Len())
+					second = end
 				}
-				retype(dt)
-				if unit != "" {
-					change(func(w channel.Writer) error {
-						_, err := w.Apply(ctx, ch.Key(), channel.NewSetUnitAction(
-							channel.SetUnitPayload{Unit: unit},
-						))
-						return err
-					})
-				}
-				units := MustSucceed(
-					framerSvc.NewUnitReader(
+				edit(func(w channel.Writer) error {
+					if err := w.ChangeDataType(
 						ctx,
-						framer.UnitSelection{},
-						channel.Keys{ch.Key()},
-					),
-				)
+						ch.Key(),
+						dt,
+					); err != nil ||
+						unit == "" {
+						return err
+					}
+					_, err := w.Apply(ctx, ch.Key(), channel.NewSetUnitAction(
+						channel.SetUnitPayload{Unit: unit},
+					))
+					return err
+				})
 				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Expression: fmt.Sprintf(
-						"return %s * 0 + f32(%s)", bases[0].Name, ch.Name,
+						"return %s*0 + f32(%s)",
+						bases[0].Name,
+						ch.Name,
 					),
 					Primary: new(bases[0].Key()),
 				}, calculator.Config{
-					Units: units,
+					Units: MustSucceed(framerSvc.NewUnitReader(
+						ctx, framer.UnitSelection{}, channel.Keys{ch.Key()},
+					)),
 					Load: func(
 						ctx context.Context,
 						ch channel.Channel,
 						at, before telem.TimeStamp,
-						count int64,
+						n int64,
 					) ([]stljoin.Part, error) {
 						return calculation.SamplesFrom(
 							ctx,
@@ -1189,20 +1189,18 @@ var _ = Describe("Calculator", Ordered, func() {
 							ch,
 							at,
 							before,
-							count,
+							n,
 						)
 					},
 				})
 				of, _ := MustSucceed2(c.Next(
-					ctx,
-					clocked(frameAt(3, seconds(1, 3), nil)),
-					frame.Frame{},
+					ctx, clocked(frameAt(3, seconds(1, 3), nil)), frame.Frame{},
 				))
-				got := make([]float32, 0, len(want))
+				var got []float32
 				for _, s := range of.Get(calc.Key()).Series {
 					got = append(got, s.Unmarshal[float32]()...)
 				}
-				Expect(got).To(HaveExactElements(want))
+				Expect(got).To(Equal(want))
 			},
 			Entry("after both change",
 				[]telem.Series{telem.NewSeriesV(4.1, 4.2)}, telem.Int16T, "kPa",
