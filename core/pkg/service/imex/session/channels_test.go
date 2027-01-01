@@ -147,7 +147,7 @@ var _ = Describe("Tree of channels", func() {
 		c.createChannel(ctx, "meter_01_kw", telem.Float32T, power, nil, nil)
 		c.createChannel(ctx, "power_max", telem.Float32T, power, nil,
 			&calculation.Calculation{
-				Expression: "return Site.power.meter_01_kw",
+				Expression: "return site.power.meter_01_kw",
 				Operations: []calculation.Operation{{Variant: calculation.MaxOperation{
 					Window: calculation.Window{Duration: new(telem.Second)},
 				}}},
@@ -168,7 +168,7 @@ var _ = Describe("Tree of channels", func() {
 			})
 		c.createChannel(ctx, "drop", telem.Float32T, pressure, &stand.Key,
 			&calculation.Calculation{
-				Expression: "return Site.power.meter_01_kw - pressure.pt_avg",
+				Expression: "return site.power.meter_01_kw - pressure.pt_avg",
 				Primary:    new(avg.Key()),
 			})
 	}
@@ -292,7 +292,7 @@ var _ = Describe("Tree of channels", func() {
 					MatchError(ContainSubstring(
 						pressure+": channels.0.calculation.expression",
 					)),
-					MatchError(ContainSubstring("Site.power.meter_01_kw")),
+					MatchError(ContainSubstring("site.power.meter_01_kw")),
 				))
 		})
 
@@ -314,7 +314,7 @@ var _ = Describe("Tree of channels", func() {
 			),
 			Entry(
 				"an expression that is no text",
-				`"return Site.power.meter_01_kw - pressure.pt_avg"`, "5",
+				`"return site.power.meter_01_kw - pressure.pt_avg"`, "5",
 				"channels.0.calculation",
 			),
 		)
@@ -331,7 +331,7 @@ var _ = Describe("Tree of channels", func() {
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
-							"a group named pressure already exists in Global",
+							"a group with the handle pressure already exists in Global",
 						)),
 					))
 			})
@@ -350,9 +350,9 @@ var _ = Describe("Tree of channels", func() {
 	It("Should leave out the channels that the Core keeps", func(ctx SpecContext) {
 		channels, calculations := stored(ctx)
 		Expect(channels).To(ContainElement(
-			HaveField("Name", "sy_node_1_metrics_cpu_percentage"),
+			HaveField("Handle", "sy_node_1_metrics_cpu_percentage"),
 		))
-		Expect(channels).To(ContainElement(HaveField("Name", "sy_channel_set")))
+		Expect(channels).To(ContainElement(HaveField("Handle", "sy_channel_set")))
 		Expect(calculations).ToNot(BeEmpty())
 		Expect(global(ctx, c)).To(BeEmpty())
 	})
@@ -362,7 +362,6 @@ var _ = Describe("Tree of channels", func() {
 	) {
 		fill(ctx)
 		Expect(paths(global(ctx, c))).To(Equal([]string{
-			"channels/site/folder.json",
 			"channels/site/power/channels.json",
 		}))
 		Expect(paths(own(ctx, c, stand))).To(Equal([]string{
@@ -387,7 +386,7 @@ var _ = Describe("Tree of channels", func() {
 						"description": "Channel drop",
 						"unit": "",
 						"calculation": {
-							"expression": "return Site.power.meter_01_kw - pressure.pt_avg",
+							"expression": "return site.power.meter_01_kw - pressure.pt_avg",
 							"operations": [],
 							"primary": "pressure.pt_avg"
 						}
@@ -436,7 +435,7 @@ var _ = Describe("Tree of channels", func() {
 		maximum := MustBeOK(lo.Find(calculations, func(k calculation.Calculation) bool {
 			return channel.ResourceID(k.Output) == id("power_max")
 		}))
-		Expect(files[1].Records).To(Equal([]resource.ID{
+		Expect(files[0].Records).To(Equal([]resource.ID{
 			id("meter_01_kw"), id("power_max"), maximum.ResourceID(),
 		}))
 	})

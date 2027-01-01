@@ -12,6 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/cesium"
@@ -69,6 +70,17 @@ func WithoutPosition(err error) error {
 		return pe.Err
 	}
 	return validate.PathedError(pe.Err, pe.Path[1:]...)
+}
+
+// InFile returns err, an error of a write of one channel, with a path into the file of
+// the channel, which has the handle in its name field.
+func InFile(err error) error {
+	err = WithoutPosition(err)
+	pe, ok := errors.AsType[validate.PathError](err)
+	if !ok || !slices.Equal(pe.Path, []string{"handle"}) {
+		return err
+	}
+	return validate.PathedError(pe.Err, "name")
 }
 
 // addErrorKeys adds the key of each channel error in err to keys.

@@ -409,7 +409,7 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(r.TakeErr()).To(MatchError(ContainSubstring(
 				`no channel is at "a.b", "c.d"`,
 			)))
-			read(r, `{"channel": "`+root.Name+`"}`)
+			read(r, `{"channel": "`+root.Handle+`"}`)
 			Expect(r.TakeErr()).To(Succeed())
 		})
 

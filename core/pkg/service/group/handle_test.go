@@ -250,7 +250,10 @@ var _ = Describe("HandledTable", func() {
 			next := prev
 			change(&next)
 			followed, err = pumps.Follow(ctx, db, &prev, &next)
-			return next.Handle, followed, err
+			if err != nil {
+				return "", followed, err
+			}
+			return next.Handle, followed, nil
 		}
 		rename := func(to string) func(*pump) { return func(p *pump) { p.Name = to } }
 

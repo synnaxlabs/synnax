@@ -111,6 +111,7 @@ func createFolder(
 	g := group.Group{
 		Key:    uuid.New(),
 		Name:   name,
+		Handle: name,
 		Scope:  resource.TypeChannel,
 		Parent: new(p.ResourceID()),
 	}

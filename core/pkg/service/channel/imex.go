@@ -152,7 +152,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			err = w.Create(ctx, &c)
 		}
 		if err != nil {
-			return resource.ID{}, WithoutPosition(err)
+			return resource.ID{}, InFile(err)
 		}
 		return c.ResourceID(), nil
 	}, nil

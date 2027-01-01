@@ -63,7 +63,9 @@ func (p provider) Retrieve(
 		return nil, err
 	}
 	return lo.Map(calcs, func(c Calculation, _ int) resource.Resource {
-		return resource.Resource{ID: ResourceID(c.Key), Name: outputs[c.Output].Name}
+		return resource.Resource{
+			ID: ResourceID(c.Key), Name: channel.DisplayName(outputs[c.Output]),
+		}
 	}), nil
 }
 

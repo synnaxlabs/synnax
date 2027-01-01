@@ -75,7 +75,7 @@ func (w *unitApply) placeChannels() error {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(refused)) {
-		wrong = append(wrong, files[key].at(refused[key]))
+		wrong = append(wrong, files[key].at(channel.InFile(refused[key])))
 	}
 	return errors.Join(wrong...)
 }
