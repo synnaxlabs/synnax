@@ -58,11 +58,15 @@ const createArcConsoleWrapper: typeof createConsoleWrapper = async (params) => {
 };
 
 const openModal = async (folder?: group.Key, open?: project.Project): Promise<void> => {
-  await renderModalOpener(Channel.useCalculatedModal, [{ group: folder }], {
-    client,
-    createWrapper: createArcConsoleWrapper,
-    preloadedState: open == null ? undefined : { project: createActiveState(open) },
-  });
+  await renderModalOpener(
+    Channel.useCreateModal,
+    [{ group: folder, kind: "calculated" }],
+    {
+      client,
+      createWrapper: createArcConsoleWrapper,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
+    },
+  );
 };
 
 /** Opens the empty picker and checks that it offers only the channel under its name. */
@@ -77,7 +81,7 @@ const expectOnlyOption = async (
   expect(options.map(({ id }) => id)).toEqual([String(key)]);
 };
 
-describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+describe("useCreateModal primary input", { timeout: MONACO_TIMEOUT }, () => {
   describe("primary input", () => {
     it("should save a new channel with no primary input after the expression stops reading the choice", async () => {
       const [first, second] = await createInputs(client);
