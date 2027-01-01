@@ -11,8 +11,11 @@ package types_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Go Types import conflicts", func() {
@@ -46,4 +49,62 @@ var _ = Describe("Go Types import conflicts", func() {
 				"Kind prototypes.Kind",
 			)
 	})
+})
+
+var _ = Describe("RenderResolved", func() {
+	const outputPath = "core/pkg/service/node"
+	conflicts := map[string][]string{"work": {"core/frame/work", "core/net/work"}}
+
+	It("Should return the first content when no import conflicts", func() {
+		calls := 0
+		Expect(MustSucceed(gotypes.RenderResolved(outputPath, "",
+			func(overrides map[string]string) ([]byte, map[string][]string, error) {
+				calls++
+				Expect(overrides).To(BeNil())
+				return []byte("content"), nil, nil
+			},
+		))).To(Equal([]byte("content")))
+		Expect(calls).To(Equal(1))
+	})
+
+	It("Should render again with an alias for each package in conflict", func() {
+		Expect(MustSucceed(gotypes.RenderResolved(outputPath, "",
+			func(overrides map[string]string) ([]byte, map[string][]string, error) {
+				if overrides == nil {
+					return []byte("first"), conflicts, nil
+				}
+				Expect(overrides).To(Equal(map[string]string{
+					"core/frame/work": "framework",
+					"core/net/work":   "network",
+				}))
+				return []byte("second"), nil, nil
+			},
+		))).To(Equal([]byte("second")))
+	})
+
+	It("Should name the output path when a conflict stays", func() {
+		Expect(gotypes.RenderResolved(outputPath, "",
+			func(map[string]string) ([]byte, map[string][]string, error) {
+				return []byte("content"), conflicts, nil
+			},
+		)).Error().To(MatchError(ContainSubstring(
+			"unresolvable import alias conflicts in " + outputPath,
+		)))
+	})
+
+	DescribeTable("Should return the error of a render",
+		func(failOverridden bool) {
+			failed := errors.New("render failed")
+			Expect(gotypes.RenderResolved(outputPath, "",
+				func(overrides map[string]string) ([]byte, map[string][]string, error) {
+					if (overrides != nil) == failOverridden {
+						return nil, nil, failed
+					}
+					return []byte("content"), conflicts, nil
+				},
+			)).Error().To(MatchError(failed))
+		},
+		Entry("the first", false),
+		Entry("the second", true),
+	)
 })
