@@ -14846,12 +14846,6 @@
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "limits_width": {
-          "description": "limits_width is the thickness of the limits in pixels when they draw beside the bar. Absent takes it from the size.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
-        },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
           "description": "notation is the numeric notation used to format the value.",
@@ -14875,6 +14869,12 @@
         "redline": {
           "$ref": "#/$defs/color.Scale",
           "description": "redline holds the limits as threshold bands."
+        },
+        "redline_width": {
+          "description": "redline_width is the thickness of the redline in pixels, beside the bar or alone. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
@@ -15334,12 +15334,6 @@
           "minimum": 1,
           "maximum": 65535
         },
-        "limits_width": {
-          "description": "limits_width is the thickness of the limits in pixels when they draw beside the bar. Absent takes it from the size.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
-        },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
           "description": "notation is the numeric notation used to format the value.",
@@ -15363,6 +15357,12 @@
         "redline": {
           "$ref": "#/$defs/color.Scale",
           "description": "redline holds the limits as threshold bands."
+        },
+        "redline_width": {
+          "description": "redline_width is the thickness of the redline in pixels, beside the bar or alone. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
