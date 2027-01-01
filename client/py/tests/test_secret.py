@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -15,6 +15,16 @@ import synnax as sy
 from synnax import certificate, rack, secret
 from x import filter
 from x.testutil import assert_eventually, untyped
+
+
+def _create_scanner(client: sy.Synnax, rack_key: rack.Key) -> sy.Task:
+    """Creates a Sift scan task on the rack, which a grant names."""
+    return client.tasks.create(
+        name=f"Grant scanner {uuid4()}",
+        type="sift_scan",
+        config={"rate": 1},
+        rack=rack_key,
+    )
 
 
 @pytest.mark.secret
@@ -237,12 +247,7 @@ class TestSecret:
     def test_grant(self, client: sy.Synnax) -> None:
         """Should return the key of a new grant each time."""
         r = client.racks.create(name="Grant rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
         )
@@ -261,12 +266,7 @@ class TestSecret:
     def test_grant_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no secret has a key."""
         r = client.racks.create(name="Grant rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
         key = uuid4()
         with pytest.raises(sy.NotFoundError, match=f"Secrets with keys \\[{key}\\]"):
             client.secrets.grant(
@@ -277,12 +277,7 @@ class TestSecret:
         """Should raise ValidationError when the task is not on the subject rack."""
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=other.key,
-        )
+        t = _create_scanner(client, other.key)
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
         )
@@ -296,12 +291,7 @@ class TestSecret:
         another rack."""
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
 
         def file(name: str, rack_key: int) -> certificate.Certificate:
             return client.certificates.create(
