@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1933,6 +1933,21 @@ var _ = Describe("Read", func() {
 			// grew it.
 			Entry("a stale copy", old{20, 21, 1, 24, 8}),
 		)
+
+		It("Should not count a data record from an end that its index does not reach, "+
+			"where a sector edge tore its start", func() {
+			root.channel(idx(1))
+			// The index record is from before the write that added the stamp at 344.
+			root.file(1, 1, stamps(342, 344))
+			root.pointers(1, old{341, 343, 1, 0, 8})
+			root.channel(data(telem.Int64T))
+			root.file(2, 1, telem.NewSeriesV[int64](342, 344).Data)
+			// A sector of zeros holds the first 59 records, and a sector edge splits
+			// the start of the last one.
+			root.pointers(2, append(make([]old, 59), old{341, 345, 1, 0, 16})...)
+			s, _ := read()
+			Expect(s.Channels).To(HaveLen(1))
+		})
 
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))
