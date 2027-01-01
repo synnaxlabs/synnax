@@ -1306,7 +1306,8 @@ type Span[T any] struct {
 				Expect(codec).To(ContainSubstring("w.Int64(int64(val))"))
 				Expect(codec).To(ContainSubstring("w.Int64(int64(s.Pair[i]))"))
 				// Only the value of T goes as JSON.
-				Expect(strings.Count(codec, "json.Marshal(")).To(Equal(1))
+				Expect(codec).To(ContainSubstring("json.Marshal(s.Value)"))
+				Expect(codec).ToNot(MatchRegexp(`json\.Marshal\((val|s\.[MP])`))
 				Expect(codec).ToNot(ContainSubstring("orc.SelfEncoder"))
 			})
 		})
