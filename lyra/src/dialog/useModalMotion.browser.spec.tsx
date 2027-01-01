@@ -172,7 +172,7 @@ const Transitioning = (): ReactElement => {
         Mark
         {marked && <span data-testid="mark" />}
       </button>
-      <div style={{ height: open ? 400 : 100, transition: "height 0.1s" }} />
+      <div style={{ height: open ? 400 : 100, transition: "height 100s" }} />
     </Modal.Frame>
   );
 };
@@ -457,7 +457,7 @@ describe("useModalMotion", () => {
       await click("Open");
       const transition = mustAt(surfaceOf().getAnimations({ subtree: true }), 0);
       transition.pause();
-      transition.currentTime = 50;
+      transition.currentTime = 50_000;
       clickCovered("Mark");
       await expect.element(page.getByTestId("mark")).toBeInTheDocument();
       expect(moves()).toHaveLength(0);

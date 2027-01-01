@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { destructor, observe, type patch } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -62,8 +63,8 @@ describe("createMoveRequest", () => {
   });
 
   it("should set the group to null when it is null or undefined", () => {
-    const [fromNull] = group.createMoveRequest(build)("a", null);
-    const [fromUndefined] = group.createMoveRequest(build)("a");
+    const fromNull = mustAt(group.createMoveRequest(build)("a", null), 0);
+    const fromUndefined = mustAt(group.createMoveRequest(build)("a"), 0);
     expect(fromNull.payload.actions).toEqual([
       { type: "set", set: { path: ["group"], value: null, guards: [] } },
     ]);
@@ -98,7 +99,7 @@ describe("createMoveRequest", () => {
     const move = group.createMoveRequest<string>((key, acts) =>
       controller.request("/doc/dispatch", key, acts, resZ),
     );
-    const [first] = move("a", G1);
+    const first = mustAt(move("a", G1), 0);
     await client.send([first]);
     await client.send(move("a", G2));
     controller.applyRemote(

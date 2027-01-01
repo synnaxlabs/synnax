@@ -36,6 +36,7 @@ $other = "C:\Test programs\Another"
 $machineDefault = "$env:ProgramFiles\Synnax"
 $data = "$env:APPDATA\com.synnaxlabs.dev"
 $uninstall = "Microsoft\Windows\CurrentVersion\Uninstall"
+$session = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager"
 $lists = "HKCU:\Software\$uninstall", "HKLM:\SOFTWARE\$uninstall"
 $desktops = [Environment]::GetFolderPath("Desktop"),
     [Environment]::GetFolderPath("CommonDesktopDirectory")
@@ -48,10 +49,10 @@ function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
-function Invoke-Program([string]$path, [string]$arguments) {
+function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
     Write-Host "> $(Split-Path $path -Leaf) $arguments"
     $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
-    Assert ($code -eq 0) "$(Split-Path $path -Leaf) exited with $code"
+    Assert ($code -in $codes) "$(Split-Path $path -Leaf) exited with $code"
 }
 
 function Install-Setup([string]$folder, [string]$arguments) {
@@ -60,7 +61,12 @@ function Install-Setup([string]$folder, [string]$arguments) {
 
 function Install-Msi([string]$folder, [string]$arguments) {
     $msi = (Resolve-Path "$folder\*.msi").Path
-    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments"
+    $before = @((Get-ItemProperty $session).PendingFileRenameOperations)
+    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments" (0, 3010)
+    # 3010 is a success, but Windows can wait for a restart to replace a file in use.
+    $waiting = (Get-ItemProperty $session).PendingFileRenameOperations |
+        Where-Object { $_ -like "*Synnax*" -and $_ -notin $before }
+    Assert (-not $waiting) "a restart must replace: $($waiting -join ', ')"
 }
 
 # Returns the Consoles in the list of installed programs.
