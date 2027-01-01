@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -312,7 +313,7 @@ describe("Tooltip.Dialog", () => {
       advance(PAST_DELAY);
       const tooltips = document.querySelectorAll(".lyra-tooltip");
       expect(tooltips).toHaveLength(1);
-      expect(tooltips[0].textContent).toBe("Tip B");
+      expect(mustAt(tooltips, 0).textContent).toBe("Tip B");
     });
   });
 

@@ -258,7 +258,7 @@ protected:
         ASSERT_NE(read_task, nullptr);
         synnax::task::Command start{.type = "start"};
         read_task->exec(start, this->cancel);
-        EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+        EXPECT_EQ(this->ctx->last_status().message, "Started task");
         check();
         synnax::task::Command stop{.type = "stop"};
         read_task->exec(stop, this->cancel);
@@ -1347,7 +1347,7 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
     ));
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     EXPECT_TRUE(this->mock_master->config(1).enabled);
     EXPECT_FALSE(this->mock_master->config(2).enabled);
     synnax::task::Command stop{.type = "stop"};
@@ -1368,7 +1368,7 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     const auto params = this->mock_master->config(1).startup_parameters;
     ASSERT_EQ(params.size(), 2);
     EXPECT_EQ(params[0].sub_index, 0x1C);
@@ -1438,7 +1438,7 @@ TEST_F(EtherCATReadTest, StartDropsTheSettingsOfADeletedSlave) {
     read_task->exec(stop, this->cancel);
     ASSERT_NIL(this->client->ethercat.slaves.del({saved.key}));
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     EXPECT_TRUE(this->mock_master->config(2).enabled);
     read_task->exec(stop, this->cancel);
 }
@@ -1454,7 +1454,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheSlaveSettingsCannotBeRead) {
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    const auto &status = this->ctx->statuses.back();
+    const auto status = this->ctx->last_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(
