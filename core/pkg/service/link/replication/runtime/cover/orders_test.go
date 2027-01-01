@@ -232,5 +232,6 @@ var _ = Describe("Coverage in every order", func() {
 		},
 		Entry("of two commits and two reads", 2, 2, 3780),
 		Entry("of three commits and one read", 3, 1, 1260),
+		Entry("of three commits and two reads", 3, 2, 34650),
 	)
 })
