@@ -825,6 +825,21 @@ public:
 /// Core cannot take.
 std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 
+/// @brief how the rack waits between its tries to reach the Core. Commands that a Core
+/// sends before the rack reaches it again are lost, so the wait stays short however
+/// long the outage lasts.
+inline const x::breaker::Config DEFAULT_RETRY{
+    .name = "driver",
+    .base_interval = x::telem::SECOND,
+    .max_retries = x::breaker::RETRY_INFINITELY,
+    .scale = 1,
+    .max_interval = x::telem::SECOND,
+    .sparse_logs = true,
+};
+
+/// @brief the time between two checks of a Core on another minor.
+inline const x::telem::TimeSpan UPDATE_CHECK_INTERVAL = 5 * x::telem::SECOND;
+
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
 /// of tasks that are assigned to it.
@@ -885,24 +900,20 @@ class Rack {
 public:
     /// @brief creates a rack that backs off from transient Core errors with
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit. Tasks reach the Core again only
-    /// after the rack does, so the default waits no longer than a task pipeline.
-    explicit Rack(
-        const x::breaker::Config &breaker_config = {
-            .name = "driver",
-            .base_interval = x::telem::SECOND,
-            .max_retries = x::breaker::RETRY_INFINITELY,
-            .scale = 1.1f,
-            .max_interval = 5 * x::telem::SECOND,
-        }
-    );
+    /// config. After that, it waits with no limit.
+    explicit Rack(const x::breaker::Config &breaker_config = DEFAULT_RETRY);
 
     /// @brief creates a rack as above that checks the version of the Core with
-    /// compatible after each loss of the Core.
-    Rack(const x::breaker::Config &breaker_config, Compatible compatible):
+    /// compatible after each loss of the Core, and again each update_check_interval
+    /// while the Core is on another minor.
+    Rack(
+        const x::breaker::Config &breaker_config,
+        Compatible compatible,
+        const x::telem::TimeSpan update_check_interval = UPDATE_CHECK_INTERVAL
+    ):
         breaker(breaker_config),
         compatible(std::move(compatible)),
-        update_check_interval(breaker_config.max_interval) {}
+        update_check_interval(update_check_interval) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();

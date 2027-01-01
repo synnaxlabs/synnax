@@ -597,8 +597,9 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 // channels can differ. The first unit of a channel says what its numbers already were,
 // so it changes nothing.
 func sameModule(a, b compiler.Module) bool {
+	output := a.Channel.Key()
 	return a.Channel.Equals(b.Channel, "Name") &&
-		a.Channel.Unit == b.Channel.Unit &&
+		a.Dependencies.Units[output] == b.Dependencies.Units[output] &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
 		a.SameCode(b) &&

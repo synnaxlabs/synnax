@@ -40,9 +40,14 @@ import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import { createUseReplace } from "@/platform/device/createUseReplace";
 import type { Found, Hardware } from "@/platform/device/integration";
 import { createReplaceMenuItem } from "@/platform/device/ReplaceMenuItem";
+import {
+  type Scanner,
+  TEST_CONNECTION_COMMAND_TYPE,
+} from "@/platform/device/scanCommand";
 import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
-import { createTaskStatus } from "@/platform/task/testutil";
+import { pressSubmit } from "@/platform/modals/testutil";
+import { answerNextCommand, createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
@@ -474,3 +479,27 @@ export const renderSelectInForm = async (
     </>,
     { deviceKey: "", ...options },
   );
+
+/** Creates the scan task of the scanner, whose commands a spec answers itself. */
+export const createScanTask = async (
+  client: Synnax,
+  { type, rack }: Scanner,
+): Promise<task.Task> =>
+  await (
+    await client.racks.retrieve({ key: rack })
+  ).createTask({ name: uniqueName("scan"), type, config: {} });
+
+/**
+ * Submits the open connect form and passes its connection test in place of the scan
+ * task. Returns the command of the test.
+ */
+export const submitAndPassTest = async (
+  client: Synnax,
+  scan: task.Task,
+): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, {
+    type: TEST_CONNECTION_COMMAND_TYPE,
+  });
+  pressSubmit();
+  return await answered;
+};

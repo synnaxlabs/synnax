@@ -37,6 +37,7 @@ import { useEffect, useRef, useState } from "react";
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
+import { UnitUses } from "@/platform/channel/UnitUses";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -233,6 +234,7 @@ const Calculated = ({
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
+  const units = Form.useFieldValue(path.units, { ctx: form });
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
@@ -323,6 +325,15 @@ const Calculated = ({
               />
             )}
           </Form.Field>
+          <UnitUses
+            uses={units}
+            onFollow={(key) =>
+              form.set(
+                path.units,
+                units.filter((u) => u.channel !== key),
+              )
+            }
+          />
           <Flex.Box x className={CSS.B("operations")} align="start">
             <Form.Field path={path.operations[0].type} label="Operation">
               {(p) => (

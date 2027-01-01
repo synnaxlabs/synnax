@@ -31,12 +31,12 @@
 namespace driver::logix {
 /// @brief a command that connects to a controller that need not exist in the Core. Its
 /// arguments are the address and the path of the controller.
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 
 /// @brief a command that replies with a browse::Listing. Its arguments are those of a
 /// connection test, and the number of a structure when it asks for the members of one.
 /// Without a structure, it asks for the tags of the controller and its programs.
-const std::string BROWSE_CMD_TYPE = "browse";
+inline const std::string BROWSE_CMD_TYPE = "browse";
 
 /// @brief the longest time that a controller may take to list its tags. The Console
 /// gives up after 20 seconds, so that one browse can wait for another.

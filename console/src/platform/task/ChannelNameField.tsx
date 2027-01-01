@@ -10,7 +10,7 @@
 import { channel, impact } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Access, Channel } from "@synnaxlabs/pluto";
-import type { deep } from "@synnaxlabs/x";
+import { type deep, strings } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Impact } from "@/platform/impact";
@@ -106,7 +106,8 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
       />
     );
   const name = result.data ?? "";
-  const handleChange = (next: string) => {
+  const handleChange = (typed: string) => {
+    const next = strings.trimSpace(typed);
     if (next.length > 0 && next !== name)
       void plan({ change: impact.renameChannel(key, next), names: [name] });
   };

@@ -132,6 +132,15 @@ describe("ChannelNameField", () => {
       await screen.findByDisplayValue(name);
     });
 
+    it("should save the name without the space at each end", async () => {
+      const ch = await createChannel();
+      const name = uniqueName("renamed");
+      await renameIn(ch, ` ${name} `);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
+    });
+
     it("should keep the old name when the user cancels the rename", async () => {
       const ch = await createChannel();
       const program = await createProgram(ch.name);

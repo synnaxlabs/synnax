@@ -23,11 +23,10 @@ import { narrow } from "@/narrow";
 export const formatPath = (segments: ReadonlyArray<PropertyKey>): string => {
   if (segments.length === 0) return "<root>";
   let out = "";
-  segments.forEach((p, i) => {
+  for (const [i, p] of segments.entries())
     if (typeof p === "number") out += `[${p}]`;
     else if (i === 0) out += String(p);
     else out += `.${String(p)}`;
-  });
   return out;
 };
 

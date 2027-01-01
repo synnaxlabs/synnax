@@ -60,8 +60,13 @@ export interface RackMenuItemsProps {
   rackKey: rack.Key;
 }
 
+/** The devices that an item of a device menu acts on, in a tree or in a select. */
+export interface SelectionProps {
+  selection: Pick<Tree.ContextMenuProps["selection"], "ids">;
+}
+
 /** Props of an integration's device context menu items. */
-export interface ContextMenuItemsProps extends Tree.ContextMenuProps {
+export interface ContextMenuItemsProps extends SelectionProps {
   /** Opens the configure or connect form of a device. */
   onConfigure: (deviceKey: string) => void;
 }

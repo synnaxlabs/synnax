@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1005,6 +1005,32 @@ var _ = Describe("C++ JSON Plugin", func() {
 				resp := MustGenerate(source, "task", loader, jsonPlugin)
 				ExpectContent(resp, "json.gen.h").ToContain(
 					`parser.field<double>("tolerance", 1e-07)`,
+				)
+			})
+			It("Should qualify an int enum from another file in a list or map", func() {
+				loader.Add("schemas/status", `
+					@cpp output "x/cpp/status"
+
+					Variant enum {
+						off = 0
+						on = 1
+					}
+				`)
+				source := `
+					import "schemas/status"
+
+					@cpp output "client/cpp/task"
+
+					Task struct {
+						modes   status.Variant[]
+						by_name map<string, status.Variant>
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`parser.field<std::vector<::x::status::Variant>>("modes", `+
+						`std::vector<::x::status::Variant>{})`,
+					`std::unordered_map<std::string, ::x::status::Variant>`,
 				)
 			})
 			It("Should fall back to an int enum variant", func() {

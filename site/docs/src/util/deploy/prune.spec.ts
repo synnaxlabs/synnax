@@ -31,7 +31,7 @@ const json = (
 // Each call answers with the next response.
 const responses = (...answers: Response[]): Mock<typeof globalThis.fetch> => {
   const fetch = vi.fn<typeof globalThis.fetch>();
-  answers.forEach((answer) => fetch.mockResolvedValueOnce(answer));
+  for (const answer of answers) fetch.mockResolvedValueOnce(answer);
   return fetch;
 };
 

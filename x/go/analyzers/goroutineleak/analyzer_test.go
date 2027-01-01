@@ -42,4 +42,31 @@ var _ = Describe("Analyzer", func() {
 			"badsetup",
 		)
 	})
+
+	It("Should flag a leak check in the wrong place", func() {
+		analysistest.Run(
+			GinkgoT(),
+			analysistest.TestData(),
+			goroutineleak.Analyzer,
+			"misplaced",
+		)
+	})
+
+	It("Should not count a per-spec check in a container as registered", func() {
+		analysistest.Run(
+			GinkgoT(),
+			analysistest.TestData(),
+			goroutineleak.Analyzer,
+			"nestedperspec",
+		)
+	})
+
+	It("Should accept any placement in the package that declares the checks", func() {
+		analysistest.Run(
+			GinkgoT(),
+			analysistest.TestData(),
+			goroutineleak.Analyzer,
+			"github.com/synnaxlabs/x/testutil",
+		)
+	})
 })

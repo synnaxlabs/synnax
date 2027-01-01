@@ -108,9 +108,9 @@ const measure = (nodeEl: HTMLElement): Measured => {
   if (nodeEl.offsetWidth === 0) return { parts: [] };
   const scale = nodeRect.width / nodeEl.offsetWidth;
   const out: Measured = { parts: [] };
-  nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`).forEach((el) => {
+  for (const el of nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`)) {
     const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return;
+    if (r.width === 0 || r.height === 0) continue;
     const b = box.construct(
       { x: (r.left - nodeRect.left) / scale, y: (r.top - nodeRect.top) / scale },
       { width: r.width / scale, height: r.height / scale },
@@ -118,7 +118,7 @@ const measure = (nodeEl: HTMLElement): Measured => {
     if (el.matches(READOUT)) out.readout = b;
     else if (el.matches(ICON)) out.icon = unscale(el as HTMLElement, b);
     else out.parts.push({ drawing: el.matches(DRAWING), box: b });
-  });
+  }
   return out;
 };
 
@@ -230,7 +230,7 @@ export const useReport = (
     store.report(node, el);
     const observer = new ResizeObserver(() => store.report(node, el));
     observer.observe(el);
-    el.querySelectorAll(`${PART}, ${READOUT}`).forEach((p) => observer.observe(p));
+    for (const p of el.querySelectorAll(`${PART}, ${READOUT}`)) observer.observe(p);
     return () => observer.disconnect();
   }, [store, node, inner, layout]);
   useLayoutEffect(() => {
