@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -327,8 +327,10 @@ export interface Observer {
    */
   onSuccess?: (session: SessionKey) => void;
   /**
-   * Fires on a definitive credential rejection, and when the Core keeps rejecting fresh
-   * sessions after every token retry. Never fires for a token error a retry fixes.
+   * Fires on a definitive credential rejection, when a person or a password change ends
+   * the session of a client with no API key, when the browser drops the cookie of a
+   * resumed session, and when the Core keeps rejecting fresh sessions after every token
+   * retry. Never fires for a token error a retry fixes.
    */
   onFailure?: (error: Error) => void;
 }
@@ -488,6 +490,10 @@ export class Client {
    * the Core sees.
    * @throws {AuthError} when the login before the request fails.
    * @throws {SessionEndedError} when the session ends and the retries run out.
+   * @throws {SessionRevokedError} when a person ends the session of a client with no
+   * API key.
+   * @throws {PasswordChangedError} when a password change ends the session of a client
+   * with no API key.
    */
   async renew(): Promise<Session> {
     const generation = this.generation;
