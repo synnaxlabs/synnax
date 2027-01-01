@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -213,10 +213,11 @@ class ConfigAsCode(HardwareCase):
         missing = f"{self.feed}.missing"
         _edit(self._task_file, f'"{self.feed}.pressure"', f'"{missing}"')
         # A good change in the same commit.
+        precision = self.events.timestamp_precision
         _edit(
             self.folder / "logs" / "events.json",
-            '"timestamp_precision": 0,',
-            '"timestamp_precision": 3,',
+            f'"timestamp_precision": {precision},',
+            f'"timestamp_precision": {precision + 1},',
         )
         self._commit()
         refusal = self._sy("apply", self.folder, "--yes", code=1).stderr
@@ -224,8 +225,8 @@ class ConfigAsCode(HardwareCase):
             assert part in refusal, f"The refusal should name {part}, got:\n{refusal}"
         config = self._task_config()
         assert config == before, f"The config should stay {before}, got {config}"
-        precision = self.client.logs.retrieve(key=self.events.key).timestamp_precision
-        assert precision == 0, f"The log should stay as it was, got {precision}"
+        got = self.client.logs.retrieve(key=self.events.key).timestamp_precision
+        assert got == precision, f"The log should stay as it was, got {got}"
 
     @property
     def _task_file(self) -> Path:
