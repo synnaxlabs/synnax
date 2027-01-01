@@ -63,7 +63,7 @@ var _ = Describe("SwapBrackets", func() {
 		func(old, want string) {
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
-			MustSucceed(parser.Parse(got))
+			MustSucceed(parser.Parse(got, parser.Config{FreeLines: true}))
 		},
 		Entry("declaration with no spacing",
 			"func add(x i32,y i32)i32{return x+y}",
@@ -275,7 +275,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 		func(old, want string) {
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
-			prog := MustSucceed(parser.Parse(got))
+			prog := MustSucceed(parser.Parse(got, parser.Config{FreeLines: true}))
 			stage := prog.TopLevelItem(0).SequenceDeclaration().Body().BodyItem(0).
 				StageDeclaration()
 			Expect(stage.Body().AllBodyItem()).To(HaveLen(2))
@@ -296,7 +296,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 		func(old, want string) {
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
-			prog := MustSucceed(parser.Parse(got))
+			prog := MustSucceed(parser.Parse(got, parser.Config{FreeLines: true}))
 			Expect(prog.AllTopLevelItem()).To(HaveLen(2))
 		},
 		Entry("after a declaration",

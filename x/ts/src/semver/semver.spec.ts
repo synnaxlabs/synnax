@@ -21,7 +21,7 @@ describe("semver", () => {
     });
 
     it("should accept pre-release versions", () => {
-      [
+      for (const v of [
         "1.0.0-alpha",
         "0.48.0-rc",
         "1.0.0-0",
@@ -30,7 +30,8 @@ describe("semver", () => {
         "1.0.0-beta.2.3",
         "1.0.0-0.3.7",
         "1.0.0-x-beta",
-      ].forEach((v) => expect(semver.versionZ.parse(v)).toEqual(v));
+      ])
+        expect(semver.versionZ.parse(v)).toEqual(v);
     });
 
     it("should reject a version without a minor or patch", () => {

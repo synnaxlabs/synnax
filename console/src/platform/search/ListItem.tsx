@@ -230,17 +230,12 @@ export const useRenameAction = <K,>(
   typeName: string,
   parseKey: (key: string) => K,
 ): Palette.Action | null => {
-  const prompt = Modals.useRename();
+  const askName = Modals.useAskName(typeName);
   const canUpdate = Access.useUpdateGranted(item.id);
   if (!canUpdate) return null;
   const handleClick = async () => {
-    const name = await prompt({
-      initialValue: item.name,
-      title: `${typeName}.Rename`,
-      icon: <Icon.Rename />,
-    });
-    if (name != null && name !== item.name)
-      update({ key: parseKey(item.id.key), name });
+    const name = await askName(item.name);
+    if (name != null) update({ key: parseKey(item.id.key), name });
   };
   return { slot: "rename", label: "Rename", onClick: () => void handleClick() };
 };

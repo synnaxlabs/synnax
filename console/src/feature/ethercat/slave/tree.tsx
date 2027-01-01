@@ -44,6 +44,7 @@ const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
 
 const SlaveMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
   const ids = resources.map(({ id }) => id);
+  const { rename } = Tree.useMenuCommands();
   const selection = { ids };
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const hasDeletePermission = Access.useDeleteGranted(ids);
@@ -65,7 +66,7 @@ const SlaveMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
       {hasUpdatePermission && ids.length === 1 && onRename != null && (
         <ContextMenu.RenameItem
           onClick={() => onRename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
+          shortcut={rename}
         />
       )}
       {hasUpdatePermission && editMenuItems}

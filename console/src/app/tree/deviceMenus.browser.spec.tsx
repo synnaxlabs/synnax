@@ -71,26 +71,26 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
     "can_bus",
     CAN.Bus.Select,
     async () => await createBus(client, (await createBusRack(client)).key),
-    ["Edit connection"],
+    ["Edit connection", "Rename"],
   ],
   [
     "ethercat_slave",
     SelectSlave,
     async () =>
       await createSlave(client, await createMaster(client, (await createRack()).key)),
-    ["Disable"],
+    ["Disable", "Rename"],
   ],
   [
     "http_server",
     HTTP.Server.Select,
     async () => await createHTTPServer(client),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "kafka_cluster",
     Kafka.Cluster.Select,
     async () => await createKafkaCluster(client),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "labjack_device",
@@ -103,13 +103,13 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
         connection: "LJM_ctUSB",
         model: "t7",
       }),
-    ["Replace device", "Create read task"],
+    ["Replace device", "Create read task", "Rename"],
   ],
   [
     "logix_controller",
     Logix.Controller.Select,
     async () => await createController(client),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "modbus_server",
@@ -120,19 +120,19 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
         name: uniqueName("modbus"),
         connection: { transport: "tcp", address: { host: "localhost", port: 502 } },
       }),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "mqtt_broker",
     MQTT.Broker.Select,
     async () => await createBroker(client),
-    ["Edit connection", "Create Sparkplug edge node"],
+    ["Edit connection", "Create Sparkplug edge node", "Rename"],
   ],
   [
     "ni_device",
     NI.Device.Select,
     async () => await createTypedNIDevice(client, (await createRack()).key),
-    ["Replace device", "Create analog read task"],
+    ["Replace device", "Create analog read task", "Rename"],
   ],
   [
     "opcua_server",
@@ -143,13 +143,13 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
         name: uniqueName("opcua"),
         connection: { endpoint: "opc.tcp://localhost:4840" },
       }),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "rtsp_camera",
     RTSP.Camera.Select,
     async () => await createCamera(client, (await createCameraRack(client)).key),
-    ["Edit connection", "Create read task"],
+    ["Edit connection", "Create read task", "Rename"],
   ],
   [
     "serial_port",
@@ -161,34 +161,36 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
     "sift_environment",
     Sift.Environment.Select,
     async () => await createSiftEnvironment(client),
-    ["Edit connection", "Create stream task"],
+    ["Edit connection", "Create stream task", "Rename"],
   ],
   [
     "tcp_server",
     TCP.Server.Select,
     async () => await createServer(client, (await createRack()).key),
-    ["Edit connection"],
+    ["Edit connection", "Rename"],
   ],
   [
     "udp_socket",
     UDP.Socket.Select,
     async () => await createSocket(client),
-    ["Edit connection"],
+    ["Edit connection", "Rename"],
   ],
   [
     "websocket_server",
     WebSocket.Server.Select,
     async () => await createWebSocketServer(client, (await createRack()).key),
-    ["Edit connection"],
+    ["Edit connection", "Rename"],
   ],
 ];
 
-const expectMenu = async (target: HTMLElement, items: string[]): Promise<void> => {
-  fireEvent.contextMenu(target);
-  const menu = await screen.findByRole("menu");
+const expectMenu = async (find: () => HTMLElement, items: string[]): Promise<void> => {
+  // Search results replace the options, so each try finds its target again.
+  const menu = await waitFor(() => {
+    fireEvent.contextMenu(find());
+    return screen.getByRole("menu");
+  });
   for (const item of [...items, "Copy", "Delete", "Reload Console"])
     await within(menu).findByText(item);
-  expect(within(menu).queryByText("Rename")).toBeNull();
   expect(within(menu).queryByText("Move to new folder")).toBeNull();
 };
 
@@ -205,7 +207,7 @@ describe("device menus in the selects of the task forms", () => {
         { deviceKey: key, client },
       );
       const trigger = await findDialogTriggerByText(name);
-      await expectMenu(trigger, items);
+      await expectMenu(() => trigger, items);
       fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       fireEvent.click(trigger);
@@ -213,7 +215,7 @@ describe("device menus in the selects of the task forms", () => {
         target: { value: name },
       });
       await expectMenu(
-        await screen.findByRole("option", { name: new RegExp(name) }),
+        () => screen.getByRole("option", { name: new RegExp(name) }),
         items,
       );
     },

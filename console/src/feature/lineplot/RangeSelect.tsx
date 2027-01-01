@@ -80,6 +80,7 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
   return (
     <Select.Item {...props} justify="between">
       <Ranger.Breadcrumb
+        itemKey={props.itemKey}
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
@@ -94,8 +95,11 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
 
 const rangeItem = Component.renderProp(RangeItem);
 
-const SelectMenu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement => (
-  <RangeMenu rangeKey={key} />
+const SelectMenu = ({
+  keys: [key],
+  editName,
+}: Menu.ContextMenuMenuProps): ReactElement => (
+  <RangeMenu rangeKey={key} editName={editName} />
 );
 
 const selectMenu = Component.renderProp(SelectMenu);
@@ -111,12 +115,12 @@ const RollingTag = ({ onRemove, window }: RollingTagProps): ReactElement => (
   </Tag.Tag>
 );
 
-interface KeyTagProps {
+interface KeyTagProps extends Pick<Select.MultipleTagProps<string>, "edit"> {
   onRemove: () => void;
   range: ranger.KeyRef;
 }
 
-const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
+const KeyTag = ({ onRemove, edit, range: { key } }: KeyTagProps): ReactElement => {
   const result = Ranger.useResult({ key });
   let name = "";
   let tooltip: string | undefined;
@@ -140,7 +144,7 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
       textColor={result.variant === "error" ? 8 : undefined}
       tooltip={tooltip}
     >
-      {name}
+      {edit == null ? name : <Select.NameEditor edit={edit}>{name}</Select.NameEditor>}
     </Tag.Tag>
   );
 };
@@ -430,12 +434,12 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
         {status.message}
       </Status.Summary>
     );
-  const renderTag = ({ itemKey, onRemove }: Select.MultipleTagProps<string>) => {
+  const renderTag = ({ itemKey, onRemove, edit }: Select.MultipleTagProps<string>) => {
     const entry = entries.find(({ key }) => key === itemKey);
     if (entry == null) return null;
     const { ref } = entry;
     if (ref.variant === "key")
-      return <KeyTag key={itemKey} onRemove={onRemove} range={ref} />;
+      return <KeyTag key={itemKey} onRemove={onRemove} edit={edit} range={ref} />;
     if (ref.window.variant === "dynamic")
       return <RollingTag key={itemKey} onRemove={onRemove} window={ref.window} />;
     return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;

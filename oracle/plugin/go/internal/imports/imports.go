@@ -11,8 +11,9 @@
 package imports
 
 import (
+	"cmp"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -95,7 +96,7 @@ func (m *Manager) Conflicts() map[string][]string {
 	out := make(map[string][]string, len(m.conflicts))
 	for alias, paths := range m.conflicts {
 		s := paths.Slice()
-		sort.Strings(s)
+		slices.Sort(s)
 		out[alias] = s
 	}
 	return out
@@ -130,7 +131,7 @@ func (m *Manager) StdImports() []string {
 			result = append(result, imp)
 		}
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
 }
 
@@ -155,7 +156,9 @@ func (m *Manager) NonStdImports() []InternalImportData {
 		}
 		result = append(result, InternalImportData{Path: imp.Path, Alias: imp.Alias})
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	slices.SortFunc(result, func(a, b InternalImportData) int {
+		return cmp.Compare(a.Path, b.Path)
+	})
 	return result
 }
 

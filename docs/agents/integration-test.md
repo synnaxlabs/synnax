@@ -66,8 +66,9 @@ step).
   `wait_for_gt`, `wait_for_ge`, ...), which fail fast with a clear message. Ruff
   (`TID251`) enforces this in `tests/`. A wait the test needs, such as a hold or a fixed
   sample window, calls `framework.utils.hold(duration, reason=...)`.
-- Don't assert a value written on the same tick as a transition leaving the stage (race)
-  — assert the definite downstream effect instead.
+- When a sample makes a stage leave, each line of the stage that takes the sample still
+  runs in that cycle, before the transition acts. A test can assert what those lines
+  write. Work that needs a later cycle, such as a wait, does not finish.
 
 ## Test vectoring
 

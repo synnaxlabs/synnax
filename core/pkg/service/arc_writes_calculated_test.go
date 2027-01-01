@@ -10,7 +10,6 @@
 package service_test
 
 import (
-	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/control"
@@ -37,10 +35,6 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		l := layer.Start(ctx, n)
-		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
-			ctx,
-			fmt.Sprintf("Node %d", n.Identity.HostKey),
-		))
 		sent := channel.Channel{Name: "sent", DataType: telem.TimestampT}
 		trigger := channel.Channel{
 			Name:     "trigger",
@@ -55,7 +49,6 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 			}}},
 		}}}
 		var output channel.Channel
-		var tsk *task.Task
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
 			if err := w.Create(ctx, &sent); err != nil {
@@ -76,40 +69,15 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 			return l.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
 		Expect(output.DataType).To(Equal(telem.TimestampT))
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			tsk, err = l.Arc.NewWriter(tx).UpdateTask(
-				ctx,
-				a.Base().Key,
-				arc.TaskUpdate{Rack: new(core.Key)},
-			)
-			return err
-		})).To(Succeed())
-
 		responses := svctestutil.OpenStreamer(ctx, l.Framer, output.Key())
 
-		open := func(arrivalTimed bool, keys ...channel.Key) *framer.Writer {
-			GinkgoHelper()
-			return MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
-				Start:          telem.Now(),
-				ArrivalTimed:   new(arrivalTimed),
-				ControlSubject: control.Subject{Name: "person"},
-			}))
-		}
-		// The command channel is virtual, so it has no stored time.
-		command := open(false, l.Task.CommandChannelKey())
-		send := func(kind string) {
-			GinkgoHelper()
-			Expect(command.Write(frame.NewUnary(
-				l.Task.CommandChannelKey(),
-				MustSucceed(telem.NewJSONSeriesV(
-					task.Command{Task: tsk.Key, Type: kind, Key: kind},
-				)),
-			))).To(BeTrue())
-		}
-		send("start")
-		expectStarted(ctx, n, l, tsk)
-		inputs := DeferClose(open(true, sent.Key(), trigger.Key()))
+		stop := startArc(ctx, n, l, a.Base().Key)
+		inputs := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{sent.Key(), trigger.Key()},
+			Start:          telem.Now(),
+			ArrivalTimed:   new(true),
+			ControlSubject: control.Subject{Name: "person"},
+		})))
 		// got holds the stamps that the stream gave.
 		var got []telem.TimeStamp
 		collect := func(res framer.StreamerResponse) []telem.TimeStamp {
@@ -128,7 +96,6 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 				WithTransform(collect, ContainElements(telem.TimeStamp(5), now)),
 			))
 		}
-		send("stop")
-		Expect(command.Close()).To(Succeed())
+		stop()
 	})
 })
