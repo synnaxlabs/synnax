@@ -58,6 +58,13 @@ export interface FrameProps extends Omit<
    * read from the open dialog each time the frame places it.
    */
   alignOffset?: (dialog: HTMLElement) => xy.Crude;
+  /**
+   * The least width in pixels that a dialog beside its target can take. A dialog wider
+   * than the room beside its target narrows to that room, down to this width, and so
+   * never covers the target. With less room, or by default, it keeps its width and can
+   * cover the target.
+   */
+  minBesideWidth?: (dialog: HTMLElement) => number;
   variant?: Variant;
   maxHeight?: Component.Size | number;
   /**
@@ -262,6 +269,7 @@ export const Frame = ({
   children,
   location: propsLocation,
   alignOffset,
+  minBesideWidth,
   onPointerEnter,
   className,
   variant = "floating",
@@ -368,6 +376,23 @@ export const Frame = ({
     prevLocationPreference.current = locations;
     const { targetCorner, dialogCorner } = locations;
     let roundedDialog = box.round(adjustedDialog);
+    let availableWidth = box.width(windowBox) - 2 * WINDOW_MARGIN;
+    if (minBesideWidth != null && targetCorner.x !== dialogCorner.x) {
+      const onRight = targetCorner.x === "right";
+      const room = onRight
+        ? box.width(windowBox) - WINDOW_MARGIN - box.left(roundedDialog)
+        : box.right(roundedDialog) - WINDOW_MARGIN;
+      if (room >= minBesideWidth(dialogRef.current)) {
+        availableWidth = room;
+        const excess = Math.max(0, box.width(roundedDialog) - room);
+        roundedDialog = box.construct(
+          box.left(roundedDialog) + (onRight ? 0 : excess),
+          box.top(roundedDialog),
+          box.width(roundedDialog) - excess,
+          box.height(roundedDialog),
+        );
+      }
+    }
     if (atTag) {
       const left = heldLeft.current ?? box.left(roundedDialog);
       heldLeft.current = left;
@@ -402,8 +427,7 @@ export const Frame = ({
       availableHeight = windowHeight - top - WINDOW_MARGIN;
     }
     prevAvailableHeight.current = availableHeight;
-    style[CSS.variable("dialog-available-width")] =
-      `${windowWidth - 2 * WINDOW_MARGIN}px`;
+    style[CSS.variable("dialog-available-width")] = `${availableWidth}px`;
     style[CSS.variable("dialog-available-height")] = `${availableHeight}px`;
     if (variant === "connected") style.width = box.width(roundedDialog);
     if (typeof maxHeight === "number")

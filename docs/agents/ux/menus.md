@@ -15,6 +15,10 @@
 - A submenu opens with its first item level with its parent item, and laps 4 px over the
   edge of the menu on either side. It fades in when it opens first, and it replaces
   another submenu with no animation.
+- A submenu of items or options that is wider than the room on both sides of its menu
+  narrows to the side with more room, never below the width of a menu. It then never
+  covers the item that opened it, where the next click would pick an option. Cut text
+  fades.
 - A menu goes at most one submenu deep, as the Apple HIG asks of context menus. A
   submenu in a submenu makes the pointer cross two edges without a slip. When a group of
   items needs its own submenu, put it in the menu, not in another submenu.

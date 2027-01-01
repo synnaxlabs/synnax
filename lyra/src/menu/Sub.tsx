@@ -59,6 +59,15 @@ const alignOffset = (dialog: HTMLElement): xy.XY => {
   return { x: 0, y };
 };
 
+// Items and options can narrow to the width of a menu. Other content, such as a color
+// picker, has a fixed width and would be cut.
+const MIN_WIDTH_REM = 32;
+const minBesideWidth = (dialog: HTMLElement): number => {
+  if (dialog.querySelector(`${LIST}, ${MENU_ITEM}`) == null) return Infinity;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return MIN_WIDTH_REM * rem;
+};
+
 /** Props for {@link Sub}. */
 export interface SubProps extends PropsWithChildren {
   /** Names the submenu among the items of its menu. */
@@ -139,6 +148,7 @@ export const Sub = ({
         variant="floating"
         location={LOCATION}
         alignOffset={alignOffset}
+        minBesideWidth={minBesideWidth}
         {...frame(itemKey)}
         className={CSS.B("menu-sub")}
         onPointerMove={handlePointerMove}
