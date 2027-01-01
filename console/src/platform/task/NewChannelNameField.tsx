@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
@@ -24,14 +24,23 @@ const LABEL_PROPS = { label: "Name", padHelpText: false } as const;
 const useProps = (path: deep.Target<channel.Key>, name: string) => {
   const planned = usePlannedChannelName(path);
   const project = Form.useFieldValue(formPath.project, { optional: true });
-  const folders = Channel.useFolders(project ?? undefined);
+  const [isEdited, setIsEdited] = useState(false);
+  const folders = Channel.useFolders(
+    isEdited || Channel.splitPath(name).folder !== "",
+    project ?? undefined,
+  );
   const created = Channel.newFolder(folders, name);
   const helpText =
     created == null ? numberedHelpText(name, planned) : `Creates folder ${created}`;
   return {
     item: { ...LABEL_PROPS, ...(helpText != null && { helpText }) },
     // The task has a Name field too.
-    input: { folders, planned, "aria-label": "Channel name" },
+    input: {
+      folders,
+      planned,
+      onFocus: () => setIsEdited(true),
+      "aria-label": "Channel name",
+    },
   };
 };
 

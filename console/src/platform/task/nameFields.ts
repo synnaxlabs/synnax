@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,7 +92,7 @@ export const useInheritFolder = (): InheritFolder => {
   const client = Synnax.use();
   const home = Form.useFieldValue(formPath.project, { optional: true }) ?? undefined;
   // Holds the folders in the cache, where folderOf looks up that of a channel.
-  Group.useResultList({ where: Channel.FOLDERS });
+  Group.useResultListLoaded({ where: Channel.FOLDERS });
   return (added, copied) => {
     const folder = copied == null ? "" : folderOf(client, copied, home);
     if (folder === "") return added;
