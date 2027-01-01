@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -558,6 +559,56 @@ var _ = Describe("Retention rules", func() {
 			Expect(
 				filesOf(ctx, c, &p.Key)[siteFile],
 			).To(MatchJSON(unit.Files[siteFile]))
+		})
+
+		It("Should change the rule of a channel and keep its calculation", func(
+			ctx SpecContext,
+		) {
+			calc := calculation.Calculation{Expression: "return site.bus_voltage * 2"}
+			double := c.createChannel(
+				ctx, "double_voltage", telem.Float32T, site, &p.Key, &calc,
+			)
+			createRule(ctx, new(double.ResourceID()), days(7))
+			unit := applied(ctx, &p.Key)
+			entryOf := func(file map[string]any) map[string]any {
+				GinkgoHelper()
+				return MustBeOK(lo.Find(
+					channelsOf(file),
+					func(e map[string]any) bool { return e["name"] == "double_voltage" },
+				))
+			}
+			expression := func() string {
+				GinkgoHelper()
+				var stored calculation.Calculation
+				Expect(c.Calculation.NewRetrieve().
+					Where(calculation.MatchOutputs(double.Key())).
+					Entry(&stored).
+					Exec(ctx, c.db)).To(Succeed())
+				return stored.Expression
+			}
+			change(unit.Files, channelFile, func(file map[string]any) {
+				Expect(file).To(And(
+					HaveKey("calculation_version"), HaveKey("retention_version"),
+				))
+				Expect(entryOf(file)).To(HaveKey("calculation"))
+				entryOf(file)["retention"] = rule("60d")
+			})
+			res := MustSucceed(apply(ctx, unit))
+			Expect(res.Lines).To(HaveExactElements(
+				HaveField("Type", resource.TypeRetentionRule),
+			))
+			Expect(kept(ctx, c)).To(HaveKeyWithValue(double.ResourceID(), "60d"))
+			Expect(expression()).To(Equal(calc.Expression))
+
+			By("Deleting the rule")
+			unit = applied(ctx, &p.Key)
+			change(unit.Files, channelFile, func(file map[string]any) {
+				delete(entryOf(file), "retention")
+				delete(file, "retention_version")
+			})
+			MustSucceed(apply(ctx, unit))
+			Expect(kept(ctx, c)).To(BeEmpty())
+			Expect(expression()).To(Equal(calc.Expression))
 		})
 
 		It("Should apply the rule of the whole Core only with the global records", func(

@@ -137,6 +137,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			`"keep":"30d","keep_longer":[{"keep":"60d"},{"keep":"5m"}]`,
 			"keep_longer.1.keep: "+refusal),
 		Entry("of a version that it does not know", 99,
-			`"keep":"30d","keep_longer":[]`, "retention_rule version 99"),
+			`"keep":"30d","keep_longer":[]`,
+			`"retention_rule" up to version 0, and the file has version 99`),
 	)
 })
