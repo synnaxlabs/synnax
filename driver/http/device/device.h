@@ -74,7 +74,8 @@ struct ConnectionConfig {
 
 /// @brief merges a ConnectionConfig and RequestConfig into a fully resolved Request. A
 /// Content-Type header in req.headers, in any letter case, wins over
-/// req.request_content_type.
+/// req.request_content_type. The query parameters of req go out in order, before those
+/// of conn.auth_query_params, which replace each one of req with the same name.
 /// @param conn the server-level connection configuration.
 /// @param req the per-endpoint request configuration.
 /// @returns the resolved request.

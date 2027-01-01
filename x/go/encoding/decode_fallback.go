@@ -35,11 +35,11 @@ func (f *decodeFallbackCodec) EncodeStream(w io.Writer, value any) error {
 func (f *decodeFallbackCodec) Decode(data []byte, value any) error {
 	var errs []error
 	for _, c := range f.codecs {
-		if err := c.Decode(data, value); err != nil {
-			errs = append(errs, err)
-		} else {
+		err := c.Decode(data, value)
+		if err == nil {
 			return nil
 		}
+		errs = append(errs, err)
 	}
 	return errors.Wrap(errors.Join(errs...), "all codecs failed to decode")
 }
@@ -52,11 +52,10 @@ func (f *decodeFallbackCodec) DecodeStream(r io.Reader, value any) error {
 	}
 	var errs []error
 	for _, c := range f.codecs {
-		if err = c.DecodeStream(bytes.NewReader(data), value); err != nil {
-			errs = append(errs, err)
-		} else {
+		if err = c.DecodeStream(bytes.NewReader(data), value); err == nil {
 			return nil
 		}
+		errs = append(errs, err)
 	}
 	return errors.Wrap(errors.Join(errs...), "all codecs failed to decode")
 }

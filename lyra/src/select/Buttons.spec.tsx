@@ -104,7 +104,7 @@ describe("Select.Item", () => {
     const onChange = vi.fn<(next: number) => void>();
     const c = renderButtons({ value: undefined, onChange });
     const buttons = c.getAllByRole("button");
-    buttons.forEach((b) => expect(b.classList).not.toContain("lyra--selected"));
+    for (const b of buttons) expect(b.classList).not.toContain("lyra--selected");
     fireEvent.click(c.getByText("Option 2"));
     expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
   });

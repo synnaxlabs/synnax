@@ -241,14 +241,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   }
 
   /**
-   * Exports the project and its contents as a bundle: a zip archive holding one JSON
-   * file per document and panel, group children as directories, and a manifest.json
-   * naming the project. Two members of one directory that take the same filename keep
-   * distinct names through a numeric suffix. The caller pipes the stream wherever it
-   * likes without the client buffering the whole archive.
-   * @param options - the export options, including the serialization member files are
+   * Exports the project as a zip archive with one JSON file per record, in a folder per
+   * type. It also holds each global item that the project uses. The caller pipes the
+   * stream wherever it likes without the client buffering the whole archive.
+   * @param options - the export options, including the serialization the files are
    * written in.
-   * @returns the bundle as a stream of zip bytes.
+   * @returns the archive as a stream of zip bytes.
    */
   async export(key: Key, options: imex.Options): Promise<ReadableStream<Uint8Array>> {
     return await this.cfg.file.download(
@@ -260,19 +258,19 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   }
 
   /**
-   * Imports a project bundle: a zip archive holding one JSON envelope per document and
-   * panel, group children as directories, and a manifest.json naming the project. The
-   * Core creates a fresh project and imports every member in a single transaction, so a
-   * failure leaves nothing behind. Legacy project directories (a root LAYOUT.json with
-   * no manifest) import through the same call.
+   * Imports a zip archive that `export` or an older Console wrote. The Core creates a
+   * new project and imports every file in a single transaction, so a failure leaves
+   * nothing behind. The project uses each global item that the Core already has, and
+   * gets its own copy of the others. A status lists each link that the Core has no
+   * match for, such as a device.
    *
-   * @param data - the bundle as zip bytes.
+   * @param data - the archive as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
    * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
    * because of its size.
-   * @throws {ValidationError} if the manifest is missing, malformed, or of another
-   * bundle kind, if two member names collide, or if a member cannot be imported.
+   * @throws {ValidationError} if the archive is no export of a project, if a file
+   * cannot be imported, or if a file names a channel that the Core does not have.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
     const res = await sizeChecked(

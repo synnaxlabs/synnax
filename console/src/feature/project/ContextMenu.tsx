@@ -33,6 +33,7 @@ import type { ReactElement, ReactNode } from "react";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Export } from "@/platform/export";
+import { Handle } from "@/platform/handle";
 import { Import } from "@/platform/import";
 import { LinePlot } from "@/platform/lineplot";
 import { Link } from "@/platform/link";
@@ -112,7 +113,10 @@ export const ContextMenu = ({
       {primaryMenuItems}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Handle.ChangeMenuItem id={project.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {single != null && (

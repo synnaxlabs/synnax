@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ethercat, Synnax } from "@synnaxlabs/client";
-import { unique } from "@synnaxlabs/x";
+import { id, unique } from "@synnaxlabs/x";
 
 import { Device } from "@/feature/ethercat/device";
 import { type CheckedConfig, checkSlaves } from "@/feature/ethercat/task/checks";
@@ -103,7 +103,8 @@ export const fillStartupParameters = (
       (ch): ch is EntryReadChannel =>
         hasEntry(ch) && !ch.disabled && ch.device === slave.key,
     );
-    const prior = held.find((s) => s.device === slave.key)?.parameters ?? [];
+    const prior = held.find((s) => s.device === slave.key);
+    const values = prior?.parameters ?? [];
     const parameters: ethercat.StartupParameter[] = [];
     for (const input of inputs)
       if (
@@ -111,8 +112,9 @@ export const fillStartupParameters = (
           input.entries.some((a) => Device.Settings.sameAddress(a, e)),
         )
       )
-        parameters.push(...Device.Settings.fill(input.settings, prior).values);
-    if (parameters.length > 0) filled.push({ device: slave.key, parameters });
+        parameters.push(...Device.Settings.fill(input.settings, values).values);
+    if (parameters.length > 0)
+      filled.push({ key: prior?.key ?? id.create(), device: slave.key, parameters });
   }
   return filled;
 };

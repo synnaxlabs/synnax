@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "http read",
+  "messages": [
+    {
+      "key": "ef3d37d3-22c2-45c6-b5fd-c5e69cbc4234",
+      "name": "GET /api/v1/fixtureTelemetry",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "",
+        "fields": []
+      },
+      "replies": [
+        "96bf9b77-c03f-45b7-8d01-01ad230dcf08"
+      ],
+      "http": {
+        "method": "GET",
+        "path": "/api/v1/fixtureTelemetry",
+        "parameters": [
+          {
+            "key": "4b9706a1-1732-4bc5-bf9f-b42d756662e0",
+            "name": "xApiKey",
+            "location": "header"
+          },
+          {
+            "key": "7a1fe529-ae84-439a-bdd1-98ae780a3c59",
+            "name": "siteId",
+            "location": "query"
+          },
+          {
+            "key": "03872337-2864-4970-8d3c-110c46f8b129",
+            "name": "verbose",
+            "location": "query"
+          }
+        ],
+        "idempotent": true
+      }
+    },
+    {
+      "key": "96bf9b77-c03f-45b7-8d01-01ad230dcf08",
+      "name": "GET /api/v1/fixtureTelemetry response",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "unsigned",
+            "key": "d462a373-c546-402e-bd13-beec62d79999",
+            "name": "fixture_http_timestamp",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/data/timestamp"
+          },
+          {
+            "type": "unsigned",
+            "key": "8c2f39c9-1ce5-4603-bae5-3a79e0fd956b",
+            "name": "fixture_http_mode",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/data/modeLabel",
+            "states": {
+              "enumeration": "http read: fixture_http_mode",
+              "words": [
+                {
+                  "text": "faulted",
+                  "entry": "9911700c-7d58-433a-bc49-72207a3fb38d"
+                },
+                {
+                  "text": "idle",
+                  "entry": "0913fc21-bae0-41f7-82c2-4df5999185e0"
+                },
+                {
+                  "text": "running",
+                  "entry": "a8ad4acd-b270-402c-8847-26d836d7a9ee"
+                }
+              ]
+            }
+          },
+          {
+            "type": "unsigned",
+            "key": "055b911e-bcde-4bff-a0f7-fb5dcf3e28f8",
+            "name": "fixture_http_pressure",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/data/pressurePsi"
+          }
+        ]
+      },
+      "replies": []
+    },
+    {
+      "key": "d7ebcb64-f6a0-48ea-8d27-7453003dd577",
+      "name": "POST /api/v1/fixtureQuery",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "string",
+            "key": "7ff91edb-fd88-42e0-bfc3-e3141cc7dae7",
+            "name": "deviceId",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/deviceId",
+            "enum_values": [],
+            "default": "fixture-42"
+          }
+        ]
+      },
+      "replies": [
+        "aeec774f-3468-4e8b-9ffe-1a72b70dff22"
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/v1/fixtureQuery",
+        "parameters": [
+          {
+            "key": "a3e25631-858b-4d17-864f-efd1e909821f",
+            "name": "xRequestSource",
+            "location": "header"
+          },
+          {
+            "key": "4040e822-289e-4e85-9e6c-8a15866be1dd",
+            "name": "limitCount",
+            "location": "query"
+          }
+        ],
+        "idempotent": true
+      }
+    },
+    {
+      "key": "aeec774f-3468-4e8b-9ffe-1a72b70dff22",
+      "name": "POST /api/v1/fixtureQuery response",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "unsigned",
+            "key": "4bb8b6ef-f588-41bb-820b-f535d0f9fffb",
+            "name": "fixture_http_temperature",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/results/0/tempC"
+          }
+        ]
+      },
+      "replies": []
+    }
+  ]
+}

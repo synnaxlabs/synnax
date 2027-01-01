@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
@@ -203,6 +204,49 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		return keys
 	}
 
+	// expectGauges asserts that s holds the gauge and the scale of the fixture, which
+	// stored no colors. The bar of the scale was 34 by 160 at (220, 480).
+	expectGauges := func(s schematic.Schematic) {
+		GinkgoHelper()
+		at := func(key string) schematic.Node {
+			GinkgoHelper()
+			n, ok := lo.Find(
+				s.Nodes,
+				func(n schematic.Node) bool { return n.Key == key },
+			)
+			Expect(ok).To(BeTrue(), key)
+			return n
+		}
+		pink := &servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: servicecolor.Builtins()[0].Key,
+		}}
+		label := func(c *schematic.LabeledConfig) {
+			c.Label.TextStyle = texttestutil.Fixed(14, 450)
+			c.Places = noPlaces()
+		}
+		node := at("gauge")
+		Expect(node.Position).To(Equal(spatial.XY{X: 0, Y: 480}))
+		gauge := as[schematic.GaugeNodeConfig](node.Config.Variant)
+		wantGauge := defaults.Fill(schematic.GaugeNodeConfig{})
+		label(&wantGauge.LabeledConfig)
+		wantGauge.Channel, wantGauge.Units = gauge.Channel, "%"
+		wantGauge.Shape = schematic.GaugeShapeThreeQuarters
+		wantGauge.Size = schematic.ComponentSizeSmall
+		wantGauge.BarWidth, wantGauge.BarColor = new(uint16(10)), pink
+		Expect(gauge).To(Equal(wantGauge))
+		node = at("scale")
+		Expect(node.Position).To(Equal(spatial.XY{X: 172, Y: 450}))
+		scale := as[schematic.ScaleNodeConfig](node.Config.Variant)
+		wantScale := defaults.Fill(schematic.ScaleNodeConfig{})
+		label(&wantScale.LabeledConfig)
+		wantScale.Channel = scale.Channel
+		wantScale.BarWidth, wantScale.BarColor = new(uint16(34)), pink
+		wantScale.Length = 160
+		Expect(scale).To(Equal(wantScale))
+		Expect([]channel.Key{gauge.Channel, scale.Channel}).
+			To(HaveEach(BeElementOf(channel.Key(number), channel.Key(0))))
+	}
+
 	It("Should turn each value, string display, and state indicator into a readout",
 		func(ctx SpecContext) {
 			db := openShipped(ctx)
@@ -213,6 +257,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			openService(ctx, db)
 			s := retrieveSchematic(ctx, db, stored.Key)
 			keys := expectReadouts(s, false)
+			expectGauges(s)
 			for node, count := range options {
 				var e enumeration.Enumeration
 				Expect(gorp.BindValue(
@@ -246,9 +291,8 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 				)
 				return err
 			})).To(Succeed())
-			expectReadouts(
-				retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key))),
-				true,
-			)
+			s := retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key)))
+			expectReadouts(s, true)
+			expectGauges(s)
 		})
 })

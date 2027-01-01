@@ -19,19 +19,18 @@ describe("Dimensions", () => {
     });
   });
   describe("construction", () => {
-    [
+    for (const [name, arg] of [
       ["from object", { width: 1, height: 2 }],
       ["from couple", [1, 2]],
       ["from dimensions", { width: 1, height: 2 }],
       ["from signed dimensions", { signedWidth: 1, signedHeight: 2 }],
       ["from XY", { x: 1, y: 2 }],
-    ].forEach(([name, arg]) => {
+    ])
       test(name as string, () => {
         const xy = dimensions.construct(arg as dimensions.Crude);
         expect(xy.width).toEqual(1);
         expect(xy.height).toEqual(2);
       });
-    });
   });
   test("couple", () => {
     const d = dimensions.construct([1, 2]);
@@ -46,8 +45,7 @@ describe("Dimensions", () => {
       [{ width: 1, height: 12 }, { width: 12, height: 1 }, false],
       [{ width: 1, height: 12 }, { signedWidth: 1, signedHeight: 12 }, true],
     ];
-    TESTS.forEach(([one, two, expected], i) =>
-      test(`equals ${i}`, () => expect(dimensions.equals(one, two)).toEqual(expected)),
-    );
+    for (const [i, [one, two, expected]] of TESTS.entries())
+      test(`equals ${i}`, () => expect(dimensions.equals(one, two)).toEqual(expected));
   });
 });

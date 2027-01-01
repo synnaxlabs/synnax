@@ -239,7 +239,9 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
       )}
       {restorable.length > 0 && canUpdate && (
         <ContextMenu.RestoreItem
-          onClick={() => restorable.forEach((s) => restore(s))}
+          onClick={() => {
+            for (const s of restorable) restore(s);
+          }}
         />
       )}
       <Menu.Divider />

@@ -30,6 +30,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v14.Version
 
+// Definition names the generated JSON Schema of Schematic.
+const Definition = "schematic.Schematic"
+
 // Links are the fields of an exported Schematic that name other records.
 var Links = []imex.Link{
 	{
@@ -63,33 +66,33 @@ var Links = []imex.Link{
 		Variants: []string{"button", "input", "select", "setpoint"},
 	},
 	{
+		Path:     "nodes.*.config.state_channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"button", "input", "select", "setpoint"},
+	},
+	{
+		Path:     "nodes.*.config.enumeration",
+		Type:     "enumeration",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"button", "select", "readout"},
+	},
+	{
 		Path:     "nodes.*.config.channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
 		Variants: []string{"gauge", "scale", "readout", "tank"},
 	},
 	{
-		Path:     "nodes.*.config.state_channel",
+		Path:     "nodes.*.config.target_channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
-		Variants: []string{"input", "select", "setpoint"},
+		Variants: []string{"gauge", "scale"},
 	},
 	{
-		Path:     "nodes.*.config.enumeration",
-		Type:     "enumeration",
-		Union:    "nodes.*.config.variant",
-		Variants: []string{"select", "readout"},
-	},
-	{
-		Path:     "nodes.*.config.level_color.key",
+		Path:     "nodes.*.config.bar_color.key",
 		Type:     "color",
-		Union:    "nodes.*.config.level_color.type",
-		Variants: []string{"named"},
-	},
-	{
-		Path:     "nodes.*.config.axis_color.key",
-		Type:     "color",
-		Union:    "nodes.*.config.axis_color.type",
+		Union:    "nodes.*.config.bar_color.type",
 		Variants: []string{"named"},
 	},
 	{
@@ -102,6 +105,18 @@ var Links = []imex.Link{
 		Path:     "nodes.*.config.text_style.key",
 		Type:     "text_style",
 		Union:    "nodes.*.config.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.level_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.level_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.axis_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.axis_color.type",
 		Variants: []string{"named"},
 	},
 	{

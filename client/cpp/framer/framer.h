@@ -39,6 +39,7 @@ class IteratorResponse;
 class LateSamples;
 class StreamerRequest;
 class StreamerResponse;
+class UnitSelection;
 class WriterConfig;
 class WriterRequest;
 class WriterResponse;
@@ -300,9 +301,12 @@ public:
     decode(const std::uint8_t *data, std::size_t size);
 };
 
-/// @brief the unit of each channel, by the key of the channel. The Core reads only the
-/// key of each unit: a unit with a text and no key names unit 0.
+/// @brief the unit of each channel, by the key of the channel. The Core gets the key of
+/// each unit, or the text of one that has no key.
 using Units = std::unordered_map<channel::Key, channel::Unit>;
+
+/// @brief asks for the samples of each channel of units in its unit.
+void select_units(const Units &units, grpc::framer::UnitSelection &selection);
 
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {
@@ -591,10 +595,10 @@ struct WriterConfig {
     /// channels that it does not control.
     bool err_on_unauthorized = false;
 
-    /// @brief sets the interval at which commits will be flushed to disk and
-    /// durable when auto commit is enabled. Setting this value to zero will make
-    /// all writes durable immediately. Lower values will decrease write throughput.
-    /// Defaults to 1s when auto-commit is enabled.
+    /// @brief sets the least time between two saves of auto commits to the disk of the
+    /// Core. When the Core stops without warning, it can lose the samples of the last
+    /// interval. -1 saves every auto commit. Zero gives the default of 1s. The interval
+    /// has no effect when auto commit is off.
     x::telem::TimeSpan auto_index_persist_interval = 1 * x::telem::SECOND;
 
     /// @brief splits the channels of the writer into groups that each take one time.
@@ -747,6 +751,7 @@ public:
 
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
+    /// Samples that no commit stored are lost, with no error.
     /// Later calls to write, commit, and set_authority return the close error, or
     /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();

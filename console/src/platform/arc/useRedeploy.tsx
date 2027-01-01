@@ -13,7 +13,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Arc, type Flux, Synnax, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { UnitEffects } from "@/platform/arc/UnitEffects";
+import { Channel } from "@/platform/channel";
 import { Modals } from "@/platform/modals";
 
 /** An automation to deploy again. */
@@ -27,7 +27,7 @@ export interface RedeployTarget {
 }
 
 interface ConfirmParams {
-  effects: channel.UnitEffect[];
+  programs: channel.AffectedProgram[];
   /** Whether a redeploy that keeps the numbers changes something. */
   canKeep: boolean;
 }
@@ -37,10 +37,10 @@ type Choice = "use" | "keep";
 
 const Confirm = ({
   close,
-  effects,
+  programs,
   canKeep,
 }: Modals.ContentProps<ConfirmParams, Choice>): ReactElement => {
-  const refused = effects.some(({ changes }) => changes.some((c) => c.refused));
+  const refused = programs.some(({ changes }) => changes.some((c) => c.refused));
   return (
     <Modals.ConfirmLayout
       title="Arc.Redeploy"
@@ -60,7 +60,7 @@ const Confirm = ({
       onConfirm={() => close("use")}
       onCancel={() => close()}
     >
-      <UnitEffects effects={effects} />
+      <Channel.AffectedPrograms programs={programs} />
     </Modals.ConfirmLayout>
   );
 };
@@ -87,17 +87,17 @@ export const useRedeploy = (
         command(started.map(({ task }) => ({ task, type: "start" })));
       const ignoring = targets.filter((t) => t.ignoresUnits);
       if (ignoring.length === 0 || client == null) return start(targets);
-      const changes = await Promise.all(
+      const affected = await Promise.all(
         ignoring.map(
-          async (t) => await client.arcs.retrieveUnitChanges({ arc: t.arc }),
+          async (t) => await client.arcs.retrieveAffectedPrograms({ arc: t.arc }),
         ),
       );
       const drifted = targets.filter((t) => t.drifted);
-      const effects = changes.flatMap(({ effects }) => effects);
+      const programs = affected.flatMap(({ programs }) => programs);
       const choice =
-        effects.length === 0
+        programs.length === 0
           ? "use"
-          : await prompt({ effects, canKeep: drifted.length > 0 });
+          : await prompt({ programs, canKeep: drifted.length > 0 });
       if (choice == null) return;
       if (choice === "keep") return start(drifted);
       const updated = await Promise.all(

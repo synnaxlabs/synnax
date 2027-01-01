@@ -49,7 +49,6 @@ const Properties = () => (
         inputProps={AUTHORITY_INPUT_PROPS}
       />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 
@@ -239,6 +238,7 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
+    foreignNames
   />
 );
 
