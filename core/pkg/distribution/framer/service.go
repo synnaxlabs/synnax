@@ -62,7 +62,7 @@ type Service struct {
 // lateResolver passes each lookup to the resolver of SetChannelResolver, and fails
 // until there is one. The channel service, which has it, opens after the framer.
 type lateResolver struct {
-	atomic.Pointer[channel.Resolver]
+	inner atomic.Pointer[channel.Resolver]
 }
 
 // Resolve implements channel.Resolver.
@@ -70,7 +70,7 @@ func (r *lateResolver) Resolve(
 	ctx context.Context,
 	keys channel.Keys,
 ) (map[channel.Key]channel.Channel, error) {
-	resolver := r.Load()
+	resolver := r.inner.Load()
 	if resolver == nil {
 		return nil, errors.New("no channel resolver configured")
 	}
@@ -272,7 +272,7 @@ func (s *Service) NewUnitReader(
 // readers, and deletes use to look up the records of channels. It must be called before
 // opening one of them, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
-	s.resolver.Store(&resolver)
+	s.resolver.inner.Store(&resolver)
 }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
