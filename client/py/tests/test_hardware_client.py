@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,17 +7,29 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
 
 import synnax as sy
-from synnax import can, http, labjack, logix, modbus, serial, sift, tcp, udp, websocket
+from synnax import (
+    can,
+    http,
+    labjack,
+    logix,
+    modbus,
+    opcua,
+    rtsp,
+    serial,
+    sift,
+    tcp,
+    udp,
+    websocket,
+)
 from tests.bus import (
     new_bus,
     new_port,
@@ -29,6 +41,8 @@ from tests.test_http_server_client import new_server as new_http_server
 from tests.test_labjack_device import new_device as new_labjack_device
 from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
+from tests.test_opcua_server import new_server as new_opcua_server
+from tests.test_rtsp import new_camera
 from tests.test_sift_environment_client import new_environment
 from x.strings import random_name
 
@@ -45,6 +59,8 @@ class Resource:
     client: Callable[[sy.Synnax], Any]
     integrations: list[sy.rack.Integration] = field(default_factory=list)
     """The integrations that the rack of the resource runs."""
+    ordered: bool = False
+    """Whether the retrieve of the resource takes an order."""
 
     def rename(self, name: str) -> Any:
         return self.module.set(self.module.SetPayload(path=["name"], value=name))
@@ -114,6 +130,7 @@ KEYED = [
             labjack.device,
             on_rack(new_labjack_device),
             lambda c: c.labjack.devices,
+            ordered=True,
         ),
         id="labjack",
         marks=pytest.mark.labjack,
@@ -124,6 +141,7 @@ KEYED = [
             logix.controller,
             on_rack(new_controller),
             lambda c: c.logix.controllers,
+            ordered=True,
             integrations=["logix"],
         ),
         id="logix",
@@ -135,7 +153,11 @@ RESOURCES = [
     *KEYED,
     pytest.param(
         Resource(
-            "server", http.server, on_rack(new_http_server), lambda c: c.http.servers
+            "server",
+            http.server,
+            on_rack(new_http_server),
+            lambda c: c.http.servers,
+            ordered=True,
         ),
         id="http",
         marks=pytest.mark.http,
@@ -146,10 +168,33 @@ RESOURCES = [
             sift.environment,
             new_sift_environment,
             lambda c: c.sift.environments,
+            ordered=True,
             integrations=["sift"],
         ),
         id="sift",
         marks=pytest.mark.sift,
+    ),
+    pytest.param(
+        Resource(
+            "server",
+            opcua.server,
+            on_rack(new_opcua_server),
+            lambda c: c.opcua.servers,
+            ordered=True,
+        ),
+        id="opcua",
+        marks=pytest.mark.opcua,
+    ),
+    pytest.param(
+        Resource(
+            "camera",
+            rtsp.camera,
+            on_rack(new_camera),
+            lambda c: c.rtsp.cameras,
+            integrations=["rtsp"],
+        ),
+        id="rtsp",
+        marks=pytest.mark.rtsp,
     ),
 ]
 
@@ -331,3 +376,27 @@ class TestKeyedClient:
         a, b = c.create([new(random_name()), new(random_name())])
         found = c.retrieve(keys=[a.key, b.key])
         assert {x.key for x in found} == {a.key, b.key}
+
+
+@pytest.mark.parametrize(
+    "res", [p for p in RESOURCES if cast(Resource, p.values[0]).ordered]
+)
+class TestOrderedClient:
+    """Tests for the retrieve order, on the clients that take one."""
+
+    def test_retrieve_order(
+        self, res: Resource, client: sy.Synnax, rack: sy.Rack, new: Callable[[str], Any]
+    ) -> None:
+        """Should page through the resources by name without regard to case."""
+        c = res.client(client)
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        c.create([new(name) for name in names])
+        order = res.module.Order(field="name")
+        pages: list[list[Any]] = []
+        after = None
+        while page := c.retrieve(rack=rack.key, order=order, after=after, limit=2):
+            pages.append(page)
+            after = res.module.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [r.name for p in pages for r in p] == sorted(names, key=str.lower)
