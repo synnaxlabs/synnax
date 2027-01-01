@@ -2730,7 +2730,7 @@ describe("Answers", () => {
       const table = newTable();
       let members: string[] = [];
       const fetch = vi.fn(async () => {
-        members.forEach((key) => table.set(key, rec(key, 1)));
+        for (const key of members) table.set(key, rec(key, 1));
         return [...members];
       });
       const answers = searchSpace(table, fetch, { teardownGrace: TimeSpan.ZERO });
@@ -2756,7 +2756,7 @@ describe("Answers", () => {
         const snapshot = [...members];
         if (fetch.mock.calls.length === 1)
           await new Promise<void>((resolve) => (release = resolve));
-        snapshot.forEach((key) => table.set(key, rec(key, 1)));
+        for (const key of snapshot) table.set(key, rec(key, 1));
         return snapshot;
       });
       const answers = searchSpace(table, fetch);

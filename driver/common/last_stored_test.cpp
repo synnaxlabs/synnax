@@ -211,6 +211,29 @@ TEST(SamplesFrom, ReadsTheSampleBeforeAStampAndEachLaterOne) {
     );
 }
 
+/// @brief it should ask for the samples in the unit that the caller names.
+TEST(SamplesFrom, ReadsInTheNamedUnit) {
+    auto client = new_test_client();
+    const auto data = create_stored_channel(client, x::telem::FLOAT32_T);
+    store<float>(client, data.key, {at(10)}, {5});
+    const auto read = [&](const synnax::channel::UnitKey unit) {
+        return samples_from(
+            client.telem,
+            data.key,
+            x::telem::FLOAT32_T,
+            at(10),
+            x::telem::TIMESTAMP_MAX,
+            1,
+            {{data.key, {.key = unit}}}
+        );
+    };
+    EXPECT_EQ(
+        stamped<float>(ASSERT_NIL_P(read(0)), data.key),
+        (std::vector<Stamped<float>>{{at(10), 5}})
+    );
+    ASSERT_OCCURRED_AS_P(read(7), x::errors::VALIDATION);
+}
+
 /// @brief it should read back over more samples than one step of the read holds, and
 /// stop once it reached the stamp.
 TEST(SamplesFrom, ReadsBackOverManySteps) {

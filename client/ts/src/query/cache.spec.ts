@@ -463,13 +463,12 @@ describe("Cache", () => {
 
       const setupFetch = (...fetches: Fetch[]) => {
         const cache = makeEngine();
-        fetches.forEach((fetch, i) =>
+        for (const [i, fetch] of fetches.entries())
           cache.createTable<string, Shared>({
             name: `shared-${i}`,
             fetch,
             inline: ({ name, project }) => ({ value: fixed(name), project }),
-          }),
-        );
+          });
         return cache;
       };
 
