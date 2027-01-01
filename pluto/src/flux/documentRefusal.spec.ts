@@ -70,6 +70,7 @@ describe("a document field that lost its parent", () => {
       unary,
       cache,
       channels: cache.createTable({ name: "channels" }),
+      groups: cache.createTable({ name: "folders" }),
       statuses,
       framer: client,
       lookUpChannels: async (lookups) => await client.channels.lookUp(lookups),
