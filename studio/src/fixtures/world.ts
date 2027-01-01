@@ -130,6 +130,8 @@ export interface WorldOptions extends ConnectionOptions {
 export interface World {
   /** Name of the imported project, for selection at login. */
   project: string;
+  /** Names of the channels the stand created. */
+  channels: string[];
   /** Every line the stand has written to its sequence log, oldest first. */
   logged: readonly string[];
   /** read returns a sensor's latest written value. Throws on an unknown sensor. */
@@ -569,6 +571,7 @@ export const testStand = async ({
 
   return {
     project: imported.name,
+    channels: [...keys.keys()],
     logged,
     now,
     read: (sensor) => {

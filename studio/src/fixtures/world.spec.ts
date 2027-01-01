@@ -1,0 +1,40 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { testCoreAddress } from "@synnaxlabs/client/testutil";
+import { expect, it } from "vitest";
+
+import { connect, testStand } from "@/fixtures";
+import { send } from "@/fixtures/testutil";
+
+it("should run the test stand on a Core", { timeout: 60_000 }, async () => {
+  const client = connect(testCoreAddress());
+  const stand = await testStand(testCoreAddress());
+  const project = await client.projects.retrieve({ name: stand.project });
+  const daq = await client.tasks.retrieve({ name: "Stand DAQ" });
+  try {
+    expect(daq.project).toEqual(project.key);
+
+    // One write, so both valves change in the same sample of the stand.
+    await send(client, { ox_mpv_cmd: 1, fuel_mpv_cmd: 1 });
+    await expect.poll(() => stand.logged.length, { timeout: 15_000 }).toEqual(2);
+  } finally {
+    await stand.stop();
+    // The stand's names are fixed, so the next pass on this Core needs them free.
+    const sequence = await client.arcs.retrieve({ name: "Ox Coldflow" });
+    await client.arcs.delete(sequence.key);
+    await client.tasks.delete(daq.key);
+    const card = await client.ni.devices.retrieve({ name: "NI PXIe-6363" });
+    await client.ni.devices.delete(card.key);
+    await client.racks.delete(card.rack);
+    await client.projects.delete(project.key);
+    await client.channels.delete(stand.channels);
+    await client.close();
+  }
+});
