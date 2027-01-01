@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -154,9 +154,9 @@ interface Alone {
 const NARROW = box.construct(20, 16, 40, 20);
 
 const SCALES = [
-  { side: "right", direction: "y", caretSide: "right", externalScale: false },
-  { side: "left", direction: "y", caretSide: "left", externalScale: true },
-  { side: "bottom", direction: "x", caretSide: "top", externalScale: false },
+  { side: "right", caretSide: "right" },
+  { side: "left", caretSide: "left" },
+  { side: "right", caretSide: "top" },
 ] as const;
 
 const gaugeAlone = (
@@ -244,10 +244,8 @@ const ALONE: Alone[] = [
       key: "scale",
       type: scale.Scale.TYPE,
       state: {
-        box:
-          options.direction === "y"
-            ? box.construct(80, 20, 24, 120)
-            : box.construct(40, 60, 140, 24),
+        box: box.construct(80, 20, 24, 120),
+        outline: "M0,0H24V120H0Z",
         units: "psi",
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
         ...options,

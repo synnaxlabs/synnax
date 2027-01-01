@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,7 @@ describe("Backdrop", () => {
             box: box.construct({ x: 20, y: 20 }, { width: 60, height: 100 }),
             telem: telemTest.numberSourceSpec(telemTest.source<number>(50)),
             color: LEVEL,
+            outline: "M0,0H60V100H0Z",
           }),
         },
         face: {

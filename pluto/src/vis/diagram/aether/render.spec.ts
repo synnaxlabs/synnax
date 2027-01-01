@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,6 +88,7 @@ const numberSource = () => {
 };
 
 const boxed = (b: box.Box): record.Unknown => ({ box: b });
+const vessel = (b: box.Box) => ({ ...boxed(b), outline: "M0,0H100V100H0Z" });
 
 const ring = (b: box.Box): record.Unknown => ({
   position: box.topLeft(b),
@@ -125,7 +126,7 @@ describe("diagram render counts", () => {
     [value.Value.TYPE, numberSource, boxed],
     [stringValue.StringValue.TYPE, stringSource, boxed],
     [gauge.Gauge.TYPE, numberSource, ring],
-    [scale.Scale.TYPE, numberSource, boxed],
+    [scale.Scale.TYPE, numberSource, vessel],
   ])("should clear only near a %s that changes", (type, source, place) => {
     const m = mountCanvas({
       region: REGION,

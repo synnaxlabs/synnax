@@ -29,6 +29,8 @@ interface PrimitiveProps extends Partial<
   /** readback stacks under the field and shows the value that the device reports. */
   readback?: ReactNode;
   className?: string;
+  /** waiting is true while the device can still respond to what the field sent. */
+  waiting?: boolean;
   /** onSend returns false when the value did not go out, which leaves it an edit. */
   onSend?: (value: string) => boolean | void;
 }
@@ -42,6 +44,7 @@ export const Input = ({
   size = "medium",
   onSend,
   disabled,
+  waiting,
   onClickDelay,
   inlineSize,
 }: PrimitiveProps): ReactElement => {
@@ -63,6 +66,7 @@ export const Input = ({
         fillColor={fillColor}
         width={inlineSize}
         disabled={disabled}
+        waiting={waiting}
       >
         <BaseInput.Text
           value={shown}
