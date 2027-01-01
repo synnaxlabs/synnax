@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +37,7 @@ const renderAdder = () => {
   const silenceFirst = () =>
     act(() => {
       const { statuses } = hook.result.current;
-      statuses.silence(statuses.statuses[0].key);
+      statuses.silence(mustAt(statuses.statuses, 0).key);
     });
   return { ...hook, add, silenceFirst };
 };
@@ -60,7 +61,7 @@ describe("Aggregator", () => {
         description: "Test",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].message).toEqual("Test");
+      expect(mustAt(result.current.statuses.statuses, 0).message).toEqual("Test");
     });
     it("should call onAdd with each status from any adder", () => {
       const onAdd = vi.fn<(status: Status.Status) => void>();
@@ -80,11 +81,11 @@ describe("Aggregator", () => {
         result.current.handleError(error, "Failed to save range");
       });
       expect(onAdd).toHaveBeenCalledTimes(2);
-      expect(onAdd.mock.calls[0][0]).toMatchObject({
+      expect(mustAt(onAdd.mock.calls, 0)[0]).toMatchObject({
         variant: "info",
         message: "Saved",
       });
-      expect(onAdd.mock.calls[1][0]).toMatchObject({
+      expect(mustAt(onAdd.mock.calls, 1)[0]).toMatchObject({
         variant: "error",
         message: "Failed to save range",
         details: { error },
@@ -181,7 +182,7 @@ describe("Aggregator", () => {
       add({ variant: "error", message: "Test" });
       add({ variant: "error", message: "Test" });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].count).toBe(2);
+      expect(mustAt(result.current.statuses.statuses, 0).count).toBe(2);
     });
 
     it("should keep statuses with distinct names separate", () => {
@@ -192,7 +193,7 @@ describe("Aggregator", () => {
       const { statuses } = result.current.statuses;
       expect(statuses).toHaveLength(3);
       expect(statuses.map(({ name }) => name)).toEqual(["3", "2", "1"]);
-      statuses.forEach(({ count }) => expect(count).toBe(1));
+      for (const { count } of statuses) expect(count).toBe(1);
     });
 
     it("should keep statuses with distinct descriptions separate", () => {
@@ -212,7 +213,7 @@ describe("Aggregator", () => {
         "The channel no longer exists.",
         "The device is unreachable.",
       ]);
-      statuses.forEach(({ count }) => expect(count).toBe(1));
+      for (const { count } of statuses) expect(count).toBe(1);
     });
   });
 
@@ -242,7 +243,7 @@ describe("Aggregator", () => {
         description: "Info",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].count).toBe(2);
+      expect(mustAt(result.current.statuses.statuses, 0).count).toBe(2);
 
       silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(0);
@@ -255,7 +256,7 @@ describe("Aggregator", () => {
       expect(result.current.statuses.statuses).toHaveLength(2);
       silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].name).toEqual("1");
+      expect(mustAt(result.current.statuses.statuses, 0).name).toEqual("1");
     });
 
     it("should not silence a notification with a different description", () => {
@@ -272,7 +273,7 @@ describe("Aggregator", () => {
       });
       silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].description).toEqual(
+      expect(mustAt(result.current.statuses.statuses, 0).description).toEqual(
         "The device is unreachable.",
       );
     });
@@ -298,7 +299,7 @@ describe("Aggregator", () => {
       });
       add({ variant: "info", message: "Second" });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      expect(result.current.statuses.statuses[0].message).toEqual("Second");
+      expect(mustAt(result.current.statuses.statuses, 0).message).toEqual("Second");
     });
   });
 
@@ -318,7 +319,7 @@ describe("Aggregator", () => {
         result.current.add(new Error("Test"), "Failed to save range");
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      const [stat] = result.current.statuses.statuses;
+      const stat = mustAt(result.current.statuses.statuses, 0);
       expect(stat.name).toEqual("");
       expect(stat.message).toEqual("Failed to save range");
       expect(stat.description).toEqual("Test");
@@ -332,7 +333,7 @@ describe("Aggregator", () => {
         });
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      const [stat] = result.current.statuses.statuses;
+      const stat = mustAt(result.current.statuses.statuses, 0);
       expect(stat.name).toEqual("Main schematic");
       expect(stat.message).toEqual("Failed to export");
       expect(stat.description).toEqual("Disk is full");
@@ -348,7 +349,7 @@ describe("Aggregator", () => {
         });
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      const [stat] = result.current.statuses.statuses;
+      const stat = mustAt(result.current.statuses.statuses, 0);
       expect(stat.message).toEqual("Failed to save range");
       expect(stat.description).toEqual("Test");
     });

@@ -24,7 +24,9 @@ export const useStructure = <S>(formats: Formats, read: () => S): S => {
       bind(onChange),
       ...[...formats.values()].map((f) => f.bind(onChange)),
     ];
-    return () => unbinds.forEach((unbind) => unbind());
+    return () => {
+      for (const unbind of unbinds) unbind();
+    };
   };
   const getSnapshot = () => JSON.stringify(read());
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

@@ -127,10 +127,10 @@ const expand = (el: HTMLElement): void => {
   el.removeAttribute(EMPTY);
   el.toggleAttribute(MEASURING, true);
   el.removeAttribute(STACKED);
-  tagsOf(el).forEach((t) => {
+  for (const t of tagsOf(el)) {
     t.removeAttribute(HIDDEN);
     t.removeAttribute(DOT);
-  });
+  }
 };
 
 const fit = (el: HTMLElement): Fit => {
@@ -166,8 +166,10 @@ interface Template {
   rem: number;
 }
 
-const learn = (t: Template, el: HTMLElement, f: Fit): void =>
-  tagsOf(el).forEach((tag, i) => t.tags.set(tag.textContent ?? "", f.measures[i]));
+const learn = (t: Template, el: HTMLElement, f: Fit): void => {
+  let i = 0;
+  for (const tag of tagsOf(el)) t.tags.set(tag.textContent ?? "", f.measures[i++]);
+};
 
 // The group's fit from the tags the template has seen, or null if one is new.
 const estimate = (el: HTMLElement, t: Template): Fit | null => {
@@ -342,7 +344,7 @@ export class Steps {
       return true;
     });
     if (known.length === 0) return;
-    known.forEach((el) => this.widths.set(el, width));
+    for (const el of known) this.widths.set(el, width);
     this.flush();
   }
 
@@ -374,13 +376,12 @@ export class Steps {
     const els = [...this.groups].filter((el) => this.widths.has(el));
     const stale = els.filter((el) => this.fits.get(el)?.tags !== signature(el));
     // Tags that load after their group painted fade in, rather than pop.
-    stale.forEach((el) => {
+    for (const el of stale) {
       const before = this.fits.get(el)?.tags.split("\n");
-      if (before == null) return;
-      tagsOf(el).forEach((t) => {
+      if (before == null) continue;
+      for (const t of tagsOf(el))
         if (!before.includes(t.textContent ?? "")) t.toggleAttribute(ENTERING, true);
-      });
-    });
+    }
     const template = this.template;
     // Groups whose tags were all seen before fit from the template. The rest measure.
     const unseen = stale.filter((el) => {
@@ -396,16 +397,15 @@ export class Steps {
         el.hasAttribute(EMPTY) ||
         tagsOf(el).some((t) => t.hasAttribute(HIDDEN)),
     );
-    changed.forEach(expand);
-    unseen.forEach((el) => {
+    for (const el of changed) expand(el);
+    for (const el of unseen)
       // A hidden group measures once it shows, and its resize refits it.
       if (cssWidth(el) > 0) this.fits.set(el, fit(el));
       else this.fits.delete(el);
-    });
-    changed.forEach((el) => el.removeAttribute(MEASURING));
-    unseen.forEach((el) => {
+    for (const el of changed) el.removeAttribute(MEASURING);
+    for (const el of unseen) {
       const f = this.fits.get(el);
-      if (f == null || f.measures.length === 0) return;
+      if (f == null || f.measures.length === 0) continue;
       this.template ??= {
         tags: new Map(),
         frame: f.frame,
@@ -414,7 +414,7 @@ export class Steps {
         rem: px(getComputedStyle(document.documentElement).fontSize),
       };
       learn(this.template, el, f);
-    });
+    }
     const fitted = els.filter(
       (el) => (this.widths.get(el) ?? 0) > 0 && this.fits.has(el),
     );
@@ -425,7 +425,9 @@ export class Steps {
     const fits = fitted.map((el) => this.fits.get(el) as Fit);
     const widths = fitted.map((el) => (this.widths.get(el) ?? 0) + 0.5);
     // The narrowest group with tags sets the room every group shares.
-    const room = Math.min(...widths.filter((_, i) => fits[i].measures.length > 0));
+    const room = Math.min(
+      ...widths.filter((_, i) => (fits[i]?.measures.length ?? 0) > 0),
+    );
     const most = Math.max(...fits.map((f) => f.measures.length));
     let shown = most;
     while (
@@ -438,10 +440,14 @@ export class Steps {
     // A lifted tag gives back the width it had, which a refit may change.
     this.drop();
     const alone = ALONE_COUNT * rem;
-    fitted.forEach((el, i) => {
-      if (el === lone && !this.size(el, fits[i], resizing)) return;
-      write(el, fits[i], shown, widths[i], count, alone);
-    });
+    let i = 0;
+    for (const el of fitted) {
+      const f = fits[i];
+      const width = widths[i];
+      i++;
+      if (el === lone && !this.size(el, f, resizing)) continue;
+      write(el, f, shown, width, count, alone);
+    }
   }
 
   // Sets the width a lone group asks for: that of all its tags, so the tags it hides
@@ -484,12 +490,14 @@ const write = (
     .slice(0, DOTS);
   set(el, "--lyra-tags-gap", `${f.gap}px`);
   set(el, "--lyra-tags-dots", String(dots.length));
-  tags.forEach((t, i) => {
+  let i = 0;
+  for (const t of tags) {
     t.toggleAttribute(HIDDEN, i >= shown);
     t.toggleAttribute(LAST, overlap && i === shown - 1);
     t.toggleAttribute(DOT, dots.includes(t));
     t.toggleAttribute(FIRST_DOT, t === dots[0]);
-  });
+    i++;
+  }
   const more = moreOf(el);
   if (more == null) return;
   // With no tags shown, the count names the total where it has room, else shows "+N".

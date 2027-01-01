@@ -898,7 +898,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		sd.AtMosts = goAtMosts(entry, validation.AtMosts(entry, data.table), data)
 	}
 	addMethodImports(&sd, data)
-	if len(sd.Name) > 0 {
+	if sd.Name != "" {
 		setReceiver(&sd)
 	}
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
