@@ -29,7 +29,7 @@ var _ = Describe("Coverage", func() {
 	)
 	BeforeEach(func() {
 		deletes = engine.NewDeletes()
-		c = cover.New(deletes)
+		c = cover.New(deletes, cover.Commits{})
 		deletes.Track(both)
 		c.Track(both)
 	})
@@ -49,6 +49,22 @@ var _ = Describe("Coverage", func() {
 	}
 	crossed := HaveExactElements(HaveField("Kept", false))
 	kept := HaveExactElements(HaveField("Kept", true))
+
+	Describe("New", func() {
+		It("Should keep there what is deleted after a change from before it", func() {
+			var commits cover.Commits
+			commits.Deliver(5, true)
+			commits.Deliver(6, false)
+			c = cover.New(deletes, commits)
+			c.Track(both)
+			Expect(c.Set(cover.Policies{Seq: 4, Covered: set.New(covered)})).
+				To(BeFalse())
+			Expect(lose(covered, true)).To(kept)
+			Expect(c.Set(cover.Policies{Seq: 6, Covered: set.New(covered)})).
+				To(BeTrue())
+			Expect(deletes.All()).To(ContainElement(HaveField("Kept", false)))
+		})
+	})
 
 	Describe("Lose", func() {
 		BeforeEach(func() { read(4, covered) })

@@ -36,6 +36,24 @@ func (p Policies) crosses(key channel.Key) bool {
 	return !p.KeepsDeleted && p.Covered.Contains(key)
 }
 
+// Commits is what a Coverage knows of the commits that came before it. The zero value
+// knows none.
+type Commits struct {
+	// delivered is the last commit.
+	delivered uint64
+	// changed is the last commit that can have changed which deletes the policies let
+	// cross.
+	changed uint64
+}
+
+// Deliver notes the commit with number seq, as Coverage.Deliver does.
+func (c *Commits) Deliver(seq uint64, changes bool) {
+	c.delivered = max(c.delivered, seq)
+	if changes {
+		c.changed = max(c.changed, seq)
+	}
+}
+
 // Coverage puts the samples that leave this Core in the deletes of an engine. A delete
 // goes to the other Core only when the policies allow that at the moment it happens:
 // one covers the channel, and the other Core does not keep what is deleted here. A
@@ -51,11 +69,8 @@ type Coverage struct {
 	// policies holds what the last Set read, and is valid only while isRead is true.
 	policies Policies
 	isRead   bool
-	// changed is the last commit that can have changed which deletes the policies let
-	// cross. Until a Set reads it, policies is in doubt.
-	changed uint64
-	// delivered is the last commit that Deliver got.
-	delivered uint64
+	// commits holds the last change. Until a Set reads it, policies is in doubt.
+	commits Commits
 	// undecided holds the deletes from while policies was not valid or in doubt, oldest
 	// first. The other Core keeps them until decide runs.
 	undecided []undecided
@@ -75,9 +90,11 @@ type undecided struct {
 }
 
 // New returns a Coverage that tracks no channel and puts what is lost in deletes.
-func New(deletes *engine.Deletes) *Coverage {
+// commits must hold each commit that Deliver does not get.
+func New(deletes *engine.Deletes, commits Commits) *Coverage {
 	return &Coverage{
 		deletes: deletes,
+		commits: commits,
 		tracked: make(set.Set[channel.Key]),
 		copying: make(set.Set[channel.Key]),
 		ends:    make(map[channel.Key]telem.TimeStamp),
@@ -109,9 +126,8 @@ func (c *Coverage) Track(keys channel.Keys) {
 func (c *Coverage) Deliver(seq uint64, changes bool) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.delivered = max(c.delivered, seq)
+	c.commits.Deliver(seq, changes)
 	if changes {
-		c.changed = max(c.changed, seq)
 		for i, u := range c.undecided {
 			if u.from < seq && (u.until == 0 || seq < u.until) {
 				c.undecided[i].until = seq
@@ -139,7 +155,7 @@ func (c *Coverage) Set(p Policies) (crosses bool) {
 // can hide in the policies. c.mu must be held.
 func (c *Coverage) decide() (crosses bool) {
 	p := c.policies
-	if len(c.undecided) == 0 || !c.isRead || c.delivered < p.Seq ||
+	if len(c.undecided) == 0 || !c.isRead || c.commits.delivered < p.Seq ||
 		p.Seq < c.undecided[0].from {
 		return false
 	}
@@ -202,9 +218,9 @@ func (c *Coverage) Lose(
 		return false
 	}
 	if crosses {
-		if !c.isRead || c.policies.Seq < c.changed {
+		if !c.isRead || c.policies.Seq < c.commits.changed {
 			c.undecided = append(c.undecided, undecided{
-				channel: key, timeRange: tr, end: end, from: c.changed,
+				channel: key, timeRange: tr, end: end, from: c.commits.changed,
 			})
 		} else if c.policies.crosses(key) {
 			return c.deletes.Add(key, tr, end)
