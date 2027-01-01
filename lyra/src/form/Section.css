@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -153,6 +153,15 @@
 
         & > .lyra-input__item > .lyra-input-label {
             margin-left: 3rem;
+        }
+    }
+
+    /* A group of buttons cannot shrink, so it takes more than half when it must. */
+    @container form (width >= 100rem) {
+        .lyra-form-section__halves:has(> .lyra-select-btns:first-child) {
+            grid-template-columns:
+                minmax(max-content, 1fr) minmax(max-content, 13rem)
+                minmax(0, 1fr);
         }
     }
 
