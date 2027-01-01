@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeRange, TimeStamp } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -26,6 +27,7 @@ import { Enumeration } from "@/enumeration";
 import { ICD } from "@/icd";
 import { Item } from "@/item";
 import { Label } from "@/label";
+import { Ranger } from "@/ranger";
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -74,6 +76,16 @@ const CASES: Record<string, Case> = {
     create: async (c, name) => await c.icds.create({ name, messages: [] }),
     retrieve: async (c, key) => await c.icds.retrieve(key),
     useForm: ICD.useForm,
+  },
+  range: {
+    target: "/range/dispatch",
+    create: async (c, name) =>
+      await c.ranges.create({
+        name,
+        timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+      }),
+    retrieve: async (c, key) => await c.ranges.retrieve(key),
+    useForm: Ranger.useForm,
   },
   task: {
     target: "/task/dispatch",
