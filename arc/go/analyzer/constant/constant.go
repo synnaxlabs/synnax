@@ -556,7 +556,10 @@ func (e evaluator) variable(node parser.IPrimaryExpressionContext) result {
 	if !ok || e.values.Assigned.Contains(sym) || !isInteger(sym.Type) {
 		return result{}
 	}
-	r := e.eval(sym.AST.(parser.ILocalVariableContext).Expression())
+	var r result
+	if decl, ok := sym.AST.(parser.ILocalVariableContext); ok {
+		r = e.eval(decl.Expression())
+	}
 	if r.scalar() {
 		r = in(node, r, sym.Type)
 	}
