@@ -87,7 +87,9 @@ const FolderItem = (props: Select.ItemProps<string>): ReactElement => {
 const keepFocus = (e: MouseEvent<HTMLElement>): void => e.preventDefault();
 
 interface FieldProps
-  extends Input.Control<string>, Pick<PathInputProps, "planned" | "aria-label"> {
+  extends
+    Input.Control<string>,
+    Pick<PathInputProps, "planned" | "aria-label" | "onFocus"> {
   listing: Listing;
   visible: boolean;
   onListingChange: (listing: Listing) => void;
@@ -184,7 +186,7 @@ const Field = ({
 export interface PathInputProps
   extends
     Input.Control<string>,
-    Pick<Input.TextProps, "aria-label" | "disabled" | "preview"> {
+    Pick<Input.TextProps, "aria-label" | "disabled" | "preview" | "onFocus"> {
   /** The paths of the folders that exist, in order. */
   folders?: string[];
   /** The path that the Core gives the channel. Shows where the user typed no name. */

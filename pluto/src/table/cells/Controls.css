@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -46,6 +46,8 @@
 
 .pluto-table__control--switch {
     --pluto-table-control-min: 5rem;
+
+    position: relative;
 }
 
 .pluto-table__control--setpoint,
@@ -64,6 +66,15 @@
 
     height: var(--pluto-table-field-height);
     min-height: var(--pluto-table-field-height);
+}
+
+/* On the track of the switch, which is in the middle of the control. */
+.pluto-table__switch-light {
+    --pluto-command-light-radius: 1.25rem;
+
+    inset: calc(50% - 1.25rem) calc(50% - 2.5rem);
+    width: 5rem;
+    height: 2.5rem;
 }
 
 /* The knob is a lighter shade of the track, as it is on a switch with no color. A light

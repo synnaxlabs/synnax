@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v3"
-import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
@@ -176,14 +175,6 @@ Task struct<
     project       project.Key?        {
         @doc value """
             is the project that holds the task. Absent when the task is global.
-        """
-    }
-    channel_group group.Key?          {
-        @doc value """
-            is the group that takes the channels a deploy creates for the task. Without
-            one, they go to the top of the channel tree. An exported task file does not
-            carry it, and a task that creates no channels, such as an Arc or a scan
-            task, does not read it.
         """
     }
     channel_slots ChannelSlot[]?      {

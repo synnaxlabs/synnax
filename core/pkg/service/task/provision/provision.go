@@ -128,14 +128,13 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 //
 // A slot keeps its channel. A channel that holds numbers of a type that the slot does
 // not take changes to the number type of the slot. An enabled slot with no channel gets
-// a new one in the folder that its name gives. A name with no folder uses the channel
-// folder of the task, or the top level when the task names none. Apply makes the
-// folders of a name that do not exist. It returns an error wrapping
-// validate.ErrValidation, with the path of the slot in the task, when two enabled slots
-// write one channel, a slot cannot use the data type of its channel, a new channel or
-// folder is not valid, or the config does not fit a record that it references, such as
-// a message that its ICD no longer holds. The transaction can then hold a part of the
-// deploy, so the caller discards it.
+// a new one in the folder that its name gives, or at the top level when the name gives
+// none. Apply makes the folders of a name that do not exist. It returns an error
+// wrapping validate.ErrValidation, with the path of the slot in the task, when two
+// enabled slots write one channel, a slot cannot use the data type of its channel, a
+// new channel or folder is not valid, or the config does not fit a record that it
+// references, such as a message that its ICD no longer holds. The transaction can then
+// hold a part of the deploy, so the caller discards it.
 func (w Writer) Apply(
 	ctx context.Context,
 	key task.Key,

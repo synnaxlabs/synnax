@@ -23,6 +23,11 @@
         border-top-left-radius: inherit;
     }
 
+    /* A cell can have two, side by side. */
+    & ~ .pluto-table__stale.lyra--location-left {
+        left: round(2.3333rem, 1px);
+    }
+
     &.lyra--location-right {
         right: 0;
         border-top-right-radius: inherit;

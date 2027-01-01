@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,10 +12,16 @@ import { describe, expect, it } from "vitest";
 
 import { Command } from "@/vis/command";
 
-const setup = (target: number | null) =>
-  renderHook(({ target }) => Command.useDraft(target), {
-    initialProps: { target },
+interface DraftProps extends Command.UseDraftOptions {
+  target: number | null;
+}
+
+const setup = (target: number | null) => {
+  const initialProps: DraftProps = { target };
+  return renderHook(({ target, ...options }) => Command.useDraft(target, options), {
+    initialProps,
   });
+};
 
 const sendFive = (target: number | null) => {
   const h = setup(target);
@@ -168,6 +174,34 @@ describe("Command.useDraft", () => {
       const { result } = sendFive(3);
       act(() => result.current.send());
       expect(result.current.asked).toEqual({ value: 5, sends: 2 });
+    });
+  });
+
+  describe("sent", () => {
+    it("should be the value sent, and never what the target held before", () => {
+      const { result } = setup(3);
+      expect(result.current.sent).toEqual({ value: null, sends: 0, waits: false });
+      act(() => result.current.edit(5));
+      expect(result.current.sent.waits).toBe(false);
+      act(() => result.current.send());
+      expect(result.current.sent).toEqual({ value: 5, sends: 1, waits: true });
+    });
+
+    it("should end with a command of another writer, a lost control, or a new channel", () => {
+      const { result, rerender } = sendFive(3);
+      rerender({ target: 5 });
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9 });
+      expect(result.current.sent.waits).toBe(false);
+      act(() => result.current.send());
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9, lost: true });
+      expect(result.current.sent.waits).toBe(false);
+      rerender({ target: 9 });
+      act(() => result.current.send());
+      expect(result.current.sent.waits).toBe(true);
+      rerender({ target: 9, channels: [2] });
+      expect(result.current.sent.waits).toBe(false);
     });
   });
 

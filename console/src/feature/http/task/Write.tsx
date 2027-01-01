@@ -38,12 +38,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Server.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Server.Select />;
 
 const WRITE_METHODS: readonly xhttp.Method[] = ["POST", "PUT", "PATCH"];
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,4 +46,24 @@ export const agree = <V extends number | string>(
   if (round(asked, precision) === round(reported, precision)) return true;
   if (from == null) return false;
   return Math.abs(reported - asked) <= TOLERANCE * Math.abs(asked - from);
+};
+
+/**
+ * @returns whether a device that reported from when it was asked has moved toward what
+ * it was asked for: a number by more than 5% of the change, and the key of an entry or
+ * a text by any change.
+ */
+export const approaches = <V extends number | string>(
+  asked: V,
+  reported: V,
+  from: V,
+): boolean => {
+  if (
+    typeof asked !== "number" ||
+    typeof reported !== "number" ||
+    typeof from !== "number"
+  )
+    return reported !== from;
+  const change = asked - from;
+  return (reported - from) * Math.sign(change) > TOLERANCE * Math.abs(change);
 };

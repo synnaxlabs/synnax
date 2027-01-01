@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -21,12 +22,16 @@ import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Input } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
-  /** The text that the field sent last, or null while nobody knows it. */
-  asked: string | null;
+  draft: Command.Draft<string>;
+}
+
+interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
+  wait: command.WaitPhase;
 }
 
 const useReadback = ({
@@ -35,21 +40,22 @@ const useReadback = ({
   channel,
   size,
   stalenessTimeout,
-  asked,
-}: UseReadbackProps): BasePrimitive.UseReadoutReturn => {
+  draft: { asked, sent },
+}: UseReadbackProps): UseReadbackReturn => {
   const t = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = StringValue.use({
+  const { stale, received, wait } = StringValue.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
     look: BasePrimitive.readoutLook(t, size),
-    asked: asked ?? undefined,
+    asked: asked?.value,
+    sent: primitive.isZero(channel) ? undefined : sent,
     stalenessTimeout,
   });
-  return { stale, received, valueRef: cell.ref };
+  return { stale, received, wait, valueRef: cell.ref };
 };
 
 export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElement => {
@@ -74,16 +80,21 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
   // The field shows a missing value as empty, so the two compare equal.
-  const draft = Command.useDraft(value ?? "");
-  const { stale, received, valueRef } = useReadback({
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(value ?? "", {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
+  const { valueRef, ...readback } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
     size,
     stalenessTimeout,
-    asked: draft.asked?.value ?? null,
+    draft,
   });
-  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
+  const field = Control.useField(props, part, readback);
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Input
@@ -99,6 +110,7 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
         }
         {...rest}
         disabled={disabled}
+        waiting={readback.wait === "waiting"}
       />
     </Control.Field>
   );

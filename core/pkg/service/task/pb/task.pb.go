@@ -381,7 +381,7 @@ type Task struct {
 	Status *pb.Status `protobuf:"bytes,10,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// channel_slots are the places in the config that hold a channel, in deploy order.
 	// Only a retrieve that asks for them fills them.
-	ChannelSlots  *ChannelSlotList `protobuf:"bytes,13,opt,name=channel_slots,json=channelSlots,proto3" json:"channel_slots,omitempty"`
+	ChannelSlots  *ChannelSlotList `protobuf:"bytes,12,opt,name=channel_slots,json=channelSlots,proto3" json:"channel_slots,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1062,7 +1062,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\b_channelB\v\n" +
 	"\t_unit_key\"G\n" +
 	"\x0fChannelSlotList\x124\n" +
-	"\x06values\x18\x01 \x03(\v2\x1c.service.task.pb.ChannelSlotR\x06values\"\xab\x03\n" +
+	"\x06values\x18\x01 \x03(\v2\x1c.service.task.pb.ChannelSlotR\x06values\"\xa5\x03\n" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x17\n" +
@@ -1076,9 +1076,9 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\binternal\x18\t \x01(\bR\binternal\x126\n" +
 	"\x06status\x18\n" +
 	" \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01\x12E\n" +
-	"\rchannel_slots\x18\r \x01(\v2 .service.task.pb.ChannelSlotListR\fchannelSlotsB\a\n" +
+	"\rchannel_slots\x18\f \x01(\v2 .service.task.pb.ChannelSlotListR\fchannelSlotsB\a\n" +
 	"\x05_rackB\t\n" +
-	"\a_statusJ\x04\b\v\x10\fJ\x04\b\f\x10\r\";\n" +
+	"\a_statusJ\x04\b\v\x10\f\";\n" +
 	"\tWhereList\x12.\n" +
 	"\x06values\x18\x01 \x03(\v2\x16.service.task.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

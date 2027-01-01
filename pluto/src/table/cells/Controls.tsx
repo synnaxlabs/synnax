@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,7 @@ import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
 import { Problems } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
-import { DeletedBadge } from "@/table/cells/StaleBadge";
+import { DeletedBadge, UnappliedBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
@@ -222,6 +222,8 @@ interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   problems?: ReactNode;
   /** What fills the bar under the control. A control with no bar leaves it out. */
   bar?: ReactNode;
+  /** What the cell shows of the value that a person sent from it. */
+  wait: command.WaitPhase;
   controlRef?: (el: HTMLDivElement | null) => void;
 }
 
@@ -235,6 +237,7 @@ const Frame = ({
   state,
   problems,
   bar,
+  wait,
   controlRef,
   children,
 }: FrameProps): ReactElement => {
@@ -265,6 +268,7 @@ const Frame = ({
             {bar != null && <Bar className={CSS.BE("table", "control-bar")}>{bar}</Bar>}
           </div>
           {problems}
+          {wait === "unapplied" && <UnappliedBadge />}
         </>
       )}
       <Control.Parts.Icon
@@ -293,7 +297,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
     label,
   } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
-  const { deleted, guard } = useCommand("button", props);
+  const { deleted, lost, guard } = useCommand("button", props);
   // A button still works without its state, as it must for a stop button.
   const isDeleted = deleted.includes(commandChannel);
   const { stale, received, unmatched, ...state } = BaseButton.useReported({
@@ -302,17 +306,29 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
     enumeration,
     stalenessTimeout,
   });
+  const { wait, ...presses } = BaseButton.useWait({
+    aetherKey: `${cellKey}-command`,
+    commandChannel,
+    stateChannel,
+    deleted: deleted.includes(stateChannel),
+    mode,
+    lost,
+    on: state.on,
+    received,
+  });
   const handlers = BaseButton.use({
     aetherKey: cellKey,
     sink: control.setChannelValue({ channel: commandChannel }),
     mode,
     guard,
+    ...presses,
   });
   return (
     <Frame
       {...props}
       variant="button"
       deleted={isDeleted ? deleted : NONE}
+      wait={wait}
       bar={
         primitive.isNonZero(stateChannel) ? (
           <StateFill value={state.color} stale={stale} />
@@ -346,6 +362,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
           {label || CONTROL_NAMES.button}
         </Text.Text>
       </BaseButton.Button>
+      {wait === "waiting" && <Command.BoxLight solid color={fillColor} />}
     </Frame>
   );
 };
@@ -372,7 +389,16 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
   const channel = commandChannel.toString();
-  const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
+  const lastSent = Command.useLastSent({
+    reported: { [channel]: value },
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
+  const wait = Command.useWait({
+    sent: lastSent.sent,
+    reports: primitive.isNonZero(stateChannel),
+    reported: state?.value ?? null,
+  });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
   const ask = guard(() => setAsking(true));
@@ -392,6 +418,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
       {...props}
       variant="switch"
       deleted={deleted}
+      wait={wait}
       text={state?.name}
       problems={
         <Problems
@@ -418,6 +445,13 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
           tint != null && CSS.M("colored"),
         )}
       />
+      {wait === "waiting" && (
+        <Command.BoxLight
+          solid={state === ON}
+          color={fillColor}
+          className={CSS.BE("table", "switch-light")}
+        />
+      )}
       {asking && (
         <Dialog.Frame visible onVisibleChange={setAsking} anchor={anchor}>
           <Command.ChoiceMenu
@@ -462,6 +496,10 @@ interface NumberStateProps extends Pick<
   steps?: number;
   /** What the field asked for last, in the unit of the field. */
   asked?: command.Asked<number>;
+  /** What a person sent last from the field, in the unit of the field. */
+  sent?: command.Sent<number>;
+  /** Whether the cell has no room for the number, which then only tells the wait. */
+  hidden?: boolean;
 }
 
 // useNumberState draws the number that the device reports on the canvas, so a sample
@@ -476,9 +514,11 @@ const useNumberState = ({
   units = "",
   steps,
   asked,
+  sent,
+  hidden = false,
 }: NumberStateProps): Value.UseReturn => {
   const t = Theming.use();
-  const stateIn = stateBox(b, steps);
+  const stateIn = hidden ? box.ZERO : stateBox(b, steps);
   return Value.use({
     aetherKey: stateKey(cellKey),
     box: stateIn,
@@ -495,14 +535,30 @@ const useNumberState = ({
     side: STATE_SIDE * t.sizes.base,
     clip: true,
     asked,
+    sent,
     placeholder: Readout.PLACEHOLDER,
     faded: Problem.useIsFaded(cellKey),
   });
 };
 
-const NumberState = (props: NumberStateProps): ReactElement => {
-  const { cellKey, box: b, fill, level, stateChannel, steps } = props;
-  const { stale, received, groupWidth, width, units } = useNumberState(props);
+interface NumberStateViewProps extends Pick<
+  NumberStateProps,
+  "cellKey" | "box" | "fill" | "level" | "stateChannel" | "steps"
+> {
+  /** What the number on the canvas reports. */
+  number: Value.UseReturn;
+}
+
+// NumberState shows what belongs beside the number on the canvas.
+const NumberState = ({
+  cellKey,
+  box: b,
+  fill,
+  level,
+  stateChannel,
+  steps,
+  number: { stale, received, groupWidth, width, units },
+}: NumberStateViewProps): ReactElement => {
   const t = Theming.use();
   return (
     <>
@@ -541,11 +597,14 @@ export const Setpoint = (
   // The field, its last command, the command it sends, and the number that the device
   // reports are all in this unit.
   const { unit: units, conversion } = Readout.useUnit(commandChannel, props.units);
-  const { deleted, disabled, value, send } = useSettable("setpoint", {
+  const { deleted, lost, disabled, value, send } = useSettable("setpoint", {
     ...props,
     units,
   });
-  const draft = Command.useDraft(value);
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const widths = SETPOINT_WIDTHS[level];
   const width = box.width(props.box);
   const hasState = showsState(props, widths.state);
@@ -553,6 +612,14 @@ export const Setpoint = (
   const taken = primitive.isNonZero(stateChannel) ? widths.state : widths.number;
   const hasSteps = step != null && width >= taken + stepsWidth(props);
   const steps = hasSteps ? stepsWidth(props) : 0;
+  const number = useNumberState({
+    ...props,
+    units,
+    steps,
+    asked: draft.asked ?? undefined,
+    sent: primitive.isZero(stateChannel) ? undefined : draft.sent,
+    hidden: !hasState,
+  });
   // Without its units, a converted number reads as one in the unit of the channel.
   const hasUnits = conversion != null || width - steps >= widths.units;
   return (
@@ -560,17 +627,10 @@ export const Setpoint = (
       {...props}
       variant="setpoint"
       deleted={deleted}
-      text={hasState ? undefined : value?.toString()}
-      state={
-        hasState && (
-          <NumberState
-            {...props}
-            units={units}
-            steps={steps}
-            asked={draft.asked ?? undefined}
-          />
-        )
-      }
+      wait={number.wait}
+      // A copy leaves out a number that the cell has no room for.
+      text={hasState ? undefined : (value?.toString() ?? "")}
+      state={hasState && <NumberState {...props} steps={steps} number={number} />}
     >
       <Command.NumberField
         draft={draft}
@@ -581,6 +641,7 @@ export const Setpoint = (
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}
         disabled={disabled}
+        waiting={number.wait === "waiting"}
         onClickDelay={onClickDelay}
         className={CSS.BE("table", "field")}
       />
@@ -650,7 +711,14 @@ const OptionState = ({
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, enumeration, stateChannel, stalenessTimeout, onClickDelay } = props;
+  const {
+    cellKey,
+    enumeration,
+    commandChannel,
+    stateChannel,
+    stalenessTimeout,
+    onClickDelay,
+  } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
   // The bar has the color of the state also in a cell with no room for its name.
   const reported = Readout.useEntry({
@@ -661,9 +729,17 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
     stalenessTimeout,
   });
   const { states: options, ready, entry, stale, received } = reported;
-  const { deleted, disabled, value, send } = useSettable("select", props);
+  const { deleted, lost, disabled, value, send } = useSettable("select", props);
   const sent = stateIndicator.optionOf(options, value);
-  const draft = Command.useDraft(sent?.key ?? null);
+  const draft = Command.useDraft(sent?.key ?? null, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
+  const wait = Command.useWait({
+    sent: draft.sent,
+    reports: primitive.isNonZero(stateChannel),
+    reported: entry?.key ?? null,
+  });
   const hasBar =
     primitive.isNonZero(stateChannel) && options.some((o) => o.color != null);
   const hasState = showsState(props, MIN_WIDTHS.select);
@@ -672,6 +748,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
       {...props}
       variant="select"
       deleted={deleted}
+      wait={wait}
       text={hasState || sent == null ? undefined : Options.optionName(sent)}
       state={
         hasState && (
@@ -699,6 +776,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
         size="small"
         level={SELECT_LEVEL}
         disabled={disabled}
+        waiting={wait === "waiting"}
         onClickDelay={onClickDelay}
         className={CSS.BE("table", "field")}
       />

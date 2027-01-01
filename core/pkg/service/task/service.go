@@ -224,17 +224,10 @@ func OpenService(
 	return s, nil
 }
 
-// sendRewrite attaches to tx the fields of t that the delete of a folder or a channel
-// can change, because that delete rewrites t outside any task write.
+// sendRewrite attaches to tx the tares of t, because the delete of a channel rewrites
+// them outside any task write.
 func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
-	folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
-	if t.ChannelGroup != nil {
-		folder = NewSetAction(SetPayload{
-			Path:  []string{"channel_group"},
-			Value: *t.ChannelGroup,
-		})
-	}
-	s.state.Dispatcher().Attach(tx, t.Key, folder, NewSetAction(
+	s.state.Dispatcher().Attach(tx, t.Key, NewSetAction(
 		SetPayload{Path: []string{"tares"}, Value: t.Tares},
 	))
 	return nil

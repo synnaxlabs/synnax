@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,11 @@ export const stateZ = live.stateZ.extend({
   // asked draws a check after the value while it equals this text. It is absent while a
   // person types another.
   asked: z.string().optional(),
+  // sent is the text that a person sent last from the control that this value belongs
+  // to. Absent, the value waits for nothing.
+  sent: command.sentZ(z.string()).optional(),
+  // wait is what the control shows of sent.
+  wait: command.waitPhaseZ.default("idle"),
 });
 
 // Lyra fades overflowing text over its last 2.25rem.
@@ -62,6 +67,7 @@ interface Layout extends render.BoxedLayout {
 interface InternalState {
   live: live.Live<string>;
   fontString: string;
+  wait?: command.Wait<string>;
 }
 
 /**
@@ -81,13 +87,38 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    i.live = new live.Live(ctx, i.live, this, {
+      source: this.state.telem,
+      onChange: () => this.followSent(),
+    });
     const { size, weight } = this.state.look;
     i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
+    this.followSent();
   }
 
   override afterDelete(): void {
+    this.internal.wait?.stop();
     this.internal.live.cleanup();
+  }
+
+  // followSent tells the wait what was sent and what the device reports of it.
+  private followSent(): void {
+    const { internal: i } = this;
+    const { sent, received } = this.state;
+    if (sent == null) {
+      i.wait?.stop();
+      return;
+    }
+    i.wait ??= new command.Wait(() => this.reportWait());
+    i.wait.update(sent, received ? i.live.source.value().data : null);
+    this.reportWait();
+  }
+
+  // An update from main can carry the phase from before the last change, so this also
+  // runs after each update.
+  private reportWait(): void {
+    const wait = this.internal.wait?.phase ?? "idle";
+    if (wait !== this.state.wait) this.setState((p) => ({ ...p, wait }));
   }
 
   get box(): box.Box {

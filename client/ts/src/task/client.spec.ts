@@ -194,6 +194,7 @@ describe("task.Client", () => {
     const KEY = "3b0f6f0e-52f1-4b52-9d43-6f0c5f0b7a11";
     const OLD_DEVICE = "7d3f1c52-0a4e-4f0b-8f0e-1f7f5a9c2b10";
     const DEVICE = "c2a4e6f8-1b3d-4c5e-9f7a-0b2d4f6a8c0e";
+    const PROJECT = "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b";
 
     // A client of its own, so no change from another spec file adds a read.
     const createSlots = async () => {
@@ -278,13 +279,13 @@ describe("task.Client", () => {
       expect(await reads()).toBe(before + 2);
     });
 
-    it("should read once for a change to the channel folder, not to the name", async () => {
+    it("should read once for a move to another project, not for a new name", async () => {
       const { setTask, reads, subscribe } = await createSlots();
       onTestFinished(subscribe());
       const before = await reads();
       setTask({ name: "renamed" });
       expect(await reads()).toBe(before);
-      setTask({ channelGroup: DEVICE });
+      setTask({ project: PROJECT });
       expect(await reads()).toBe(before + 1);
     });
 

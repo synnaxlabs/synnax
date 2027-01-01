@@ -42,6 +42,10 @@
             background: var(--pluto-gray-l0);
         }
     }
+
+    .pluto--waiting &.pluto--colored {
+        border-color: var(--pluto-gray-l6);
+    }
 }
 
 .pluto-symbol-strip__state {

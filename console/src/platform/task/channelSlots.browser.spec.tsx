@@ -9,6 +9,7 @@
 
 import { type channel, labjack, task } from "@synnaxlabs/client";
 import {
+  createChannelGroup,
   createTestClient,
   holdRequests,
   readsChannelSlots,
@@ -125,6 +126,14 @@ describe("channelSlots", () => {
     expect(counts.get("a")).toBeGreaterThan(0);
     expect(counts.get("b")).toBeUndefined();
     expect(counts.get("c")).toBeUndefined();
+  });
+
+  it("should not render the channel fields after a folder they do not name", async () => {
+    const { counts } = await openFields();
+    await act(async () => {
+      await createChannelGroup(client);
+    });
+    expect(Object.fromEntries(counts)).toEqual({});
   });
 
   const Lines = () =>
