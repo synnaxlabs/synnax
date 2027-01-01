@@ -13,8 +13,6 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "OPC UA server";
 
-export type RetrieveQuery = opcua.server.RetrieveSingleParams;
-
 /** The OPC UA servers, with their statuses. `use` suspends until one loads. */
 export const { use, useRetrieve, useMultiple, useRename, useDelete } =
   Device.createQueries<

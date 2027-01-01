@@ -13,8 +13,6 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "UDP socket";
 
-export type RetrieveQuery = udp.socket.RetrieveSingleParams;
-
 /** The UDP sockets, with their statuses. `use` suspends until one loads. */
 export const { use, useRetrieve, useMultiple, useRename, useDelete } =
   Device.createQueries<
