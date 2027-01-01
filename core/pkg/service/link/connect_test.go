@@ -913,8 +913,7 @@ func endConnection(name string) OmegaMatcher {
 }
 
 // beWaiting matches the status of a link that Core B opens, and has not opened since
-// this
-// Core started.
+// this Core started.
 func beWaiting() OmegaMatcher {
 	return beDown("Core B has not connected yet. " + openedBy("Core B"))
 }
