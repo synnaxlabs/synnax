@@ -179,8 +179,9 @@ worktree guard accepts them:
 - `python3 scripts/clean_caches.py --cap-gb <size> [--dry-run]`: keeps all the Go and
   golangci-lint caches of a machine under one size together, and deletes stale Go
   scratch folders and Bazel output bases. It finds them by the files the tools write,
-  wherever a session put them. Start it with `--dry-run` first. The shared machines
-  start it on a schedule. CI runners have their own cleanup.
+  wherever a session put them. On macOS, it skips folders such as `Documents`, and in
+  `Library` it looks only in `Caches`. Start it with `--dry-run` first. The shared
+  machines start it on a schedule. CI runners have their own cleanup.
 
 ## Toolchain bootstrap
 

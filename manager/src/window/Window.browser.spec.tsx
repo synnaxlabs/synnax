@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,6 +91,18 @@ describe("Window", () => {
     last.scrollIntoView();
     expect(isInView(last)).toBe(true);
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
+  });
+
+  it("should draw the icon of the stop in red, but not its shield", async () => {
+    const { getByRole } = await renderWindow(
+      pretendSnapshot("running", { state: { activities: [] } }),
+      { platform: "windows" },
+    );
+    const stop = getByRole("button", { name: /Stop/ }).element();
+    const [shield, icon] = stop.querySelectorAll("svg");
+    const { color } = getComputedStyle(stop);
+    expect(getComputedStyle(shield).color).toBe(color);
+    expect(getComputedStyle(icon).color).not.toBe(color);
   });
 
   const measureOverflow = (el: Element | null): number => {
