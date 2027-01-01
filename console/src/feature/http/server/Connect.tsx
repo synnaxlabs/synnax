@@ -11,21 +11,12 @@ import { TimeSpan } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Status } from "@synnaxlabs/lyra/status";
-import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
 import { HealthCheckFields } from "@/feature/http/server/HealthCheck";
-import {
-  formPath,
-  type formSchema,
-  INITIAL_VALUES,
-  type RetrieveQuery,
-  useForm,
-} from "@/feature/http/server/queries";
+import { formPath, INITIAL_VALUES, useForm } from "@/feature/http/server/queries";
 import { testConnection } from "@/feature/http/server/testConnection";
-import { Address } from "@/platform/address";
 import { Device as PlatformDevice } from "@/platform/device";
 import { HTTP } from "@/platform/http";
 import { TLS } from "@/platform/tls";
@@ -35,6 +26,7 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
   integration: Device.INTEGRATION_KEY,
   name: "HTTP",
   initialValues: INITIAL_VALUES,
+  test: testConnection,
 });
 
 const TIMING_PATHS = [formPath.timeout];
@@ -46,16 +38,6 @@ const REQUEST_PATHS = [formPath.maxConcurrentRequests];
 
 const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) =>
   `${get(formPath.maxConcurrentRequests).value} at once`;
-
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(formPath.transport.type);
-  return (
-    <Address.Field
-      path={formPath.address}
-      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
 
 const SecurityFields = (): ReactElement => {
   const name = Form.useFieldValue(formPath.name) || TITLE;
@@ -70,31 +52,7 @@ const SecurityFields = (): ReactElement => {
 
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
 const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
-  const addStatus = Status.useAdder();
-  // A failed test does not block the save: the server can be down, or not yet
-  // reachable from the Driver. A warning shows the failure after the form closes.
-  const warnOnFailedTest = async ({
-    client,
-    value,
-  }: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
-    const { key: _, status: __, ...server } = value();
-    let failure: string;
-    try {
-      const res = await testConnection(client, server);
-      if (res.variant !== "error") return true;
-      failure = [res.message, res.description].filter(Boolean).join(": ");
-    } catch (e) {
-      failure = e instanceof Error ? e.message : String(e);
-    }
-    addStatus({
-      variant: "warning",
-      name: server.name,
-      message: "Failed to connect to server",
-      description: failure,
-    });
-    return true;
-  };
-  const result = useConnectForm({ ...props, beforeSave: warnOnFailedTest });
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
@@ -107,7 +65,13 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
-        <AddressField />
+        <TLS.AddressField
+          path={formPath.address}
+          transport={formPath.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPath={formPath.basePath}
+        />
         <Form.TextField
           path={formPath.basePath}
           label="Base path"
@@ -173,9 +137,9 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Device.INTEGRATION_KEY,
 );
 
-const PLAINTEXT_PORT = 80;
+const PORTS = { plaintext: 80, tls: 443 } as const;
 
-const TLS_PORT = 443;
+const SCHEMES = { plaintext: "http", tls: "https" } as const;
 
 const BASE_PATH_INPUT_PROPS = { placeholder: "None" } as const;
 

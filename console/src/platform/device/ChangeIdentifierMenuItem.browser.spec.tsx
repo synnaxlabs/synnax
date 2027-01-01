@@ -9,7 +9,6 @@
 
 import type { ni, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -25,17 +24,11 @@ import { createSelection } from "@/platform/tree/testutil";
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-// Runs the async callback the menu item hands to handleError, as the real handler does.
-const runHandler: Status.ErrorHandler = (funcOrExc) => {
-  if (typeof funcOrExc === "function") void funcOrExc();
-};
-
 const renderItem = async (devices: ni.device.Device[], itemClient: Synnax) => {
   const resources = devices.map(createDeviceResource);
   return await renderMenuItem(
     <ChangeIdentifierMenuItem
       selection={createSelection({ ids: resources.map((r) => r.id) })}
-      handleError={runHandler}
     />,
     { client: itemClient },
   );
@@ -56,11 +49,9 @@ describe("ChangeIdentifierMenuItem", () => {
       <>
         <ChangeIdentifierMenuItem
           selection={createSelection({ ids: [resources[0].id] })}
-          handleError={runHandler}
         />
         <ChangeIdentifierMenuItem
           selection={createSelection({ ids: resources.map((r) => r.id) })}
-          handleError={runHandler}
         />
       </>,
       { client },
@@ -76,7 +67,7 @@ describe("ChangeIdentifierMenuItem", () => {
     await renderMenuItem(
       <>
         <ConfigureMenuItem onConfigure={() => {}} selection={selection} />
-        <ChangeIdentifierMenuItem selection={selection} handleError={runHandler} />
+        <ChangeIdentifierMenuItem selection={selection} />
       </>,
       { client },
     );
