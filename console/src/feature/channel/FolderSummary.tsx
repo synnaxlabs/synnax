@@ -19,7 +19,7 @@ import { useFolderFaults } from "@/feature/channel/DeviceFaults";
 import { CSS } from "@/platform/css";
 import type { Group } from "@/platform/group";
 
-/** How many channels a folder holds, and whether a device that feeds one has a problem. */
+/** How many channels a folder holds, and if a device that feeds one has a problem. */
 export const FolderSummary = ({ group }: Group.SummaryProps): ReactElement => {
   const { data: count } = Channel.useResultCountWithin({ group });
   const faults = useFolderFaults(group);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,7 +86,7 @@ interface Located<D extends { key: string }> {
 export interface Summary<D extends { key: string }, P extends Located<D> = Located<D>> {
   /** The device of every place. Absent when the places are on several devices. */
   device?: D;
-  /** The address, or how many addresses or devices there are. Empty when none is known. */
+  /** The address, or how many addresses or devices there are. Empty when unknown. */
   address: string;
   /** Whether the places are on several devices. */
   spread: boolean;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,6 +104,32 @@ describe("Status queries", () => {
         time: TimeStamp.now(),
       });
       await waitFor(() => expect(result.current.data).toEqual(keys));
+    });
+  });
+
+  describe("useResultList", () => {
+    it("should follow the statuses that match", async () => {
+      const key = uuid.create();
+      const params = {
+        where: { key: { in: [key] }, variant: { in: ["warning"] } },
+      } as const satisfies status.RetrieveMultipleParams;
+      const set = async (variant: status.Variant) =>
+        await client.statuses.set({
+          name: "Device",
+          key,
+          variant,
+          message: variant,
+          time: TimeStamp.now(),
+        });
+      await set("success");
+      const { result } = renderHook(() => Status.useResultList(params), { wrapper });
+      await waitFor(() => expect(result.current.data).toEqual([]));
+      await set("warning");
+      await waitFor(() =>
+        expect(result.current.data?.map(({ message }) => message)).toEqual(["warning"]),
+      );
+      await set("success");
+      await waitFor(() => expect(result.current.data).toEqual([]));
     });
   });
 

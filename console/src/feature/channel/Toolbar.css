@@ -16,7 +16,7 @@
 
 /* A narrow toolbar keeps the names and gives up the values. */
 @container channel-toolbar (width < 40rem) {
-    .console-channel-value {
+    .console-channel-toolbar__value {
         display: none;
     }
 }

@@ -17,9 +17,6 @@ const factZ = z.enum(["device", "port", "value"]);
 /** A fact that the Channels toolbar shows at the end of each line. */
 export type Fact = z.infer<typeof factZ>;
 
-/** The facts of a line, in the order that it shows them. */
-export const FACTS = factZ.options;
-
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   toolbar: z

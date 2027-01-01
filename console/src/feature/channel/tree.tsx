@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,7 +159,11 @@ const End = ({ channel: key, points = [] }: EndProps): ReactElement | null => {
       />
       {isVirtual && <Icon.Virtual color={9} />}
       {!isVirtual && !hidden.includes("value") && (
-        <Channel.Value channel={ch} color={9} />
+        <Channel.Value
+          channel={ch}
+          color={9}
+          className={CSS.BE("channel-toolbar", "value")}
+        />
       )}
     </>
   );

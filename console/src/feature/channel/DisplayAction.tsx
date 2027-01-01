@@ -59,7 +59,7 @@ export const DisplayAction = (): ReactElement => {
       <Toolbar.Action tooltip="Show and hide" onClick={() => setVisible(!visible)}>
         <Icon.Visible />
       </Toolbar.Action>
-      <Menu.Dialog className={CSS.B(B)} aria-label="Show and hide">
+      <Menu.Dialog aria-label="Show and hide">
         <Menu.Menu>
           <Item fact="device">
             <Icon.Device />

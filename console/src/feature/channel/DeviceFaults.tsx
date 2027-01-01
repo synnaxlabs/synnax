@@ -11,7 +11,7 @@ import { type channel, type group, resource, type status } from "@synnaxlabs/cli
 import { context } from "@synnaxlabs/lyra/context";
 import { Channel, Group, Status, Synnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { placesOf } from "@/feature/channel/sources";
 
@@ -72,6 +72,17 @@ const findFaults = (
 };
 
 /**
+ * @returns the last answer to a query that changes, until the next one comes, so a
+ * second problem does not clear the first for a moment.
+ */
+const useLastAnswer = <T,>(data: T[] | undefined): T[] => {
+  const [last, setLast] = useState<T[]>([]);
+  if (data == null || data === last) return last;
+  setLast(data);
+  return data;
+};
+
+/**
  * Finds the devices with a problem, and the folders that hold a channel of one, for
  * the lines of a channel tree. With no problem it asks for no channel and no folder.
  */
@@ -82,13 +93,13 @@ export const DeviceFaults = ({ children }: PropsWithChildren): ReactElement => {
   const owners = problems
     .flatMap(({ owner }) => owner ?? [])
     .sort((a, b) => resource.idToString(a).localeCompare(resource.idToString(b)));
-  const { data: channels = [] } = Channel.useResultList(
+  const { data: fed } = Channel.useResultList(
     owners.length === 0 ? null : { where: { devices: owners }, includeUses: true },
   );
+  const channels = useLastAnswer(fed);
   const keys = unique.unique(channels.flatMap(({ group }) => group ?? [])).sort();
-  const { data: groups = [] } = Group.useResultAncestors(
-    keys.length === 0 ? null : { keys },
-  );
+  const { data: above } = Group.useResultAncestors(keys.length === 0 ? null : { keys });
+  const groups = useLastAnswer(above);
   // The last status of a device says nothing while the Core is out of reach.
   const faults = unreachable ? NO_FAULTS : findFaults(problems, channels, groups);
   return <Context value={faults}>{children}</Context>;

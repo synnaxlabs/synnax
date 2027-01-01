@@ -9,10 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-channel-display {
-    width: 32rem;
-}
-
 /* The eyes line up at the right edge, apart from the icon that names the fact. */
 .console-channel-display__item > svg:last-child {
     margin-left: auto;
