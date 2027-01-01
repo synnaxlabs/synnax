@@ -242,7 +242,7 @@ const ENDPOINTS: OPCUA.Device.Endpoint[] = [
 
 const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
 
-// The endpoint select sits in the Mode field, beside the security mode buttons.
+// The endpoint select sits in the Message security field, beside the mode buttons.
 const findEndpointTrigger = async (): Promise<HTMLElement> =>
   await waitFor(() => {
     const trigger = getInputItem("Message security").querySelector<HTMLElement>(

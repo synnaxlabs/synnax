@@ -171,7 +171,7 @@ const summarize: Form.OptionalSectionProps["summarize"] = (get) => {
 };
 
 export interface HealthCheckSectionProps {
-  /** Whether the server answered the last test, but failed the health check. */
+  /** Whether the last test got past the login, but failed the health check. */
   failed: boolean;
 }
 

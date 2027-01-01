@@ -43,21 +43,13 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
  */
 export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   form,
-  variant,
-  message,
-  testing,
   icon,
   title,
   editing,
-  untested,
   namePlaceholder,
-  reason,
-  onConnect,
-  onSaveAnyway,
-  onCancel,
-  onBack,
   fullHeight,
   children,
+  ...footer
 }: ConnectFormProps<Schema>): ReactElement => (
   <ConnectFrame fullHeight={fullHeight}>
     <Modal.Header icon={icon}>
@@ -74,17 +66,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
         <Form.Sections>{children}</Form.Sections>
       </Form.Form>
     </Modal.Body>
-    <ConnectFooter
-      reason={reason}
-      variant={variant}
-      message={message}
-      testing={testing}
-      untested={untested}
-      onConnect={onConnect}
-      onSaveAnyway={onSaveAnyway}
-      onCancel={onCancel}
-      onBack={onBack}
-    />
+    <ConnectFooter {...footer} />
   </ConnectFrame>
 );
 
