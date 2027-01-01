@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -108,12 +108,11 @@ var _ = Describe("File units", Ordered, func() {
 	Describe("UsesOfFile", func() {
 		DescribeTable("Should read the unit of a new program",
 			func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
-				units, settled, err := usesOf(
+				units, settled := MustSucceed2(usesOf(
 					ctx, file{{Channel: moved, Unit: unit}}, nil,
-				)
-				Expect(err).ToNot(HaveOccurred())
+				))
 				Expect(settled).To(ConsistOf(moved))
-				var found []channel.UnitKey
+				found := make([]channel.UnitKey, 0, len(units))
 				for _, u := range units {
 					Expect(u.Channel).To(Equal(moved))
 					found = append(found, u.Unit)
@@ -129,8 +128,9 @@ var _ = Describe("File units", Ordered, func() {
 			key := create(ctx, channel.Channel{
 				Name: "fresh", Units: map[channel.UnitKey]string{0: "psi"},
 			})
-			units, _, err := usesOf(ctx, file{{Channel: key, Unit: "kPa"}}, nil)
-			Expect(err).ToNot(HaveOccurred())
+			units, _ := MustSucceed2(
+				usesOf(ctx, file{{Channel: key, Unit: "kPa"}}, nil),
+			)
 			Expect(units).To(HaveLen(1))
 			stored := retrieveChannel(ctx, svc, db, key)
 			Expect(stored.Units).To(HaveKeyWithValue(units[0].Unit, "kPa"))
@@ -141,8 +141,7 @@ var _ = Describe("File units", Ordered, func() {
 			ctx SpecContext,
 		) {
 			stored := uses{{Channel: moved, Unit: 0}}
-			units, settled, err := usesOf(ctx, nil, stored, moved, gauge)
-			Expect(err).ToNot(HaveOccurred())
+			units, settled := MustSucceed2(usesOf(ctx, nil, stored, moved, gauge))
 			Expect(units).To(Equal(stored))
 			Expect(settled).To(ConsistOf(moved, gauge))
 		})
@@ -151,36 +150,33 @@ var _ = Describe("File units", Ordered, func() {
 			ctx SpecContext,
 		) {
 			stored := uses{{Channel: moved, Unit: later}}
-			units, settled, err := usesOf(ctx, file{
+			units, settled := MustSucceed2(usesOf(ctx, file{
 				{Channel: moved, Unit: "bar"}, {Channel: gauge, Unit: "psi"},
-			}, stored, gauge, moved)
-			Expect(err).ToNot(HaveOccurred())
+			}, stored, gauge, moved))
 			Expect(units).To(Equal(stored))
 			Expect(settled).To(ConsistOf(moved, gauge))
 		})
 
 		It("Should replace the units that the file changes", func(ctx SpecContext) {
-			units, _, err := usesOf(
+			units, _ := MustSucceed2(usesOf(
 				ctx,
 				file{{Channel: moved, Unit: "bar"}},
 				uses{{Channel: moved, Unit: 0}},
 				moved,
-			)
-			Expect(err).ToNot(HaveOccurred())
+			))
 			Expect(units).To(BeEmpty())
 		})
 
 		It("Should keep the unit of a channel that the file does not name", func(
 			ctx SpecContext,
 		) {
-			units, settled, err := usesOf(
+			units, settled := MustSucceed2(usesOf(
 				ctx,
 				file{{Channel: gauge, Unit: ""}},
 				uses{{Channel: moved, Unit: 0}},
 				gauge,
 				moved,
-			)
-			Expect(err).ToNot(HaveOccurred())
+			))
 			Expect(units).To(Equal(
 				uses{{Channel: moved, Unit: 0}, {Channel: gauge, Unit: ignored}},
 			))
@@ -190,18 +186,18 @@ var _ = Describe("File units", Ordered, func() {
 		It("Should skip a channel with no unit and one that does not exist", func(
 			ctx SpecContext,
 		) {
-			units, _, err := usesOf(ctx, file{
+			units, _ := MustSucceed2(usesOf(ctx, file{
 				{Channel: plain, Unit: "psi"}, {Channel: 1<<20 | 999_999, Unit: "psi"},
-			}, nil)
-			Expect(err).ToNot(HaveOccurred())
+			}, nil))
 			Expect(units).To(BeEmpty())
 		})
 
 		It("Should refuse a text that is no unit, with its path", func(
 			ctx SpecContext,
 		) {
-			_, _, err := usesOf(ctx, file{{Channel: gauge, Unit: "p\nsi"}}, nil)
-			Expect(err).To(SatisfyAll(
+			Expect(usesOf(
+				ctx, file{{Channel: gauge, Unit: "p\nsi"}}, nil,
+			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(HavePrefix("units.")),
 			))
