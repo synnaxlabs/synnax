@@ -71,6 +71,13 @@ describe("CAN.Bus.useConnectModal", () => {
     );
   });
 
+  it("should show the backend above the interface that it decides", async () => {
+    await renderModalOpener(CAN.Bus.useConnectModal, [{}], { client });
+    const backend = await screen.findByText("Backend");
+    const order = backend.compareDocumentPosition(screen.getByText(/^Interface/));
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("should start with an empty, focused name", async () => {
     await renderModalOpener(CAN.Bus.useConnectModal, [{}], { client });
     const name = await screen.findByPlaceholderText("Bus name");

@@ -167,6 +167,29 @@ describe("the layout of the connect forms", () => {
   );
 
   it.each([
+    ["http", "Username"],
+    ["kafka", "PLAIN"],
+    ["mqtt", "Username"],
+    ["rtsp", "Username"],
+    ["sift", null],
+    ["websocket", "Username"],
+  ])(
+    "should show every field and section of %s with a login and TLS",
+    async (integration, login) => {
+      await resizePage(1280, 800);
+      const body = await open(integration);
+      if (login != null) fireEvent.click(screen.getByRole("button", { name: login }));
+      fireEvent.click(screen.getByRole("button", { name: "TLS" }));
+      const { bottom } = body.getBoundingClientRect();
+      const parts = body.querySelectorAll(
+        ".lyra-input-label, .lyra-form-section__header",
+      );
+      const last = Math.max(...[...parts].map((p) => p.getBoundingClientRect().bottom));
+      expect(last).toBeLessThanOrEqual(bottom);
+    },
+  );
+
+  it.each([
     ["kafka", "PLAIN"],
     ["rtsp", "Username"],
   ])(
