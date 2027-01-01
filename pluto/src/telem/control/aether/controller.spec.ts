@@ -1113,7 +1113,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(() => close).toHaveBeenCalledOnce();
       const refused = text(
         "Failed to command channel",
-        expect.stringContaining("Control was returned"),
+        expect.stringContaining("Control was released"),
       );
       command.set(1);
       await expect.poll(statuses).toHaveLength(1);
