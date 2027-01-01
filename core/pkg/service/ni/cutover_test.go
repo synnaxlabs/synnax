@@ -273,6 +273,7 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Name).To(Equal("Chassis"))
 		Expect(c.Serial).To(Equal("01C0FFEE"))
 		Expect(c.ResourceName).To(Equal("cDAQ1"))
+		Expect(c.Alias).To(Equal("Dev1"))
 		Expect(c.Model).To(Equal("cDAQ-9178"))
 		Expect(c.Rack).To(Equal(rackKey))
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
@@ -930,6 +931,7 @@ var _ = Describe("Cutover", func() {
 			record := found[named(ctx, ch)]
 			Expect(record).To(Equal(scale.Scale{
 				Key:        record.Key,
+				Handle:     record.Handle,
 				Name:       record.Name,
 				RawUnit:    "V",
 				ScaledUnit: "psi",

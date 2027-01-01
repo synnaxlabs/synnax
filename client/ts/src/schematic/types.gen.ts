@@ -13,6 +13,7 @@ import {
   border,
   caseconv,
   filter,
+  handle,
   notation,
   spatial,
   telem,
@@ -466,6 +467,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   groups?: group.Key[];
   grouped?: boolean;
   projects?: project.Key[];
@@ -474,6 +476,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** groups matches the schematics in any of the given groups. */
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the schematics in a group, or in no group when false. */
@@ -487,7 +491,7 @@ const cursorZSchema = z.object({
   /** key is the key of the schematic at the position. */
   key: keyZ,
   /** name is the name of the schematic at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -1327,8 +1331,18 @@ export interface Node extends z.infer<typeof nodeZ> {}
 const schematicZSchema = z.object({
   /** key is the unique identifier for this schematic. */
   key: keyZ.default(uuid.create),
+  /**
+   * handle names the schematic in files, links, and scripts. It is unique in its
+   * folder.
+   */
+  handle: handle.handleZ.default(""),
   /** name is a human-readable name for the schematic. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
+  /**
+   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
+   * plain ends.
+   */
+  ends: zod.nullToUndefined(endsZ),
   /** nodes contains all diagram nodes in the schematic. */
   nodes: nodeZ.array().default(() => []),
   /** edges contains all connections between nodes. */
@@ -1337,11 +1351,6 @@ const schematicZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the schematic. */
   project: zod.nullToUndefined(project.keyZ),
-  /**
-   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
-   * plain ends.
-   */
-  ends: zod.nullToUndefined(endsZ),
 });
 type SchematicZSchema = typeof schematicZSchema;
 export interface SchematicZ extends SchematicZSchema {}

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { emit, TauriEvent } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { LogicalPosition } from "@tauri-apps/api/window";
@@ -187,7 +188,7 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
-      const { action } = listener.mock.calls[0][0];
+      const { action } = mustAt(listener.mock.calls, 0)[0];
       expect(action?.type).toEqual("drift/runtimeSetWindowProps");
       expect(action?.payload).toMatchObject({ label: "main", fullscreen: true });
     });
@@ -223,7 +224,7 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
-      const { action } = listener.mock.calls[0][0];
+      const { action } = mustAt(listener.mock.calls, 0)[0];
       expect(action?.type).toEqual("drift/runtimeSetWindowProps");
       expect(action?.payload).toMatchObject({ label: "main" });
     });

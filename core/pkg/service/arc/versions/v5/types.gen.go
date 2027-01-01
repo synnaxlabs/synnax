@@ -14,6 +14,7 @@ package v5
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -21,10 +22,13 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for an Arc module.
 type Key = v4.Key
@@ -65,7 +69,7 @@ type Base struct {
 	// Key is the unique identifier for this module.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the module.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
 	Source Source `json:"source" msgpack:"source"`
 	// Folder is the key of the folder that holds the Arc.
@@ -96,6 +100,9 @@ func (b *Base) SetDefaults() {
 func (b Base) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }
@@ -152,6 +159,11 @@ type AutomationArc struct {
 	Base
 	// Program is the compiled module output including IR and WebAssembly bytecode.
 	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
+	// ProgramUnits is the unit that program reads and writes each of its channels in,
+	// and is empty without program. A stream or a writer of the program names these
+	// units, so a later unit of a channel does not change the numbers of a running
+	// program.
+	ProgramUnits []channel.UnitUse `json:"program_units" msgpack:"program_units"`
 	// Changes is what changed in the automation since its task was deployed.
 	Changes []Change `json:"changes" msgpack:"changes"`
 }

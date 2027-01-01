@@ -177,7 +177,7 @@ func (b browser) list(ctx context.Context, path string) listing {
 }
 
 // notAfter is when each certificate from newCertificate expires.
-var notAfter = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+var notAfter = time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // newCertificate returns a self-signed certificate for the common name as DER, and the
 // private key of the certificate as PEM.

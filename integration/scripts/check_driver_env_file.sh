@@ -48,6 +48,8 @@ fail() {
 }
 
 login() {
+    # The log belongs to this user, so only the login needs sudo.
+    # shellcheck disable=SC2024
     printf 'localhost\n%s\nn\nsynnax\nsynnax-test-password\n' "$PORT" \
         | sudo "$DRIVER" login --state-file "$WORK/state.json" \
             > "$WORK/login.log" 2>&1

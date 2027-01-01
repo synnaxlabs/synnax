@@ -337,7 +337,7 @@ const NewColorForm = ({
 }: NewColorFormProps): ReactElement => {
   const { form, save, variant } = Color.useCreateForm({
     query: null,
-    initialValues: { name: "", light, ...(group === "" ? {} : { group }) },
+    initialValues: { handle: "", name: "", light, ...(group === "" ? {} : { group }) },
     beforeValidate: ({ set }) => set(createPath.position, position()),
     afterSave: ({ value }) => {
       const { key } = value();
@@ -513,7 +513,9 @@ const ColorsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
       )}
       {restorable.length > 0 && canUpdate && (
         <ContextMenu.RestoreItem
-          onClick={() => restorable.forEach((s) => restore(s))}
+          onClick={() => {
+            for (const s of restorable) restore(s);
+          }}
         />
       )}
       <Menu.Divider />
