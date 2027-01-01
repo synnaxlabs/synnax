@@ -48,7 +48,7 @@ import (
 )
 
 // updateInterval is the shortest time between two looks at the policies.
-const updateInterval = time.Second
+const updateInterval = 4 * time.Second
 
 // Config is the configuration of a Runtime.
 type Config struct {
