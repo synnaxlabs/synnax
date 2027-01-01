@@ -69,6 +69,8 @@ interface Scripted {
   fails?: boolean;
   /** Whether an update of it goes on forever. */
   hangs?: boolean;
+  /** Whether its links cannot be read, as over a link between two minor releases. */
+  hidesLinks?: boolean;
   update?: object;
   /** The releases that it was asked for. */
   asked: string[];
@@ -164,8 +166,10 @@ const renderCores = async (
       const body = (await new Request(input, init).json()) as { version: string };
       return requestUpdate(core, body.version);
     }
+    const isLinks = path.endsWith("/link/retrieve");
+    if (isLinks && core.hidesLinks) return new Response("", { status: 400 });
     const res = await real(input, init);
-    if (!path.endsWith("/link/retrieve")) return res;
+    if (!isLinks) return res;
     const { links, ...rest } = (await res.json()) as LinksAnswer;
     links?.forEach(({ status }) => {
       if (status?.details == null) return;
@@ -294,6 +298,24 @@ describe("the update of every Core", () => {
     expect(last.checked).toBe(false);
     dialog.getByText(/^Its updates from the Console are off\./);
   });
+
+  it.each([
+    ["say", "updates", OLD, 1],
+    ["not say", "has the release", NEW, 0],
+  ])(
+    "should %s that Cores can be missing behind one that %s",
+    async (_, __, version, count) => {
+      await renderCores(
+        createScripted(),
+        createScripted({ version, hidesLinks: true }),
+      );
+      const dialog = within(await openUpdate());
+      expect(dialog.getAllByRole("checkbox")).toHaveLength(2);
+      expect(
+        dialog.queryAllByText(/Cores that only it links to can be missing here\.$/),
+      ).toHaveLength(count);
+    },
+  );
 
   it("should update the linked Core first and this one last", async () => {
     const here = createScripted();

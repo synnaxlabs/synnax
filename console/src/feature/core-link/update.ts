@@ -76,8 +76,7 @@ export const describePlanned = (core: link.PlannedCore, to: string): Words => {
     sentences.push(
       ...(canUpdate(core, to) ? describeCost(core, to) : ["It has this release."]),
     );
-  // A Core that is away has no links to read either.
-  if (hasUnreadLinks && !obstacles.includes("unreachable"))
+  if (hasUnreadLinks && canUpdate(core, to))
     sentences.push("Cores that only it links to can be missing here.");
   return { message, description: sentences.join(" ") };
 };
