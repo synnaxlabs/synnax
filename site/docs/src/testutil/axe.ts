@@ -9,7 +9,7 @@
 
 import type { AxeResults, RunOptions } from "axe-core";
 
-/** The rules of the axe check. The PR in a comment fixes the rule that is off below it. */
+/** The axe rules to check. The PR in a comment fixes the rule that is off below it. */
 export const OPTIONS: RunOptions = {
   rules: {
     // Color changes are decided apart from this check.
