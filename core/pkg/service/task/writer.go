@@ -13,6 +13,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -62,6 +63,22 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
+// check returns a validation error when t is not valid. The schema cannot give the name
+// the type resource.Name, because Oracle allows no pattern on a generic struct, so
+// check applies the rule of that type.
+func check(t Task) error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(t.Name) != t.Name {
+		return validate.PathedError(errors.Wrap(
+			validate.ErrValidation,
+			"Name must contain text and must not start or end with a space",
+		), "name")
+	}
+	return nil
+}
+
 // notDeployedMessage is the message of the status of a task with no live instance.
 const notDeployedMessage = "Task not deployed"
 
@@ -100,7 +117,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		t.Key = uuid.New()
 	}
 	t.Tares = nil
-	if err := t.Validate(); err != nil {
+	if err := check(*t); err != nil {
 		return err
 	}
 	if _, err := ChannelProject(ctx, w.tx, *t); err != nil {
@@ -237,7 +254,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err := w.handled.CheckChange(&prev, &next); err != nil {
 		return nil, err
 	}
-	if err := next.Validate(); err != nil {
+	if err := check(next); err != nil {
 		return nil, err
 	}
 	added, err := w.settleChannelGroup(ctx, prev, &next)
