@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -722,9 +723,20 @@ var _ = Describe("Text", func() {
 					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
 		)
 
+		var (
+			minutes = units.In(types.I64(), "min")
+			seconds = units.In(types.I64(), "s")
+			bar     = units.In(types.F64(), "bar")
+		)
+
 		DescribeTable(
 			"Should convert a literal to the unit of the variable it is written to",
-			func(ctx SpecContext, declaration, write string, expected any) {
+			func(
+				ctx SpecContext,
+				declaration, write string,
+				expected any,
+				literal, variable types.Type,
+			) {
 				source := "sequence main() {\n" + declaration + "\nstage s1 {\n" + write +
 					" -> d\n}\n}" + runMain
 				inter, diagnostics := analyzeText(ctx, source)
@@ -733,6 +745,7 @@ var _ = Describe("Text", func() {
 					findNodeByKey(inter.Nodes, "const_0").Inputs.Get("value"),
 				)
 				Expect(value.Value).To(Equal(expected))
+				Expect(value.Type).To(Equal(literal))
 				register := MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
@@ -741,15 +754,19 @@ var _ = Describe("Text", func() {
 						ir.DefaultOutputParam,
 					),
 				)
-				Expect(types.UnitsAssignable(register.Type.Unit, value.Type.Unit)).
-					To(BeTrue())
+				Expect(register.Type).To(Equal(variable))
 			},
-			Entry("seconds into minutes", `d := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("minutes into seconds", `d := 30s`, `2min`, telem.TimeSpan(120)),
-			Entry("the same unit", `d := 1min`, `2min`, telem.TimeSpan(2)),
-			Entry("a typed variable", `d i64 min := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("no unit on the literal", `d := 1min`, `5`, int64(5)),
-			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0),
+			Entry("seconds into minutes",
+				`d := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("minutes into seconds",
+				`d := 30s`, `2min`, telem.TimeSpan(120), seconds, seconds),
+			Entry("the same unit",
+				`d := 1min`, `2min`, telem.TimeSpan(2), minutes, minutes),
+			Entry("a typed variable",
+				`d i64 min := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("no unit on the literal",
+				`d := 1min`, `5`, int64(5), types.I64(), minutes),
+			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0, bar, bar),
 		)
 
 		DescribeTable(

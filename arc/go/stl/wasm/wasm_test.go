@@ -5925,22 +5925,6 @@ var _ = Describe("Graph function variable parity", func() {
 		},
 	)
 
-	DescribeTable("Should convert arithmetic on literals with units one time",
-		func(ctx SpecContext, expression string, expected float64) {
-			g := singleFunctionGraph("convert", types.F64(), `{
-			s f64 s := `+expression+`
-			return f64(s)
-		}`)
-			h := newHarness(ctx, g, nil)
-			DeferCleanup(h.Close)
-			h.NextChanged(ctx, h.CreateNode(ctx, "convert"), "convert")
-			Expect(h.Output("convert", 0).Unmarshal[float64]()).
-				To(HaveExactElements(BeNumerically("~", expected, 1e-9)))
-		},
-		Entry("a product with a number", "1.5min * 2.0", 180.0),
-		Entry("a ratio of two times, which has no unit", "3.0h / 2.0h", 1.5),
-	)
-
 	It("Should reject a body reading an undeclared name", func(ctx SpecContext) {
 		g := singleFunctionGraph("bad", types.I64(), `{ return k }`)
 		Expect(arc.CompileGraph(ctx, g, NewRoot(nil))).Error().

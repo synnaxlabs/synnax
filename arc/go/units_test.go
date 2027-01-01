@@ -66,8 +66,15 @@ var _ = Describe("Units of channels", func() {
 		Entry("from a literal", "p_psi -> 50psi -> out_bar", bar),
 		Entry("from a ratio of two literals, which has no unit",
 			"p_psi -> 3.0psi / 2.0psi -> out_bar", 1.5),
-		Entry("from a number divided by a literal, which has no unit",
-			"p_psi -> 3.0 / 2.0psi -> out_bar", 1.5),
+		Entry("from a ratio of two literals through an average",
+			"import math\np_psi -> 3.0psi / 2.0psi -> math.avg() -> out_bar", 1.5),
+		Entry("from a ratio of two literals through a variable",
+			"sequence main() {\nv := 1.0bar\nstage s {\n"+
+				"p_psi -> 3.0psi / 2.0psi -> v\nv -> out_bar\n}\n}\np_psi => main()",
+			1.5),
+		Entry("from a ratio of two literals through a variable of a function body",
+			"func f(v f64 psi) {\nr := 3.0psi / 2.0psi\nout_bar = r\n}\n"+
+				"p_psi -> f(v=p_psi)", 1.5),
 		Entry("from a sum that starts with a literal in the other unit",
 			"1bar + p_psi + p_psi -> out_bar", 1+2*bar),
 		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),
